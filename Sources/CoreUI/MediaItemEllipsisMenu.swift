@@ -167,6 +167,15 @@ public struct MediaArtworkChromeScrim: View, Equatable {
     /// the darkening start where it is too slight to notice, which is the only
     /// way it can start without announcing itself.
     var stops: [Gradient.Stop] {
+        Self.gradientStops(top: hasTopChrome, bottom: hasBottomChrome, bottomStart: bottomStart, bottomDepth: bottomDepth)
+    }
+
+    nonisolated static func gradientStops(
+        top hasTopChrome: Bool,
+        bottom hasBottomChrome: Bool,
+        bottomStart: CGFloat = 0.52,
+        bottomDepth: CGFloat = 0.78
+    ) -> [Gradient.Stop] {
         let quiet = min(0.34, bottomStart)
         var stops: [Gradient.Stop] = []
         if hasTopChrome {

@@ -791,13 +791,17 @@ MPEG-TS sync bytes select ingest even with a generic MIME type. Undetermined
 non-playlist bytes use Aether's container probe, not its HLS bypass. This adds one
 sequential, cancelled-after-inspection GET for opaque addresses, with a 1,024-byte
 format-identification cap and 15-second deadline. A watched channel with local
-rewind on can also inspect up to 512 KiB per playlist, at most a master and one
-rendition. Clear rolling TS uses ingest unless the provider already offers
-the full 30-minute rewind horizon beyond holdback. When the authenticated relay
+rewind on (or a tvOS guide preview preparing that role) can also inspect up to
+512 KiB per playlist, at most a master and one rendition. Clear rolling TS uses
+ingest unless the provider already offers the full 30-minute rewind horizon
+beyond holdback. When the authenticated relay
 already has a fresh rewritten root manifest, the probe uses those bytes without
 issuing another root GET. If preconnect finishes while that GET is in flight,
 the probe uses the published bytes when the relay sends its headers, instead
-of reading the playlist byte by byte again. A master may still require one rendition read.
+of reading the playlist byte by byte again. For a master, the probe may read the
+selected rendition. The authenticated relay hands a small, clear rolling media
+playlist to the player's first full GET of that exact rendition for up to one
+second. Later refreshes, byte ranges, keys and segments still go upstream.
 The probe never buffers an entire live stream.
 The authenticated proxy serializes this request with subsequent root playback;
 redirected account headers remain origin-scoped. Stops and replacement loads
@@ -885,15 +889,32 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/25f828b346d8d45fc2124191116bbed26c870cb8)
-at commit `25f828b346d8d45fc2124191116bbed26c870cb8`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/449ca4b81f6ec4da02904752586266e940302170)
+at commit `449ca4b81f6ec4da02904752586266e940302170`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
-This fork applies Volume Boost on decoded video audio, or on eligible local
-remuxes using OS 27's decoded streaming audio output. Earlier systems do not offer Boost
-on remuxed audio: applying it there previously required restarting playback.
+This fork applies Volume Boost on decoded soundtracks and progressive native tracks.
+For audio-only channels, the native host keeps its Now Playing `AVPlayer` and applies
+gain on the selected track. The software host uses its existing PCM renderer. Neither
+path restarts the station, and shared-audio previews do not apply the profile's gain.
+On OS 27 a dedicated audio queue feeds the decoded output of eligible HLS items,
+including player-managed streams, against the original video clock. For a remux,
+spatial consent follows the selected source track; PCM uses the format actually
+served by the muxer. Older systems can decode the selected audio from a local
+remux's cached fragments. For on-demand playback, the opening video timestamp
+of the buffered run anchors boosted audio after a seek. Live playback uses the
+offset stated by the item's first playlist. For direct HLS on earlier systems,
+the relay indexes the playlists AVPlayer requests and decodes the selected audio
+on a worker. It retains up to 4 MiB of fragment data before Boost and up to
+64 MiB with a reader; evicted fragments can be fetched through the same
+credential scope. Repaired HEVC uses the same initialization as the player.
+A subtitle-wrapped progressive movie is range-read from the original container.
+None of these paths replaces or seeks the playing item to change gain.
+Protected media, receiver-owned playback, and ambiguous rendition matches keep
+native audio. On pre-27 iOS, AVFoundation also does not expose audio samples
+from OS-managed offline HLS packages; ordinary downloaded files are unaffected.
 Software playback reprocesses queued audio from the playhead, including while
 paused, without seeking the video. If a discontinuity or retention limit leaves
 part of the queue unrecoverable, turning Boost off restores original audio from
@@ -1124,10 +1145,12 @@ unaffected. Explicit track selections, language preferences, buffering and
 progressive segment delivery defaults are unchanged.
 
 Native E-AC-3/JOC stream-copy keeps spatial audio until the viewer chooses
-**Keep on** in the Volume Boost alert. On a compatible OS 27 local remux, the
+**Use Volume Boost** in the Volume Boost alert. On a compatible OS 27 local remux, the
 player reads 5.1 or 7.1 PCM from the same item. Native audio continues until
-the boosted surround renderer is ready. **Disable for spatial audio** keeps
-the original mix without changing boost on ordinary videos. The choice carries
+the boosted surround renderer is ready. **Use spatial audio** keeps
+the original mix without disabling boost on an ordinary dub of the same video.
+Channel count alone does not identify a spatial E-AC-3 track; an unidentified
+multichannel format stays native until there is evidence either way. The choice carries
 to other eligible tracks for the same profile on this device.
 Compatible native spatial audio remains system-owned. Plozz does not override
 the OS's Spatial Audio or head-tracking choices. Source format labels do not
@@ -1497,6 +1520,14 @@ On demand, `loading.positionSeconds` is the effective start passed to the engine
 after resume rewind. `firstFrame` and `stopped` record the engine clock in whole
 seconds only when it is ready. Native failure snapshots distinguish an item
 with no buffered media at capture time from a missing or unread item.
+Network-file failures in both the error details and the submitted journal distinguish
+source resolution, a failed byte read, and a player failure without an outstanding
+read error. They record whether bytes reached the player, a fixed classification
+of the file prefix (for example EBML or HTML), and any available demux error code.
+WebDAV evidence identifies the last opening request or failed read,
+its HTTP status, redirect/delivery mode, requested and returned ranges, byte counts
+and validator checks. Missing fields mean no observation, not a successful check.
+No URLs, filenames, header values, media bytes or raw errors are exported.
 Stalls, rebuffering and stops include available pipeline counters, including
 dropped video frames; the journal's `discarded` count refers to diagnostic
 entries, not frames. A missing journal before first playback is normal;

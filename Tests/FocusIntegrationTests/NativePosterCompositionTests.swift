@@ -7,6 +7,26 @@ import XCTest
 
 @MainActor
 final class NativePosterCompositionTests: XCTestCase {
+    func testMissingOpaqueArtworkDoesNotRasterizeEachColdLayoutSize() throws {
+        let coordinator = NativeTVPoster<EmptyView>.Coordinator(focus: PlozzCardFocus().projectedValue, action: {})
+        var environment = EnvironmentValues()
+        environment.displayScale = 2
+        let before = NativePosterArtworkBitmap.compositionCounts.main
+        var images: [UIImage] = []
+        for size in [CGSize(width: 247.5, height: 371.25), CGSize(width: 391, height: 220),
+                     CGSize(width: 540, height: 810), CGSize(width: 247.5, height: 371.25)] {
+            images.append(coordinator.presentationImage(
+                nil, treatment: .original, size: size, indicators: nil,
+                artworkBackground: .init(), environment: environment
+            ))
+        }
+        XCTAssertEqual(NativePosterArtworkBitmap.compositionCounts.main - before, 0)
+        let first = try XCTUnwrap(images.first)
+        XCTAssertTrue(images.allSatisfy { $0 === first })
+        let bitmap = try XCTUnwrap(first.cgImage)
+        XCTAssertTrue([.none, .noneSkipFirst, .noneSkipLast].contains(bitmap.alphaInfo))
+    }
+
     func testMissingArtworkReusesPlaceholderWithoutSchedulingComposition() {
         let coordinator = NativeTVPoster<EmptyView>.Coordinator(focus: PlozzCardFocus().projectedValue, action: {})
         let size = CGSize(width: 260, height: 390)

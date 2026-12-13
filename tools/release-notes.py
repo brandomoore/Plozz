@@ -120,8 +120,8 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
                 fail(f"{release_id} has an invalid release year")
             if date(*version_tuple).isoformat() != released_at:
                 fail(f"{release_id} version date must match releasedAt")
-        if previous_version is not None and version_tuple > previous_version:
-            fail("release versions must be sorted newest first")
+        if previous_marketing_version == apple_version and previous_version is not None and version_tuple > previous_version:
+            fail("release versions must be sorted newest first within each Apple version")
         if previous_marketing_version is not None and apple_version > previous_marketing_version:
             fail("Apple marketing versions must be sorted newest first")
         if not isinstance(released_at, str) or not re.fullmatch(

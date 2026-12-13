@@ -1126,6 +1126,16 @@ final class LiveTVPortableSyncTests: XCTestCase {
         XCTAssertNil(LiveTVPortableRecordKey.parse("liveTV:::"))
     }
 
+    func testRecordNamesKeepCanonicalUnpaddedBase64URLSpelling() {
+        let key = LiveTVPortableRecordKey(profileID: "\u{ffff}", kind: .channel, entityID: "a")
+        let name = "liveTV:77-_:channel:YQ"
+        XCTAssertEqual(key.recordName, name)
+        XCTAssertEqual(LiveTVPortableRecordKey.parse(name), key)
+        for alias in ["liveTV:77+/:channel:YQ", name + "==", "liveTV:77-_:channel:YR"] {
+            XCTAssertNil(LiveTVPortableRecordKey.parse(alias), "Reject aliases for an existing journal key.")
+        }
+    }
+
     func testLibraryDefinitionWaitsForEveryImmutableSnapshotPart() throws {
         let sender = try makeFixture()
         let receiver = try makeFixture()

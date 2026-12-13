@@ -63,8 +63,22 @@ Time labels start at
 their tick, flush with the corresponding cell edge. While a TV preview connects
 or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
-On Apple TV, the upper trailing corner shows the focused programme's picture
-until its live preview has video. Missing artwork, a channel logo without a
+On Apple TV, live channel previews can play behind the guide or in a top-right
+picture with the same corner radius as the guide panel. It fills the space above
+the guide with equal top, right, and bottom insets. If the channel is too wide
+to fit beside the programme text, the picture stays right-aligned and vertically
+centered rather than cropping. Fullscreen keeps the viewer's zoom setting.
+Select slides the guide down and Back brings it up, whether
+the selected live channel is already playing or still loading. Only native
+fullscreen presentation waits for the guide; a new tune starts immediately.
+A video already playing behind the guide stays fullscreen throughout both
+slides when previews remain enabled after watching. Reduce Motion removes
+the slide. For software-decoded channels, Select expands local rewind
+retention and Back returns it to a bounded playback
+cushion without replacing the decoder or changing the selected live delay.
+Apple TV still controls actual display-mode changes through its Match Content settings.
+Without a visible live preview, the upper trailing corner can show the focused
+programme's picture. Missing artwork, a channel logo without a
 programme image, or a failed image leaves the corner empty. These changes do
 not move the channel name or rows; the native sidebar's tab sits above the name.
 The TV logo column is 140 points wide. Artwork has 20-point side
@@ -204,6 +218,9 @@ There is no portable-state initialization or sync registration for this cache.
 Portable state applied to another profile must not clear the displayed profile's
 snapshot, pending selection, or persisted cache. A same-profile apply invalidates
 channel identities until that profile's catalog owner republishes them.
+If the selected profile is missing from the roster or access is denied, Home
+hides cached cards without deriving an approval identity from the display-only
+fallback profile. It reevaluates access when the real profile becomes available.
 
 Home performs at most 24 candidate lookups in the already indexed catalog when
 the Live TV owner publishes a snapshot. It never reads/decrypts a full lineup,
@@ -429,8 +446,9 @@ remain Debug-only; neither is a production default or a source offered to users.
 
 On Apple TV, Live TV remains inside the selected native tab/sidebar, including
 its normal title/header. Browsing never presents a separate fullscreen host or
-reparents the player to reveal navigation. One Back from the guide or browsing
-controls belongs to native navigation. The native sidebar also owns the leading
+reparents the player to reveal navigation. One Back from the current guide time
+opens and focuses the guide sidebar. Back from that sidebar belongs to native
+navigation. The native sidebar also owns the leading
 direction from categories (Left in LTR, Right in RTL). Search, dialogs, pending
 channel preparation, and expanded playback retain their own Back handling.
 Menu round trips preserve the guide and playback session; a genuine
@@ -447,7 +465,10 @@ replacement, including when the saved playlist has no channels.
 Search and the guide keep clearance below native navigation. Pinned navigation
 keeps its existing inset.
 The full-height source/Search/categories pane collapses when focus enters the TV
-guide and returns on a leading-edge move. The pane slides and fades as one unit
+guide and returns on a leading-edge move or a single Back press at the current
+guide time. Both restore focus to the remembered sidebar control, or the selected
+category on first entry. Back from a future listing still returns to Now first.
+The pane slides and fades as one unit
 over 0.28 seconds while the guide resizes; Reduce Motion suppresses the animation.
 The reveal interceptor is active only while the pane is collapsed; the same
 leading-edge press must restore the pane's last focused control, not merely open
@@ -1492,16 +1513,22 @@ is no prior in-memory history to migrate on the first updated launch.
   margin; native top-bar/sidebar styles keep their tighter leading spacing.
   The selected category uses a checkmark rather than a second focused-looking
   box. Favorites are grouped in the guide, not a separate sidebar button.
-  The More menu is gone: sorting, Auto preview, Favorites-only and guide-only
+  The More menu is gone: sorting, Live previews, Favorites-only and guide-only
   preferences are in Settings > Live TV. Sources and Guide time remain
   directly available through channel/programme context menus; failed or empty
   imports also expose Sources beside Retry.
-  On Apple TV, each profile is asked about live previews on its first Live TV visit
-  with available channels. "Turn on previews" initially has native focus, but no
-  automatic playback starts until it is selected. "Keep previews off" and Back
-  both keep previews off and complete the choice. Settings > Live TV > Auto preview
-  can change the choice later. The completion flag is profile-scoped and independent
-  of filter saves; legacy saved values alone do not count as a choice. Inactive,
+  On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
+  first Live TV visit with available channels after installing or upgrading to
+  the new placement prompt, unless the profile already chose in Settings.
+  Behind the guide initially has focus. Focusing it or
+  Top right pans the silent illustrated broadcast behind a stationary miniature
+  guide or inside its corner picture. Both illustrations start with the cable
+  car clear of the title and hold that frame with Reduce Motion. No channel
+  is tuned until selection. No preview and Back both keep
+  previews off. Settings > Live TV > Guide preferences > Live previews changes
+  placement later. A previous on/off answer or a style saved by an older build
+  does not skip the prompt. After an explicit choice it does not appear again
+  for that profile. Filter saves do not count as a choice. Inactive,
   backgrounded, or unauthorized profiles cannot answer the prompt. iPhone and iPad
   retain tap-to-play and do not show this prompt.
   The loading and populated guide share one view so loading the first channel
@@ -1996,8 +2023,8 @@ protects programme details and a continuous bottom fade blends through the
 translucent upper guide into the solid page background.
 The picture remains anchored while either guide axis scrolls. The backdrop
 extends through the safe-area margins; only text and controls receive the
-navigation rail's leading inset. Selecting a ready preview slides/fades the guide
-away and expands the existing surface to unobscured, aspect-fit playback.
+navigation rail's leading inset. On Apple TV the guide slides away from the
+picture, not the other way around. Its movement does not depend on first-frame readiness.
 Back returns to the guide without clearing its filters or restarting playback.
 Reduced Motion removes the spatial animation.
 On Apple TV, Search and surrounding navigation remain unavailable during the
@@ -2014,12 +2041,12 @@ not merely an assigned focus binding. A bounded station fallback releases the
 entry gates if it fails, so the guide cannot remain unreachable from Search.
 Moving from the sidebar toward the guide reveals its remembered occurrence even
 when that row was scrolled offscreen.
-Returning from fullscreen keeps the chosen channel playing while its guide
-focus is restored. **Auto preview** remains enabled by default after watching:
-subsequent focus movement uses the same 600 ms settling delay. The separate
+Returning from fullscreen keeps the chosen channel playing in the selected
+placement while guide focus is restored if **Preview after watching** is enabled.
+Subsequent focus movement uses the same 600 ms settling delay. The separate
 per-profile **Keep watching while browsing** setting opts into retaining the
-deliberately watched channel instead. Turning Auto preview off still prevents
-focus-driven tuning. No preview can commit during focus restoration, and stale
+deliberately watched channel instead. **No preview** disables both focus-driven
+tuning and post-watch guide playback. No preview can commit during focus restoration, and stale
 restoration callbacks cannot rearm it. The remote's Play/Pause also works during
 browsing.
 The normal tvOS player header has no Close button; Back returns to the guide.
@@ -2803,7 +2830,7 @@ Brief inactivity pauses the current feed and cancels pending tunes without
 releasing the current server lease. Background entry or leaving Live TV closes
 ordinary playback; an explicitly authorized mobile PiP/AirPlay continuation
 retains its exact player and preparation until it ends or loses authority.
-Returning to active browsing follows the Auto preview preference; touch browsing
+Returning to active browsing follows the Live previews preference; touch browsing
 still requires selecting a channel. Stop, failure, authorization changes and
 replacement invalidate outstanding loads and seeks. Ordinary VOD playback and
 its lifecycle remain unchanged.

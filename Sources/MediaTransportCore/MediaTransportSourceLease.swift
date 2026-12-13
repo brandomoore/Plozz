@@ -396,8 +396,9 @@ public final class MediaTransportSourceCursor: @unchecked Sendable {
         let operationID = UUID()
         let task = lock.withLock { () -> Task<Data, Error>? in
             guard !state.isClosed else { return nil }
+            let capture = NetworkFileRequestCapture.current
             let task = Task.detached(priority: .userInitiated) {
-                try await operation()
+                try await NetworkFileRequestCapture.$current.withValue(capture) { try await operation() }
             }
             state.reads[operationID] = task
             return task

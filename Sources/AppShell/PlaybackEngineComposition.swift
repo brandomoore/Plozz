@@ -55,7 +55,9 @@ enum HybridPlayback {
                 NativeVideoEngine(
                     style: $0,
                     authenticatedHTTPResolver: authenticatedHTTPResolver,
-                    activePictureAnalyzer: PlozzigenNativePictureAnalyzer()
+                    activePictureAnalyzer: PlozzigenNativePictureAnalyzer(),
+                    playbackPreferences: playbackPreferences, gainReader: PlozzigenNativeGain.read,
+                    makeGainHLSAsset: PlozzigenNativeGain.makeHLSAsset
                 )
             },
             makePlozzigen: {

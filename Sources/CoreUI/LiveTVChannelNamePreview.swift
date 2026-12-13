@@ -4,6 +4,12 @@ import SwiftUI
 public extension EnvironmentValues {
     @Entry var liveTVChannelNamePreviewSamples: [String] = []
     @Entry var liveTVShowsActivityInHeader = false
+    @Entry var liveTVIsCornerPreview = false
+    @Entry var liveTVPreviewHandoff: LiveTVPreviewHandoff = .none
+}
+
+public enum LiveTVPreviewHandoff {
+    case none, dismissingGuide, readyForCover
 }
 
 public struct LiveTVPreviewActivity: Equatable {

@@ -12,7 +12,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
     case onDemand(
         error: StreamingQualityError, provider: ProviderKind, engine: PlaybackEngineKind?,
         stage: Stage, negotiatedCodec: DirectPlayVideoCodec? = nil,
-        retryCodec: DirectPlayVideoCodec? = nil
+        retryCodec: DirectPlayVideoCodec? = nil, networkFile: NetworkFilePlaybackEvidence? = nil
     )
 
     public var message: LocalizedStringResource? {
@@ -20,7 +20,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
         case .library: return nil
         case .seasonEpisodes(let failure, _): return failure.message
         case .homeSection(let reason, _): return reason.explanation
-        case .onDemand(let error, _, _, _, _, _): return error.userMessage
+        case .onDemand(let error, _, _, _, _, _, _): return error.userMessage
         case .playback(let report): return report.message
         case .setup(let diagnostic):
             guard diagnostic.outcome == .failed, let failure = diagnostic.failure else { return nil }
@@ -61,7 +61,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
             case .sourceUnavailable: field("reason", "sourceUnavailable")
             case .empty: field("reason", "empty")
             }
-        case .onDemand(let error, let provider, let engine, let stage, let codec, let retryCodec):
+        case .onDemand(let error, let provider, let engine, let stage, let codec, let retryCodec, let networkFile):
             fields[0] = "format=plozz-playback-1"
             field("operation", "playback")
             field("content", "onDemand")
@@ -71,6 +71,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
             field("failure", error.diagnosticCode)
             field("negotiated_codec", codec?.rawValue)
             field("retried_codec", retryCodec?.rawValue)
+            if let networkFile { fields += networkFile.supportFields }
             if case .playback(let failure) = error {
                 field("reason", failure.kind.rawValue)
                 field("engine_failure", failure.engineFailure?.rawValue)

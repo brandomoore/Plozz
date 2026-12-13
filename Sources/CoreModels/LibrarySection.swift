@@ -30,6 +30,8 @@ public struct LibrarySection: Identifiable, Equatable, Sendable {
     /// row without colliding.
     public let id: String
 
+    public var isWatchHistory: Bool { ServerHomeSection.Kind(rawValue: id)?.isWatchHistory == true }
+
     /// Provider content or a locale-independent fallback. Views prefer the resource when present.
     public let title: String  // l10n:content — provider heading or stable fallback, not localized presentation
     public let localizedTitle: LocalizedStringResource?

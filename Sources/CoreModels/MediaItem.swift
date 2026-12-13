@@ -561,7 +561,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// from a remote/Tailscale library still plays from a same-LAN copy when one
     /// exists. `false` for every non-picked item (Home / Search / auto default).
     public var explicitSourceSelection: Bool
-    /// Transient proof of a manual file choice, separate from a pinned server or edition.
+    /// Transient proof of a manual file choice. For a single-file edition, the
+    /// account and item identify the file without a provider media-source ID.
     public var explicitVersionSelection: Bool = false
     public init(
         id: String,
@@ -1331,11 +1332,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
                $0.id == versionID || $0.playbackMediaSourceID == versionID
            }) {
             copy.selectedVersionID = selected.playbackMediaSourceID
+            copy.explicitVersionSelection = explicit
             if let metadata = selected.sourceMetadata { copy.mediaInfo = metadata }
         } else {
             copy.selectedVersionID = nil
+            copy.explicitVersionSelection = false
         }
-        copy.explicitVersionSelection = explicit && copy.selectedVersionID != nil
         // Keep proof of an explicit target through the later live-source router,
         // even when the identity index has not learned this physical edition yet.
         if explicit, !copy.sources.contains(where: { $0.id == source.id }) {

@@ -26,6 +26,51 @@ private struct ChannelNamePreviewFixture: View {
 
 @MainActor
 final class SettingsControlRowsHostedTests: XCTestCase {
+    func testPreviewIllustrationsMoveTheLandscapeOnlyInsideTheSelectedVideoArea() throws {
+        func frame(_ style: LiveTVPreviewStyle, elapsed: TimeInterval) throws -> [UInt8] {
+            let renderer = ImageRenderer(content: LiveTVPreviewIllustration(style: style, elapsed: elapsed)
+                .frame(width: 160, height: 90))
+            renderer.scale = 1
+            return try pixels(XCTUnwrap(renderer.cgImage))
+        }
+        func changes(_ a: [UInt8], _ b: [UInt8], x: Range<Int>, y: Range<Int>) -> Int {
+            var count = 0
+            for row in y {
+                for column in x {
+                    let offset = (row * 160 + column) * 4
+                    if (0..<3).contains(where: { abs(Int(a[offset + $0]) - Int(b[offset + $0])) > 5 }) {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+        for (style, video) in [(LiveTVPreviewStyle.behindGuide, 0..<160), (.topRight, 99..<154)] {
+            let opening = try frame(style, elapsed: 0)
+            let cabin = (0..<41).flatMap { row in
+                video.filter { column in
+                    let i = (row * 160 + column) * 4
+                    return opening[i] > 225 && opening[i + 1] < 145 && opening[i + 2] < 95
+                }
+            }
+            let left = try XCTUnwrap(cabin.min(), "The orange cable car must be visible in \(style).")
+            XCTAssertGreaterThan(left, video.lowerBound + video.count * 54 / 160,
+                                 "The entire cabin starts beyond the title area in broadcast coordinates.")
+        }
+        let background = try frame(.behindGuide, elapsed: 2), panned = try frame(.behindGuide, elapsed: 6)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<80, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 80..<152, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<152, y: 44..<76), 200)
+        let corner = try frame(.topRight, elapsed: 2), next = try frame(.topRight, elapsed: 6)
+        XCTAssertGreaterThan(changes(corner, next, x: 99..<154, y: 6..<37), 300)
+        XCTAssertEqual(changes(corner, next, x: 0..<99, y: 0..<90), 0)
+        let off = try frame(.off, elapsed: 2)
+        XCTAssertEqual(off, try frame(.off, elapsed: 6))
+        func brightness(_ x: Int, _ y: Int) -> UInt8 { off[(y * 160 + x) * 4] }
+        XCTAssertGreaterThan(brightness(6, 41), brightness(15, 41), "The guide's top corner is rounded.")
+        XCTAssertLessThan(brightness(31, 89), brightness(31, 39), "The guide extends to the bottom.")
+    }
+
     func testChannelNamePreviewUpdatesWithoutLosingNativeToggleFocus() async throws {
         throw XCTSkip(
             "Vision OCR of the rendered preview is not stable enough on the hosted "
@@ -470,11 +515,14 @@ final class SettingsControlRowsHostedTests: XCTestCase {
                 .environment(\.colorScheme, .dark)
             )
             let reference = ImageRenderer(content:
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: illustrated ? 28 : 12, style: .continuous)
                     .fill(Color.white)
                     .frame(width: 288, height: 80)
                     .padding(16)
+                    .settingsGroupSurface(cornerRadius: illustrated ? 44 : 28)
                     .background(Color.black)
+                    .environment(\.themePalette, .dark)
+                    .environment(\.colorScheme, .dark)
             )
             renderer.scale = 1
             reference.scale = 1
@@ -488,7 +536,7 @@ final class SettingsControlRowsHostedTests: XCTestCase {
                 (actualBytes[$0] > 240) != (expectedBytes[$0] > 240)
             }
             XCTAssertEqual(mismatches.count, 0,
-                           "A 28pt outer corner and 16pt inset require a 12pt contained focus corner, without bleed.")
+                           "Focus must follow the group's inner contour without bleeding into its inset.")
         }
     }
 
@@ -513,21 +561,20 @@ final class SettingsControlRowsHostedTests: XCTestCase {
         }
     }
 
-    func testIllustratedCardChromeUsesTheContainedCornerRadius() throws {
+    func testIllustratedGroupNestsAroundTheStandardPreviewCardWithoutTighteningItsCorners() throws {
+        let card = PreviewCard(title: "Top right", isSelected: true, accent: .white, compact: true, action: {}) {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.orange)
+        }
         let renderer = ImageRenderer(content:
-            SettingsControlGroup(illustrated: true) {
-                Button {} label: { Color.clear.frame(height: 80) }
-                    .buttonStyle(ThemeCardButtonStyle(accent: .white, isSelected: true, cornerRadius: 32))
-            }
+            SettingsControlGroup(illustrated: true) { card }
             .frame(width: 320)
             .environment(\.themePalette, .dark)
             .environment(\.colorScheme, .dark)
         )
         let reference = ImageRenderer(content:
-            Button {} label: { Color.clear.frame(width: 288, height: 80) }
-                .buttonStyle(ThemeCardButtonStyle(accent: .white, isSelected: true, cornerRadius: 12))
+            card.frame(width: 288)
                 .padding(16)
-                .settingsGroupSurface(cornerRadius: 28)
+                .settingsGroupSurface(cornerRadius: 44)
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
         )
@@ -537,7 +584,7 @@ final class SettingsControlRowsHostedTests: XCTestCase {
         let expectedBytes = try pixels(XCTUnwrap(reference.cgImage))
         XCTAssertEqual(actualBytes.count, expectedBytes.count)
         let mismatches = zip(actualBytes, expectedBytes).filter { $0 != $1 }
-        XCTAssertEqual(mismatches.count, 0, "Illustrated cards must derive their chrome from the containing group.")
+        XCTAssertEqual(mismatches.count, 0, "The group should wrap the same card and artwork as the standalone picker.")
     }
 
     func testStandaloneNavigationOwnsItsIdleSurfaceAcrossBackgroundPreferences() throws {

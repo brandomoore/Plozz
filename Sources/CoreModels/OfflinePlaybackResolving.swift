@@ -28,9 +28,10 @@ public struct OfflinePlaybackAsset: Sendable {
 /// whose file actually exists on disk.
 public protocol OfflinePlaybackResolving: Sendable {
     /// A completed, on-disk copy of `item` in the active profile, matched across
-    /// servers. Prefer `versionID` when it is available locally, otherwise use
-    /// another downloaded version before allowing server playback. A nil/empty
-    /// version has no preference. Return nil only when no usable copy exists.
+    /// servers for automatic playback. A manual server-file choice permits only
+    /// the original file from that account, item, and version; a different or
+    /// reduced download is not a substitute. In Offline Mode the choice is
+    /// between downloaded versions, not server originals.
     /// Subtitles and metadata must come from the same selected local file.
     func localPlaybackURL(for item: MediaItem, versionID: String?) async -> URL?
     /// Resolve the file and its sidecars together so a concurrently completed

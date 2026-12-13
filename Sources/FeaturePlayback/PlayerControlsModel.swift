@@ -333,6 +333,7 @@ public final class SkipGestureModel {
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
     public var showsControlsOnTap = true
+    public var jumpWithoutShowingControls = PlaybackSettings.default.jumpWithoutShowingControls
 
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
@@ -581,6 +582,7 @@ public final class PlayerControlsModel {
     // MARK: Transport UI state (written by the input controller)
     public var controlsVisible: Bool = false {
         didSet {
+            if oldValue && !controlsVisible { skipGesture.hintVisible = false }
             #if os(tvOS)
             // Keep the outgoing labels intact until the controls have faded.
             if controlsVisible && !oldValue { timelineClock.isEnabled = false }
@@ -590,6 +592,9 @@ public final class PlayerControlsModel {
         }
     }
     public let timelineClock = PlayerTimelineClock()
+    var showsJumpTimeline: Bool {
+        !controlsVisible && skipGesture.jumpWithoutShowingControls && skipGesture.hintVisible
+    }
     /// Transient global bounds of visible bottom controls, excluding the scrim.
     public let subtitleLayout = SubtitleControlsLayout()
     public var isScrubbing: Bool = false

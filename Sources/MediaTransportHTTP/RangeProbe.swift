@@ -121,29 +121,39 @@ public enum RangeProbe {
     /// Only classifications and byte counts leave the HTTP boundary; header
     /// values may contain identifiers, credentials, or signed delivery URLs.
     static func diagnosticSummary(status: Int, headers: [String: String], bodyLength: Int) -> String {
+        var request = NetworkFilePlaybackEvidence.Request(.rangeRead)
+        recordHeaders(headers, in: &request)
+        return "status=\(status) bytes=\(bodyLength) etag=\(request.etag?.rawValue ?? "missing") "
+            + "lastModified=\(request.lastModified?.rawValue ?? "missing") contentRange=\(request.contentRange?.rawValue ?? "missing") "
+            + "encoding=\(request.encoding?.rawValue ?? "missing")"
+    }
+
+    static func recordHeaders(_ headers: [String: String], in request: inout NetworkFilePlaybackEvidence.Request) {
         let normalized = HTTPHeaderUtilities.normalizedHeaders(from: headers)
-        let etag: String
         if let raw = normalized["etag"] {
             if let parsed = ETag(headerValue: raw) {
-                etag = parsed.isWeak ? "weak" : "strong"
+                request.etag = parsed.isWeak ? .weak : .strong
             } else {
-                etag = "invalid"
+                request.etag = .invalid
             }
         } else {
-            etag = "missing"
+            request.etag = .missing
         }
-        let modified = normalized["last-modified"].map {
-            HTTPDate.parse($0) == nil ? "invalid" : "valid"
-        } ?? "missing"
-        let range = normalized["content-range"].map {
-            ContentRange.parse($0) == nil ? "invalid" : "valid"
-        } ?? "missing"
-        let encoding = normalized["content-encoding"].map {
+        request.lastModified = normalized["last-modified"].map {
+            HTTPDate.parse($0) == nil ? .invalid : .valid
+        } ?? .missing
+        if let range = normalized["content-range"].flatMap(ContentRange.parse) {
+            request.contentRange = .valid
+            request.returnedStart = range.start
+            request.returnedEnd = range.end
+            request.returnedTotal = range.total
+        } else {
+            request.contentRange = normalized["content-range"] == nil ? .missing : .invalid
+        }
+        request.encoding = normalized["content-encoding"].map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "identity"
-                ? "identity" : "other"
-        } ?? "missing"
-        return "status=\(status) bytes=\(bodyLength) etag=\(etag) "
-            + "lastModified=\(modified) contentRange=\(range) encoding=\(encoding)"
+                ? .identity : .other
+        } ?? .missing
     }
 
     // MARK: - Probe (establishes seekability)

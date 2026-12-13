@@ -154,30 +154,33 @@ private struct LiveTVGuidePreferences: View {
 
     var body: some View {
         #if os(tvOS)
-        SettingsSectionGroup {
-            Toggle("Auto preview", isOn: Binding(
-                get: { settings.allowsAutomaticPreview },
-                set: { settings.chooseAutoPreview($0) }
-            ))
-            .settingsSearchAnchor(
-                "live-auto-preview", fallbackFor: settings.autoPreview ? [] : ["live-keep-watching"]
-            )
-        } footer: {
-            Text("Preview the focused channel as you browse.")
+        SettingsDetailGroup(title: "Live previews", illustrated: true) {
+            LiveTVPreviewStylePicker(selection: settings.hasChosenAutoPreview ? settings.previewStyle : nil) {
+                settings.choosePreviewStyle($0)
+            }
         }
+        .settingsSearchAnchor(
+            "live-auto-preview", fallbackFor: settings.allowsAutomaticPreview ? [] : ["live-keep-watching", "live-preview-after"]
+        )
         SettingsSectionGroup {
             Toggle("Keep watching while browsing", isOn: $settings.keepWatchingWhileBrowsing)
-                .disabled(!settings.autoPreview)
-                .settingsSearchAnchor(settings.autoPreview ? "live-keep-watching" : "live-keep-watching-disabled")
+                .disabled(!settings.allowsAutomaticPreview)
+                .settingsSearchAnchor(settings.allowsAutomaticPreview ? "live-keep-watching" : "live-keep-watching-disabled")
         } footer: {
             Text("Keep the watched channel playing instead of previewing other channels.")
         }
         #endif
         SettingsSectionGroup {
-            Toggle("Preview after watching", isOn: $settings.previewAfterWatching).settingsSearchAnchor("live-preview-after")
+            Toggle("Preview after watching", isOn: $settings.previewAfterWatching)
+                #if os(tvOS)
+                .disabled(!settings.allowsAutomaticPreview)
+                .settingsSearchAnchor(settings.allowsAutomaticPreview ? "live-preview-after" : "live-preview-after-disabled")
+                #else
+                .settingsSearchAnchor("live-preview-after")
+                #endif
             Toggle("Recently watched", isOn: $settings.showsRecentChannels).settingsSearchAnchor("live-recent")
         } footer: {
-            Text("Preview after watching keeps the channel playing behind the guide when you leave full screen. Recently watched shows the channels you watched last at the top of the guide.")
+            Text("Preview after watching keeps the channel playing when you return to the guide. Recently watched shows your last watched channels at the top of the guide.")
         }
         SettingsSectionGroup {
             SettingsMenuRow(title: "Refresh while open", value: Text(Self.label(settings.guideUpdateInterval))) {

@@ -238,6 +238,8 @@ The owning series provides its separate TVDB ID and order during playback.
 
 Explicitly sorting or filtering library Recently Added needs the complete
 video-only `/Items/Latest` shelf, not slices of successively wider results.
+A grouped entry can be a series, season, or episode. A season's index identifies
+the season; only episodes have episode numbers on their cards.
 A short grouped response is not proof that older shows are absent. For a full
 traversal the loader first gets the recursive item total from a one-record query
 for the same user, parent and item types, with collection grouping disabled. It

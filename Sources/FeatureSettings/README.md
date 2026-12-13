@@ -762,8 +762,10 @@ The former height-channel switch and **Rendering layout** picker are also remove
 including their Settings search results. Legacy profile flags and device layout
 values cannot enable conversion.
 
-**Remember audio language per series** stores only the selected language, not a
-specific audio track or format. Its label needs no explanatory footer.
+**Remember audio per series** matches a manual pick against each episode's
+language, commentary or audio-description role, track name, channel count and
+codec. Stream numbers never carry between files. An untagged track needs a
+distinguishable match; otherwise playback uses the usual audio defaults.
 **Preferred audio language** keeps generic French, Spanish, Portuguese and
 Chinese, alongside common regional dubs and explicitly identified Mandarin and
 Cantonese. It does not change the app language or subtitle preference.
@@ -1339,10 +1341,13 @@ watch history and planning-list behavior are documented in
   Pages opened from More use their existing stack's single navigation bar: Back,
   an inline title, and page actions share one row. The outer More bar is hidden
   only while showing a destination and restored on return. Direct tabs keep their
-  normal title styles; deeper pages keep their own back navigation.
-  The bridge resolves destinations from native `UITab` objects when present:
-  newer iOS versions leave the legacy `viewControllers` array empty. More-row
-  interception and destination matching must use the same controller inventory.
+  normal title styles; deeper pages keep their own back navigation. When a
+  navigation edit moves a page out of More, it loses its More Back button
+  even if UIKit's hidden More stack still holds the page.
+  The bridge matches an existing controller to its native `UITab` through
+  `controller.tab`. It identifies direct pages by their visible bar items and
+  attached controllers, without asking tabs to create pages during layout or
+  selection. It uses the legacy controller inventory only when there are no native tabs.
   Downloads composes the shared Back item inside its page toolbar so its actions
   do not displace the shell's root navigation control.
   Library tabs use the same content-kind icons as tvOS and library names without
@@ -1524,6 +1529,9 @@ watch history and planning-list behavior are documented in
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
+  Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and
+  that row; Metadata's Artwork shortcut still replaces the stack, so moving between
+  the two never grows it.
   Kids profiles retain their existing parental authorization and household restrictions.
   About uses the standard uniform panel inset around its version, description,
   release notes and Privacy Policy button. The version row shows Plozzy in blue
@@ -1561,8 +1569,9 @@ watch history and planning-list behavior are documented in
   Illustrated groups use 16pt padding on every side and a 16pt gap without a
   divider between previews and controls, including Theme, Cards and Navigation.
   Ordinary form groups share that 16pt inset and a concentric 12pt focus radius.
-  Illustrated cards derive their outer chrome from the same contained radius and
-  do not scale through the inset on focus; standalone/onboarding cards are unchanged.
+  Illustrated groups wrap the standard 28pt preview card in a 44pt outer corner.
+  Artwork retains its 16pt radius inside the card's 12pt padding. Focus and
+  selection follow the same card outline without scaling through the group inset.
   Group headings, compact labels, toggle/stepper labels, helper copy and ordinary
   separators use one 28pt leading text keyline. Static copy inherits its inset
   from the group; already-padded control labels consume it instead of doubling it.

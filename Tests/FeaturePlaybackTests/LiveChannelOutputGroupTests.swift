@@ -13,6 +13,8 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         XCTAssertTrue(preview.outputPolicy.isAudible)
         XCTAssertTrue(preview.outputPolicy.suppressesDisplayMatching)
         group.unregister(id)
+        XCTAssertTrue(preview.outputPolicy.suppressesDisplayMatching, "Never submit fullscreen criteria while retiring a preview.")
+        XCTAssertFalse(preview.outputPolicy.sharesAudioSession)
     }
 
     func testWatchingEnablesMatchingAndReturningToGuideDisablesIt() {

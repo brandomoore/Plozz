@@ -179,10 +179,9 @@ final class SubtitleTrackController {
     /// True once the viewer manually changed the **subtitle** track this session.
     private(set) var viewerChangedSubtitleThisSession = false
 
-    /// A cross-server-imported audio language awaiting application — set when
-    /// reconcile finds a remembered choice from another server but the engine's
-    /// audio tracks aren't known yet. Applied on the next tracks arrival.
-    private var crossServerAudioImportLanguage: String?
+    /// Keep rich imports across provisional inventories; only a manual pick supersedes them.
+    private var crossServerAudioImport: RememberedSeriesAudio?
+    private var lastImportedAudioInventory: [MediaTrack]?
 
     /// Content-detected subtitle languages, keyed by track id. Filled when a text
     /// subtitle with no provider language tag is parsed for the overlay, so the
@@ -234,11 +233,7 @@ final class SubtitleTrackController {
         let providerSubs = host.trackRequest?.subtitleTracks ?? []
 
         let played = engine.audioTracks
-        let audio = played.map { track in
-            var source = host.trackRequest?.providerAudioTrack(for: track, in: played, engine: host.trackEngineKind)
-            source?.id = track.id
-            return track.enriched(withProvider: source)
-        }
+        let audio = host.trackRequest?.enrichedAudioTracks(played, engine: host.trackEngineKind) ?? played
         traceAudioTracksIfChanged(
             engine: engine,
             engineTracks: audio,
@@ -385,7 +380,8 @@ final class SubtitleTrackController {
 
     func recordManualAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
         viewerChangedAudioThisSession = true
-        crossServerAudioImportLanguage = nil
+        crossServerAudioImport = nil
+        lastImportedAudioInventory = nil
         host?.trackRecordAudioSelection(track, request: request)
     }
 
@@ -394,27 +390,38 @@ final class SubtitleTrackController {
     /// arrival) and at the end of `playResolved` (native). No-ops when the
     /// matching track is already active or no pending import is set.
     func applyImportedAudioIfPossible() {
-        guard let host, let language = crossServerAudioImportLanguage else { return }
+        guard let host, let choice = crossServerAudioImport else { return }
         let engine = host.trackEngine
         #if canImport(UIKit)
         guard engine.discMenu == nil else { return }
         #endif
-        guard let track = AudioLanguagePolicy.matchingTrack(language, in: engine.audioTracks) else { return }
-        guard track.id != activeAudioTrackID, track.id != pendingAudioTrackID else {
-            crossServerAudioImportLanguage = nil
-            return
+        let played = engine.audioTracks
+        let tracks = host.trackRequest?.enrichedAudioTracks(played, engine: host.trackEngineKind) ?? played
+        guard tracks != lastImportedAudioInventory else { return }
+        lastImportedAudioInventory = tracks
+        let match = choice.hasMix ? choice.match(in: tracks)
+            : choice.language.flatMap { AudioLanguagePolicy.matchingTrack($0, in: tracks) }
+        guard let track = match else { return }
+        if track.id != activeAudioTrackID, track.id != pendingAudioTrackID {
+            guard let actual = played.first(where: { $0.id == track.id }), host.trackSelectAudioTrack(actual) else {
+                lastImportedAudioInventory = nil
+                return
+            }
+            pendingAudioTrackID = track.id
+            selectedAudioTrackID = track.id
+            loadTrackOptions()
         }
-        guard host.trackSelectAudioTrack(track) else { return }
-        crossServerAudioImportLanguage = nil
-        pendingAudioTrackID = track.id
-        selectedAudioTrackID = track.id
-        loadTrackOptions()
+        if !choice.hasMix {
+            crossServerAudioImport = nil
+            lastImportedAudioInventory = nil
+        }
     }
 
     /// Queue a cross-server audio import (from series-memory reconcile) and try
     /// to apply it immediately.
-    func queueImportedAudio(language: String) {
-        crossServerAudioImportLanguage = language
+    func queueImportedAudio(_ choice: RememberedSeriesAudio) {
+        crossServerAudioImport = choice
+        lastImportedAudioInventory = nil
         applyImportedAudioIfPossible()
     }
 
@@ -898,6 +905,7 @@ final class SubtitleTrackController {
     /// NOT reset — the image-sub resolve path seeds it before `playResolved`.)
     func resetForNewLoad() {
         guard let host else { return }
+        lastImportedAudioInventory = nil
         selectedSecondarySubtitleTrackID = nil
         host.trackControls.secondarySubtitleStatus = .idle
         #if DEBUG

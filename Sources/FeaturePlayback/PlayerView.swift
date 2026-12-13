@@ -15,11 +15,14 @@ struct SpatialBoostAlert: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: prompt, initial: true) { _, prompt in isPresented = prompt != nil }
-            .alert("Keep Volume Boost on for videos with spatial audio?", isPresented: $isPresented, presenting: prompt) { request in
-                Button("Keep on") { resolve(request, true) }
-                Button("Disable for spatial audio") { resolve(request, false) }
+            .alert("Volume Boost and spatial audio", isPresented: $isPresented, presenting: prompt) { request in
+                Button("Use Volume Boost") { resolve(request, true) }
+                    #if os(iOS)
+                    .keyboardShortcut(.defaultAction)
+                    #endif
+                Button("Use spatial audio") { resolve(request, false) }
             } message: { _ in
-                Text("Volume Boost and spatial audio can’t be used together. With Volume Boost on, this video and all others with spatial audio will play in surround sound instead.")
+                Text("To boost spatial audio tracks, Plozz converts them to surround sound. Do you want to keep spatial audio for these tracks instead?")
             }
     }
 }
@@ -640,6 +643,7 @@ public struct PlayerView: View {
 /// finishes, so the HDR veil can fade back in exactly when the panel has settled.
 /// A no-op on platforms without `AVDisplayManager` (e.g. macOS test builds).
 struct DisplaySettleObserver: ViewModifier {
+    var onSwitchStart: (() -> Void)? = nil
     let onSettle: () -> Void
 
     func body(content: Content) -> some View {
@@ -648,6 +652,9 @@ struct DisplaySettleObserver: ViewModifier {
             NotificationCenter.default.publisher(for: .AVDisplayManagerModeSwitchEnd)
         ) { _ in
             onSettle()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVDisplayManagerModeSwitchStart)) { _ in
+            onSwitchStart?()
         }
         #else
         content

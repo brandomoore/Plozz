@@ -113,6 +113,12 @@ are lowercase; an empty login becomes `guest`. Keep subfolder case and include
 access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
 and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
 
+## Sort titles by name
+
+When Plozz derives a sort name, it ignores leading apostrophes: *The ’Burbs*
+sorts under **B** in either direction. Display titles and explicit sort names
+are unchanged. Server-paged libraries use the server’s own ordering.
+
 ## Sort TV shows by their newest episode addition
 
 In a TV library’s Browse grid, **Last Episode Date Added** puts a show first
@@ -473,6 +479,9 @@ library names or identifiers.
   watch state reuses file facts for up to two minutes without retaining stale
   history or repeating version hydration; catalog changes discard those facts.
   Watch/catalog changes invalidate query membership/history without scanning covered library views.
+  Marking a movie watched in **Unwatched** removes it without changing filters or reopening
+  the library. Badge updates are optimistic; after the write succeeds, the active
+  watch-dependent filter or sort rereads membership from the provider.
   A failed background refresh retains the grid and retries the refresh itself
   through Try Again, rather than only retrying failed paging requests.
   Series format/history queries roll up logical episodes, not alternate files.

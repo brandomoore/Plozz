@@ -582,9 +582,9 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
-    func libraryCandidates(titles: [String], type: Int) async throws -> [PlexMetadata] {
+    func libraryCandidates(titles: [String], types: [Int]) async throws -> [PlexMetadata] {
         let query = containerQuery(start: 0, size: 100) + [
-            URLQueryItem(name: "type", value: String(type)),
+            URLQueryItem(name: "type", value: types.map(String.init).joined(separator: ",")),
             URLQueryItem(name: "title", value: titles.joined(separator: ","))
         ]
         return try await decode(PlexMediaContainerResponse.self,
@@ -1463,8 +1463,7 @@ public struct PlexClient: Sendable {
     /// surface it — an unwatched next episode being the usual reason — so it comes
     /// back looking untouched.
     ///
-    /// Undocumented but long-standing, and used by Plex's own clients. Treated as
-    /// best-effort by the caller for exactly that reason.
+    /// Propagate refusal rather than acknowledging a position reset as a dismissal.
     func removeFromContinueWatching(ratingKey: String) async throws {
         let endpoint = Endpoint(
             method: .put,

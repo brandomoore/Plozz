@@ -67,6 +67,7 @@ public struct MediaRowBrowseCard: View {
                 NativeTVPoster(
                     image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: width,
                     title: .localized("See all"), subtitle: nil, overlay: label,
+                    overlayContentToken: NativePosterOverlayContentToken(showsCaption),
                     focus: $focused, action: action
                 )
                 .frame(width: featuredSize.width, height: featuredSize.height)
@@ -81,7 +82,9 @@ public struct MediaRowBrowseCard: View {
             VStack(spacing: metrics.nativePosterCaptionSpacing) {
                 NativeTVPoster(
                     image: nil, treatment: .original, aspectRatio: aspectRatio, fallbackWidth: artworkWidth,
-                    title: .localized("See all"), subtitle: nil, overlay: label, focus: $focused, action: action
+                    title: .localized("See all"), subtitle: nil, overlay: label,
+                    overlayContentToken: NativePosterOverlayContentToken(showsCaption),
+                    focus: $focused, action: action
                 )
                 .frame(width: artworkWidth)
                 if showsCaption {

@@ -24,6 +24,15 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         supportsBrowsing()
     }
 
+    public var isWatchHistoryRow: Bool {
+        switch source {
+        case .home(let row): row.kind == .continueWatching
+        case .library(let row):
+            choice.serverRow?.section.kind.isWatchHistory ?? row.section.isWatchHistory
+        case .releases, .liveTV: false
+        }
+    }
+
     public var showsHomeMedia: Bool {
         switch source {
         case let .home(row):

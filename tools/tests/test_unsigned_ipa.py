@@ -25,9 +25,12 @@ class UnsignedIPATests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def info(self, platform="ios", extension=False):
+        suffix, point = (("Widgets", "com.apple.widgetkit-extension") if platform == "ios"
+                         else ("TopShelf", "com.apple.tv-top-shelf"))
         return {
-            "CFBundleIdentifier": "com.thatcube.Plozz.selfbuild" + (".TopShelf" if extension else ""),
-            "CFBundleExecutable": "TopShelf" if extension else "Plozz",
+            "CFBundleIdentifier": "com.thatcube.Plozz.selfbuild" + ("." + suffix if extension else ""),
+            "CFBundleExecutable": suffix if extension else "Plozz",
+            **({"NSExtension": {"NSExtensionPointIdentifier": point}} if extension else {}),
             "CFBundleSupportedPlatforms": [ipa.PLATFORMS[platform][2]],
             "CFBundleShortVersionString": "1.0", "CFBundleVersion": "123",
             "NSLocalNetworkUsageDescription": "Plozz uses your local network to reach media servers.",
@@ -140,11 +143,12 @@ class UnsignedIPATests(unittest.TestCase):
         framework = app / "Frameworks/AetherEngine.framework"
         framework.mkdir(parents=True)
         (framework / "AetherEngine").write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
-        if platform == "tvos":
-            extension = app / "PlugIns/TopShelf.appex"
-            extension.mkdir(parents=True)
-            (extension / "Info.plist").write_bytes(plistlib.dumps(self.info(platform, True)))
-            (extension / "TopShelf").write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
+        info = self.info(platform, True)
+        name = info["CFBundleExecutable"]
+        extension = app / f"PlugIns/{name}.appex"
+        extension.mkdir(parents=True)
+        (extension / "Info.plist").write_bytes(plistlib.dumps(info))
+        (extension / name).write_bytes(b"\xcf\xfa\xed\xfe" + b"fixture")
         return app
 
     def fake_run(self, *, platform="IOS", archs="arm64", link=None, signature=False):
@@ -166,7 +170,7 @@ class UnsignedIPATests(unittest.TestCase):
     def test_binary_verification_covers_device_architecture_links_and_signatures(self):
         app = self.make_app()
         receipt = ipa.verify_and_unsign(app, "ios", self.fake_run())
-        self.assertEqual(len(receipt["binaries"]), 2)
+        self.assertEqual(len(receipt["binaries"]), 3)
         for arguments in [
             {"platform": "IOSSIMULATOR"}, {"archs": "arm64 x86_64"},
             {"link": "@rpath/Missing.framework/Missing"}, {"link": "/private/build/lib.dylib"},
@@ -186,6 +190,22 @@ class UnsignedIPATests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ipa.verify_and_unsign(app, "tvos", self.fake_run(platform="TVOS"))
 
+    def test_ios_requires_the_isolated_widget_matching_the_host_version(self):
+        app = self.make_app()
+        extension = app / "PlugIns/Widgets.appex"
+        info = self.info(extension=True)
+        for overrides in [
+            {"CFBundleIdentifier": "com.thatcube.Plozz.Widgets"},
+            {"NSExtension": {"NSExtensionPointIdentifier": "com.apple.tv-top-shelf"}},
+            {"CFBundleVersion": "122"},
+        ]:
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                (extension / "Info.plist").write_bytes(plistlib.dumps(info | overrides))
+                ipa.verify_and_unsign(app, "ios", self.fake_run())
+        shutil.rmtree(extension)
+        with self.assertRaisesRegex(ValueError, "extension set"):
+            ipa.verify_and_unsign(app, "ios", self.fake_run())
+
     def test_embedded_swift_runtime_is_resolved_as_a_dylib(self):
         app = self.make_app()
         link = "@rpath/libswiftCompatibilitySpan.dylib"
@@ -194,7 +214,7 @@ class UnsignedIPATests(unittest.TestCase):
         (app / "Frameworks/libswiftCompatibilitySpan.dylib").write_bytes(b"\xcf\xfa\xed\xfe")
         self.assertEqual(len(ipa.verify_and_unsign(
             app, "ios", self.fake_run(link=link, archs="arm64 arm64e")
-        )["binaries"]), 3)
+        )["binaries"]), 4)
 
     def test_workflow_supports_manual_builds_and_release_attachment(self):
         workflow = (ROOT / ".github/workflows/unsigned-ipa.yml").read_text()

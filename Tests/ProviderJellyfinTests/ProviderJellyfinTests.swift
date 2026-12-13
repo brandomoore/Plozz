@@ -72,6 +72,34 @@ final class JellyfinTicksTests: XCTestCase {
 }
 
 final class JellyfinProviderMappingTests: XCTestCase {
+    func testGroupedLatestSortsTelevisionCardsByShowWithoutChangingTheirIdentity() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            var session = makeSession()
+            session.server.provider = kind
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/u1/Items/Latest", json: """
+            [
+              {"Id":"episode","Type":"Episode","Name":"Pilot","SeriesName":"The Mentalist","ParentIndexNumber":0,"IndexNumber":7,"IndexNumberEnd":8,"SortName":"0007"},
+              {"Id":"series","Type":"Series","Name":"Castle","ProductionYear":2009,"SortName":"castle"},
+              {"Id":"season","Type":"Season","Name":"Season 2","SeriesName":"Firefly","IndexNumber":2,"SortName":"0002"}
+            ]
+            """)
+            let provider = JellyfinProvider(session: session, http: stub)
+            let items = try await provider.libraryRecentlyAddedPage(in: "tv", kind: .series, startIndex: 0, limit: 10).items
+            XCTAssertEqual(items.map(\.id), ["episode", "series", "season"])
+            XCTAssertEqual(items.map(\.subtitle), ["S0 · E7", "2009", "Firefly"])
+            let season = try XCTUnwrap(items.first { $0.kind == .season })
+            XCTAssertEqual(season.seasonNumber, 2)
+            XCTAssertNil(season.episodeNumber)
+            XCTAssertEqual(items.first { $0.kind == .episode }?.episodeNumberEnd, 8)
+            for direction in [SortDirection.ascending, .descending] {
+                let query = HomeContentQuery(sort: .init(field: .name, direction: direction))
+                XCTAssertEqual(query.applying(to: items).map(\.id), direction == .ascending
+                    ? ["series", "season", "episode"] : ["episode", "season", "series"])
+            }
+        }
+    }
+
     func testSeriesOrderingAndExactEpisodeIDsForJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             var session = makeSession()

@@ -25,13 +25,9 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertNil(inbox.pending)
     }
 
-    func testSubmittedTermUsesRetainedSearchFieldAndResetsThePreviousScope() async throws {
+    func testSubmittedTermWaitsForSearchToReturnToTheForeground() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
-        let bar = try XCTUnwrap(searchBar(in: fixture.window))
-        try await waitFor { (bar.scopeButtonTitles?.count ?? 0) >= 2 }
-        bar.selectedScopeButtonIndex = 1
-        bar.delegate?.searchBar?(bar, selectedScopeButtonIndexDidChange: 1)
         fixture.model.path.append(1)
         try await waitFor { fixture.model.detailView?.window === fixture.window }
         fixture.model.submittedTerm = "A different title"
@@ -42,31 +38,6 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         }
 
         XCTAssertEqual(fixture.model.search.query, "A different title")
-        try await waitFor { self.searchBar(in: fixture.window)?.selectedScopeButtonIndex == 0 }
-    }
-
-    func testCastScopeFiltersTitleCardsWithoutReplacingSearchField() async throws {
-        let fixture = try await makeFixture()
-        defer { fixture.close() }
-        let bar = try XCTUnwrap(searchBar(in: fixture.window))
-        fixture.model.search.query = "Alex Rivera"
-        try await waitFor { bar.scopeButtonTitles?.contains("Cast & Crew") == true }
-        func hasMovie(in view: UIView) -> Bool {
-            guard !view.isHidden, view.alpha > 0.01 else { return false }
-            if let card = view as? NativePosterButton, card.accessibilityLabel == "Movie" {
-                let frame = card.convert(card.bounds, to: fixture.window)
-                return card.canBecomeFocused && fixture.window.bounds.intersects(frame)
-            }
-
-            return view.subviews.contains { hasMovie(in: $0) }
-        }
-        try await waitFor { hasMovie(in: fixture.window) }
-        let index = try XCTUnwrap(bar.scopeButtonTitles?.firstIndex(of: "Cast & Crew"))
-        bar.selectedScopeButtonIndex = index
-        bar.delegate?.searchBar?(bar, selectedScopeButtonIndexDidChange: index)
-        try await waitFor { !hasMovie(in: fixture.window) }
-        XCTAssertEqual(bar.text, "Alex Rivera")
-        XCTAssertIdentical(searchBar(in: fixture.window), bar)
     }
 
     func testStudioSearchOpensFocusableMovieDirectlyFromTopResults() async throws {
@@ -83,8 +54,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         }
         try await waitFor { movieCard(fixture.window) != nil }
         let bar = try XCTUnwrap(searchBar(in: fixture.window))
-        XCTAssertEqual(bar.selectedScopeButtonIndex, 0)
-        XCTAssertFalse(bar.scopeButtonTitles?.contains("Studios") == true)
+        XCTAssertFalse(bar.showsScopeBar)
         try XCTUnwrap(movieCard(fixture.window)).sendActions(for: .primaryActionTriggered)
         try await waitFor { fixture.model.detailView?.window === fixture.window }
         fixture.model.path.removeLast()
@@ -163,8 +133,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let sections = try XCTUnwrap(fixture.model.search.state.value)
         XCTAssertEqual(SearchSection.results(in: sections, scope: .topResults).map(\.id), ["movie"])
         XCTAssertTrue(SearchSection.scopes(in: sections).contains(.movies))
-        try await waitFor { self.searchBar(in: fixture.window)?.showsScopeBar == true }
-        XCTAssertEqual(searchBar(in: fixture.window)?.scopeButtonTitles?.count, sections.count)
+        XCTAssertFalse(bar.showsScopeBar)
         XCTAssertIdentical(searchBar(in: fixture.window), bar)
 
         fixture.model.search.query = ""

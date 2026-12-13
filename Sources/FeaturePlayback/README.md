@@ -615,24 +615,35 @@ compatibility and App Review risk. This system-preference bridge is tvOS-only.
 
 **Volume Boost** defaults to Off. The Audio menu remembers the last selection,
 including Off, for this profile on this device. On Apple TV, focus its Audio
-row and press left or right; on iPhone
-and iPad, choose a percentage in Audio. Percentages are added signal amplitude
+row and press left or right; on iPhone and iPad, choose a percentage in Audio.
+Percentages are added signal amplitude
 (100% doubles it), not device volume. Gain changes ramp in the running audio
-output without replacing the video, seeking, or switching decoders. Peak limiting
-uses the same gain for every speaker, including height channels; Off leaves the
-original samples alone. Decoded video audio can use boost even on non-seekable
-sources. On iOS/tvOS 27 the local remux player can also boost known channel-based
-mixes when every audio rendition has the same supported layout.
+output. Peak limiting uses the same gain for every speaker, including height
+channels; Off leaves the original samples alone. Decoded soundtracks can use Boost even on
+non-seekable sources. Audio-only channels use the same setting without reopening the station:
+progressive native playback amplifies the selected audio track, and software playback
+amplifies the decoded samples. On
+iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
+picture. The selected soundtrack determines eligibility; alternate tracks need
+not have the same format. Native audio stays on until boosted audio covers the
+playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
+On older systems, on-demand and live remuxes decode their cached fragments;
+direct HLS decodes the rendition selected by AVPlayer. Changing Boost never
+reloads the video or changes device volume. Protected or receiver-owned audio
+stays native, as does playback when the selected rendition cannot be identified.
+OS-managed offline HLS downloads need iOS 27 for Boost; ordinary files do not.
 On an eligible native spatial track, the first conflict with a nonzero boost
-prompts the viewer. Spatial audio stays intact until they choose **Keep on**.
+prompts the viewer. Spatial audio stays intact until they choose **Use Volume Boost**.
 This applies the saved boost in multichannel surround on this and future
-eligible tracks. **Disable for spatial audio** preserves the original mix
-without changing the boost on other videos. The decision is remembered for
+eligible spatial tracks. **Use spatial audio** preserves the original mix.
+Switching to an ordinary track, including a 5.1 dub in the same video, restores
+the saved boost without a prompt. The decision is remembered for
 this profile on this device. After declining, explicitly choosing a percentage
 on a spatial track offers the choice again. The menu shows Off until gain is
 actually applied. Choosing Off on a spatial track restores native audio and
-disables boost for spatial audio only, without replacing the video. Unverified mixes,
-player-managed bypass, and shared-audio previews stay on their original path.
+disables boost for spatial audio only. Receiver-owned playback, protected native
+assets, shared-audio previews, and routes without an eligible audio output
+keep their original audio.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
@@ -745,6 +756,17 @@ requested variant ahead of other tracks in the same language; subtitle
 preferences and selection IDs are independent. Locale extensions such as calendar
 preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
+With **Remember audio per series** enabled, a manual selection also carries its
+role (regular, commentary, or audio description), name, channel count, and codec.
+Each episode matches its own tracks, including during autoplay. A named dub
+must match by name; channel count and codec can distinguish versions of the
+same dub. If the dub is missing or the best candidates tie, the episode uses
+normal audio selection without replacing the saved choice. Only a manual pick
+changes what later episodes remember. If another server supplies the preference
+during startup or playback, it supersedes the older local choice. The player
+waits for an identifiable match rather than switching to another dub of the same
+language.
+
 Primary and secondary subtitle menus retain these distinctions together with
 localized Forced, SDH, Commentary, and auto-detection qualifiers and bitmap format
 hints. For example, two forced French tracks titled `French (VFF)` and
@@ -822,14 +844,20 @@ engages the root display veil before restoring fixed-output preview playback.
 The retained preview clears its local exit veil after collapse. Profile
 dynamic-range and frame-rate fade preferences apply; guide channel browsing,
 secondary multiview panes, and mobile playback do not acquire an HDMI veil.
-Ready SDR preview/fullscreen transitions still use the in-place engine path.
-Known SDR entry and exit use only the existing **Frame rate** fade preference,
+Opening the same SDR channel already playing behind the guide keeps its renderer
+on screen while the guide slides down. Selecting a channel that is still loading
+uses the same guide movement without delaying the load. The window holds a
+playing renderer until the native fullscreen host can display it; expansion alone does not raise a black
+veil. The **Frame rate** veil can cover an observed tvOS mode
+switch, but returning to the guide without one does not start an exit fade.
+Other known SDR entries and exits use only the **Frame rate** fade preference,
 not the **HDR & Dolby Vision** preference, unless replacing HDR output. Both
 preferences retain their existing defaults; neither changes the Apple TV's
 system Match Content settings. Frame-rate entry has a two-second safety cap.
-Unknown incoming sources retain the conservative dynamic-range veil; an old
-channel's SDR range is not evidence about the new channel. Engine correction of
-an SDR hint to HDR can still protect the actual range switch.
+With only dynamic-range fading enabled, an unknown channel starts in the
+guide's fixed output mode. Once its own probe reports SDR, matching is enabled
+without a fade; for HDR or Dolby Vision the veil reaches black first. A
+previously matched HDR channel still covers teardown when changing stations.
 Live loads publish generation-fenced source range after probing and when native
 HLS discovers its video description later. The native mount's provisional SDR
 default is not evidence; confirmed source facts and display-settle notifications
@@ -1044,8 +1072,17 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
 for up to 30 minutes of footage received since tuning. It uses the playback
 connection, not a second recorder. Guide previews and all Multiview panes
-(including the audible or enlarged pane) do not request local history. A role
-change reloads the player when it needs to start or stop recording.
+(including the audible or enlarged pane) do not request local history. With
+rewind enabled, a tvOS guide preview chooses the HLS route it will need for
+watching. Short, clear TS playlists use fast-join ingest without a DVR window;
+Select grants the running segment cache a bounded history allowance. Returning
+to the guide withdraws that allowance without replacing the player. A native-only
+or sufficiently long provider playlist keeps using its own window. Software
+playback prepares a bounded packet cushion regardless of the incoming format.
+Select expands retention in place; Back withdraws optional history, keeping
+the feeder alive for the next Select. A fixed live delay keeps its cushion
+in both roles. A role change reloads only when the running route cannot adopt
+the requested policy.
 Changing channels, stopping, or tearing down playback on backgrounding releases
 the session; there is no recent-channel recording or persistent archive.
 
@@ -1484,15 +1521,17 @@ authoritative `playbackItem(id:)` inventory, even for a cached one-version seed.
 Both shells await the existing bounded cross-server discovery rather than relying
 on the detail page's speculative background pass. Same-account edition sources
 are refreshed before presenting their files; partial lists and failed
-remote discovery cannot fall through into playback. On iPhone/iPad, a usable
-download bypasses server inventory and version prompts, including when another
-server or version is selected. Playback prefers that version only among usable
-local copies, then tries the other matching downloads in the active profile.
+remote discovery cannot fall through into playback. On iPhone/iPad, ordinary
+Play prefers a usable download and skips server inventory and version prompts.
+If the viewer explicitly chooses a server file, only a downloaded original of
+that same account, item, and file can replace the stream. For editions stored
+as separate single-file items, the selected item identifies the file. A reduced-quality
+download still plays from Downloads or when selected in Offline Mode.
 Incomplete or missing copies cannot hide a completed file. Matching uses captured
 provider identities or account-scoped source references, never a bare server item
 ID; media kind and episode ordinals remain boundaries. Local subtitles and metadata
 follow the chosen file. Episode prefetch resolves the incoming episode locally,
-and a newly available download supersedes an already-prefetched server stream.
+and a newly available eligible download supersedes an already-prefetched server stream.
 tvOS shows a loading indicator during its server inventory wait.
 Cached automatic recommendations are recomputed against the complete inventory;
 deliberate selections keep their precedence.
@@ -2557,6 +2596,10 @@ Server decision codes, HTTP failures, native player errors, and startup timeouts
 remain distinct. Only allowlisted error domains and numeric codes enter the UI
 and playback journal; raw server messages and authenticated URLs do not.
 Transport failures and explicit authorization errors are not treated as codec incompatibility.
+If a remote Plex original movie or episode file returns HTTP 500 before its first
+frame, the player can ask the same server for one authorized HLS rendition of
+the selected version, without changing the saved quality. This does not retry
+access denials, rate limits, or a failed server rendition.
 Ordinary original-quality playback retains the same structured failure evidence
 as quality-limited playback on both platforms. Plozzigen uses the pinned engine's
 typed `errorInfo`, never message parsing. Confirmed expired/missing streams, rate
@@ -2806,8 +2849,13 @@ declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
-hold. Short clicks retain the profile's skip intervals; holding Left/Right (or a
-first-generation touchpad edge) starts continuous preview scanning. Releasing
+hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
+without showing controls** is on by default. With controls hidden, a jump shows
+only the regular player timeline and its usual jump indicator. The title, track
+buttons, and tabs stay hidden throughout the fade in and out. Turning the setting
+off reveals the full controls on a jump. Visible controls, scrubbing, and Skip Intro
+are unchanged. Holding Left/Right (or a first-generation touchpad edge) starts
+continuous preview scanning. Releasing
 does not stop it. Further same-direction clicks increase the scan level through
 8, 24, 48, 96, 192, 384, 768 and 1536 content-seconds per second. Opposite clicks
 reduce the level, then reverse at level 1 without discarding the preview position.

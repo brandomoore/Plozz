@@ -28,7 +28,11 @@ It participates alongside the other
 
 - Search uses local PMS movie, show and episode hubs, including show directories.
   When those hubs are unavailable it uses the native mixed search page. A
-  crowded source can also request bounded, type-specific exact titles. All
+  sparse hub response with missing or competing titles can recover movies and
+  shows from a single bounded `/library/all` title page. Candidates must match
+  the title or original title at a word boundary from the start; a title-page
+  duplicate keeps its richer native hub record. Crowded and legacy sources
+  use separate type-specific title pages. All
   lanes enforce explicit section exclusions before the shared ranker cuts the
   candidate page; a mixed result without section provenance is not eligible
   under exclusions.

@@ -250,6 +250,23 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(missingSeason.waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    func testDeletedSeasonCanBeRequestedAgainFromSeriesDetail() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--deleted-season"]
+        app.launch()
+        let requests = app.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        requests.tap()
+        let request = app.collectionViews.buttons["Request Season 12"]
+        XCTAssertTrue(request.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.collectionViews.buttons["Request Season 2"].exists)
+        request.tap()
+        XCTAssertTrue(request.waitForNonExistence(timeout: 5))
+        let processing = app.collectionViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Processing")).firstMatch
+        XCTAssertTrue(processing.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testApprovedFutureSeasonShowsReleaseWaitAndPremiereInRequests() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--requested-future-season"]

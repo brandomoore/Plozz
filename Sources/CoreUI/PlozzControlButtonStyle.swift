@@ -72,6 +72,10 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
         TabBody(configuration: configuration, isSelected: isSelected)
     }
 
+    /// Whether a chip carries a glass/material backing view at all: only the
+    /// selected season does. Unselected chips are text plus the solid focus pill.
+    static func mountsBasePill(isSelected: Bool) -> Bool { isSelected }
+
     private struct TabBody: View {
         let configuration: ButtonStyle.Configuration
         let isSelected: Bool
@@ -112,13 +116,15 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
 
-        /// Two always-present layers (stable identity — the view-tree shape never
-        /// changes with focus/selection, so focus moves freely):
+        /// Two layers inside the label's background. The button and its label keep
+        /// one identity whatever the focus or selection — only this background's
+        /// contents change, which never moves focus:
         ///
         ///  - `basePill`: the glass "button" pill, shown for the *selected* season
-        ///    while it is NOT the focused tab. The expensive Liquid Glass layer, but
-        ///    it is only ever visible on the single selected chip — never on chips
-        ///    the focus flies across — so fast swipes don't pay for glass.
+        ///    while it is NOT the focused tab. It is the expensive Liquid Glass (or
+        ///    material) layer, so it is MOUNTED only on the selected chip: an eager
+        ///    season bar of 20+ chips otherwise kept 20+ zero-opacity glass views
+        ///    alive, each still costing its backing layer on every frame.
         ///  - `focusPill`: a cheap *solid* bright capsule that rides focus.
         ///
         /// Crucially the opacities here switch with **no animation** (`.transaction`
@@ -131,7 +137,9 @@ public struct PlozzSeasonTabStyle: ButtonStyle {
         private var pill: some View {
             let shape = Capsule(style: .continuous)
             return ZStack {
-                basePill(shape).opacity(isSelected && !isFocused ? 1 : 0)
+                if PlozzSeasonTabStyle.mountsBasePill(isSelected: isSelected) {
+                    basePill(shape).opacity(isSelected && !isFocused ? 1 : 0)
+                }
                 focusPill(shape).opacity(isFocused ? 1 : 0)
             }
             .transaction { $0.animation = nil }

@@ -58,18 +58,7 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
             model.title = "Info reveal"
             model.duration = 7_200
             model.infoCard.headline = "Info reveal"
-            let input = PlayerInputViewController(engine: DiscHandoffEngine(), model: model, actions: .init())
-            input.loadViewIfNeeded()
-            input.attachVideoSurface()
-            input.attachControls(themePalette: ThemePaletteBox(
-                makeControls: { model, actions, exit in
-                    AnyView(PlayerControls(model: model, palette: .dark, actions: actions, onExitToSurface: exit)
-                        .environment(\.scenePhase, .active)
-                        .environment(\.locale, Locale(identifier: "en_US")))
-                },
-                makeSkipButton: { _, _, _, _ in AnyView(EmptyView()) },
-                makeUpNextCard: { _, _, _, _ in AnyView(EmptyView()) }
-            ))
+            let input = playerInput(model)
             window.rootViewController = input
             window.makeKeyAndVisible()
             try await Task.sleep(for: .milliseconds(350))
@@ -103,6 +92,87 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
                 }
             }
         }
+    }
+
+    private func playerInput(_ model: PlayerControlsModel) -> PlayerInputViewController {
+        let input = PlayerInputViewController(engine: DiscHandoffEngine(), model: model, actions: .init())
+        input.loadViewIfNeeded()
+        input.attachVideoSurface()
+        input.attachControls(themePalette: ThemePaletteBox(
+            makeControls: { model, actions, exit in
+                AnyView(PlayerControls(model: model, palette: .dark, actions: actions, onExitToSurface: exit)
+                    .environment(\.scenePhase, .active)
+                    .environment(\.locale, Locale(identifier: "en_US")))
+            },
+            makeSkipButton: { _, _, _, _ in AnyView(EmptyView()) },
+            makeUpNextCard: { _, _, _, _ in AnyView(EmptyView()) }
+        ))
+        return input
+    }
+
+    func testJumpFadesOnlyTheTimelineInAndOut() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.backgroundColor = .black
+        let model = PlayerControlsModel()
+        model.title = "Visible only with full controls"
+        model.duration = 7_200
+        model.currentSeconds = 1_800
+        let input = playerInput(model)
+        window.rootViewController = input
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        model.controlsVisible = true
+        try await Task.sleep(for: .milliseconds(500))
+        let timeline = try XCTUnwrap(model.subtitleLayout.frame(for: .timeline))
+        let track = CGRect(x: timeline.midX - 100, y: timeline.minY + 12, width: 200, height: 20)
+        let above = CGRect(x: 0, y: 0, width: window.bounds.width, height: timeline.minY - 8)
+        let below = CGRect(x: 0, y: timeline.maxY + 8, width: window.bounds.width,
+                           height: window.bounds.maxY - timeline.maxY - 8)
+        func sample() throws -> (track: Int, chrome: Int) {
+            let image = try XCTUnwrap(render(window).cgImage)
+            func light(_ rect: CGRect) throws -> Int {
+                try brightness(XCTUnwrap(image.cropping(to: rect)))
+            }
+            return try (light(track), light(above) + light(below))
+        }
+        let full = try sample()
+        model.controlsVisible = false
+        try await Task.sleep(for: .milliseconds(450))
+        let hidden = try sample()
+        XCTAssertGreaterThan(full.chrome, hidden.chrome)
+        XCTAssertGreaterThan(full.track, hidden.track)
+        input.handleRight()
+        XCTAssertTrue(model.showsJumpTimeline)
+        let end = ContinuousClock.now + .seconds(1)
+        var partialOnEntry = false, partialOnExit = false
+        var peakChrome = (entry: 0, exit: 0)
+        repeat {
+            try await Task.sleep(for: .milliseconds(12))
+            let entering = model.skipGesture.hintVisible
+            let frame = try sample()
+            let partial = frame.track > hidden.track + (full.track - hidden.track) / 20
+                && frame.track < full.track - (full.track - hidden.track) / 20
+            if entering {
+                partialOnEntry = partialOnEntry || partial
+                peakChrome.entry = max(peakChrome.entry, frame.chrome)
+            } else {
+                partialOnExit = partialOnExit || partial
+                peakChrome.exit = max(peakChrome.exit, frame.chrome)
+            }
+        } while ContinuousClock.now < end
+        XCTAssertTrue(partialOnEntry, "Must sample the timeline fading in.")
+        XCTAssertTrue(partialOnExit, "Must sample the timeline fading out.")
+        XCTAssertEqual(peakChrome.entry, hidden.chrome, "Full controls flashed on entry.")
+        XCTAssertEqual(peakChrome.exit, hidden.chrome, "Full controls flashed on exit.")
+        XCTAssertEqual(try sample().track, hidden.track)
     }
 
     private func infoGeometry(_ image: UIImage) throws -> (tabTop: Int, tabBottom: Int, artworkTop: Int)? {
@@ -199,16 +269,24 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
         await audio.refresh().value
     }
 
-    private func brightness(of window: UIWindow, name: String) throws -> Int {
+    private func render(_ window: UIWindow) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: false))
         }
+    }
+
+    private func brightness(of window: UIWindow, name: String) throws -> Int {
+        let image = render(window)
         let attachment = XCTAttachment(image: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        return try brightness(XCTUnwrap(image.cgImage))
+    }
+
+    private func brightness(_ image: CGImage) throws -> Int {
         var pixels = [UInt8](repeating: 0, count: 192 * 108 * 4)
         try pixels.withUnsafeMutableBytes { bytes in
             let bitmap = try XCTUnwrap(CGContext(
@@ -216,7 +294,7 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ))
-            bitmap.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 192, height: 108))
+            bitmap.draw(image, in: CGRect(x: 0, y: 0, width: 192, height: 108))
         }
         return stride(from: 0, to: pixels.count, by: 4).reduce(0) {
             $0 + Int(pixels[$1]) + Int(pixels[$1 + 1]) + Int(pixels[$1 + 2])

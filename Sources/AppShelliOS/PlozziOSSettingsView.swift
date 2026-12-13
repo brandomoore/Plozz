@@ -133,12 +133,7 @@ struct PlozziOSSettingsView: View {
                 .presentationSizing(.page)
         }
         .plozzSheet(item: plexUserSelectionBinding) { selection in
-            PlozziOSPlexUserSelectionView(
-                appModel: appModel,
-                selection: selection,
-                onImportAll: appModel.importPlexHomeProfilesDuringOnboarding,
-                onSelect: appModel.selectPlexUserDuringOnboarding
-            )
+            PlozziOSPlexUserSelectionView(appModel: appModel, selection: selection)
         }
         .plozzSheet(item: plexPINBinding) { request in
             PlozziOSPlexPINView(
@@ -2584,13 +2579,13 @@ struct PlozziOSPlaybackSettingsView: View {
             .settingsSearchGroup(["ask-before-resuming", "resume-rewind"])
         case .seeking:
             SettingsSectionGroup(section.title) {
-                Picker("Skip backward", selection: $model.settings.skipBackwardInterval) {
+                Picker("Jump back", selection: $model.settings.skipBackwardInterval) {
                     ForEach(SkipInterval.allCases, id: \.self) {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }
                 }
                 .settingsSearchAnchor("skip-backward")
-                Picker("Skip forward", selection: $model.settings.skipForwardInterval) {
+                Picker("Jump forward", selection: $model.settings.skipForwardInterval) {
                     ForEach(SkipInterval.allCases, id: \.self) {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }
@@ -2736,7 +2731,7 @@ struct PlozziOSPlaybackSettingsView: View {
                 .settingsSearchAnchor(category == .other ? "audio-language" : "audio-language-\(category.rawValue)")
             }
         }
-        Toggle("Remember audio language per series", isOn: $model.settings.rememberAudioTrackPerSeries)
+        Toggle("Remember audio per series", isOn: $model.settings.rememberAudioTrackPerSeries)
             .settingsSearchAnchor("remember-audio")
     }
 

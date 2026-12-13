@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import CoreModels
 import SwiftUI
 
 /// Effective "reduce transparency" for Plozz's liquid-glass surfaces.
@@ -25,6 +26,11 @@ private struct PlozzHDRDisplayActiveKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+/// Hardware performance tier, separate from accessibility / user transparency.
+private struct PlozzHardwareTierKey: EnvironmentKey {
+    static let defaultValue: HardwarePerformanceTier = .standard
+}
+
 public extension EnvironmentValues {
     var plozzReduceTransparency: Bool {
         get { self[PlozzReduceTransparencyKey.self] }
@@ -44,6 +50,17 @@ public extension EnvironmentValues {
     var plozzHDRDisplayActive: Bool {
         get { self[PlozzHDRDisplayActiveKey.self] }
         set { self[PlozzHDRDisplayActiveKey.self] = newValue }
+    }
+
+    /// Default `.standard`; previews/tests set it explicitly.
+    var plozzHardwareTier: HardwarePerformanceTier {
+        get { self[PlozzHardwareTierKey.self] }
+        set { self[PlozzHardwareTierKey.self] = newValue }
+    }
+
+    /// Derived, read-only convenience: tier.isLegacy.
+    var plozzPrefersFlatCompositing: Bool {
+        plozzHardwareTier.isLegacy
     }
 }
 

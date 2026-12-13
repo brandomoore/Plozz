@@ -256,10 +256,6 @@ public final class SettingsNavigationModel {
         enterDetail()
     }
 
-    func openMetadataProviders() {
-        reveal(.metadata)
-    }
-
     public func openHomeCustomization() {
         #if os(tvOS)
         searchQuery = ""

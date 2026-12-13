@@ -810,7 +810,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             for label in [
                 "Version selection", "Choose on first play",
                 "Remember series version choices",
-                "Remember audio language per series",
+                "Remember audio per series",
                 "Autoplay next episode", "Autoplay next playlist item",
                 "Show Up Next card", "Show at least", "Show and hide controls by tapping the remote",
                 "Skip intros, credits & more",

@@ -350,7 +350,6 @@ struct PlayerControls: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 bottomCluster
-                    .opacity(model.controlsVisible ? 1 : 0)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
             .animation(.easeInOut(duration: 0.3), value: styleEditing)
@@ -678,7 +677,10 @@ struct PlayerControls: View {
     // MARK: Bottom cluster (title / options panel + scrubber + tab row + Info card)
 
     private var bottomCluster: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let timelineVisible = model.controlsVisible || model.showsJumpTimeline
+        // A jump fades only the timeline. Fading the stack against its children
+        // briefly exposes the other controls on both edges of the animation.
+        return VStack(alignment: .leading, spacing: 18) {
             // The context slot directly above the scrub bar: normally the now-playing
             // title/description; when an options panel opens it cross-fades to the
             // panel (the title/description are repetitive with it, so they fade out).
@@ -693,15 +695,16 @@ struct PlayerControls: View {
             // and the panel simply never appeared.
             VStack(alignment: .leading, spacing: 18) {
                 titleAndControlsRow
+                    .opacity(model.controlsVisible ? 1 : 0)
                 scrubberRow
                     .reportSubtitleControlsFrame(
                         in: model.subtitleLayout, region: .timeline,
-                        isVisible: model.controlsVisible && !chromeHidden && !infoMode
+                        isVisible: timelineVisible && !chromeHidden && !infoMode
                     )
                     // The transport steps aside for the Info card: faded in
                     // place rather than removed, so the tab and its card never
                     // shift as it goes.
-                    .opacity(infoMode ? 0 : 1)
+                    .opacity(timelineVisible && !infoMode ? 1 : 0)
                     // The scrub bar does NOT fade for the card. It travels.
                     //
                     // It used to fade out as the card opened, which meant that on
@@ -722,7 +725,7 @@ struct PlayerControls: View {
                     .opacity(chromeHidden ? 0 : 1)
                     .animation(.easeInOut(duration: 0.3), value: chromeHidden)
                 tabRow
-                    .opacity(chromeHidden ? 0 : 1)
+                    .opacity(model.controlsVisible && !chromeHidden ? 1 : 0)
                     .animation(.easeInOut(duration: 0.3), value: chromeHidden)
             }
             .reportSubtitleControlsFrame(
@@ -749,6 +752,7 @@ struct PlayerControls: View {
             // reflows, so no part can arrive on its own clock. (Same approach as the
             // series-detail hero/browser reveal; see SeriesEpisodeBrowserLayout.)
             infoCard
+                .opacity(model.controlsVisible ? 1 : 0)
                 .reportSubtitleControlsFrame(
                     in: model.subtitleLayout, region: .card,
                     isVisible: model.controlsVisible && !chromeHidden && infoMode

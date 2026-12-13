@@ -70,10 +70,17 @@ final class CrashDiagnosticsTests: XCTestCase {
     func testPlaybackEvidenceSharesTheConsentedAttachment() async {
         let journal = PlaybackDiagnosticJournal(url: nil)
         let scope = DiagnosticExportScope()
+        var file = NetworkFilePlaybackEvidence(stage: .read)
+        file.transport = .webDAV
+        file.reason = .unsupportedRange
+        file.request = .init(.rangeRead, start: 4096, end: 8191)
+        file.request?.status = 200
+        let issue = PlaybackDiagnosticReport.onDemand(error: .playback(.init(kind: .unknown)),
+                                                      provider: .mediaShare, engine: .plozzigen, stage: .opening, networkFile: file)
         journal.record(
             .failed, session: UUID(), attempt: UUID(),
-            facts: .init(provider: .plex, engine: .plozzigen),
-            failure: .init(.serverHTTP(503)),
+            facts: .init(provider: .mediaShare, engine: .plozzigen),
+            failure: .init(.playback(.init(kind: .unknown)), networkFile: file),
             pipeline: .init(.init(bufferedSecondsAhead: 0.25, audioPipelineDescription: "PRIVATE-PIPELINE"))
         )
         await journal.flush()
@@ -87,7 +94,7 @@ final class CrashDiagnosticsTests: XCTestCase {
         for enabled in [false, true] {
             var captures = 0
             XCTAssertEqual(CrashDiagnostics.send(
-                note: "Playback failed", isEnabled: enabled,
+                note: "Playback failed", isEnabled: enabled, issue: issue,
                 sourceDiagnostics: { self.sourceExport(scope: scope) },
                 playbackDiagnostics: playback,
                 captureEvent: { _, attachment in
@@ -98,7 +105,12 @@ final class CrashDiagnosticsTests: XCTestCase {
                     let snapshots = playback?["failureSnapshots"] as? [[String: Any]]
                     let failures = snapshots?.first?["entries"] as? [[String: Any]]
                     XCTAssertEqual(failures?.first?["event"] as? String, "failed")
-                    XCTAssertEqual((failures?.first?["failure"] as? [String: Any])?["httpStatus"] as? Int, 503)
+                    let file = (failures?.first?["failure"] as? [String: Any])?["networkFile"] as? [String: Any]
+                    XCTAssertEqual(file?["reason"] as? String, "unsupportedRange")
+                    XCTAssertEqual((file?["request"] as? [String: Any])?["status"] as? Int, 200)
+                    let details = self.payload(attachment)["issueDetails"] as? String
+                    XCTAssertTrue(details?.contains("file_request_start=4096") == true)
+                    XCTAssertTrue(details?.contains("file_http_status=200") == true)
                     XCTAssertEqual((failures?.first?["pipeline"] as? [String: Any])?["bufferedSeconds"] as? Double, 0.25)
                     XCTAssertFalse(String(decoding: attachment.data ?? Data(), as: UTF8.self).contains("PRIVATE-PIPELINE"))
                     XCTAssertLessThanOrEqual(attachment.data?.count ?? Int.max, 4 * 1_024 * 1_024)

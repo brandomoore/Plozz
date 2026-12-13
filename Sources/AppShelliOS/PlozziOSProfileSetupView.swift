@@ -69,14 +69,6 @@ struct PlozziOSProfileSetupView: View {
             PlozziOSPlexUserSelectionView(
                 appModel: appModel,
                 selection: selection,
-                onImportAll: {
-                    guard appModel.plexHomeUsers.pendingPlexUserSelection?.id == selection.id else { return .failed }
-                    return appModel.importPlexHomeProfilesDuringOnboarding()
-                },
-                onSelect: { user, all in
-                    guard appModel.plexHomeUsers.pendingPlexUserSelection?.id == selection.id else { return false }
-                    return appModel.selectPlexUserDuringOnboarding(user, addAllProfiles: all)
-                },
                 onSetupBack: { appModel.leaveSetupPlexSelection(selection.id, generation: generation, close: false) },
                 onSetupClose: { appModel.leaveSetupPlexSelection(selection.id, generation: generation, close: true) }
             )

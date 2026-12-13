@@ -246,6 +246,16 @@ class ReleaseNotesToolTests(unittest.TestCase):
             path.write_text(json.dumps(data))
             self.assertNotEqual(self.run_tool(path, "validate").returncode, 0)
 
+    def test_older_apple_version_can_receive_a_later_dated_store_hotfix(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.revised_catalog(Path(temp), versions=("2026.11.29", "2026.12.2"))
+            data = json.loads(path.read_text())
+            data["releases"][0].update(marketingVersion="2026.11.29", releasedAt="2026-11-29")
+            data["releases"][1].update(marketingVersion="2026.11.24", releasedAt="2026-12-02")
+            path.write_text(json.dumps(data))
+            result = self.run_tool(path, "validate")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_public_dates_sort_numerically_across_months(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = self.revised_catalog(Path(temp), versions=("2026.10.1", "2026.9.29"))

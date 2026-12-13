@@ -129,6 +129,16 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(catalog.allGroups.map(\.version), ["2026.10.1", "2026.9.29", "2026.9.25"])
     }
 
+    func testOlderAppleVersionCanReceiveALaterDatedStoreHotfix() throws {
+        let catalog = try ReleaseNotesCatalog(releases: [
+            revisedRelease(77, version: "2026.12.11", marketingVersion: "2026.12.11", releasedAt: "2026-12-11"),
+            revisedRelease(76, version: "2026.11.29", marketingVersion: "2026.11.29", releasedAt: "2026-11-29"),
+            revisedRelease(75, version: "2026.12.2", marketingVersion: "2026.11.24", releasedAt: "2026-12-02")
+        ])
+        XCTAssertEqual(catalog.allGroups.map(\.version), ["2026.12.11", "2026.12.2", "2026.11.29"])
+        XCTAssertEqual(catalog.releases(after: "release/075", through: "release/077").map(\.build), [77, 76])
+    }
+
     func testCatalogDecodesAndGroupsSameVersionBuilds() throws {
         let catalog = try makeCatalog()
 

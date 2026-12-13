@@ -1,23 +1,750 @@
 @testable import AetherEngine
+import Accelerate
 import CoreModels
 import FeaturePlayback
 import AVFoundation
 import os
 import XCTest
 @testable import EnginePlozzigen
+@testable import TestSupportNetworking
 
 final class AetherReleaseIntegrationTests: XCTestCase {
-    func testStreamingBoostRequiresAKnownConsistentNonObjectLayout() {
+    @MainActor
+    func testRadioBoostFollowsBothAudioOnlyHostsWithoutRestartingTheStation() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "radio")
+        let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
+        defer { engine.stop() }
+        engine.configureLiveOutput(.init(isAudible: false))
+
+        // Identical AAC, in a native container and one that needs the local decoder.
+        for ext in ["m4a", "mka"] {
+            let file = try XCTUnwrap(Bundle.module.url(forResource: "radio-boost", withExtension: ext, subdirectory: "Fixtures"))
+            let audio = try Data(contentsOf: file)
+            let server = try LoopbackHTTPServer { request in
+                var headers = ["Content-Type": ext == "m4a" ? "audio/mp4" : "audio/x-matroska", "Accept-Ranges": "bytes"]
+                guard let range = request.headers["range"] else { return .init(headers: headers, body: audio) }
+                let bounds = range.dropFirst("bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+                guard range.hasPrefix("bytes="), bounds.count == 2, let start = Int(bounds[0]),
+                      audio.indices.contains(start) else { return .init(status: 416) }
+                let end = min(Int(bounds[1]) ?? audio.count - 1, audio.count - 1)
+                guard end >= start else { return .init(status: 416) }
+                headers["Content-Range"] = "bytes \(start)-\(end)/\(audio.count)"
+                return .init(status: 206, headers: headers, body: audio.subdata(in: start..<(end + 1)))
+            }
+            addTeardownBlock { await server.stop() }
+            let station = try await server.start().appendingPathComponent("radio.\(ext)")
+            await engine.loadLive(url: station, httpHeaders: [:])
+            try await waitForAudio { engine.isAudioOnlyPlaybackReady && engine.capabilities.contains(.volumeBoost) }
+            let decoder = try XCTUnwrap(engine.liveTelemetry?.audioPipelineDescription)
+            XCTAssertEqual(decoder == "AVPlayer", ext == "m4a", decoder)
+            if ext == "mka" {
+                try await waitForAudio { engine.volumeBoost == .quarter }
+            }
+            let before = engine.currentTime
+            engine.setVolumeBoost(.double)
+            try await waitForAudio { engine.volumeBoost == .double && engine.currentTime > before + 0.3 }
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .double)
+            engine.configureLiveOutput(.init(isAudible: false))
+            try await waitForAudio { engine.volumeBoost == .double }
+            engine.setVolumeBoost(.off)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            engine.setVolumeBoost(.quarter)
+            try await waitForAudio { engine.volumeBoost == .quarter }
+        }
+    }
+
+    func testStreamingBoostUsesTheSelectedTrackAndPreservesTheSpatialChoice() {
         let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
                               isDefault: true, sampleRate: 48_000, channelLayout: "stereo")
         let spatial = TrackInfo(id: 2, name: "Surround", codec: "eac3", language: "en",
                                 channels: 6, isDefault: false, isAtmos: true)
         let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", channels: 2,
                                  isDefault: false, sampleRate: 48_000, channelLayout: "stereo")
-        XCTAssertNotNil(AetherEngine.videoMixLayout([plain]))
-        XCTAssertNil(AetherEngine.videoMixLayout([plain, spatial]))
-        XCTAssertNil(AetherEngine.videoMixLayout([plain, unprobed]))
-        XCTAssertNil(AetherEngine.videoMixLayout([]))
+        let tracks = [spatial, plain, unprobed]
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 1).flatMap(AetherEngine.requiresSurroundChoice), false)
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 3).flatMap(AetherEngine.requiresSurroundChoice), false)
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 2).flatMap(AetherEngine.requiresSurroundChoice), true)
+        let unknown = TrackInfo(id: 4, name: "Dub", codec: "eac3", language: "de", channels: 6, isDefault: true)
+        XCTAssertNil(AetherEngine.requiresSurroundChoice(unknown))
+        XCTAssertNil(AetherEngine.selectedGainTrack(tracks, active: nil))
+        XCTAssertNil(AetherEngine.selectedGainTrack(tracks, active: 99))
+        XCTAssertNotEqual(AetherEngine.gainLayout(channels: 3, name: "3.0"), AetherEngine.gainLayout(channels: 3, name: "2.1"))
+        XCTAssertNil(AetherEngine.gainLayout(channels: 8, name: "octagonal"))
+    }
+
+    @MainActor
+    func testNativeSpatialPreferenceRestoresBoostOnlyOnTheSelectedDub() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "tracks")
+        preferences.saveVolumeBoost(.half)
+        preferences.volumeBoostForSpatialAudio = false
+        let native = NativeVideoEngine(startsMuted: true, playbackPreferences: preferences, gainReader: PlozzigenNativeGain.read)
+        defer { native.stop() }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "multilingual-boost", withExtension: "mp4", subdirectory: "Fixtures"))
+        await native.load(request: .init(item: .init(id: "languages", title: "Movie", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(native.underlyingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { native.audioTracks.count == 2 }
+        let english = try XCTUnwrap(native.audioTracks.first { LanguageMatch.matches($0.language, "en") })
+        let german = try XCTUnwrap(native.audioTracks.first { LanguageMatch.matches($0.language, "de") })
+        for (track, spatial) in [(english, true), (german, false), (english, true)] {
+            native.selectAudioTrack(track)
+            do {
+                try await waitForAudio {
+                    native.currentAudioTrackID == track.id
+                        && native.capabilities.contains(.volumeBoost)
+                        && native.capabilities.contains(.surroundVolumeBoost) == spatial
+                        && native.volumeBoost == (spatial ? .off : .half)
+                }
+            } catch {
+                let active = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
+                XCTFail("Requested \(track.id), selected \(String(describing: native.currentAudioTrackID)), enabled \(active.map(\.trackID)), capabilities \(native.capabilities), gain \(native.volumeBoost), mix \(item.audioMix != nil)")
+                throw error
+            }
+            XCTAssertEqual(item.audioMix == nil, spatial)
+            XCTAssertNil(native.spatialBoostPrompt)
+            XCTAssertTrue(player.currentItem === item && player.isMuted)
+        }
+        XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+        XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+    }
+
+    @MainActor
+    func testNativeProgressiveBoostKeepsTheItemAndReleasesItsAudioMix() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"))
+        let native = NativeVideoEngine(startsMuted: true, gainReader: PlozzigenNativeGain.read)
+        defer { native.stop() }
+        await native.load(request: .init(item: .init(id: "native-volume", title: "Native", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(native.underlyingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        for level in [PlayerVolumeBoost.half, .double] {
+            native.setVolumeBoost(level, replacingSpatialAudio: false)
+            try await waitForAudio { native.volumeBoost == level }
+            XCTAssertNotNil(item.audioMix)
+            XCTAssertTrue(player.currentItem === item)
+            XCTAssertTrue(player.isMuted)
+        }
+        native.setVolumeBoost(.off, replacingSpatialAudio: false)
+        XCTAssertNil(item.audioMix)
+        XCTAssertEqual(native.volumeBoost, .off)
+        XCTAssertTrue(player.currentItem === item)
+    }
+
+    @MainActor
+    func testOlderRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
+        if #available(tvOS 27, iOS 27, macOS 27, *) { throw XCTSkip("Exercises pre-sample-output playback") }
+        // Annex-B keeps AVPlayer's native remux route even without a hardware
+        // decoder in the simulator. Its channel-only E-AC-3 does not require consent.
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false))
+        defer { engine.stop() }
+        await engine.load(request: .init(item: .init(id: "legacy", title: "Legacy", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(engine.nowPlayingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        player.isMuted = true
+        player.volume = 0.375
+        let frames = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        item.add(frames)
+        defer { item.remove(frames) }
+        try await waitForAudio {
+            engine.currentTime >= 2 && frames.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil) != nil
+        }
+        XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
+        engine.pause()
+        let position = engine.currentTime
+        let selected = try XCTUnwrap(engine.currentAudioTrackID)
+        XCTAssertFalse(engine.capabilities.contains(.surroundVolumeBoost))
+        engine.setVolumeBoost(.half)
+        XCTAssertNil(engine.spatialBoostPrompt)
+        try await waitForAudio { engine.volumeBoost == .half }
+        XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
+        XCTAssertEqual(player.volume, 0)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertEqual(engine.currentTime, position, accuracy: 0.3)
+        XCTAssertEqual(engine.currentAudioTrackID, selected)
+        engine.play()
+        var pictures = 0
+        var firstInterruption: String?
+        try await waitForAudio {
+            if firstInterruption == nil, player.volume != 0 || engine.status != .ready {
+                firstInterruption = "item time \(player.currentTime().seconds), volume \(player.volume), status \(engine.status)"
+            }
+            if frames.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil) != nil { pictures += 1 }
+            return engine.currentTime >= 10
+        }
+        XCTAssertGreaterThan(pictures, 10)
+        XCTAssertNil(firstInterruption, "Boosted audio should cover the playhead across fragment boundaries")
+        XCTAssertEqual(engine.volumeBoost, .half)
+        engine.setVolumeBoost(.double)
+        try await waitForAudio { engine.volumeBoost == .double }
+        await engine.seek(to: 3)
+        try await waitForAudio { (3.5..<8).contains(engine.currentTime) && engine.volumeBoost == .double }
+        engine.setVolumeBoost(.off)
+        XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
+        XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertEqual(engine.currentAudioTrackID, selected)
+        XCTAssertEqual(engine.volumeBoost, .off)
+        XCTAssertEqual(player.volume, 0.375)
+        XCTAssertTrue(player.isMuted)
+        try await waitForAudio { (4..<8).contains(engine.currentTime) }
+    }
+
+    @MainActor
+    func testCachedRemuxWaveformStaysWithinOneAudioBlockOfNativeAfterSeeks() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Native decoded reference requires OS 27") }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url)
+        let session = try XCTUnwrap(engine.nativeVideoSession)
+        let player = try XCTUnwrap(engine.currentAVPlayer)
+        player.isMuted = true
+        let item = try XCTUnwrap(player.currentItem)
+        let tag = kAudioChannelLayoutTag_MPEG_5_1_A
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, interleaved: true,
+                                   channelLayout: try XCTUnwrap(AVAudioChannelLayout(layoutTag: tag)))
+        let configuration = AVPlayerItemSampleBufferOutputAudioConfiguration()
+        configuration.requestedAudioFormat = format.formatDescription
+        let native = AVPlayerItemSampleBufferOutput(configuration: configuration)
+        item.add(native)
+        defer { item.remove(native) }
+        let cached = RemuxGainSamples(session: session, timeline: .onDemand(item, planOrigin: session.firstKeyframeSeconds),
+                                     sampleRate: 48_000, layout: kAudioChannelLayoutTag_AAC_5_1)
+
+        func leftChannel(_ pcm: CMSampleBuffer) -> [Float] {
+            guard let block = pcm.dataBuffer, block.dataLength == pcm.numSamples * 24 else { return [] }
+            var channels = [Float](repeating: 0, count: pcm.numSamples * 6)
+            let status = channels.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+            }
+            return status == noErr ? stride(from: 0, to: channels.count, by: 6).map { channels[$0] } : []
+        }
+        try await waitForAudio { item.status == .readyToPlay && !engine.presentationAxisMap.isEmpty }
+        // Fetch isolated runs in both directions, then play through the same
+        // boundary and seek within the contiguous run. They have different origins.
+        for (target, seek, origin) in [(2.0, true, 0.0), (10.0, true, 8.0), (2.0, true, 0.0),
+                                       (10.0, false, 0.0), (3.0, true, 0.0)] {
+            if seek {
+                await engine.seek(to: target, exact: true)
+                cached.reset()
+            }
+            player.play()
+            var reference = [Float]()
+            var first = 0
+            try await waitForAudio {
+                while let result = native.nextAvailableSampleBuffer() {
+                    result.sampleBuffer.withUnsafeSampleBuffer { pcm in
+                        let time = pcm.outputPresentationTimeStamp.seconds
+                        guard time >= target + 0.3, time < target + 3, pcm.numSamples >= 1024 else { return }
+                        reference = Array(leftChannel(pcm).prefix(1024))
+                        first = Int((time * 48_000).rounded())
+                    }
+                    if reference.count == 1024 { return true }
+                }
+                return false
+            }
+            let radius = 1536 // One full E-AC-3 frame in either direction.
+            let window = first - radius
+            let windowTime = Double(window) / 48_000
+            try await waitForAudio {
+                item.loadedTimeRanges.map(\.timeRangeValue).contains {
+                    abs($0.start.seconds - origin) < 0.001 && $0.start.seconds <= windowTime && windowTime < $0.end.seconds
+                }
+            }
+            let length = reference.count + 2 * radius
+            var actual = [Float]()
+            let deadline = ContinuousClock.now + .seconds(3)
+            let gain = VideoVolumeGain()
+            while actual.count < length, ContinuousClock.now < deadline {
+                guard let packet = try cached.next(at: windowTime) else {
+                    try await Task.sleep(for: .milliseconds(5))
+                    continue
+                }
+                let produced = packet.render(0, 1, gain) { pcm in
+                    XCTAssertEqual(pcm.formatDescription.flatMap {
+                        CMAudioFormatDescriptionGetChannelLayout($0, sizeOut: nil)?.pointee.mChannelLayoutTag
+                    }, tag, "The label must describe the decoded channels, not the AAC wire order")
+                    let start = Int((pcm.presentationTimeStamp.seconds * 48_000).rounded())
+                    let skip = window + actual.count - start
+                    let samples = leftChannel(pcm)
+                    if samples.indices.contains(skip) {
+                        actual.append(contentsOf: samples.dropFirst(skip).prefix(length - actual.count))
+                    }
+                }
+                XCTAssertTrue(produced)
+            }
+            guard actual.count == length else {
+                return XCTFail("Found \(actual.count) cached frames at native frame \(first); axis \(engine.presentationAxisMap.seams)")
+            }
+            // Independent decoders can differ in level. The seeded noise cannot match
+            // at a different point in the soundtrack, unlike a periodic test tone.
+            let count = vDSP_Length(reference.count)
+            let norm = vDSP.sumOfSquares(reference)
+            let best = actual.withUnsafeBufferPointer { samples in
+                (0...2 * radius).map { offset -> (score: Float, lag: Int) in
+                    let start = samples.baseAddress! + offset
+                    var sum: Float = 0, dot: Float = 0
+                    vDSP_svesq(start, 1, &sum, count)
+                    vDSP_dotpr(start, 1, reference, 1, &dot, count)
+                    let energy = sqrt(norm * sum)
+                    return (energy > 0 ? dot / energy : 0, offset - radius)
+                }.max { $0.score < $1.score }!
+            }
+            XCTAssertGreaterThan(best.score, 0.9, "Waveform at native frame \(first), lag \(best.lag)")
+            XCTAssertLessThanOrEqual(abs(best.lag), 256, "More than one E-AC-3 block from native at frame \(first)")
+        }
+    }
+
+    @MainActor
+    func testBoostOnPlayerManagedHLSKeepsItsOwnPictureAndClock() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"))
+        let producer = try AetherEngine()
+        producer.volume = 0
+        defer { producer.stop() }
+        try await producer.load(url: url, options: LoadOptions(isLive: true))
+        let playlist = try XCTUnwrap(producer.nativeVideoSession?.masterPlaylistURL)
+        let remote = try AetherEngine()
+        remote.volume = 0
+        defer { remote.stop() }
+        var options = LoadOptions(isLive: true)
+        options.nativeRemoteHLS = true
+        options.preparesNativeHLSVolumeGain = true
+        try await remote.load(url: playlist, options: options)
+        try await waitForAudio { remote.videoRoute == .remoteBypass && remote.supportsVideoVolumeGain }
+        let player = try XCTUnwrap(remote.currentAVPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        player.isMuted = true
+        player.volume = 0.375
+        let pictures = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        item.add(pictures)
+        defer { item.remove(pictures) }
+        XCTAssertTrue(remote.setVideoVolumeGain(2))
+        try await waitForAudio { remote.appliedStreamingVideoGain == 2 }
+        let start = player.currentTime().seconds
+        var frames = 0, lostBoost = false
+        try await waitForAudio {
+            lostBoost = lostBoost || remote.appliedStreamingVideoGain != 2 || player.volume != 0
+            if pictures.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) != nil { frames += 1 }
+            return player.currentTime().seconds > start + 4
+        }
+        XCTAssertFalse(lostBoost, "Do not switch back to native audio between HLS fragments")
+        XCTAssertGreaterThan(frames, 5)
+        XCTAssertTrue(remote.setVideoVolumeGain(1))
+        XCTAssertTrue(player.currentItem === item)
+        XCTAssertNil(remote.appliedStreamingVideoGain)
+        XCTAssertEqual(player.volume, 0.375)
+        XCTAssertTrue(player.isMuted)
+
+        // The finite file used above eventually stops publishing live segments.
+        // Use the independently seekable VOD source for the second host.
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let vod = try await server.start().appendingPathComponent("master.m3u8")
+        let native = NativeVideoEngine(startsMuted: true, gainReader: PlozzigenNativeGain.read,
+                                      makeGainHLSAsset: PlozzigenNativeGain.makeHLSAsset)
+        defer { native.stop() }
+        await native.load(request: .init(item: .init(id: "playlist", title: "Playlist", kind: .movie),
+                                         streamURL: vod), startPosition: 0)
+        let nativePlayer = try XCTUnwrap(native.underlyingPlayer)
+        let nativeItem = try XCTUnwrap(nativePlayer.currentItem)
+        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        native.setVolumeBoost(.half, replacingSpatialAudio: false)
+        try await waitForAudio { native.volumeBoost == .half }
+        XCTAssertTrue(nativePlayer.currentItem === nativeItem)
+        XCTAssertNil(nativeItem.audioMix, "HLS must not use a progressive track tap")
+        XCTAssertTrue(nativePlayer.isMuted)
+        native.setVolumeBoost(.off, replacingSpatialAudio: false)
+        XCTAssertEqual(native.volumeBoost, .off)
+    }
+
+    @MainActor
+    func testBoostFollowsSameLanguageHLSCommentaryThroughASeek() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("master.m3u8")
+        let native = NativeVideoEngine(startsMuted: true, gainReader: PlozzigenNativeGain.read,
+                                      makeGainHLSAsset: PlozzigenNativeGain.makeHLSAsset)
+        defer { native.stop() }
+        await native.load(request: .init(item: .init(id: "hls", title: "Movie", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(native.underlyingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
+        let soundtracks = try XCTUnwrap(group)
+        XCTAssertEqual(soundtracks.options.count, 2)
+        for option in soundtracks.options {
+            item.select(option, in: soundtracks)
+            try await waitForAudio { item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option }
+            native.setVolumeBoost(.double, replacingSpatialAudio: false)
+            try await waitForAudio { native.volumeBoost == .double }
+            let target = option == soundtracks.defaultOption ? 9.0 : 2.0
+            let reached = await player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000),
+                                            toleranceBefore: .zero, toleranceAfter: .zero)
+            XCTAssertTrue(reached)
+            try await waitForAudio {
+                (target + 0.3..<target + 4).contains(player.currentTime().seconds) && native.volumeBoost == .double
+            }
+            XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: soundtracks), option)
+            XCTAssertTrue(player.currentItem === item && player.isMuted)
+            native.setVolumeBoost(.off, replacingSpatialAudio: false)
+            XCTAssertEqual(native.volumeBoost, .off)
+        }
+    }
+
+    @MainActor
+    func testNativeHLSRadioBoostKeepsTheNowPlayingItem() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let station = try await server.start().appendingPathComponent("main.m3u8")
+        let host = AudioAVPlayerHost(ownsNowPlaying: false)
+        let player = host.avPlayer
+        player.isMuted = true
+        defer { host.stop() }
+        try await host.load(url: station, startPosition: nil, httpHeaders: [:], preparesGain: true)
+        host.play()
+        let item = try XCTUnwrap(player.currentItem)
+        let session = NativePlaybackGainSession()
+        defer { session.stop() }
+        XCTAssertTrue(NativeItemVolumeGain.isHLS(item))
+        session.bind(player: player, item: item, isHLS: NativeItemVolumeGain.isHLS(item), reader: PlozzigenNativeGain.read) {}
+        try await waitForAudio { session.route == .ordinary }
+        XCTAssertTrue(session.set(.double, spatial: false))
+        try await waitForAudio { session.appliedAmplitude == PlayerVolumeBoost.double.amplitude }
+        host.volume = 0.375
+        XCTAssertEqual(player.volume, 0, "A policy update must not re-enable the native copy of boosted audio")
+        host.volume = 0
+        XCTAssertTrue(session.set(.off, spatial: false))
+        XCTAssertNil(session.appliedAmplitude)
+        XCTAssertEqual(player.volume, 0, "Stopping gain must preserve the latest mute policy")
+        XCTAssertTrue(player.currentItem === item && player.isMuted)
+    }
+
+    @MainActor
+    func testHLSRelayResolvesVariablesBeforeSealingAndCapturingAudio() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let url = try XCTUnwrap(URL(string: "/variables.m3u8?media=sub%2Fmain", relativeTo: base)?.absoluteURL)
+        let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
+                                                                  timelineOrigin: nil, captureAudio: true))
+        defer { relay.tearDown() }
+        let client = URLSession(configuration: .ephemeral)
+        defer { client.invalidateAndCancel() }
+        func lines(_ url: URL) async throws -> [String] {
+            let (body, response) = try await client.data(from: url)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            return String(decoding: body, as: UTF8.self).components(separatedBy: .newlines)
+        }
+        let master = try await lines(relay.masterURL)
+        let child = try XCTUnwrap(master.first { $0.hasPrefix("http") }.flatMap { URL(string: $0) })
+        let media = try await lines(child)
+        let segment = try XCTUnwrap(media.first { $0.hasPrefix("http") }.flatMap { URL(string: $0) })
+        XCTAssertFalse(segment.absoluteString.contains("main.mp4"))
+        var request = URLRequest(url: segment)
+        request.setValue("bytes=764-21051", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await client.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
+        let original = try XCTUnwrap(Bundle.module.url(forResource: "main", withExtension: "mp4", subdirectory: "Fixtures/GainHLS"))
+        XCTAssertEqual(bytes, try Data(contentsOf: original).subdata(in: 764..<21052))
+    }
+
+    @MainActor
+    func testBoostKeepsRepairedAndSubtitleWrappedAssets() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let engine = NativeVideoEngine(startsMuted: true, gainReader: PlozzigenNativeGain.read,
+                                      makeGainHLSAsset: PlozzigenNativeGain.makeHLSAsset)
+        defer { engine.stop() }
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 6)
+        var repaired = PlaybackRequest(item: movie, streamURL: base.appendingPathComponent("repair.m3u8"),
+                                       isTranscoding: true, sourceProvider: .emby)
+        repaired.streamingOptions = .init(quality: .low)
+        repaired.negotiatedStreamingVideoCodec = .hevc
+        var cases = [(repaired, "plozz-stream")]
+        #if os(iOS)
+        var wrapped = PlaybackRequest(item: movie, streamURL: base.appendingPathComponent("quiet-aac.mp4"))
+        wrapped.subtitleTracks = [.init(id: 1, kind: .subtitle, displayTitle: "English", language: "en",
+                                        deliverySource: .localFile(base.appendingPathComponent("sub.vtt")))]
+        cases.append((wrapped, SubtitleHLSComposer.scheme))
+        #endif
+        for (request, scheme) in cases {
+            await engine.load(request: request, startPosition: 0)
+            let player = try XCTUnwrap(engine.underlyingPlayer)
+            let item = try XCTUnwrap(player.currentItem)
+            XCTAssertEqual((item.asset as? AVURLAsset)?.url.scheme, scheme)
+            try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
+            engine.setVolumeBoost(.double, replacingSpatialAudio: false)
+            try await waitForAudio { engine.volumeBoost == .double && player.currentTime().seconds > 0.4 }
+            engine.setVolumeBoost(.off, replacingSpatialAudio: false)
+            XCTAssertTrue(player.currentItem === item && player.isMuted)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            engine.stop()
+        }
+    }
+
+    private func gainHLSServer() throws -> LoopbackHTTPServer {
+        let directory = try XCTUnwrap(Bundle.module.url(forResource: "GainHLS", withExtension: nil, subdirectory: "Fixtures"))
+        var files: [String: Data] = [:]
+        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+            files["/" + url.lastPathComponent] = try Data(contentsOf: url)
+        }
+        for (name, ext, folder) in [("hevc-empty-sdtp-init", "mp4", nil), ("hevc-empty-sdtp-0", "m4s", nil),
+                                    ("quiet-aac", "mp4", "Fixtures")] {
+            let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: ext, subdirectory: folder))
+            files["/" + url.lastPathComponent] = try Data(contentsOf: url)
+        }
+        files["/repair.m3u8"] = Data("""
+        #EXTM3U
+        #EXT-X-VERSION:7
+        #EXT-X-TARGETDURATION:6
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXT-X-MAP:URI="hevc-empty-sdtp-init.mp4"
+        #EXTINF:6,
+        hevc-empty-sdtp-0.m4s
+        #EXT-X-ENDLIST
+
+        """.utf8)
+        files["/sub.vtt"] = Data("WEBVTT\n\n".utf8)
+        files["/sub/main.mp4"] = files["/main.mp4"]
+        files["/variables.m3u8?media=sub%2Fmain"] = Data("""
+        #EXTM3U
+        #EXT-X-VERSION:11
+        #EXT-X-DEFINE:QUERYPARAM="media"
+        #EXT-X-DEFINE:NAME="asset",VALUE="{$media}.mp4"
+        #EXT-X-STREAM-INF:BANDWIDTH=128000
+        child.m3u8
+        """.utf8)
+        files["/child.m3u8"] = Data("""
+        #EXTM3U
+        #EXT-X-DEFINE:IMPORT="asset"
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MAP:URI="{$asset}",BYTERANGE="764@0"
+        #EXTINF:2,
+        #EXT-X-BYTERANGE:20288@764
+        {$asset}
+        #EXT-X-ENDLIST
+        """.utf8)
+        return try LoopbackHTTPServer { [files] request in
+            guard let body = files[request.target] else { return .init(status: 404) }
+            var headers = ["Content-Type": request.target.split(separator: "?").first?.hasSuffix("m3u8") == true ? "application/vnd.apple.mpegurl" : "video/mp4",
+                           "Accept-Ranges": "bytes"]
+            guard let range = request.headers["range"] else { return .init(headers: headers, body: body) }
+            let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+            guard range.hasPrefix("bytes="), parts.count == 2, let first = Int(parts[0]), body.indices.contains(first) else {
+                return .init(status: 416)
+            }
+            let last = min(Int(parts[1]) ?? body.count - 1, body.count - 1)
+            guard last >= first else { return .init(status: 416) }
+            headers["Content-Range"] = "bytes \(first)-\(last)/\(body.count)"
+            return .init(status: 206, headers: headers, body: body.subdata(in: first..<(last + 1)))
+        }
+    }
+
+    @MainActor
+    func testLegacyHLSAmplifiesNativeSelectedWaveformAtTheSameItemTime() async throws {
+        guard #available(iOS 27, tvOS 27, macOS 27, *) else { throw XCTSkip("Native PCM reference requires OS 27") }
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("master.m3u8")
+        let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
+                                                                  timelineOrigin: nil, captureAudio: true))
+        defer { relay.tearDown() }
+        let media = try XCTUnwrap(relay.server.relay?.gainMedia)
+        let player = AVPlayer(url: relay.masterURL)
+        player.isMuted = true
+        defer { player.pause(); player.replaceCurrentItem(with: nil) }
+        let item = try XCTUnwrap(player.currentItem)
+        let tag = kAudioChannelLayoutTag_Stereo
+        let speakers = try XCTUnwrap(AVAudioChannelLayout(layoutTag: tag))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, interleaved: true, channelLayout: speakers)
+        let configuration = AVPlayerItemSampleBufferOutputAudioConfiguration()
+        configuration.requestedAudioFormat = format.formatDescription
+        let reference = AVPlayerItemSampleBufferOutput(configuration: configuration)
+        item.add(reference)
+        defer { item.remove(reference) }
+        player.play()
+        try await waitForAudio { item.status == .readyToPlay }
+        let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
+        let soundtracks = try XCTUnwrap(group)
+        XCTAssertEqual(soundtracks.options.count, 2)
+        func samples(_ pcm: CMSampleBuffer) -> [Float] {
+            guard let block = pcm.dataBuffer, block.dataLength == pcm.numSamples * 8 else { return [] }
+            var values = [Float](repeating: 0, count: pcm.numSamples * 2)
+            let status = values.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+            }
+            return status == noErr ? values : []
+        }
+        for (i, option) in soundtracks.options.enumerated() {
+            item.select(option, in: soundtracks)
+            let target = i == 0 ? 9.0 : 2.0
+            _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000),
+                                  toleranceBefore: .zero, toleranceAfter: .zero)
+            var expected = [Float](), frame = 0
+            try await waitForAudio {
+                while let result = reference.nextAvailableSampleBuffer() {
+                    result.sampleBuffer.withUnsafeSampleBuffer { pcm in
+                        let time = pcm.outputPresentationTimeStamp.seconds
+                        guard (target + 0.4..<target + 3).contains(time), pcm.numSamples >= 512 else { return }
+                        expected = Array(samples(pcm).prefix(1024))
+                        frame = Int((time * 48_000).rounded())
+                    }
+                    if expected.count == 1024 { return true }
+                }
+                return false
+            }
+            let cursor = LegacyHLSGainCursor(media: media, item: item, rate: 48_000, layout: tag)
+            cursor.audioName = await RemoteHLSMediaSelection.playlistName(of: option)
+            XCTAssertNotNil(cursor.audioName)
+            let gain = VideoVolumeGain(previous: 2)
+            gain.set(2)
+            var actual = [Float]()
+            let time = Double(frame) / 48_000
+            for _ in 0..<120 where actual.count < expected.count {
+                for packet in try cursor.read(at: time, epoch: 0) where actual.count < expected.count {
+                    let offset = frame + actual.count / 2 - Int((packet.start * 48_000).rounded())
+                    guard offset >= 0, offset < packet.count else { continue }
+                    XCTAssertTrue(packet.render(0, 2, gain) { pcm in
+                        actual.append(contentsOf: samples(pcm).dropFirst(offset * 2).prefix(expected.count - actual.count))
+                    })
+                }
+                if actual.count < expected.count { try await Task.sleep(for: .milliseconds(5)) }
+            }
+            guard actual.count == expected.count else { return XCTFail("Missing selected audio at \(time)") }
+            let referenceEnergy = vDSP.sumOfSquares(expected), actualEnergy = vDSP.sumOfSquares(actual)
+            XCTAssertGreaterThan(referenceEnergy, 0)
+            let correlation = vDSP.dot(expected, actual) / sqrt(referenceEnergy * actualEnergy)
+            XCTAssertGreaterThan(correlation, 0.95, "Wrong soundtrack or timestamp at \(time)")
+            XCTAssertEqual(sqrt(actualEnergy / referenceEnergy), 2, accuracy: 0.1)
+        }
+    }
+
+    func testLegacyHLSResolvesRangedClearKeyAudioAndRejectsProtectedRenditions() throws {
+        let playlist = URL(string: "https://example.invalid/sound/stream.m3u8")!
+        let media = LegacyHLSGainMedia()
+        let text = """
+        #EXTM3U
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MEDIA-SEQUENCE:1
+        #EXT-X-KEY:METHOD=AES-128,URI="test.key"
+        #EXTINF:2,
+        #EXT-X-BYTERANGE:32@2
+        sound.bin
+        #EXT-X-ENDLIST
+        """
+        media.observe(playlist: text, url: playlist)
+        let key = playlist.deletingLastPathComponent().appendingPathComponent("test.key")
+        let body = playlist.deletingLastPathComponent().appendingPathComponent("sound.bin")
+        media.store(Data(0..<16), url: key, range: nil)
+        let encrypted = try XCTUnwrap(Data(base64Encoded: "U7zl0fwU4686/YwjamJ0ymZehWF8f7QIDgfyzLqjAUU="))
+        media.store(Data([7, 9]) + encrypted, url: body, range: nil)
+        let payload = try XCTUnwrap(media.payload(at: 0.5, date: nil, audioName: nil))
+        XCTAssertEqual(String(decoding: payload.bytes, as: UTF8.self), "soundtrack-12345")
+        media.observe(playlist: text.replacingOccurrences(of: "METHOD=AES-128", with: "METHOD=SAMPLE-AES"), url: playlist)
+        XCTAssertFalse(media.accepts(key, length: 16))
+        XCTAssertNil(try media.payload(at: 0.5, date: nil, audioName: nil))
+    }
+
+    func testLiveGainKeepsTheItemAxisAcrossSlidingWindows() throws {
+        let playlist = URL(string: "https://example.invalid/live.m3u8")!
+        let media = LegacyHLSGainMedia()
+        func publish(_ sequence: Int, _ discontinuity: Int, _ fragments: String) {
+            media.observe(playlist: """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:\(sequence)
+            #EXT-X-DISCONTINUITY-SEQUENCE:\(discontinuity)
+            \(fragments)
+            """, url: playlist)
+        }
+        for i in [0, 1, 2, 8, 9] {
+            media.store(Data([UInt8(i)]), url: playlist.deletingLastPathComponent().appendingPathComponent("\(i).ts"), range: nil)
+        }
+        publish(0, 0, "#EXTINF:2,\n0.ts\n#EXTINF:2,\n1.ts")
+        publish(1, 0, "#EXTINF:2,\n1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\n2.ts")
+        let overlap = try XCTUnwrap(media.payload(at: 4.5, date: nil, audioName: nil, seekableStart: 2))
+        XCTAssertEqual(overlap.bytes, Data([2]))
+        XCTAssertEqual(overlap.fragment.start, 4)
+        XCTAssertEqual(overlap.fragment.discontinuity, 1)
+
+        publish(8, 2, "#EXTINF:2,\n8.ts\n#EXTINF:2,\n9.ts")
+        XCTAssertNil(try media.payload(at: 2.5, date: nil, audioName: nil))
+        let resumed = try XCTUnwrap(media.payload(at: 72.5, date: nil, audioName: nil, seekableStart: 70))
+        XCTAssertEqual(resumed.bytes, Data([9]))
+        XCTAssertEqual(resumed.fragment.start, 72)
+        XCTAssertEqual(resumed.fragment.discontinuity, 2)
+    }
+
+    func testAdaptiveGainDoesNotGuessAnUnavailableOrProtectedVariant() throws {
+        let base = URL(string: "https://example.invalid/")!
+        let media = LegacyHLSGainMedia()
+        media.observe(playlist: """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=200000
+        high.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=100000
+        low.m3u8
+        """, url: base.appendingPathComponent("master.m3u8"))
+        let high = base.appendingPathComponent("high.m3u8")
+        let low = base.appendingPathComponent("low.m3u8")
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nhigh.ts\n#EXT-X-ENDLIST"
+        media.observe(playlist: text, url: high)
+        media.store(Data([1]), url: base.appendingPathComponent("high.ts"), range: nil)
+        media.rendition(audio: nil, video: low)
+        XCTAssertNil(try media.payload(at: 0.5, date: nil, audioName: nil))
+        media.observe(playlist: text.replacingOccurrences(of: "high.ts", with: "low.ts"), url: low)
+        media.store(Data([2]), url: base.appendingPathComponent("low.ts"), range: nil)
+        XCTAssertEqual(try media.payload(at: 0.5, date: nil, audioName: nil)?.bytes, Data([2]))
+        media.rendition(audio: nil, video: nil)
+        XCTAssertNil(try media.payload(at: 0.5, date: nil, audioName: nil))
+        media.observe(playlist: text.replacingOccurrences(of: "#EXTINF:", with: "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key\"\n#EXTINF:"), url: low)
+        XCTAssertNil(try media.payload(at: 0.5, date: nil, audioName: nil))
+        media.rendition(audio: nil, video: high)
+        XCTAssertEqual(try media.payload(at: 0.5, date: nil, audioName: nil)?.bytes, Data([1]))
+    }
+
+    func testLegacyGainRecoversEvictedBytesAfterATransientFailure() async throws {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let body = Data([1, 2, 3, 4])
+        let server = try LoopbackHTTPServer { request in
+            guard request.target == "/first.ts" else { return .init(status: 404) }
+            let count = attempts.withLock { $0 += 1; return $0 }
+            return count == 1 ? .init(status: 500) : .init(body: body)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let media = LegacyHLSGainMedia(byteLimit: 4)
+        let relay = HLSOriginRelay(gainMedia: media)
+        defer { relay.stop() }
+        relay.allow(base)
+        media.observe(playlist: "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nfirst.ts\n#EXTINF:2,\nsecond.ts\n#EXT-X-ENDLIST",
+                      url: base.appendingPathComponent("stream.m3u8"))
+        let first = base.appendingPathComponent("first.ts"), second = base.appendingPathComponent("second.ts")
+        XCTAssertTrue(media.reserve(first, length: 4))
+        XCTAssertFalse(media.reserve(second, length: 1))
+        media.store(body, url: first, range: nil, reservation: 4)
+        media.release(4)
+        media.store(Data([5, 6, 7, 8]), url: second, range: nil)
+        XCTAssertThrowsError(try media.payload(at: 0.5, date: nil, audioName: nil))
+        XCTAssertEqual(try media.payload(at: 0.5, date: nil, audioName: nil)?.bytes, body)
+        XCTAssertEqual(attempts.withLock { $0 }, 2)
     }
 
     @MainActor
@@ -127,6 +854,39 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testBoostedAudioCoversTheMovingPlayheadWhileTheMainActorIsBusy() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url, options: LoadOptions(isLive: true))
+        try await waitForAudio { engine.supportsVideoVolumeGain && engine.currentAVPlayer?.rate == 1 }
+        let player = try XCTUnwrap(engine.currentAVPlayer)
+        player.isMuted = true
+        player.volume = 0.375
+        XCTAssertTrue(engine.setVideoVolumeGain(2))
+        try await waitForAudio { engine.appliedStreamingVideoGain == 2 }
+        let gain = try XCTUnwrap(engine.streamingGain as? StreamingVideoGain)
+        let initialTail = try XCTUnwrap(gain.queuedAudioEnd)
+        let deadline = ContinuousClock.now + .seconds(2)
+        // Deliberately keep this actor occupied past the original queue tail. A
+        // producer that needs the UI thread cannot deliver the next buffer.
+        func checkCoverage() throws {
+            repeat {
+                let now = player.currentTime().seconds
+                XCTAssertGreaterThan(try XCTUnwrap(gain.queuedAudioEnd), now)
+                XCTAssertEqual(player.volume, 0)
+                XCTAssertTrue(player.isMuted)
+                if now > initialTail + 0.15 { return }
+                Thread.sleep(forTimeInterval: 0.01)
+            } while ContinuousClock.now < deadline
+            XCTFail("The video clock must advance past the original buffered audio")
+        }
+        try checkCoverage()
+    }
+
+    @MainActor
     func testSpatialTrackRequiresExplicitSurroundBoostAndRestoresNativeOnTheSameItem() async throws {
         try await checkNativeBoostContinuity(spatial: true)
     }
@@ -146,7 +906,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                                             presentationTimeStamp: CMTime(value: 48_000, timescale: 48_000))
             let gain = VideoVolumeGain()
             gain.set(2)
-            let result = await StreamingVideoGain.copyBoosted(.init(input), format: format, gain: gain, skip: 24)
+            let result = StreamingVideoGain.copyBoosted(.init(input), format: format, gain: gain, skip: 24)
             let output = try XCTUnwrap(result)
             XCTAssertEqual(output.outputPresentationTimeStamp.seconds, 1.0005, accuracy: 0.000001)
             XCTAssertEqual(output.sampleCount, frames - 24)
@@ -167,7 +927,6 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
     @MainActor
     private func checkNativeBoostContinuity(spatial: Bool) async throws {
-        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -208,8 +967,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             engine.resolveSpatialBoost(initial, keepOn: true)
             XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
         }
-        func audioOutputs() -> [AVPlayerItemSampleBufferOutput] {
-            item.outputs.compactMap { $0 as? AVPlayerItemSampleBufferOutput }
+        func audioOutputs() -> [AVPlayerItemOutput] {
+            if #available(tvOS 27, iOS 27, macOS 27, *) {
+                return item.outputs.filter { $0 is AVPlayerItemSampleBufferOutput }
+            }
+            return []
         }
         XCTAssertTrue(audioOutputs().isEmpty)
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
@@ -254,7 +1016,9 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             try await awaitFrame()
             XCTAssertTrue(player.currentItem === item)
             XCTAssertTrue(engine.nowPlayingPlayer === player)
-            XCTAssertEqual(audioOutputs().count, level == .off ? 0 : 1)
+            if #available(tvOS 27, iOS 27, macOS 27, *) {
+                XCTAssertEqual(audioOutputs().count, level == .off ? 0 : 1)
+            }
             XCTAssertEqual(player.volume, level == .off ? 0.375 : 0)
             XCTAssertTrue(player.isMuted)
             if level == .double {

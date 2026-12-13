@@ -758,6 +758,49 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
     }
 
+    func testOpaqueLoadingArtworkFillsLandscapeCardAtRestAndOnFocus() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = LibraryFocusController()
+        controller.view.backgroundColor = .black
+        let size = CGSize(width: 384, height: 216)
+        let poster = NativePosterButton(image: NativePosterArtworkBitmap.placeholder(
+            size: size, scale: 2, clipsToArtwork: false
+        ))
+        poster.contentSize = size
+        poster.frame = CGRect(origin: CGPoint(x: 500, y: 300), size: size)
+        let other = UIButton(type: .system)
+        other.frame = CGRect(x: 100, y: 300, width: 200, height: 80)
+        controller.view.addSubview(other)
+        controller.view.addSubview(poster)
+        controller.target = other
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        window.layoutIfNeeded()
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        for target in [other, poster] {
+            controller.target = target
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(system.focusedItem === target)
+            XCTAssertEqual(poster.artworkView.bounds.size, size)
+            let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
+            XCTAssertGreaterThanOrEqual(frame.width, size.width - 1)
+            let rendered = snapshot(window)
+            for x in [frame.minX + 8, frame.midX, frame.maxX - 8] {
+                XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: x, y: frame.midY))[0], 24)
+            }
+        }
+    }
+
         func testPortraitArtworkLeavesCornerClippingToUIKit() async throws {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                 .first { $0.activationState == .foregroundActive })

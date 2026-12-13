@@ -35,8 +35,14 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         public private(set) var engineFailure: PlaybackFailureDiagnostic.EngineFailure?
         public private(set) var providerReason: StreamingQualityError.RefusalReason?
         public private(set) var underlyingErrors: [PlaybackFailureEvidence.ErrorCode] = []
+        public let networkFile: NetworkFilePlaybackEvidence?
 
         public init(_ error: StreamingQualityError) {
+            self.init(error, networkFile: nil)
+        }
+
+        public init(_ error: StreamingQualityError, networkFile: NetworkFilePlaybackEvidence?) {
+            self.networkFile = networkFile
             switch error {
             case .invalidQuality: code = .invalidQuality
             case .unavailable: code = .unavailable

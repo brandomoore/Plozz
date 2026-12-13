@@ -35,6 +35,7 @@ public extension EnvironmentValues {
         plozzEpisodeCountBadgeStyle = source.plozzEpisodeCountBadgeStyle
         plozzSeerConnected = source.plozzSeerConnected
         plozzReduceTransparency = source.plozzReduceTransparency
+        plozzHardwareTier = source.plozzHardwareTier
         plozzNavigationStyle = source.plozzNavigationStyle
         plozzNavigationContentInset = source.plozzNavigationContentInset
         plozzNavigationRootContentInset = source.plozzNavigationRootContentInset

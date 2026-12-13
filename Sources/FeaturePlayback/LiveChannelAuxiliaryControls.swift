@@ -6,6 +6,7 @@ import SwiftUI
 struct LiveChannelSubtitleSurface: View {
     let model: LiveChannelPlayerModel
     var viewport: VideoSubtitleViewport? = nil
+    let zoom: PlayerVideoZoom
 
     var body: some View {
         GeometryReader { geometry in
@@ -13,12 +14,12 @@ struct LiveChannelSubtitleSurface: View {
                 primary: model.subtitles.primary,
                 style: SystemCaptionStyle.shared.resolved(model.subtitles.style),
                 isHDR: model.subtitles.isHDR,
-                videoRect: viewport != nil ? viewport?.videoRect : model.videoZoom.settings.videoRect(
+                videoRect: viewport != nil ? viewport?.videoRect : zoom.videoRect(
                     in: CGRect(origin: .zero, size: geometry.size),
                     aspectRatio: model.videoAspectRatio
                 ),
                 activePictureRect: viewport?.activePictureRect,
-                sourceVideoAspectRatio: model.videoZoom.settings.mode == .stretch ? model.videoAspectRatio : nil,
+                sourceVideoAspectRatio: zoom.mode == .stretch ? model.videoAspectRatio : nil,
                 controlsFrames: model.subtitles.controlsLayout.frames
             )
         }

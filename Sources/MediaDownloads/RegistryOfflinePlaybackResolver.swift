@@ -65,11 +65,22 @@ public struct RegistryOfflinePlaybackResolver:
     }
 
     public func localPlaybackURL(for item: MediaItem, versionID: String?) async -> URL? {
+        func accepts(_ saved: DownloadedMediaRecord) -> Bool {
+            let offline = OfflineMode.shared.isEnabled
+            if offline, let versionID, !versionID.isEmpty, saved.versionID != versionID { return false }
+            guard item.explicitVersionSelection else { return true }
+            let account = saved.snapshot.sourceAccountID ?? saved.managedHTTPSource?.accountID ?? saved.directShareSource?.accountID
+            let itemID = saved.snapshot.sourceItemID ?? saved.managedHTTPSource?.itemID
+            guard let account, account == item.sourceAccountID, itemID == item.id else { return false }
+            guard let selected = versionID ?? item.selectedVersionID else {
+                return saved.versionID == nil && (offline || saved.quality == .original)
+            }
+            if offline { return saved.versionID == selected }
+            return saved.quality == .original && (saved.managedHTTPSource?.mediaSourceID ?? saved.versionID) == selected
+        }
         for record in await registry.playbackRecords(for: item, preferring: versionID) {
-            if OfflineMode.shared.isEnabled, let versionID, !versionID.isEmpty,
-               record.versionID != versionID { continue }
             guard await authorizesRecord(record), !Task.isCancelled else { continue }
-            if let url = localPlaybackURL(for: record) {
+            if let url = localPlaybackURL(for: record, accepting: accepts) {
                 return url
             }
         }
@@ -77,10 +88,16 @@ public struct RegistryOfflinePlaybackResolver:
     }
 
     public func localPlaybackURL(for record: DownloadedMediaRecord) -> URL? {
+        localPlaybackURL(for: record, accepting: { _ in true })
+    }
+
+    private func localPlaybackURL(
+        for record: DownloadedMediaRecord, accepting: (DownloadedMediaRecord) -> Bool
+    ) -> URL? {
         if record.status == .completed,
            let url = try? storage.pinnedFileURL(for: record),
            fileManager.fileExists(atPath: url.path) {
-            return url
+            return accepting(record) ? url : nil
         }
         guard let recordURL = try? storage.replacementBackupRecordURL(
             forKey: record.identityKey
@@ -94,6 +111,7 @@ public struct RegistryOfflinePlaybackResolver:
               backupRecord.snapshot.sourceUserID == record.snapshot.sourceUserID,
               backupRecord.snapshot.sourceAccountID == record.snapshot.sourceAccountID,
               backupRecord.status == .completed,
+              accepting(backupRecord),
               let backupFolder = try? storage.replacementBackupFolderURL(
                   forKey: record.identityKey
               ) else {

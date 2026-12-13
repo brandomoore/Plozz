@@ -56,9 +56,21 @@ struct PrototypePreviewLayout {
     }
 
     #if os(tvOS)
+    var cornerWidthLimit: CGFloat { contentFrame.width * 0.4 }
+
     var guideMediaFrame: CGRect {
-        let width = min(heroArtworkSize.width, contentFrame.width * 0.4)
+        let width = min(heroArtworkSize.width, cornerWidthLimit)
         return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
+    }
+
+    func cornerPreviewFrame(in screen: CGRect, aspectRatio: CGFloat?, headerHeight: CGFloat?) -> CGRect {
+        let inset = bounds.maxX - contentFrame.maxX
+        let guideTop = contentFrame.minY + (headerHeight ?? heroHeight) + sectionGap
+        let top = screen.minY + inset
+        let slot = CGRect(x: screen.maxX - inset - cornerWidthLimit, y: top,
+                          width: cornerWidthLimit, height: max(0, guideTop - inset - top))
+        let picture = LiveTVMultiviewGeometry.contentFrame(in: slot, aspectRatio: aspectRatio)
+        return picture.offsetBy(dx: slot.maxX - picture.maxX, dy: 0)
     }
     #endif
 
@@ -510,6 +522,8 @@ struct PrototypePreviewHero: View {
     var isLoading = false
     var activityLabel: LocalizedStringResource?
     var showsProgrammeArtwork = true
+    var reservesPhysicalRightCorner = false
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.themePalette) private var palette
     @Environment(\.locale) private var locale
@@ -521,7 +535,8 @@ struct PrototypePreviewHero: View {
             } else if let channel {
                 #if os(tvOS)
                 details(channel)
-                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth - layout.guideMediaFrame.width
+                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth
+                        - (reservesPhysicalRightCorner ? layout.cornerWidthLimit : layout.guideMediaFrame.width)
                         - PrototypeLayout.sectionGap)), alignment: .topLeading)
                 #else
                 if layout.compact {
@@ -559,9 +574,9 @@ struct PrototypePreviewHero: View {
         }
         #if os(tvOS)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(width: layout.heroWidth, alignment: .leading)
+        .frame(width: layout.heroWidth, alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .trailing : .leading)
         .frame(minHeight: layout.heroHeight, alignment: channel != nil && !isLoading ? .bottomLeading : .topLeading)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .topLeading : .topTrailing) {
             let url = showsProgrammeArtwork && !isLoading ? program?.details?.artworkURL : nil
             ZStack {
                 if let url, url != channel?.logoURL {

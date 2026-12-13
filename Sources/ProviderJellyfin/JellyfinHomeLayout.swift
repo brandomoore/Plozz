@@ -189,6 +189,8 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
         guard limit > 0, section.kind != .libraries, section.kind != .liveTV,
               section.libraryID.map({ !excludingLibraryIDs.contains($0) }) ?? true else { return [] }
         let boundedLimit = section.kind == .continueWatching || !isPreview ? limit : min(limit, 100)
+        let dismissals = try section.kind.isWatchHistory ? homeDismissals?.snapshot() ?? .init() : .init()
+        let fetchLimit = dismissals.fetchLimit(boundedLimit)
         let isNative = kind == .emby && section.id.hasPrefix("emby:")
         guard isNative || section.id.hasPrefix("web:") else { throw AppError.invalidResponse }
         if !isNative, section.kind == .recordings {
@@ -211,15 +213,15 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
             if isNative {
                 items = try await client.nativeHomeItems(
                     userID: session.userID, sectionID: String(section.id.dropFirst("emby:".count)),
-                    limit: boundedLimit, parentID: parent
+                    limit: fetchLimit, parentID: parent
                 )
             } else if section.kind == .continueWatching {
                 items = try await client.resumeItems(
-                    userID: session.userID, limit: boundedLimit, parentID: parent
+                    userID: session.userID, limit: fetchLimit, parentID: parent
                 )
             } else if section.kind == .nextUp {
                 items = try await client.nextUpItems(
-                    userID: session.userID, limit: boundedLimit, parentID: parent
+                    userID: session.userID, limit: fetchLimit, parentID: parent
                 )
             } else if section.kind == .recentlyAdded {
                 guard let parent else { throw AppError.invalidResponse }
@@ -229,7 +231,7 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
             } else {
                 throw AppError.invalidResponse
             }
-            for dto in items where Self.isHomeVideo(dto) {
+            for dto in items where Self.isHomeVideo(dto) && dismissals.admits(dto) {
                 let item = map(item: dto).taggingLibrary(parent)
                 guard seen.insert(dto.Id).inserted else { continue }
                 result.append(section.kind == .nextUp ? ContinueWatchingPolicy.presentingNextUp(item) : item)

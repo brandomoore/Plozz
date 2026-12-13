@@ -4,6 +4,80 @@ import notify
 
 final class LiveJellyfinHomeRemoteTests: XCTestCase {
     @MainActor
+    func testContinueWatchingMenusWithRealPlexLibrary() throws {
+        guard let broker = ProcessInfo.processInfo.environment["PLOZZ_JELLYFIN_HOME_BROKER"] else {
+            throw XCTSkip("Requires the authorized read-only live Home broker.")
+        }
+        continueAfterFailure = false
+        for focusStyle in ["system", "highlight", "outlined"] {
+            for portrait in [false, true] {
+                let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+                app.launchArguments = [
+                    "--live-jellyfin-home", "--live-home-context-menu", "--focus-style=\(focusStyle)",
+                    "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+                ] + (portrait ? ["--continue-watching-posters"] : [])
+                app.launchEnvironment = [
+                    "PLOZZ_JELLYFIN_HOME_BROKER": broker + "/plex",
+                    "PLOZZ_LIVE_HOME_PROVIDER": "plex",
+                    "PLOZZ_LIVE_HOME_RUN_ID": UUID().uuidString
+                ]
+                app.launch()
+                defer { app.terminate() }
+                let runID = try XCTUnwrap(app.launchEnvironment["PLOZZ_LIVE_HOME_RUN_ID"])
+                exerciseContinueWatchingMenus(
+                    app, runID: runID, configuration: "\(focusStyle), portrait=\(portrait)"
+                )
+            }
+        }
+    }
+
+    @MainActor
+    private func exerciseContinueWatchingMenus(
+        _ app: XCUIApplication, runID: String, configuration: String
+    ) {
+        XCTAssertTrue(app.buttons["live-home-start"].waitForExistence(timeout: 35), app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Real Home data ready"].waitForExistence(timeout: 60))
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 20))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in hero.exists && hero.hasFocus }, object: nil
+        )], timeout: 10), .completed)
+        XCTAssertTrue(app.staticTexts["Continue Watching"].exists)
+        XCUIRemote.shared.press(.down)
+        let card = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(card.identifier, "home-hero-action-row")
+        let label = card.label
+        for duration in [0.6, 1.2] {
+            XCUIRemote.shared.press(.select, forDuration: duration)
+            let watched = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Mark as Watched")).firstMatch
+            let opened = watched.waitForExistence(timeout: 5)
+            if !opened {
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "Live Plex context menu failure"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+                let tree = XCTAttachment(string: app.debugDescription)
+                tree.name = "Live Plex context menu accessibility tree"
+                tree.lifetime = .keepAlways
+                add(tree)
+            }
+            XCTAssertTrue(opened, "Plex menu: \(configuration), hold=\(duration)")
+            XCTAssertTrue(app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch.exists)
+            XCUIRemote.shared.press(.menu)
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in card.exists && card.hasFocus && card.label == label },
+                object: nil
+            )], timeout: 10), .completed)
+        }
+        XCTAssertEqual(notify_post("com.thatcube.Plozz.live-home.\(runID).finish"), UInt32(NOTIFY_STATUS_OK))
+        XCTAssertTrue(app.staticTexts["Real Home measured"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testShowcaseWithRealJellyfinLibrary() throws {
         try exerciseShowcase(provider: "jellyfin")
     }

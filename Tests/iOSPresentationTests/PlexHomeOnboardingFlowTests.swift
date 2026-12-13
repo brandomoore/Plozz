@@ -141,6 +141,40 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: original), [account.id])
     }
 
+    func testSettingsAddOfKnownPlexWithoutHomeConnectsOnlyTheInitiatingProfile() async throws {
+        let suite = "PlexSettingsAdd.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "server", name: "Server", baseURL: URL(string: "https://plex.invalid")!,
+                                            provider: .plex), userID: "owner", userName: "Owner", deviceID: "fixture")
+        try store.add(account, token: "fixture")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        profiles.markFirstRunProfileSetupComplete()
+        let original = profiles.activeProfileID
+        profiles.setActiveAccountIDs([account.id], for: original)
+        let viewer = profiles.add(name: "Viewer", isAwaitingSetup: false)
+        let other = profiles.add(name: "Other", isAwaitingSetup: false)
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store,
+                                   profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(viewer.id)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [] }
+        app.beginManagedServerPresentation()
+        XCTAssertTrue(app.persist([account.session(token: "fixture")]))
+        app.finishManagedServerPresentation()
+        for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
+        XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [account.id])
+        app.completeLibrarySelection()
+        XCTAssertEqual(app.accountsProviders.navigationAccounts.map(\.id), [account.id])
+        XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: viewer.id), [account.id])
+        XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: original), [account.id])
+        XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: other.id), [])
+        XCTAssertEqual(store.loadAccounts().count, 1)
+    }
+
     func testDeselectingTheLastSourceDismissesLibrariesWithoutStrandingSetup() async throws {
         for standalone in [false, true] {
             let suite = "ProfileLibrarySelection.\(UUID())"

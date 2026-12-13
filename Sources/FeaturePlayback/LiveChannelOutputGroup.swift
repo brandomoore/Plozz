@@ -72,6 +72,7 @@ public final class LiveChannelOutputGroup {
     public func unregister(_ id: UUID, engine expectedEngine: (any LiveChannelEngine)? = nil) {
         guard let engine = engines[id],
               expectedEngine == nil || expectedEngine === engine else { return }
+        let ownedDisplay = displayOwnerID == id
         engines.removeValue(forKey: id)
         displayRequests.remove(id)
         fastJoinDisallowed.remove(id)
@@ -80,7 +81,7 @@ public final class LiveChannelOutputGroup {
         engine.configureLiveOutput(.init(
             isAudible: false,
             sharesAudioSession: !engines.isEmpty,
-            suppressesDisplayMatching: !engines.isEmpty,
+            suppressesDisplayMatching: !engines.isEmpty || !ownedDisplay,
             allowsFastJoin: false
         ))
         applyPolicies()

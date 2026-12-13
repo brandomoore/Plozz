@@ -50,7 +50,9 @@ public struct HomeContentQuery: Codable, Hashable, Sendable {
         if watchlistDates && sort.field == .dateAdded {
             return WatchlistBrowsePreferences(sort: sort).items(from: filtered)
         }
-        return try MediaItemSortOrder.sorted(filtered, by: sort, checkCancellation: checkCancellation)
+        return try MediaItemSortOrder.sorted(
+            filtered, by: sort, groupByShowName: sort.field == .name, checkCancellation: checkCancellation
+        )
     }
 
     private func matchesFilters(_ item: MediaItem) -> Bool {

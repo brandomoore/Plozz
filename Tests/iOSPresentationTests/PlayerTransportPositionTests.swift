@@ -378,7 +378,7 @@ final class PlayerTransportPositionTests: XCTestCase {
             try await assertCaptionAvoidance(
                 model: tracks.subtitles, layout: tracks.subtitles.controlsLayout,
                 label: hasProgram ? "Live" : "Channel only", supportsDual: false,
-                captions: LiveChannelSubtitleSurface(model: tracks),
+                captions: LiveChannelSubtitleSurface(model: tracks, zoom: tracks.videoZoom.settings),
                 chrome: LiveLayoutFixture(input: input, tracks: tracks, hasProgram: hasProgram)
             )
         }
@@ -884,7 +884,7 @@ final class PlayerTransportPositionTests: XCTestCase {
 }
 
 @MainActor
-private final class BackgroundRecoveryEngine: VideoEngine {
+final class BackgroundRecoveryEngine: VideoEngine {
     let displayName = "background-recovery-fixture"
     var status: VideoEngineStatus = .idle
     var isPaused = false

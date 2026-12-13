@@ -1,4 +1,5 @@
 @testable import AppShell
+import AppRuntime
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
@@ -32,6 +33,8 @@ struct LiveJellyfinHomeFixture: View {
                         onSelectItem: { _ in }, onPlayItem: { _ in },
                         onSelectLibrary: { _ in }, onBrowse: { _ in }
                     )
+                    .mediaItemActionHandler(state.actions)
+                    .mediaItemNavigator(state.actions == nil ? nil : { _ in })
                 }
                 .overlay(alignment: .topTrailing) {
                     Text(state.status)
@@ -39,6 +42,11 @@ struct LiveJellyfinHomeFixture: View {
                         .font(.caption2)
                         .allowsHitTesting(false)
                 }
+                .environment(\.plozzCardFocusStyle, ProcessInfo.processInfo.arguments
+                    .first { $0.hasPrefix("--focus-style=") }
+                    .flatMap { CardFocusStyle(rawValue: String($0.dropFirst("--focus-style=".count))) } ?? .system)
+                .environment(\.plozzCardStyle, ProcessInfo.processInfo.arguments.contains("--framed-cards") ? .framed : .borderless)
+                .environment(\.locale, Locale(identifier: "en_US"))
                 .task { await state.load() }
             } else if let session {
                 Button("Load real Home") { state = LiveJellyfinHomeState(session: session) }
@@ -114,6 +122,7 @@ private final class LiveJellyfinHomeState: NSObject {
     let background = HeroBackgroundSettingsModel()
     let trailer = HeroTrailerController()
     let runtime = HomeHeroRuntimeState()
+    let actions: MediaItemActionCoordinator?
     private(set) var status = "Loading real Home"
     @ObservationIgnored private let accounts: [ResolvedAccount]
     @ObservationIgnored private let http: LiveHomeHTTP
@@ -138,6 +147,27 @@ private final class LiveJellyfinHomeState: NSObject {
             : JellyfinProvider(session: session, http: http)
         let accounts = [ResolvedAccount(account: Account(id: "measurement", from: session), provider: provider)]
         self.accounts = accounts
+        if ProcessInfo.processInfo.arguments.contains("--live-home-context-menu") {
+            actions = MediaItemActionCoordinator(
+                providerResolver: { $0 == nil || $0 == "measurement" ? provider : nil },
+                providerCapabilityResolver: {
+                    guard $0 == nil || $0 == "measurement" else { return nil }
+                    return (
+                        provider is WatchStateProviding,
+                        provider is WatchlistProviding,
+                        provider is MetadataRefreshing
+                    )
+                },
+                primaryAccountID: { "measurement" },
+                crossServerWatchSyncEnabled: { false },
+                enqueueWatchMutation: { _ in preconditionFailure("The live menu probe must not mutate watch state.") }
+            )
+            visibility.setContinueWatchingLayout(
+                ProcessInfo.processInfo.arguments.contains("--continue-watching-posters") ? .portrait : .landscape
+            )
+        } else {
+            actions = nil
+        }
         model = HomeViewModel(
             accounts: accounts, layoutStore: InMemoryHomeLayoutStore(),
             contentStore: InMemoryHomeContentStore(), currentVisibility: { visibility.visibility },

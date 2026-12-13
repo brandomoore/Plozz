@@ -113,6 +113,7 @@ struct NativeSidebarDetailFixture: View {
             if let app { RootView(appState: app) } else { ProgressView() }
         }
         .environment(searchInbox)
+        .task { FocusTrailRecorder.shared.start() }
         .task {
             let key = "PLOZZ_FIXTURE_DICTATED_SEARCH"
             guard ProcessInfo.processInfo.environment[key] != nil else { return }
@@ -146,6 +147,35 @@ struct NativeSidebarDetailFixture: View {
             settings.homeLibraryVisibilityModel.setGlobalRowEnabled(true, for: .continueWatching)
             settings.homeLibraryVisibilityModel.setContinueWatchingAction(.openDetails)
             app = state
+        }
+    }
+}
+
+struct AllSearchScopesFixture: View {
+    @State private var model: SearchViewModel
+    @State private var submittedTerm: String?
+
+    init() {
+        let art = SearchFixtureCatalog.items[0].posterURL!
+        let provider = ProductionHomeProvider(poster: art, backdrop: art, logo: art)
+        let source = ResolvedAccount(account: .init(id: "home-fixture", from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [source], seerSearch: { _ in
+            .init(items: [.init(id: "missing", title: "War at Sea", kind: .movie)],
+                  people: [.init(id: "tmdb:person:42", name: "Warner Lane")])
+        })
+        model.query = "war"
+        _model = State(initialValue: model)
+    }
+
+    var body: some View {
+        NavigationStack {
+            SearchView(viewModel: model, isActive: true, hasBrowse: false, submittedTerm: $submittedTerm, onSelectPerson: { _ in },
+                       browse: { _ in EmptyView() }, onSelect: { _ in })
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            await FixtureLoadGate(notificationKey: "PLOZZ_FIXTURE_RESUBMIT_QUERY").wait()
+            if !Task.isCancelled { submittedTerm = "war" }
         }
     }
 }
@@ -1350,7 +1380,7 @@ private final class ProductionHomeActions: MediaItemActionHandling {
     private(set) var performed: [MediaItemAction] = []
 
     func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
-        [.markWatched, .addToWatchlist, .removeFromContinueWatching]
+        MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
     }
 
     func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
@@ -1815,6 +1845,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             item.seasonID = "fixture-season"
             item.seasonNumber = 1
             item.episodeNumber = index + 1
+            if index == 0, ProcessInfo.processInfo.arguments.contains("--untouched-next-up") { item.resumePosition = nil }
             item.overview = "Episode-specific synopsis for fixture \(index)."
         }
         if ProcessInfo.processInfo.arguments.contains("--held-home-artwork") {
@@ -1998,6 +2029,11 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
 
     func search(query: String, limit: Int) async throws -> [MediaItem] {
         guard query.caseInsensitiveCompare("war") == .orderedSame else { return [] }
+        if ProcessInfo.processInfo.arguments.contains("--all-search-scopes") {
+            return Array((await SearchFixtureCatalog.items + [
+                MediaItem(id: "extra", title: "War Extras", kind: .video)
+            ]).prefix(limit))
+        }
         return Array(await SearchFixtureCatalog.items.prefix(limit))
     }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }

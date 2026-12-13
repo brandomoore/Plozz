@@ -301,6 +301,7 @@ public struct MediaTransportNetworkFileResolver: MediaTransportNetworkFileResolv
     ) async throws -> MediaTransportSessionKey {
         try Task.checkCancellation()
         let key = try await provider(locator)
+        NetworkFileRequestCapture.current?.transport = MediaShareTransportKind(mediaShareScheme: key.endpoint.transportIdentifier)
         guard key.accountID == locator.accountID,
               key.credentialRevision == locator.credentialRevision,
               key.role == .playback else {

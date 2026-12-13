@@ -2,7 +2,7 @@
 import CoreModels
 import SwiftUI
 
-enum NativePosterIndicatorLayer: Equatable {
+enum NativePosterIndicatorLayer: Equatable, Sendable {
     case combined, background, foreground
 }
 
@@ -127,7 +127,7 @@ public struct MediaCardPlaybackIndicators: View {
             .allowsHitTesting(false)
     }
 
-    struct BitmapInputs: Equatable {
+    struct BitmapInputs: Equatable, Sendable {
         let playback: MediaPlaybackIndicatorState
         let hidesStatus: Bool
         let progressBarEnabled: Bool
@@ -330,7 +330,7 @@ public struct MediaCardPlaybackIndicators: View {
     }
 }
 
-enum NativePosterIndicators: View, Equatable {
+enum NativePosterIndicators: View, Equatable, Sendable {
     case playback(MediaCardPlaybackIndicators.BitmapInputs)
     case episode(isWatched: Bool, hasProgress: Bool, isVisible: Bool,
                  style: WatchStatusIndicator, badgeSize: CGFloat, flagSize: CGFloat)

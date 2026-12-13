@@ -94,6 +94,9 @@ public extension Notification.Name {
     /// in place. Read the payload via `Notification.mediaItemMutation`.
     static let mediaItemDidMutate = Notification.Name("PlozzMediaItemDidMutate")
 
+    /// A title's watch history was written. Only library queries need to reread it.
+    static let libraryTitleWatchStateDidCommit = Notification.Name("PlozzLibraryTitleWatchStateDidCommit")
+
     /// Posted each time the cross-server identity index warms a little more (a new
     /// account finishes indexing, so the shared source-of-truth membership grows).
     /// Screens that merged their rows against an earlier, sparser snapshot observe
@@ -153,6 +156,30 @@ public extension Notification.Name {
         Notification.Name("PlozzWatchlistIntentDidChange")
 }
 
+public struct LibraryTitleWatchCommit: Sendable {
+    public let kind: MediaItemKind
+    public let accountIDs: Set<String>
+
+    public init?(confirmed mutation: WatchMutation) {
+        guard let kind = mutation.kind, kind == .movie || kind == .video,
+              mutation.played != nil || mutation.resumePosition != nil || mutation.clearResume,
+              !mutation.targets.isEmpty else { return nil }
+        self.kind = kind
+        accountIDs = Set(mutation.targets.map(\.accountID))
+    }
+}
+
+public extension WatchMutation {
+    /// Called only for successfully written targets, after the shell rechecks authorization.
+    func postConfirmedWatchRefresh() {
+        if let commit = LibraryTitleWatchCommit(confirmed: self) {
+            NotificationCenter.default.post(name: .libraryTitleWatchStateDidCommit, object: commit)
+        } else {
+            MediaItemMutation(confirmedWatchMutation: self)?.post()
+        }
+    }
+}
+
 /// The payload of a `.mediaItemDidMutate` notification: which items changed and
 /// what about them changed. Screens use it to update the affected cards in place
 /// — flipping a badge without rebuilding the rail — so the user's focus is never
@@ -196,6 +223,8 @@ public struct MediaItemMutation: Sendable, Equatable {
     /// episodes whose account-scoped `seasonID` matches. Never infer this from
     /// a bare ID, which could belong to a different media kind.
     public let cascadesToSeasonEpisodes: Bool
+    public let historyDismissal: WatchMutation.PlaybackObservation?
+    public var dismissesWatchHistory: Bool { historyDismissal != nil }
     /// New watched/played state, or `nil` if this mutation doesn't change it.
     public let played: Bool?
     /// New watchlist/favourite state, or `nil` if this mutation doesn't change it.
@@ -236,6 +265,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         itemIDs: Set<String>,
         scopedItemIDs: Set<String> = [],
         cascadesToSeasonEpisodes: Bool = false,
+        historyDismissal: WatchMutation.PlaybackObservation? = nil,
         played: Bool? = nil,
         favorite: Bool? = nil,
         resumePosition: TimeInterval? = nil,
@@ -248,6 +278,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         self.itemIDs = itemIDs
         self.scopedItemIDs = scopedItemIDs
         self.cascadesToSeasonEpisodes = cascadesToSeasonEpisodes
+        self.historyDismissal = historyDismissal
         self.played = played
         self.favorite = favorite
         self.resumePosition = resumePosition
@@ -298,6 +329,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         static let itemIDs = "itemIDs"
         static let scopedItemIDs = "scopedItemIDs"
         static let cascadesToSeasonEpisodes = "cascadesToSeasonEpisodes"
+        static let historyDismissal = "historyDismissal"
         static let played = "played"
         static let favorite = "favorite"
         static let resumePosition = "resumePosition"
@@ -456,6 +488,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         var userInfo: [String: Any] = [Key.itemIDs: Array(itemIDs)]
         if !scopedItemIDs.isEmpty { userInfo[Key.scopedItemIDs] = Array(scopedItemIDs) }
         if cascadesToSeasonEpisodes { userInfo[Key.cascadesToSeasonEpisodes] = true }
+        if let historyDismissal { userInfo[Key.historyDismissal] = historyDismissal }
         if let played { userInfo[Key.played] = played }
         if let favorite { userInfo[Key.favorite] = favorite }
         if let resumePosition { userInfo[Key.resumePosition] = resumePosition }
@@ -493,6 +526,7 @@ public struct MediaItemMutation: Sendable, Equatable {
             itemIDs: Set(ids),
             scopedItemIDs: scoped,
             cascadesToSeasonEpisodes: notification.userInfo?[Key.cascadesToSeasonEpisodes] as? Bool ?? false,
+            historyDismissal: notification.userInfo?[Key.historyDismissal] as? WatchMutation.PlaybackObservation,
             played: played,
             favorite: favorite,
             resumePosition: resumePosition,

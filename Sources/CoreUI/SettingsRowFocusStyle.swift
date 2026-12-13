@@ -313,6 +313,7 @@ public struct SettingsFocusRow<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.settingsRowsHaveDividers) private var hasDividers
     @Environment(\.settingsFormTextInset) private var textInset
+    @Environment(\.settingsContainedCornerRadius) private var containedCornerRadius
 
     public init(
         isFocused: Bool, isPressed: Bool = false, size: SettingsRowSize = .standard,
@@ -336,7 +337,7 @@ public struct SettingsFocusRow<Content: View>: View {
         switch effectiveSize {
         case .standard: 16
         case .prominent: 18
-        case .contained: SettingsRowMetrics.formRowCornerRadius
+        case .contained: containedCornerRadius
         case .navigation: SettingsRowMetrics.navigationCornerRadius
         }
     }
@@ -435,6 +436,8 @@ private struct SettingsFormTextInsetKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    @Entry var settingsContainedCornerRadius: CGFloat = SettingsRowMetrics.formRowCornerRadius
+
     var settingsRowIsDestructive: Bool {
         get { self[SettingsRowIsDestructiveKey.self] }
         set { self[SettingsRowIsDestructiveKey.self] = newValue }

@@ -655,6 +655,45 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
         }
     }
 
+    func testMatchedHDRPromotionResumesRenderedVideoOnTheRetainedSurface() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = try PlozzigenVideoEngine()
+        defer {
+            engine.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let surface = engine.makeVideoOutputView()
+        surface.frame = host.view.bounds
+        host.view.addSubview(surface)
+        let url = try XCTUnwrap(SubtitleHDRPreview.assetURL)
+        engine.configureLiveOutput(.init(isAudible: false, suppressesDisplayMatching: true))
+        await engine.loadLive(url: url, httpHeaders: [:])
+        func verifyPlayback() async throws {
+            let deadline = ContinuousClock.now + .seconds(12)
+            let initial = engine.currentTime
+            while ContinuousClock.now < deadline {
+                if engine.isPlaybackPositionReady, engine.currentTime >= initial + 0.5,
+                   await engine.hasRenderedVideoFrame() { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTFail("Expected advancing HEVC Main 10 playback with a rendered frame.")
+        }
+        try await verifyPlayback()
+        XCTAssertEqual(engine.probedSourceFacts?.range, .hdr10)
+        engine.configureLiveOutput(.init(isAudible: false, suppressesDisplayMatching: false))
+        try await verifyPlayback()
+        XCTAssertTrue(surface.window === window)
+        XCTAssertEqual(engine.probedSourceFacts?.range, .hdr10)
+    }
+
     func testRealRenderersAnimateEveryPictureWhenIdleLabelsBecomeNativeCards() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

@@ -333,6 +333,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var usesSystemVideoPresentation = false
     public var preferredAudioLanguages: [String] = []
     public var rememberedMovieAudio: RememberedMovieAudio?
+    public var rememberedSeriesAudio: RememberedSeriesAudio?
     public var audioTrack: MediaTrack?
     public var subtitleTrack: MediaTrack?
     public var subtitlesOff = false
@@ -369,6 +370,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
         if let remembered = rememberedMovieAudio?.match(in: tracks, copyID: sourceID) {
             return remembered
         }
+        if let match = rememberedSeriesAudio?.match(in: tracks) { return match }
         for language in preferredAudioLanguages {
             if let match = AudioLanguagePolicy.matchingTrack(language, in: tracks) {
                 return match

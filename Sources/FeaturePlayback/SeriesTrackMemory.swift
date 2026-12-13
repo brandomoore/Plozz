@@ -30,9 +30,9 @@ struct SeriesTrackMemory {
     /// The side effects the caller should apply to live playback after a
     /// cross-server reconcile. Fields default to "nothing to do".
     struct ReconcileOutcome: Equatable {
-        /// A remembered audio language imported from another server that should be
+        /// A remembered soundtrack imported from another server that should be
         /// applied to the engine once its audio tracks are known. `nil` = no import.
-        var importedAudioLanguage: String?
+        var importedAudio: RememberedSeriesAudio?
         /// `true` when the load-time subtitle selection should be re-applied
         /// because a remembered subtitle decision was imported from another server.
         var shouldReapplyInitialSubtitle: Bool = false
@@ -83,7 +83,12 @@ struct SeriesTrackMemory {
     /// Movie audio is always remembered; the audio toggle applies only to series.
     func rememberedAudioLanguage(for item: MediaItem) -> String? {
         guard item.kind == .movie || rememberAudio else { return nil }
-        return firstAudioLanguage(preferenceKeys(for: item))
+        return firstAudio(preferenceKeys(for: item))?.language
+    }
+
+    func rememberedSeriesAudio(for item: MediaItem) -> RememberedSeriesAudio? {
+        guard item.kind == .episode, rememberAudio else { return nil }
+        return firstAudio(preferenceKeys(for: item))
     }
 
     func rememberedMovieAudio(for item: MediaItem) -> RememberedMovieAudio? {
@@ -117,6 +122,12 @@ struct SeriesTrackMemory {
         var source = providerTrack
         source?.id = track.id
         let enriched = track.enriched(withProvider: source)
+        if request.item.kind == .episode {
+            guard rememberAudio, let store else { return }
+            let choice = RememberedSeriesAudio(track: enriched)
+            for key in preferenceKeys(for: request.item) { store.setSeriesAudio(choice, forKey: key) }
+            return
+        }
         recordAudioSelection(language: AudioLanguagePolicy.trackLanguage(enriched), for: request.item)
         guard request.item.kind == .movie, let key = localKey(for: request.item) else { return }
         store?.setMovieAudio(RememberedMovieAudio(track: providerTrack ?? track, copyID: request.audioSourceID,
@@ -179,15 +190,13 @@ struct SeriesTrackMemory {
 
         if rememberAudio {
             if viewerChangedAudio {
-                if let language = firstAudioLanguage(localKeys) {
-                    for key in allKeys { store.setAudioLanguage(language, forKey: key) }
+                if let choice = firstAudio(localKeys) {
+                    for key in allKeys { store.setSeriesAudio(choice, forKey: key) }
                 }
             } else {
-                let localLanguage = firstAudioLanguage(localKeys)
-                if let crossLanguage = firstAudioLanguage(crossKeys),
-                   crossLanguage != localLanguage {
-                    for key in localKeys { store.setAudioLanguage(crossLanguage, forKey: key) }
-                    outcome.importedAudioLanguage = crossLanguage
+                if let choice = firstAudio(crossKeys), choice != firstAudio(localKeys) {
+                    for key in localKeys { store.setSeriesAudio(choice, forKey: key) }
+                    outcome.importedAudio = choice
                 }
             }
         }
@@ -231,10 +240,12 @@ struct SeriesTrackMemory {
     /// First remembered audio language across `keys`, in order. Resolved per field
     /// (not per stored object) so a show whose external-id coverage differs across
     /// servers can hold audio under one key and subtitle under another.
-    private func firstAudioLanguage(_ keys: [String]) -> String? {
+    private func firstAudio(_ keys: [String]) -> RememberedSeriesAudio? {
         guard let store else { return nil }
         for key in keys {
-            if let language = store.preference(forKey: key)?.audioLanguage { return language }
+            guard let preference = store.preference(forKey: key) else { continue }
+            if let choice = preference.seriesAudio { return choice }
+            if let language = preference.audioLanguage { return .init(language: language) }
         }
         return nil
     }

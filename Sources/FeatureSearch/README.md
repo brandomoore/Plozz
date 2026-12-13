@@ -78,14 +78,16 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   metadata. For a complete multiword name, playable results stay first. Seerr can
   append titles the person is known for, but requestable titles that only mention
   the name stay in the media filters rather than displacing the filmography or
-  portrait. **Cast & Crew** stays next to **Top Results** as other filters arrive.
+  portrait. **Cast & Crew** sits next to **Top Results** for a full-name match.
   Matching the final word of a multiword name (`Chalamet`, not `Chalam`)
   puts playable credits before catalog credits and incidental title mentions.
   An exact movie or series title still comes first. Given-name matches alone
   retain normal title ranking. Shares use stored credits without starting a scan.
   Search uses Seerr only when already permitted and does not contact a separate
   online people directory.
-- Person results retain the first visible route. Confirmed person IDs (including
+- A full-name search prefers the first matching library in account order, not
+  the fastest response. Refreshes retain the visible person's route when possible.
+  Confirmed person IDs (including
   Plex role aliases) join across responses. Without a shared person ID, an exact
   name plus two distinct, matching TMDb film or series credits can link sources.
   Credits from enabled libraries still count when their titles fall outside the
@@ -117,7 +119,11 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   stays at the bottom of the poster.
 - Apple TV keeps the native search field and keyboard above Discover when the
   query is empty. Typing replaces the feed with results; clearing restores it
-  without replacing the search field. Result types use the native scope bar.
+  without replacing the search field. Result types share one horizontal row of
+  tags above the cards. The row scrolls with focus and fades overflow at its
+  leading edge, inside the results pane rather than behind the keyboard.
+  Entering the row from the keyboard or a result card lands on the active filter.
+  Left and Right then change filters; leaving the row keeps the selection.
   A short press of the Siri Remote's Siri button invokes tvOS in-app dictation
   where supported. Submitting a title opens this same Search page at Top
   Results and leaves video playback; canceling dictation does neither. tvOS
@@ -125,9 +131,6 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   authorized profile and respects the available navigation destinations.
   Episode cards label the series and show the season/episode code and episode
   title, respecting spoiler settings.
-  The centered filters and their side rules replace the keyboard separator;
-  results do not repeat the filter or its heading. Down enters the filters
-  before the posters.
 - **Browsing belongs to empty Search.** Discover is on by default for eligible
   adult profiles regardless of Seerr configuration or old tab visibility. The
   opt-out lives in **Settings → Screens & Navigation → Search** and syncs with
@@ -145,9 +148,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   ownership checks as the full page. Leaving during that lookup does not advance
   pagination. Returning to a mounted Search retains its loaded rails while
   library matches refresh; ownership is not persisted as a shortcut.
-- **Local results need not wait for the slowest server.** Device-only searches
-  skip the network debounce. The first nonempty account result can publish
-  while the other sources finish. Late requests cannot overwrite a new query.
+- **Publish one ranked list per search.** Libraries, studio credits and permitted
+  discovery run concurrently. Search stays loading until it can rank their
+  combined matches; a slow source can delay the first cards, but cannot reorder
+  them after they appear. On-device title and studio lookups skip the network
+  debounce. Season availability badges can update in place without moving cards.
+  A same-query refresh keeps the previous list unless access is revoked; stale
+  responses cannot replace a newer query.
 - **Provider-agnostic.** Search calls go through `MediaProvider`; nothing
   here imports a specific provider.
 - **Federated across active accounts.** Fans out over the active
@@ -162,8 +169,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 
 ## Candidate retrieval
 
-Plex uses typed search hubs when supported, with bounded flat-feed and exact
-movie/show fallbacks for crowded responses. A restricted search excludes
+Plex uses typed search hubs when supported. Even a short page can contain
+episodes and incidental matches but omit the film. For terms of three or more
+characters with no whole movie/show title, or competing movie and series
+prefixes in the hubs, Search checks a bounded library title page. An exact
+title still wins; for equally strong leading titles on that page, films keep
+their Plex title order ahead of series. Crowded and legacy feeds retain
+separate movie/show lookup budgets. A restricted search excludes
 unattributed Plex hits. Jellyfin and Emby retain their ordinary single search
 for short pages; on a saturated page, type-scoped requests can recover films
 and series without dropping the selected library's `ParentId`. Silo keeps its

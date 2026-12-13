@@ -4,6 +4,27 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
+struct PlozziOSHomeReleasePosition: ViewModifier {
+    let releases: [UpcomingRelease]
+    @Binding var leadingID: UpcomingRelease.ID?
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onAppear {
+                    if let leadingID, releases.contains(where: { $0.id == leadingID }) {
+                        proxy.scrollTo(leadingID, anchor: .leading)
+                    }
+                }
+                .onScrollTargetVisibilityChange(idType: UpcomingRelease.ID.self) { visible in
+                    if let first = releases.first(where: { visible.contains($0.id) }), leadingID != first.id {
+                        leadingID = first.id
+                    }
+                }
+        }
+    }
+}
+
 /// Content changes inside a row's reserved footprint, never the other way around.
 struct PlozziOSHomeRowSlot<Content: View>: View {
     let presentation: HomePresentationRow

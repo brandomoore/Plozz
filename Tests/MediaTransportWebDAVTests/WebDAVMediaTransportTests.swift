@@ -1918,12 +1918,19 @@ final class WebDAVMediaTransportTests: XCTestCase {
             StubURLProtocol.queue(redirect: StubRedirect(location: cdn), for: url)
             StubURLProtocol.queue(error: URLError(failure), for: cdn)
             let session = try await makeAdapter().connect(for: makeKey(revision: revision, role: .playback))
+            let capture = NetworkFileRequestCapture()
             do {
-                _ = try await session.fileSystem.openSource(for: strongETagLocator(revision: revision))
+                _ = try await NetworkFileRequestCapture.$current.withValue(capture) {
+                    try await session.fileSystem.openSource(for: strongETagLocator(revision: revision))
+                }
                 XCTFail("expected delivery error \(failure)")
             } catch let error as MediaTransportError {
                 XCTAssertEqual(error, failure == .cancelled ? .cancelled : .transport(code: failure.rawValue))
             }
+            XCTAssertEqual(capture.snapshot?.operation, .rangeProbe)
+            XCTAssertEqual(capture.snapshot?.anonymous, true)
+            XCTAssertEqual(capture.snapshot?.redirects, 1)
+            XCTAssertNil(capture.snapshot?.status, "The preceding 302 is not the failed delivery response")
             XCTAssertEqual(StubURLProtocol.requests(for: url).map(\.httpMethod), ["PROPFIND", "GET"])
             XCTAssertEqual(StubURLProtocol.requests(for: cdn).count, 1)
             await session.shutdown()
@@ -1935,12 +1942,18 @@ final class WebDAVMediaTransportTests: XCTestCase {
             StubURLProtocol.queue(redirect: StubRedirect(location: cdn), for: url)
             StubURLProtocol.queue(StubResponse(statusCode: status), for: cdn)
             let session = try await makeAdapter().connect(for: makeKey(revision: revision, role: .playback))
+            let capture = NetworkFileRequestCapture()
             do {
-                _ = try await session.fileSystem.openSource(for: strongETagLocator(revision: revision))
+                _ = try await NetworkFileRequestCapture.$current.withValue(capture) {
+                    try await session.fileSystem.openSource(for: strongETagLocator(revision: revision))
+                }
                 XCTFail("expected refusal or malformed range for \(status)")
             } catch {
                 XCTAssertTrue(error is MediaTransportError)
             }
+            XCTAssertEqual(capture.snapshot?.status, status)
+            XCTAssertEqual(capture.snapshot?.anonymous, true)
+            XCTAssertEqual(capture.snapshot?.redirects, 1)
             XCTAssertEqual(StubURLProtocol.requests(for: url).map(\.httpMethod), ["PROPFIND", "GET"])
             XCTAssertEqual(StubURLProtocol.requests(for: cdn).count, 1)
             await session.shutdown()

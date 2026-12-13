@@ -66,8 +66,11 @@ struct PrototypeBrowseSidebar: View {
 
     private var readyCategoryFocusRequest: Int? {
         #if os(tvOS)
-        // The shared owner can focus the laid-out control while its pane is moving.
-        if requestNativeFocus != nil { return restoresCategoryFocus ? categoryFocusRequest : nil }
+        // Try during the reveal; if UIKit rejected the moving target, try the
+        // settled layout. A confirmed focus request is never replayed.
+        if requestNativeFocus != nil, restoresCategoryFocus {
+            return isRevealing ? -categoryFocusRequest : categoryFocusRequest
+        }
         #endif
         return restoresCategoryFocus && !isRevealing ? categoryFocusRequest : nil
     }
@@ -184,13 +187,13 @@ struct PrototypeBrowseSidebar: View {
                 }
                 .accessibilityIdentifier("live-tv-category-list")
                 .onChange(of: readyCategoryFocusRequest, initial: true) { _, request in
-                    guard request != nil else { return }
+                    guard request != nil, isRestoringFocus else { return }
                     let target = entryTarget
                     if case .category = target, !hasFocusedControl || target != lastFocusedControl {
                         proxy.scrollTo(target)
                     }
                     #if os(tvOS)
-                    if requestNativeFocus == nil { focused = target }
+                    if requestNativeFocus == nil || !isRevealing { focused = target }
                     #else
                     focused = target
                     #endif
@@ -208,9 +211,17 @@ struct PrototypeBrowseSidebar: View {
             priority: .automatic
         )
         #endif
-        .onChange(of: focused) { _, target in
+        .onChange(of: focused) { previous, target in
             guard let target else { return }
             guard !isRestoringFocus || target == entryTarget else { return }
+            #if os(tvOS)
+            if previous == nil, hasFocusedControl, active, restoresCategoryFocus, target != entryTarget {
+                // Native sidebar navigation can land on Source by geometry.
+                // Redirect only after focus has actually returned to this pane.
+                focused = entryTarget
+                return
+            }
+            #endif
             hasFocusedControl = true
             if target == entryTarget {
                 completedCategoryFocusRequest = categoryFocusRequest

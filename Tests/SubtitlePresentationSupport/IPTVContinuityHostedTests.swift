@@ -60,9 +60,63 @@ final class IPTVContinuityHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testSDRPreviewDisplayPromotionKeepsDecodingAcrossThreeLiveTransports() async throws {
+        for (raw, fragmented) in [(true, false), (false, false), (false, true)] {
+            try await exercise(fragmented: fragmented, observationSeconds: 16, raw: raw, checksDisplayPromotion: true)
+        }
+    }
+
     func testPlayingRawPreviewExpandsWithoutReopeningAndReplaysPostExpansionFrames() async throws {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true,
-                           promotesRawPreview: true)
+                           promotesPreview: true)
+    }
+
+    func testNonTransportSoftwarePreviewChangesRewindRoleWithoutReloading() async throws {
+        let media = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "active-picture", withExtension: "webm", subdirectory: "Fixtures"))
+        let size = try XCTUnwrap(media.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            if request.lowercased().contains("x-plozz-format-probe: 1") {
+                // Advertise the full stream but cut off after the last possible signature.
+                // Starting the decoder must not require another chunk from the format probe.
+                return .init(file: media, headers: ["Content-Type": "application/octet-stream"],
+                             cutoff: 409, delay: .milliseconds(200), chunkSize: 512)
+            }
+            return .rangedFile(media, size: size, type: "video/webm", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("channel")
+        for buffer in [LivePlaybackBuffer.automatic, .tenSeconds] {
+            let engine = try PlozzigenVideoEngine(liveBufferPreference: { buffer })
+            let model = LiveChannelPlayerModel(engine: LibraryLiveChannelEngine(engine: engine),
+                input: .stream(url: url, httpHeaders: [:]), preparesRewind: true, isAudible: false)
+            defer { model.stop() }
+            let started = ContinuousClock.now
+            await model.start()
+            let deadline = ContinuousClock.now + .seconds(20)
+            while !model.hasPresentedFrame, model.failureReport == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(model.hasPresentedFrame)
+            print("SOFTWARE_GUIDE buffer=\(buffer) first_picture=\(started.duration(to: .now))")
+            XCTAssertEqual(engine.liveSnapshot.route, .software)
+            XCTAssertNil(engine.liveSnapshot.seekableRange)
+            for enabled in [true, false, true] {
+                XCTAssertTrue(model.adoptRewindRole(enabled), "\(buffer): requested rewind \(enabled)")
+            }
+            model.stop()
+            await model.engine.drainTransport()
+        }
+    }
+
+    func testPlayingShortHLSPreviewExpandsAndReplaysEvictedFramesWithoutReopening() async throws {
+        try await exercise(fragmented: false, fault: .evictHistory, observationSeconds: 58, localRewind: true,
+                           promotesPreview: true)
+    }
+
+    func testMasterPlaylistPreviewFetchesTheSelectedRenditionOnceBeforePlayback() async throws {
+        try await exercise(fragmented: false, observationSeconds: 12, localRewind: true,
+                           promotesPreview: true, renditionDelay: .milliseconds(80))
     }
     #endif
 
@@ -123,13 +177,14 @@ final class IPTVContinuityHostedTests: XCTestCase {
     private func exercise(
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
-        raw: Bool = false, promotesRawPreview: Bool = false
+        raw: Bool = false, promotesPreview: Bool = false, checksDisplayPromotion: Bool = false,
+        renditionDelay: Duration? = nil
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
         let source = try RollingIPTVSource(
             bundle: Bundle(for: Self.self), fragmented: fragmented, fault: fault, raw: raw,
-            windowSegments: windowSegments ?? buffer.seconds.map { Int($0 / 2) + 8 }
+            windowSegments: windowSegments ?? buffer.seconds.map { Int($0 / 2) + 8 }, renditionDelay: renditionDelay
         )
         XCTAssertGreaterThan(source.durationSeconds, observationSeconds + 30, "The source must not run out during observation.")
         let server = try IPTVTestHTTPServer(
@@ -172,8 +227,8 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let model = LiveChannelPlayerModel(
             engine: decoder, channelID: channel.id,
             input: .stream(url: url, httpHeaders: [:]),
-            localRewind: localRewind && !verifiesShortNativeSeek && !promotesRawPreview,
-            preparesRewind: promotesRawPreview,
+            localRewind: localRewind && !verifiesShortNativeSeek && !promotesPreview,
+            preparesRewind: promotesPreview || verifiesShortNativeSeek,
             isAudible: false, allowsDisplayMatching: false
         )
         defer { model.stop() }
@@ -235,10 +290,14 @@ final class IPTVContinuityHostedTests: XCTestCase {
         var lastFrame = started
         var longestGap: Duration = .zero
         var changedFrames = 0
+        var previewGaps: [Duration] = [], fullscreenGaps: [Duration] = []
+        var promotedAt: ContinuousClock.Instant?
+        var previewItem: AVPlayerItem?
         var rewindTarget: TimeInterval?
         var historicalFingerprints: Set<UInt64> = []
         var historicalUpperBound = 0
         var couldRewindBeforeOneMinute = false
+        var completedGuideRoundTrip = false
         var lastFingerprint: UInt64?
         var position = engine.liveSnapshot.position
         var advancement: TimeInterval = 0
@@ -255,13 +314,20 @@ final class IPTVContinuityHostedTests: XCTestCase {
                     firstFrame = now
                     position = engine.liveSnapshot.position
                     source.observedFirstFrame()
-                } else { longestGap = max(longestGap, lastFrame.duration(to: now)) }
+                } else {
+                    let gap = lastFrame.duration(to: now)
+                    longestGap = max(longestGap, gap)
+                    if checksDisplayPromotion, let firstFrame {
+                        if let promotedAt, now < promotedAt + .seconds(3) { fullscreenGaps.append(gap) }
+                        else if promotedAt == nil, now >= firstFrame + .seconds(3) { previewGaps.append(gap) }
+                    }
+                }
                 lastFrame = now
                 lastFingerprint = fingerprint
                 changedFrames += 1
                 if verifiesShortNativeSeek { historicalFingerprints.insert(fingerprint) }
                 // Sample beyond the transport's oldest-segment margin even when history starts at expansion.
-                let sampleStart = promotesRawPreview ? 22 : 12
+                let sampleStart = promotesPreview ? 22 : 12
                 if verifiesLanding, let firstFrame, now > firstFrame + .seconds(sampleStart),
                    now < firstFrame + .seconds(sampleStart + 4) {
                     if rewindTarget == nil { rewindTarget = engine.liveSnapshot.position }
@@ -270,11 +336,32 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
             let nextPosition = engine.liveSnapshot.position
-            if promotesRawPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
+            if checksDisplayPromotion, promotedAt == nil, let firstFrame, now >= firstFrame + .seconds(6) {
+                XCTAssertEqual(model.sourceDynamicRange, .sdr)
+                if directFrames == nil { previewItem = try XCTUnwrap(engine.nowPlayingPlayer?.currentItem) }
+                promotedAt = now
+                model.setDisplayMatchingAllowed(true)
+            }
+            if promotesPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
                 XCTAssertNil(engine.liveSnapshot.seekableRange)
+                let item = engine.nowPlayingPlayer?.currentItem
                 await model.changeSource(channelID: channel.id, input: .stream(url: url, httpHeaders: [:]),
                                          localRewind: true)
+                if !raw { XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === (try XCTUnwrap(item))) }
                 XCTAssertTrue(model.localRewind)
+                XCTAssertEqual(source.counts.opens, 1)
+            }
+            if raw, promotesPreview, !completedGuideRoundTrip, let firstFrame, now >= firstFrame + .seconds(14) {
+                completedGuideRoundTrip = true
+                let position = engine.liveSnapshot.position
+                XCTAssertTrue(model.adoptRewindRole(false), "Back must keep the running software decoder.")
+                let deadline = ContinuousClock.now + .seconds(2)
+                while engine.liveSnapshot.seekableRange != nil, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTAssertNil(engine.liveSnapshot.seekableRange)
+                XCTAssertTrue(model.adoptRewindRole(true), "Select must expand the same ring a second time.")
+                XCTAssertGreaterThanOrEqual(engine.liveSnapshot.position, position)
                 XCTAssertEqual(source.counts.opens, 1)
             }
             if let range = model.transportSeekRange, range.upperBound - range.lowerBound < 45,
@@ -339,6 +426,16 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertLessThan(started.duration(to: firstFrame), .seconds(4.5))
         }
         XCTAssertNil(model.failureReport)
+        if checksDisplayPromotion {
+            if let previewItem { XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === previewItem) }
+            let before = try XCTUnwrap(previewGaps.max()), after = try XCTUnwrap(fullscreenGaps.max())
+            print("GUIDE_PROMOTION raw=\(raw) fragmented=\(fragmented) before=\(before) after=\(after)"
+                  + " previewFrames=\(previewGaps.count) fullscreenFrames=\(fullscreenGaps.count)")
+            XCTAssertGreaterThan(previewGaps.count, 20)
+            XCTAssertGreaterThanOrEqual(fullscreenGaps.count, previewGaps.count - 5)
+            XCTAssertLessThan(after, min(.milliseconds(300), before + .milliseconds(100)),
+                              "A presentation-only handoff must not stall changing decoded images.")
+        }
         XCTAssertTrue(model.hasPresentedFrame)
         XCTAssertEqual(model.manualRetryCount, 0)
         XCTAssertGreaterThan(changedFrames, observationSeconds * 5, "Require changing decoded images across the observation.")
@@ -358,6 +455,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             : fault == .disconnect || fault == .longSession ? .seconds(12) : .seconds(8)
         XCTAssertLessThan(longestGap, gapLimit)
         let counts = source.counts
+        if renditionDelay != nil { XCTAssertEqual(source.renditionReadsAtFirstMedia, 1) }
         if !raw { XCTAssertGreaterThanOrEqual(counts.sequences, 5) }
         if fault == .longSession {
             XCTAssertEqual(counts.opens, 4, "Three expired sessions must each be renewed exactly once.")
@@ -434,7 +532,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(engine.liveSnapshot.position, paused - 2)
             XCTAssertEqual(source.counts.opens, 1, "Rewind must use the retained session, not reopen the origin.")
-        } else if localRewind, fault != .disconnect {
+        } else if localRewind, fault != .disconnect, !promotesPreview {
             XCTAssertEqual(engine.liveSnapshot.route, .nativeHLS)
             if windowSegments != nil {
                 let range = try XCTUnwrap(engine.liveSnapshot.seekableRange)
@@ -522,8 +620,11 @@ final class LiveTuneTimingHostedTests: XCTestCase {
     func testRawTransport() async throws { try await compare("raw-ts", raw: true, fragmented: false) }
     func testRollingTransportHLS() async throws { try await compare("hls-ts", raw: false, fragmented: false) }
     func testRollingFragmentedHLS() async throws { try await compare("hls-fmp4", raw: false, fragmented: true) }
+    func testMasterTransportHLS() async throws {
+        try await compare("hls-master-ts", raw: false, fragmented: false, renditionDelay: .milliseconds(80))
+    }
 
-    private func compare(_ format: String, raw: Bool, fragmented: Bool) async throws {
+    private func compare(_ format: String, raw: Bool, fragmented: Bool, renditionDelay: Duration? = nil) async throws {
         let env = ProcessInfo.processInfo.environment
         guard let requested = env["PLOZZ_TUNE_PAIRS"] else {
             throw XCTSkip("Set PLOZZ_TUNE_PAIRS to run the live tune timing comparison.")
@@ -535,14 +636,16 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         }
         for pair in start..<(start + count) {
             for rewind in (pair.isMultiple(of: 2) ? [false, true] : [true, false]) {
-                try await sample(format, raw: raw, fragmented: fragmented, pair: pair, rewind: rewind)
+                try await sample(format, raw: raw, fragmented: fragmented, pair: pair, rewind: rewind,
+                                 renditionDelay: renditionDelay)
             }
         }
     }
 
-    private func sample(_ format: String, raw: Bool, fragmented: Bool, pair: Int, rewind: Bool) async throws {
+    private func sample(_ format: String, raw: Bool, fragmented: Bool, pair: Int, rewind: Bool,
+                        renditionDelay: Duration?) async throws {
         let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: fragmented,
-                                           fault: .none, raw: raw)
+                                           fault: .none, raw: raw, renditionDelay: renditionDelay)
         let server = try IPTVTestHTTPServer { source.response(to: $0) }
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
@@ -589,6 +692,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
 
         let selected = ContinuousClock.now
         let (lease, url) = try await open()
+        await lease.preconnectIfSupported()
         do {
             try await observe(format, channelID: channelID, pair: pair, rewind: rewind,
                               url: url, selected: selected, observeSeconds: observeSeconds, controller: controller)
@@ -603,8 +707,10 @@ final class LiveTuneTimingHostedTests: XCTestCase {
                                 selected: ContinuousClock.Instant, observeSeconds: Int,
                                 controller: UIViewController) async throws {
         let engine = try PlozzigenVideoEngine(liveBufferPreference: { .automatic })
+        let preview = ProcessInfo.processInfo.environment["PLOZZ_TUNE_PREVIEWS"] == "1"
         let model = LiveChannelPlayerModel(engine: LibraryLiveChannelEngine(engine: engine), channelID: channelID,
-                                           input: .stream(url: url, httpHeaders: [:]), localRewind: rewind,
+                                           input: .stream(url: url, httpHeaders: [:]), localRewind: rewind && !preview,
+                                           preparesRewind: rewind && preview,
                                            isAudible: false, allowsDisplayMatching: false)
         defer { model.stop() }
         let view = engine.makeVideoOutputView()
@@ -641,7 +747,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(engine.liveSnapshot.route)"
               + " select_ms=\(milliseconds(selected.duration(to: picture)))"
               + " engine_ms=\(milliseconds(engineStart.duration(to: picture)))"
-              + " gap_ms=\(milliseconds(gap)) frames=\(frames)")
+              + " gap_ms=\(milliseconds(gap)) frames=\(frames) preview=\(preview)")
         model.stop()
         await model.engine.drainTransport()
     }
@@ -707,7 +813,7 @@ final class InternalLiveTuneHostedTests: XCTestCase {
     }
 }
 
-private final class RollingIPTVSource: @unchecked Sendable {
+final class RollingIPTVSource: @unchecked Sendable {
     enum Fault: String { case none, delayedSegment, expiredSession, guide, disconnect, longSession, evictHistory }
     private let lock = NSLock()
     private let fault: Fault
@@ -718,6 +824,10 @@ private final class RollingIPTVSource: @unchecked Sendable {
     private let segments: [[String]]
     private let rawSegmentOffsets: [Int]
     private let windowSegments: Int
+    private let renditionDelay: Duration?
+    private var renditionReads = 0
+    private var initialRenditionReads: Int?
+    var renditionReadsAtFirstMedia: Int? { lock.withLock { initialRenditionReads } }
     private var publishedEnd = 0
     private var lastRawSegment = 0
     private var base: URL?
@@ -737,9 +847,11 @@ private final class RollingIPTVSource: @unchecked Sendable {
         rawSegmentOffsets.indices.contains(index) ? rawSegmentOffsets[index] : nil
     }
 
-    init(bundle: Bundle, fragmented: Bool, fault: Fault, raw: Bool, windowSegments: Int? = nil) throws {
+    init(bundle: Bundle, fragmented: Bool, fault: Fault, raw: Bool, windowSegments: Int? = nil,
+         renditionDelay: Duration? = nil) throws {
         self.fault = fault
         self.raw = raw
+        self.renditionDelay = renditionDelay
         self.windowSegments = windowSegments ?? (fault == .longSession ? 8 : 4)
         media = try XCTUnwrap(bundle.url(
             forResource: "live-continuity", withExtension: fragmented ? "mp4" : "ts", subdirectory: "Fixtures"
@@ -820,6 +932,11 @@ private final class RollingIPTVSource: @unchecked Sendable {
             }
             let now = ProcessInfo.processInfo.systemUptime
             if request.contains(".m3u8 ") {
+                if renditionDelay != nil, request.contains("/session-") {
+                    return .init(data: Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=160x90\nrendition.m3u8\n".utf8),
+                                 headers: ["Content-Type": "application/vnd.apple.mpegurl"])
+                }
+                if renditionDelay != nil { renditionReads += 1 }
                 if started == nil { started = now }
                 let elapsed = now - (started ?? now)
                 if fault == .expiredSession, let interruptionAt, now >= interruptionAt,
@@ -856,10 +973,12 @@ private final class RollingIPTVSource: @unchecked Sendable {
                 }
                 return .init(
                     data: Data((lines.joined(separator: "\n") + "\n").utf8),
-                    headers: ["Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store"]
+                    headers: ["Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store"],
+                    headerDelay: renditionDelay ?? .zero
                 )
             }
             guard request.contains("/live-continuity.") else { return .init(status: 404) }
+            if initialRenditionReads == nil { initialRenditionReads = renditionReads }
             let rangeHeader = request.components(separatedBy: "\r\n")
                 .first { $0.lowercased().hasPrefix("range: bytes=") }
             let numbers = rangeHeader?.split(separator: "=").last?.split(separator: "-", omittingEmptySubsequences: false)

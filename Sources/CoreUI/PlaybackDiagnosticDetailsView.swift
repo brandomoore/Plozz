@@ -58,7 +58,7 @@ public struct PlaybackDiagnosticDetailsView: View {
                         }
                     }
                 }
-                if case .onDemand(let error, _, _, _, _, _) = report,
+                if case .onDemand(let error, _, _, _, _, _, _) = report,
                    case .playback(let failure) = error,
                    failure.engineFailure != .sourceRefused, failure.engineFailure != .nativeItemFailed,
                    let reason = failure.engineFailure?.message, reason != report.message {

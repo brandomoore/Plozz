@@ -374,7 +374,7 @@ final class SeerMapperTests: XCTestCase {
         XCTAssertEqual(availability.requestableSeasonNumbers, [5])
     }
 
-    func testPartialCoverageRetainsActiveWorkflowAndTerminalStatesBlockRequestAll() {
+    func testPartialCoverageAndDeclinedRequestsStayBlockedButCompletedHistoryDoesNot() {
         let details = SeerMediaDetails(
             mediaInfo: SeerMediaInfo(
                 seasons: [
@@ -405,9 +405,9 @@ final class SeerMapperTests: XCTestCase {
         XCTAssertEqual(partial.requestStatus, .processing)
         XCTAssertTrue(partial.isInFlight)
         XCTAssertEqual(availability.seasons.map(\.requestStatus), [
-            .processing, .declined, .completed, nil
+            .processing, .declined, nil, nil
         ])
-        XCTAssertEqual(availability.requestableSeasonNumbers, [4])
+        XCTAssertEqual(availability.requestableSeasonNumbers, [3, 4])
     }
 
     private func makeItem(kind: MediaItemKind, id: String = "seer:1", tmdb: String? = nil) -> MediaItem {
@@ -710,6 +710,49 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertEqual(result?.seasons.map(\.number), [1, 2, 3])
         XCTAssertEqual(result?.seasons.map(\.status), [.available, .processing, .unknown])
         XCTAssertEqual(result?.requestableSeasonNumbers, [3])
+    }
+
+    func testDeletedSeasonCanBeRequestedAgainWithoutIncludingItsSiblings() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/tv/1396", json: """
+        {"seasons":[{"seasonNumber":11},{"seasonNumber":12},{"seasonNumber":13}],
+         "mediaInfo":{"status":4,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":6}],
+          "requests":[
+            {"status":5,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":5},{"seasonNumber":13,"status":5}]},
+            {"status":2,"seasons":[{"seasonNumber":13,"status":2}]},
+            {"status":2,"is4k":true,"seasons":[{"seasonNumber":12,"status":2}]}
+          ]}}
+        """)
+        http.stub(pathSuffix: "/request", json: #"{"id":43,"media":{"status":4}}"#, status: 201)
+        let service = makeConnectedService(http)
+        let item = MediaItem(id: "library:1396", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396"])
+        let fetched = await service.requestAvailability(for: item)
+        let availability = try XCTUnwrap(fetched)
+        let rows = SeriesDownloadSeasons(librarySeasons: [], looseEpisodes: [], requestAvailability: availability)
+        let season = try XCTUnwrap(rows.rows.first { $0.number == 12 })
+        XCTAssertEqual(String(localized: season.statusTitle), "Missing")
+        XCTAssertEqual(availability.requestableMissingSeasonNumbers, [12])
+        XCTAssertEqual(rows.requestableSeasonNumbers, [12])
+        guard season.canRequest else { return XCTFail("Season 12 has no Request action") }
+
+        let outcome = await service.request(item, seasons: [12], identity: .user(id: 9, server: seerServerIdentity))
+        XCTAssertEqual(outcome, .success(.partiallyAvailable))
+        let post = try XCTUnwrap(http.lastSent(pathSuffix: "/request"))
+        XCTAssertEqual(post.method, .post)
+        XCTAssertEqual(post.json?["seasons"] as? [Int], [12])
+        XCTAssertEqual(post.headers["X-API-User"], "9")
+    }
+
+    func testExplicitSeasonConflictIsNotSuccessBecauseAnotherSeasonIsAvailable() async {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/request", json: "{}", status: 409)
+        http.stub(pathSuffix: "/tv/1396", json: """
+        {"mediaInfo":{"status":4,"seasons":[{"seasonNumber":11,"status":5},{"seasonNumber":12,"status":6}]}}
+        """)
+        let service = makeConnectedService(http)
+        let item = MediaItem(id: "library:1396", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396"])
+        let outcome = await service.request(item, seasons: [12], identity: .user(id: 9, server: seerServerIdentity))
+        XCTAssertEqual(outcome, .failure(.alreadyRequested))
     }
 
     func testRequestAvailabilityRejectsStaleCompletionAfterReconnect() async throws {

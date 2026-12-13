@@ -205,6 +205,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 return (start: range.start.seconds, duration: range.duration.seconds)
             }
             range = LiveSeekableWindow(ranges: ranges).map { $0.lowerBound...$0.upperBound }
+        } else if guideRewindRole == .preview, engine.videoRoute == .software {
+            // The clock publishes on its next tick. A preview's feeder cushion isn't seekable history.
+            range = nil
         } else {
             range = engine.clock.seekableLiveRange
         }
@@ -401,7 +404,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             canReanchor: engine.canSeek,
             canReload: engine.sessionReloadRefusal == nil
         ) { result.insert(.audioDelay) }
-        result.formUnion(volumeBoostCapabilities)
+        result.formUnion(boostRoute.capabilities)
         return result
     }
 
@@ -460,6 +463,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     deinit {
         progressTimer?.cancel()
+        rewindCapacityTask?.cancel()
         liveSourceResetCancellable?.cancel()
         outputPolicyReload?.cancel()
     }
@@ -500,7 +504,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let usesSystemLiveVideoPresentation: Bool
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
-    private let playbackPreferences: PlaybackPreferencesStore?
+    private let boostState: PlaybackVolumeBoost
+    private let radioGain = NativePlaybackGainSession()
     private var liveOutputPolicy = LiveChannelOutputPolicy()
     private var outputPolicyReload: Task<Void, Never>?
     private var outputLoadGeneration = UUID()
@@ -569,7 +574,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.usesSystemLiveVideoPresentation = usesSystemLiveVideoPresentation
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
-        self.playbackPreferences = playbackPreferences
+        self.boostState = PlaybackVolumeBoost(preferences: playbackPreferences)
         #if os(iOS)
         if usesSystemLiveVideoPresentation { engine.setAirPlayReceiverShowsVideo(true) }
         #endif
@@ -646,6 +651,28 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     // MARK: - VideoEngine Lifecycle
 
     public private(set) var streamingFailure: StreamingPlaybackFailure?
+    private var networkFileOpening: (size: Int64, capture: NetworkFileRequestCapture)?
+    private var networkFileFailure: NetworkFilePlaybackEvidence?
+    public var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? {
+        networkFileFailure ?? networkFileSnapshot()
+    }
+
+    private func networkFileSnapshot(info: PlaybackErrorInfo? = nil, error: Error? = nil) -> NetworkFilePlaybackEvidence? {
+        guard let opening = networkFileOpening else { return nil }
+        var evidence: NetworkFilePlaybackEvidence
+        if let reader = activeTransportReader {
+            evidence = reader.playbackEvidence
+            if evidence.stage == .engine { evidence.request = opening.capture.snapshot }
+            PlozzigenPlaybackFailure.addDecoderEvidence(to: &evidence, info: info, error: error)
+        } else {
+            evidence = error.map { PlozzigenPlaybackFailure.networkFileError($0, stage: .resolve) } ?? .init(stage: .resolve)
+            evidence.fileSize = opening.size
+            evidence.transport = opening.capture.transport
+            evidence.request = opening.capture.snapshot
+        }
+        if evidence.request != nil { evidence.transport = .webDAV }
+        return evidence
+    }
 
     public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
         // Decoder metadata only: a guide replay is not a library item.
@@ -663,6 +690,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
+        networkFileOpening = nil
+        networkFileFailure = nil
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
         if !request.isManifestStream, !request.isTranscoding, request.burnedInSubtitleTrackID == nil,
@@ -758,12 +787,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
             stage = "resolve"
             if case .some(.networkFile(let locator)) = request.playbackSource {
+                let capture = NetworkFileRequestCapture()
+                networkFileOpening = (locator.representation.size, capture)
                 guard let networkFileResolver else {
                     throw MediaTransportError.unsupportedCapability(
                         "network-file playback resolver"
                     )
                 }
-                let resolvedSource = try await networkFileResolver.resolve(locator)
+                let resolvedSource = try await NetworkFileRequestCapture.$current.withValue(capture) {
+                    try await networkFileResolver.resolve(locator)
+                }
+                guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled,
+                      outputLoadGeneration == outputGeneration else {
+                    await resolvedSource.waitForFinalShutdown()
+                    return
+                }
                 activeResolvedSource = resolvedSource
                 stage = "engine.load"
                 let formatHint = Self.networkFileFormatHint(for: locator)
@@ -1002,7 +1040,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } catch is CancellationError {
             return
         } catch {
-            guard probePublicationGate.accepts(probeGeneration) else { return }
+            guard probePublicationGate.accepts(probeGeneration), outputGeneration == outputLoadGeneration,
+                  !Task.isCancelled else { return }
+            networkFileFailure = networkFileSnapshot(info: stage == "resolve" ? nil : engine.errorInfo, error: error)
             // Preserve typed error detail rather than collapsing it to a generic
             // localized error code, and journal WHICH stage threw so a fast
             // re-fail on retry is attributable (SMB/registry resolve vs the
@@ -1042,9 +1082,63 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func promoteLocalRewind() -> Bool {
-        guard liveAttemptGate.activeGeneration != nil, status == .ready, !outputLoadInProgress,
-              outputPolicyReload == nil, engine.promoteSoftwareLiveDVR() else { return false }
+        guard guideRewindRole == .preview, let generation = liveAttemptGate.activeGeneration, status == .ready, !outputLoadInProgress,
+              outputPolicyReload == nil else { return false }
+        if engine.videoRoute == .software, softwareRewindNeedsPromotion {
+            guard engine.promoteSoftwareLiveDVR() else { return false }
+            softwareRewindNeedsPromotion = false
+        }
+        if engine.videoRoute != .remoteBypass {
+            guard setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+            renewRewindCapacity(generation)
+        }
+        guideRewindRole = .watching
         return true
+    }
+
+    public func demoteLocalRewind() -> Bool {
+        guard guideRewindRole == .watching,
+              engine.videoRoute == .remoteBypass || setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
+        guideRewindRole = .preview
+        return true
+    }
+
+    private static let noRewind = LiveDVRLimits(windowSeconds: nil, maximumBytes: 0, minimumFreeBytes: 0)
+
+    @discardableResult
+    private func setRewindLimits(_ limits: LiveDVRLimits, capacity: Int64?) -> Bool {
+        switch engine.videoRoute {
+        case .software: engine.setSoftwareLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        case .loopback: engine.setNativeLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        default: false
+        }
+    }
+
+    private func renewRewindCapacity(_ generation: UInt64) {
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let sampledAt = ProcessInfo.processInfo.systemUptime
+                let capacity = await Self.rewindVolumeCapacity()
+                guard !Task.isCancelled, self?.liveAttemptGate.accepts(generation) == true else { return }
+                let limits = LiveDVRLimits(windowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds,
+                                           maximumBytes: 2 << 30, minimumFreeBytes: 0, capacityValidUntil: sampledAt + 60)
+                self?.setRewindLimits(limits, capacity: capacity)
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+    }
+
+    @concurrent private static func rewindVolumeCapacity() async -> Int64? {
+        do {
+            let values = try FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+            return values.volumeAvailableCapacity.map(Int64.init)
+        } catch {
+            PlozzLog.playback.error("Live rewind storage capacity is unavailable")
+            return nil
+        }
     }
 
     public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
@@ -1084,8 +1178,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             var inspection: PlozzigenLiveSourceProbe.Inspection?
             let declaredHLS = url.pathExtension.lowercased() == "m3u8"
                 && LiveTVPlaylistSource.isSupportedURL(url)
-            if PlozzigenLiveSourceProbe.isRequired(for: url) || (localRewind && declaredHLS) {
-                engine.stop(resetDisplayCriteria: false)
+            #if os(tvOS)
+            let inspectRewind = localRewind || preparesRewind
+            #else
+            let inspectRewind = localRewind
+            #endif
+            let needsProbe = PlozzigenLiveSourceProbe.isRequired(for: url) || (inspectRewind && declaredHLS)
+            if needsProbe, engine.state != .idle { engine.stop(resetDisplayCriteria: false) }
+            let cachedRoute = needsProbe && httpHeaders.isEmpty
+                ? await PlozzigenLiveSourceProbe.relayPlaylistRoute(url, forLocalRewind: inspectRewind) : nil
+            guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
+            if cachedRoute == .native || cachedRoute == .local {
+                inspection = .init(format: .hls, localHLS: cachedRoute == .local)
+            } else if needsProbe {
                 stage = .response
                 let probe = PlozzigenLiveSourceProbe()
                 liveSourceProbe = probe
@@ -1094,7 +1199,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     if liveAttemptGate.accepts(liveGeneration) { liveSourceProbe = nil }
                 }
                 do {
-                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: localRewind)
+                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: inspectRewind,
+                                                         cachedRoute: cachedRoute)
                     if declaredHLS, inspection?.format == .other { inspection = .init(format: .hls) }
                 } catch where declaredHLS && !Task.isCancelled && liveDeliveryFailure?.error == nil {
                     // Optional window inspection is not playback admission. AVPlayer may have
@@ -1108,6 +1214,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             let options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
                                           localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: inspection?.localHLS == true,
                                           outputPolicy: outputPolicy)
+            softwareRewindNeedsPromotion = options.softwareDVRRetention?.promotionWindowSeconds != nil
+            #if os(tvOS)
+            guideRewindRole = localRewind ? .watching : preparesRewind ? .preview : nil
+            #else
+            guideRewindRole = softwareRewindNeedsPromotion ? .preview : nil
+            #endif
             // A native HLS video-carriage retry can land on an audio decoder. Its lack
             // of video is not proof of radio, even when the engine skips a known-bad bypass.
             liveDemuxPermitsRadio = !options.nativeRemoteHLS && inspection?.advertisesVideo != true
@@ -1393,6 +1505,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let suffix = url?.pathExtension.lowercased() ?? ""
         let format = sourceFormat ?? (["ts", "m2ts", "mts"].contains(suffix)
             ? .transportStream : suffix == "m3u8" ? .hls : .other)
+        let usesRewindIngest = ingestHLS && (localRewind || preparesRewind)
         // A bypass does not spool. Keep the duration in its options so an engine-initiated
         // reroute onto ingest still honors the watched pane's policy.
         // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
@@ -1406,32 +1519,36 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
             // Raw live sources have no existing HLS window to fill the initial
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) || fastRelayJoin ? .fastZap : .standard,
+            liveJoinProfile: format == .transportStream || usesRewindIngest || fastRelayJoin ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !(localRewind && ingestHLS),
+            nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !usesRewindIngest,
             nativeRemoteHLSIngestFallback: true
         )
-        if localRewind {
-            // The shared engine ledger further limits this to available volume capacity.
-            // Strict software retention drops an oversized GOP instead of overrunning the cap.
-            options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
-                                                 playbackCushionBytes: 0, playbackCushionSeconds: 0)
-        }
         options.progressiveSegmentDelivery = false
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true
         options.dolbyVisionHandling = .profile7MELOnly
         options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic
+        #if os(tvOS)
         if options.liveFastJoin && format == .transportStream {
-            #if os(tvOS)
-            // Mobile must keep native video available even if AirPlay is selected after tuning.
             options.prefersDirectLiveH264 = true
-            #endif
-            if preparesRewind, !localRewind {
-                options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
-                                                     playbackCushionBytes: 24 << 20, playbackCushionSeconds: 6,
-                                                     promotionWindowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds)
-            }
+        }
+        // Even an HLS or unknown container can ultimately land on the software decoder.
+        let needsGuideCushion = localRewind || preparesRewind
+        #else
+        // Mobile keeps native video available for AirPlay and its existing retention policy.
+        let needsGuideCushion = !localRewind && preparesRewind && options.liveFastJoin && format == .transportStream
+        #endif
+        if localRewind || needsGuideCushion {
+            // A fixed-delay feeder needs its lead plus Aether's 15-second GOP margin even with history off.
+            let cushion = needsGuideCushion ? (buffer.seconds.map { $0 + 15 } ?? 6) : 0
+            // Bound fixed-delay playback by time and the engine's volume budget, not an assumed bitrate.
+            let bytes = needsGuideCushion ? (buffer.seconds == nil ? 24 << 20 : 2 << 30) : 0
+            let armOnSelect = !localRewind && options.liveFastJoin
+            if !localRewind, !armOnSelect { options.dvrWindowSeconds = cushion }
+            options.softwareDVRRetention = .init(startupMaximumBytes: localRewind ? 2 << 30 : bytes,
+                playbackCushionBytes: bytes, playbackCushionSeconds: cushion,
+                promotionWindowSeconds: armOnSelect ? LiveChannelRewindPolicy.maximumLocalSeconds : nil)
         }
         applyLiveOutputPolicy(outputPolicy, to: &options)
         // Upscaling draws on the phone's software surface, not the receiver's AVPlayer.
@@ -1453,6 +1570,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
+        options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession
         #if os(tvOS)
         options.displayCriteriaOwner = policy.suppressesDisplayMatching ? .host : .engine
         #endif
@@ -1540,6 +1658,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveDeliveryFailure: PlaybackDeliveryFailure?
     private var liveFailureCaptureTask: Task<Void, Never>?
     private var liveSourceProbe: PlozzigenLiveSourceProbe?
+    private enum GuideRewindRole { case preview, watching }
+    private var guideRewindRole: GuideRewindRole?
+    private var softwareRewindNeedsPromotion = false
+    private var rewindCapacityTask: Task<Void, Never>?
     private var liveDemuxPermitsRadio = false
 
     public var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? {
@@ -1554,6 +1676,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginLiveAttempt() -> UInt64 {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
         liveDemuxPermitsRadio = false
         liveStartupBuffer = .default
         liveScrubThumbnails = nil
@@ -1581,6 +1706,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func endLiveAttempt() {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
         liveStartupBuffer = .default
         liveScrubThumbnails = nil
         liveScrubThumbnailSource = nil
@@ -1743,6 +1871,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             if case .error(let message) = engine.state {
                 throw AppError.unknown(message)
             }
+            if rewindCapacityTask != nil, let generation = liveAttemptGate.activeGeneration {
+                renewRewindCapacity(generation)
+            }
             publishProbedSourceFacts(
                 format: engine.sourceVideoFormat,
                 generation: probeGeneration
@@ -1798,6 +1929,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func stopEngine(resetDisplayCriteria: Bool) {
+        networkFileOpening = nil
+        networkFileFailure = nil
         resetVolumeBoost()
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -1869,133 +2002,51 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public var maximumPlaybackSpeed: Double { Double(engine.maxSupportedRate) }
 
-    public private(set) var volumeBoost: PlayerVolumeBoost = .off
-    public private(set) var spatialBoostPrompt: SpatialBoostPrompt?
-    private var explicitSpatialBoost: (trackID: Int, level: PlayerVolumeBoost)?
-    private var sessionSpatialDecision: Bool?
-    private var sessionVolumeBoost: PlayerVolumeBoost = .off
-    private var lastBoostAvailability: PlayerEngineCapabilities = []
-
+    public var volumeBoost: PlayerVolumeBoost { boostState.applied }
+    public var spatialBoostPrompt: SpatialBoostPrompt? { boostState.prompt }
     private func resetVolumeBoost() {
+        radioGain.stop()
         engine.setVideoVolumeGain(1)
-        volumeBoost = .off
-        spatialBoostPrompt = nil
-        explicitSpatialBoost = nil
-        sessionVolumeBoost = .off
-        lastBoostAvailability = []
+        boostState.reset()
     }
 
-    private var volumeBoostCapabilities: PlayerEngineCapabilities {
-        guard !liveOutputPolicy.sharesAudioSession else { return [] }
-        if engine.supportsVideoVolumeGain { return .volumeBoost }
-        if engine.supportsSurroundVideoVolumeGain { return [.volumeBoost, .surroundVolumeBoost] }
-        return []
+    private var boostRoute: PlaybackVolumeBoost.Route {
+        guard !liveOutputPolicy.sharesAudioSession else { return .unavailable }
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.route }
+        if engine.supportsVideoVolumeGain { return .ordinary }
+        if engine.supportsSurroundVideoVolumeGain, let id = engine.selectedSpatialGainTrackID { return .spatial(id) }
+        return .unavailable
     }
 
     public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
-        let available = volumeBoostCapabilities
-        guard available.contains(.volumeBoost), available.contains(.surroundVolumeBoost) == replacingSpatialAudio else { return }
-        if replacingSpatialAudio, let track = engine.activeAudioTrackIndex {
-            if boost != .off, spatialDecision != true {
-                explicitSpatialBoost = (track, boost)
-                restoreVolumeBoostIfReady()
-                return
-            }
-            if boost == .off {
-                setSpatialDecision(false)
-                explicitSpatialBoost = nil
-                restoreVolumeBoostIfReady()
-                return
-            }
-            guard engine.setSurroundVideoVolumeGain(boost.amplitude) else { return }
-            volumeBoost = appliedStreamingBoost
-        } else {
-            guard !replacingSpatialAudio, applyVolumeBoost(boost) else { return }
-        }
-        sessionVolumeBoost = boost
-        playbackPreferences?.saveVolumeBoost(boost)
-    }
-
-    private var spatialDecision: Bool? {
-        playbackPreferences?.volumeBoostForSpatialAudio ?? sessionSpatialDecision
-    }
-
-    private func setSpatialDecision(_ keepOn: Bool) {
-        if let playbackPreferences {
-            playbackPreferences.volumeBoostForSpatialAudio = keepOn
-        } else {
-            sessionSpatialDecision = keepOn
-        }
+        boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: boostRoute, apply: applyVolumeBoost)
+        restoreVolumeBoostIfReady()
     }
 
     public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
-        guard !outputLoadInProgress, discMenu?.isOpening != true, spatialBoostPrompt == prompt,
-              volumeBoostCapabilities.contains(.surroundVolumeBoost),
-              engine.activeAudioTrackIndex == prompt.trackID else { return }
-        setSpatialDecision(keepOn)
-        if keepOn {
-            sessionVolumeBoost = prompt.level
-            playbackPreferences?.saveVolumeBoost(prompt.level)
-        }
-        explicitSpatialBoost = nil
+        guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
+        boostState.resolve(prompt, keepOn: keepOn, route: boostRoute)
         restoreVolumeBoostIfReady()
     }
 
     private func restoreVolumeBoostIfReady() {
         guard !outputLoadInProgress else { return }
-        let available = volumeBoostCapabilities
-        let old = volumeBoost
-        let oldPrompt = spatialBoostPrompt
-        let saved = playbackPreferences?.loadVolumeBoost() ?? sessionVolumeBoost
-        var needsPrompt: (Int, PlayerVolumeBoost)?
-        if available.contains(.surroundVolumeBoost), let track = engine.activeAudioTrackIndex {
-            if explicitSpatialBoost?.trackID != track { explicitSpatialBoost = nil }
-            let choice = spatialDecision
-            if choice == true {
-                _ = engine.setSurroundVideoVolumeGain(saved.amplitude)
-            } else {
-                if engine.hasStreamingVideoGainOutput { engine.setVideoVolumeGain(1) }
-                if let explicitSpatialBoost {
-                    needsPrompt = (track, explicitSpatialBoost.level)
-                } else if choice == nil, saved != .off {
-                    needsPrompt = (track, saved)
-                }
-            }
-            volumeBoost = appliedStreamingBoost
+        if !liveOutputPolicy.sharesAudioSession, let player = engine.nativeAudioOnlyPlayer, let item = player.currentItem {
+            radioGain.bind(player: player, item: item, isHLS: NativeItemVolumeGain.isHLS(item),
+                           reader: PlozzigenNativeGain.read) { [weak self] in self?.restoreVolumeBoostIfReady() }
         } else {
-            explicitSpatialBoost = nil
-            if available.contains(.volumeBoost) {
-                _ = applyVolumeBoost(saved)
-            } else {
-                engine.setVideoVolumeGain(1)
-                volumeBoost = .off
-            }
+            radioGain.stop()
         }
-        if let (track, level) = needsPrompt {
-            if oldPrompt?.trackID != track || oldPrompt?.level != level {
-                spatialBoostPrompt = SpatialBoostPrompt(trackID: track, level: level)
-            }
-        } else {
-            spatialBoostPrompt = nil
-        }
-        if lastBoostAvailability != available || old != volumeBoost || oldPrompt != spatialBoostPrompt {
-            lastBoostAvailability = available
-            onTracksChanged?()
-        }
+        if boostState.refresh(route: boostRoute, apply: applyVolumeBoost, amplitude: {
+            radioGain.appliedAmplitude ?? engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
+        }) { onTracksChanged?() }
     }
 
-    private func applyVolumeBoost(_ boost: PlayerVolumeBoost) -> Bool {
-        guard engine.setVideoVolumeGain(boost.amplitude) else {
-            volumeBoost = PlayerVolumeBoost.allCases.first { $0.amplitude == engine.appliedSoftwareVideoGain } ?? .off
-            return false
-        }
-        volumeBoost = engine.hasStreamingVideoGainOutput ? appliedStreamingBoost : boost
-        return true
-    }
-
-    private var appliedStreamingBoost: PlayerVolumeBoost {
-        PlayerVolumeBoost.allCases.first { $0.amplitude == engine.appliedStreamingVideoGain } ?? .off
+    private func applyVolumeBoost(_ boost: PlayerVolumeBoost, spatial: Bool = false) -> Bool {
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.set(boost, spatial: spatial) }
+        return spatial && engine.supportsSurroundVideoVolumeGain
+            ? engine.setSurroundVideoVolumeGain(boost.amplitude) : engine.setVideoVolumeGain(boost.amplitude)
     }
 
     public func setAudioDelay(_ seconds: TimeInterval) {
@@ -2745,6 +2796,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .sink { [weak self] _ in
                 guard let self, self.engine.isSessionReady else { return }
                 self.hasReachedSessionReadiness = true
+                if self.guideRewindRole == .preview {
+                    self.setRewindLimits(Self.noRewind, capacity: nil)
+                }
                 self.syncTracks()
                 self.applyNativeSubtitleSelection()
                 self.applyAVPlayerSubtitleStyle(to: self.engine.currentAVPlayer)
@@ -2835,6 +2889,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             + HandoffDiagnostics.redactedDetail(msg)
                     )
                     let info = self.engine.errorInfo.flatMap { $0.message == msg ? $0 : nil }
+                    if self.networkFileFailure == nil { self.networkFileFailure = self.networkFileSnapshot(info: info) }
                     self.streamingFailure = PlozzigenPlaybackFailure.classify(info)
                     let err: AppError = .unknown(msg)
                     self.status = .failed(err)

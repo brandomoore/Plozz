@@ -444,6 +444,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         refreshTask?.cancel()
         refreshTask = nil
         cancelAutoHide()
+        skipHintTask?.cancel()
+        model.skipGesture.hintVisible = false
         stopRemoteScan()
         cancelScrubCommit()
         resetSwipePreviewCadence()
@@ -1613,8 +1615,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // them into one final seek.
             let base = model.pendingSeekTarget ?? model.currentSeconds
             let target = min(max(0, base + seconds), model.duration)
+            let timelineOnly = model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible
+            guard target != base || !timelineOnly else { return }
             actions.seek(target)
-            flashControls()
+            if !timelineOnly { flashControls() }
             flashSkipHint(forward: seconds > 0)
         }
     }

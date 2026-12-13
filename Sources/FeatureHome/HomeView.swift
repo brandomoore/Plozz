@@ -758,6 +758,7 @@ public struct HomeView: View {
                                                 onBrowse: browseAction(for: presentation)
                                             )
                                             .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
+                                            .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                                         case let .releases(releases):
                                             UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
                                                             layout: presentation.appearance.style, spoilers: spoilerSettings) {
@@ -767,6 +768,7 @@ public struct HomeView: View {
                                         case let .library(row):
                                             libraryRowView(row, onBrowse: browseAction(for: presentation),
                                                            isCustom: presentation.choice.collectionSection != nil)
+                                                .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                                                 .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
                                         case let .liveTV(channels):
                                             if presentation.appearance.style == .featured {
@@ -1659,6 +1661,14 @@ public struct HomeView: View {
         case liveTV([HomeLiveTVChannel])
         case discover([MediaItem], isLoading: Bool)
         case notice(HomeContentNotice)
+
+        var isWatchHistoryRow: Bool {
+            switch self {
+            case .home(let row, _): row.kind == .continueWatching
+            case .section(_, let presentation): presentation.isWatchHistoryRow
+            default: false
+            }
+        }
     }
 
     /// Home's rows in the order the classic layout shows them, merged or per
@@ -1852,6 +1862,7 @@ public struct HomeView: View {
                     source, reporter: reporter,
                     reservesLoadingFocus: row.id == entries.first?.row.id
                 )
+                .mediaItemActionContext(.init(isWatchHistoryRow: source.isWatchHistoryRow))
             }
         }
         .id(ObjectIdentifier(viewModel))

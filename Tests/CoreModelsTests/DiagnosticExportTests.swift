@@ -113,9 +113,9 @@ final class DiagnosticExportTests: XCTestCase {
         try privateData.write(to: playbackURL)
         let source = LiveTVSourceDiagnostics(url: sourceURL).export(scope: DiagnosticExportScope())
         let playback = await PlaybackDiagnosticJournal(url: playbackURL).export(scope: DiagnosticExportScope())
-        for body in [try object(source), try object(playback)] {
+        for (body, expectedIssue) in [(try object(source), "readFailed"), (try object(playback), "invalidJournal")] {
             XCTAssertEqual(body["storageAvailable"] as? Bool, false)
-            XCTAssertEqual(body["storageIssue"] as? String, "readFailed")
+            XCTAssertEqual(body["storageIssue"] as? String, expectedIssue)
             XCTAssertEqual((body["entries"] as? [Any])?.count, 0)
             let text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
             XCTAssertFalse(text.contains("private-server"))

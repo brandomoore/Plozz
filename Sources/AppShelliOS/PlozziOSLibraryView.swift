@@ -355,6 +355,11 @@ struct PlozziOSLibraryGridView: View {
                 viewModel.applyWatchedState(mutation)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryTitleWatchStateDidCommit)) { note in
+            if let commit = note.object as? LibraryTitleWatchCommit {
+                viewModel.watchWriteDidCommit(commit)
+            }
+        }
     }
 
     @ViewBuilder
@@ -384,6 +389,7 @@ struct PlozziOSLibraryGridView: View {
                         onSelect: { selectedRecommendedItem = .init(item: $0, source: $1) }
                     )
                     .environment(\.plozzArtworkArea, section.id == "continueWatching" ? .continueWatching : .recommended)
+                    .mediaItemActionContext(.init(isWatchHistoryRow: section.isWatchHistory))
                 }
             }
         case .failed(let error):

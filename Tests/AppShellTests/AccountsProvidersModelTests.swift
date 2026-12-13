@@ -425,6 +425,44 @@ final class AccountsProvidersModelTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(model.provider(forAccountID: "a") as? LiveTVAccountsTestProvider) === first)
     }
 
+    func testReloadPreservesUnchangedSharesAndRetiresChangedOrDisabledShares() throws {
+        let (model, store, profiles) = try makeModel(accountIDs: [])
+        let smb = account(id: "smb", host: "smb.test", provider: .mediaShare)
+        var webDAV = account(id: "webdav", host: "webdav.test", provider: .mediaShare)
+        webDAV.server.baseURL = URL(string: "https://webdav.test/media")!
+        try store.add(smb, token: "original")
+        try store.addMediaShare(webDAV, credential: .init(transport: .webDAV, authentication: .anonymous))
+        let profileID = profiles.activeProfileID
+        profiles.setActiveAccountIDs([smb.id, webDAV.id], for: profileID)
+        model.registry.register(.mediaShare) { LiveTVAccountsTestProvider(session: $0.session) }
+        model.tokenResolver = { store.token(for: $0) }
+        model.reloadAccounts()
+        let originalSMB = try XCTUnwrap(model.provider(forAccountID: smb.id) as? LiveTVAccountsTestProvider)
+        let originalWebDAV = try XCTUnwrap(model.provider(forAccountID: webDAV.id) as? LiveTVAccountsTestProvider)
+        XCTAssertEqual(originalWebDAV.session.accessToken, "")
+
+        for _ in 0..<3 {
+            model.reloadAccounts()
+            XCTAssertTrue((model.provider(forAccountID: smb.id) as? LiveTVAccountsTestProvider) === originalSMB)
+            XCTAssertTrue((model.provider(forAccountID: webDAV.id) as? LiveTVAccountsTestProvider) === originalWebDAV)
+        }
+
+        try store.add(smb, token: "replacement")
+        model.reloadAccounts()
+        let replacement = try XCTUnwrap(model.provider(forAccountID: smb.id) as? LiveTVAccountsTestProvider)
+        XCTAssertFalse(replacement === originalSMB)
+        XCTAssertEqual(replacement.session.accessToken, "replacement")
+        XCTAssertTrue((model.provider(forAccountID: webDAV.id) as? LiveTVAccountsTestProvider) === originalWebDAV)
+
+        profiles.setActiveAccountIDs([smb.id], for: profileID)
+        model.reloadAccounts()
+        XCTAssertNil(model.provider(forAccountID: webDAV.id))
+        profiles.setActiveAccountIDs([smb.id, webDAV.id], for: profileID)
+        model.reloadAccounts()
+        let reenabled = try XCTUnwrap(model.provider(forAccountID: webDAV.id) as? LiveTVAccountsTestProvider)
+        XCTAssertFalse(reenabled === originalWebDAV)
+    }
+
     func testAccountRecoveryRechecksProfileAndReloadsOnlyAfterSaving() throws {
         let (model, store, profiles) = try makeModel(accountIDs: [("a", "a.test")])
         model.reloadAccounts()

@@ -699,7 +699,6 @@ public final class AppState {
                 PlozzLog.app.error("Durable watch outbox write failed")
             },
             onServerStateApplied: { [weak self] mutation in
-                guard let refresh = MediaItemMutation(confirmedWatchMutation: mutation) else { return }
                 Task { @MainActor in
                     guard let self, self.profilesModel.activeProfileID == profileID else { return }
                     if let scope = mutation.serverScope {
@@ -709,7 +708,7 @@ public final class AppState {
                             )
                         } catch { return }
                     }
-                    refresh.post()
+                    mutation.postConfirmedWatchRefresh()
                 }
             },
             automaticRetryAllowed: { [weak self] in
@@ -984,6 +983,12 @@ public final class AppState {
             self?.profilesModel.activeProfile.needsSetup == false
         }
     )
+
+    /// Coordinates non-critical post-launch background work until Home's
+    /// initial live rows settle (or a bounded fallback timer expires).
+    @ObservationIgnored public let startupBackgroundWorkGate: StartupBackgroundWorkGate
+    @ObservationIgnored private var isBootstrapping = false
+    @ObservationIgnored private nonisolated(unsafe) var deferredBootstrapTasks: [Task<Void, Never>] = []
 
     /// App-lifetime main-thread responsiveness probe (dev-only; nil unless
     /// `PLZXMEM=1`). Held so it lives as long as the app state.
@@ -1313,9 +1318,11 @@ public final class AppState {
         lastfmService: LastFmService? = nil,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault,
         appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
-        setupCheckpoints: ProfileSetupCheckpointStore = .init()
+        setupCheckpoints: ProfileSetupCheckpointStore = .init(),
+        startupBackgroundWorkGate: StartupBackgroundWorkGate? = nil
     ) {
         self.setupCheckpoints = setupCheckpoints
+        self.startupBackgroundWorkGate = startupBackgroundWorkGate ?? StartupBackgroundWorkGate()
         self.appAdmission = AppAdmissionModel(store: appAdmissionStore)
         let resolvedAccountStore = accountStore ?? Self.makeDefaultAccountStore()
         let resolvedDurableLocalStateStore: DurableLocalStateStore?
@@ -1566,7 +1573,11 @@ public final class AppState {
             self?.universalWatchlistProfileID = nil
             self?.universalWatchlistRetryScheduler = nil
             self?.universalWatchlistShouldResumeAuthentication = true
-            Task { await self?.prepareUniversalWatchlist() }
+            // During launch bootstrap, `prepareMediaAliasLedger()` owns the
+            // single initial `prepareUniversalWatchlist()` call.
+            if self?.isBootstrapping != true {
+                Task { await self?.prepareUniversalWatchlist() }
+            }
         }
         accountsProviders.onActiveAccountsChanged = { [weak self] resolved, accounts in
             self?.plexHomeUsers.activeAccountsDidChange()
@@ -1675,6 +1686,7 @@ public final class AppState {
                 session: context.session,
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
+                localMediaContext: context.localMediaContext, durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: HybridPlayback.enabled
             )
@@ -1717,10 +1729,21 @@ public final class AppState {
         } catch {
             PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
         }
+        isBootstrapping = true
         accountsProviders.reloadAccounts()
+        isBootstrapping = false
+        deferredBootstrapTasks.forEach { $0.cancel() }
+        deferredBootstrapTasks.removeAll()
+        startupBackgroundWorkGate.armFallbackTimerIfNeeded()
         // Self-heal any stale server names (older accounts stored the placeholder
-        // provider name instead of the server's real name). Shared with iOS.
-        accountsProviders.refreshServerNames()
+        // provider name instead of the server's real name). Deferred until Home's
+        // initial live rows settle (or the fallback timer fires).
+        deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
+            guard let self else { return }
+            await self.startupBackgroundWorkGate.waitUntilReleased()
+            guard !Task.isCancelled else { return }
+            self.accountsProviders.refreshServerNames()
+        })
         accountsProviders.refreshProfilePhotos()
         PlozzLog.boot("bootstrap accountsProviders.accounts=\(accountsProviders.accounts.count) activeIDs=\(accountsProviders.activeAccountIDs.count)")
         // Only a trusted automatic sign-in skips the normal profile/PIN gates.
@@ -1744,9 +1767,14 @@ public final class AppState {
             service: self.seerService, profiles: profilesModel,
             accounts: accountsProviders, plex: plexHomeUsers
         )
-        Task { [seerService] in
+        // The reachability probe waits until Home's initial live rows settle
+        // (or the startup fallback expires) so it does not compete with Home.
+        deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, seerService] in
+            guard let self else { return }
+            await self.startupBackgroundWorkGate.waitUntilReleased()
+            guard !Task.isCancelled else { return }
             await seerService.refreshStatus()
-        }
+        })
 
         // Bring up CloudKit config auto-sync (no-op unless the Sync & Setup flag is
         // on) and start observing local config changes to publish them.
@@ -1928,15 +1956,10 @@ public final class AppState {
     public func didAuthenticate(_ session: UserSession, activateIPTVAccount: Bool = false) -> Bool {
         let isFirstRun: Bool
         let registration: AccountRegistration
-        let newPlexAccountIDs: [String]
         do {
             try accountsProviders.beginSourceAuthentication()
             isFirstRun = try accountsProviders.beginsFirstRun(adding: session.server.provider)
             registration = try accountsProviders.accountStore.registerAuthenticatedSession(session)
-            if registration.account.server.provider == .plex,
-               try accountsProviders.needsPlexConnectionDecision(for: registration.account.id) {
-                newPlexAccountIDs = [registration.account.id]
-            } else { newPlexAccountIDs = [] }
             if registration.account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
                 try accountsProviders.connectAuthenticatedSource(registration.account)
                 if registration.account.server.provider == .iptv { profileSettings.navigationStyleModel.showsLiveTV = true }
@@ -1950,8 +1973,7 @@ public final class AppState {
             session: session,
             account: registration.account,
             previousAccount: registration.previousAccount,
-            isFirstRun: isFirstRun,
-            newPlexAccountIDs: newPlexAccountIDs
+            isFirstRun: isFirstRun
         )
         if registration.account.server.provider == .iptv,
            registration.previousAccount == nil || activateIPTVAccount {
@@ -1968,8 +1990,7 @@ public final class AppState {
         session: UserSession,
         account: Account,
         previousAccount: Account?,
-        isFirstRun: Bool,
-        newPlexAccountIDs: [String] = []
+        isFirstRun: Bool
     ) {
         let completesAdditionalIdentity =
             (account.server.provider.usesMediaBrowserAPI || account.server.provider == .silo)
@@ -2005,7 +2026,7 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = [account.id]
         pendingPlexUserApplyToAccountIDs = session.server.provider == .plex ? [account.id] : []
-        finishAuthentication(session: session, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: session, isFirstRun: isFirstRun)
     }
 
     /// Batch sibling of `didAuthenticate` for a multi-server Plex sign-in: adds
@@ -2018,15 +2039,11 @@ public final class AppState {
 
         let isFirstRun: Bool
         var addedIDs: [String] = []
-        var newPlexAccountIDs: [String] = []
         do {
             try accountsProviders.beginSourceAuthentication()
             isFirstRun = try accountsProviders.beginsFirstRun(adding: .plex)
             for session in sessions {
                 let registration = try accountsProviders.accountStore.registerAuthenticatedSession(session)
-                if try accountsProviders.needsPlexConnectionDecision(for: registration.account.id) {
-                    newPlexAccountIDs.append(registration.account.id)
-                }
                 clearRemovalTombstone(for: registration.account.id)
                 accountsProviders.didAuthenticateLocally(accountID: registration.account.id)
                 if let previousAccount = registration.previousAccount,
@@ -2051,15 +2068,13 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = addedIDs
         pendingPlexUserApplyToAccountIDs = addedIDs
-        finishAuthentication(session: first, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: first, isFirstRun: isFirstRun)
         return true
     }
 
     /// An empty profile must choose its own Plex viewer even for a known server.
     /// Ordinary reauthentication restores the existing connections unchanged.
-    private func finishAuthentication(
-        session: UserSession, isFirstRun: Bool, newPlexAccountIDs: [String]
-    ) {
+    private func finishAuthentication(session: UserSession, isFirstRun: Bool) {
         let isFirstRun = isFirstRun && !isConnectingFirstProfileSource
         // A media share exposes exactly one browsable "library" (its root
         // folder), so the "choose your libraries" opt-out step is pure friction —
@@ -2078,7 +2093,7 @@ public final class AppState {
         }
         if session.server.provider == .plex {
             preparePlexSource(
-                accountIDs: isConnectingFirstProfileSource ? pendingPlexUserApplyToAccountIDs : newPlexAccountIDs,
+                accountIDs: pendingPlexUserApplyToAccountIDs,
                 isFirstRun: isFirstRun, seedName: session.userName, seedAvatar: session.avatarURL?.absoluteString
             )
         } else {
@@ -2097,7 +2112,9 @@ public final class AppState {
         let owner = isConnectingFirstProfileSource ? firstProfileSource : nil
         let visit = profileFlow.setupVisit
         let pageVisit = onboardingVisit
-        let request = plexHomeUsers.beginOnboarding(accountIDs: accountIDs, forNewProfile: owner != nil)
+        let intent: PlexHomeUsersModel.OnboardingIntent = owner != nil ? .profileSetup
+            : accountSetupOriginProfileID == profilesModel.activeProfileID ? .addSource : .restoreConnections
+        let request = plexHomeUsers.beginOnboarding(accountIDs: accountIDs, intent: intent)
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -2214,7 +2231,9 @@ public final class AppState {
     }
 
     @discardableResult
-    public func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool = false) -> Bool {
+    public func selectPlexUserDuringOnboarding(
+        _ user: PlexHomeUser, addAllProfiles: Bool = false, profileChoices: [String: String] = [:]
+    ) -> Bool {
         let stageOwner = isConnectingFirstProfileSource ? firstProfileSource?.id : nil
         guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
         if let stageOwner {
@@ -2222,7 +2241,7 @@ public final class AppState {
             guard Set(validatedPlexAccounts(refs, for: stageOwner, visit: profileFlow.setupVisit).map(\.id))
                     == Set(pending.applyToAccountIDs) else { return false }
         }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles, profileChoices: profileChoices),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         profileFlow.switchProfileForPlexOnboarding(to: profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
@@ -2233,8 +2252,8 @@ public final class AppState {
         return true
     }
 
-    public func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
-        plexHomeUsers.importOnboardingProfiles()
+    public func importPlexHomeProfilesDuringOnboarding(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        plexHomeUsers.importOnboardingProfiles(profileChoices: profileChoices)
     }
 
     private func finishPlexUserOnboarding(

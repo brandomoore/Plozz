@@ -17,7 +17,12 @@ struct LiveTVSourcesNavigationFixture: View {
         Group {
             if let fixture {
                 SettingsPageStack(navigation: navigation, pageWidth: 960, onRootBack: {}) {
-                    if ProcessInfo.processInfo.arguments.contains("--settings-overview-fixture") {
+                    if ProcessInfo.processInfo.arguments.contains("--preview-settings-fixture") {
+                        LiveTVSettingsView(
+                            store: LiveTVViewSettingsStore(defaults: fixture.defaults, namespace: "fixture"),
+                            searchPage: .liveTVGuide
+                        )
+                    } else if ProcessInfo.processInfo.arguments.contains("--settings-overview-fixture") {
                         LiveTVSettingsView(
                             store: LiveTVViewSettingsStore(defaults: fixture.defaults, namespace: "fixture"),
                             preferencesStore: LiveTVPreferencesStore(defaults: fixture.defaults, namespace: "fixture")

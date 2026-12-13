@@ -100,6 +100,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     #endif
     #if os(tvOS)
     @State private var searchScope: PrototypeSearchScope = .channels
+    @State private var guideSlideID: UUID?
+    @State private var activeGuideSlide: UUID?
+    @State private var completedGuideSlide: UUID?
+    @State private var cornerHeaderHeight: CGFloat?
     #endif
     @State private var searchFocusRequest = 0
     @State private var searchOrigin: PrototypeSearchBookmark?
@@ -163,6 +167,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var pendingScanOfferSourceID: String?
     /// Settings › Live TV › Preview after watching.
     @State private var previewAfterWatching = true
+    #if os(tvOS)
+    @State private var previewStyle: LiveTVPreviewStyle
+    #endif
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
@@ -328,6 +335,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         _scanBinding = State(initialValue: scanBinding)
         #if os(tvOS)
         _needsPreviewChoice = State(initialValue: initialViewSettings?.hasChosenAutoPreview == false)
+        _previewStyle = State(initialValue: initialViewSettings?.previewStyle ?? .behindGuide)
         let preview = LiveTVPreviewController(
             model: model, followsFocus: initialViewSettings?.allowsAutomaticPreview ?? true
         )
@@ -425,15 +433,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let expanded = multiviewSelection == nil && (preview.isExpanded || multiview.isEnabled)
             #if os(tvOS)
             let inGuide = !expanded && !isMultiviewWorkspace
-            let singleVideoFrame = inGuide ? layout.guideMediaFrame : backgroundFrame
-            #else
-            let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
+            let slidesGuide = guideSlideID != nil && !isMultiviewWorkspace
+            let guideHidden = slidesGuide ? activeGuideSlide != nil : expanded
+            let cornerPreview = inGuide && !usesMultiviewLayout && previewStyle == .topRight
             #endif
             #if os(iOS)
             let playerTransition: Animation? = reduceMotion ? nil : .smooth(duration: 0.35)
             #else
             let playerTransition: Animation? = reduceMotion ? nil
-                : (isMultiviewWorkspace ? MultiviewMotion.animation : .easeInOut(duration: 0.32))
+                : (isMultiviewWorkspace ? MultiviewMotion.animation : .easeInOut(duration: slidesGuide ? 0.55 : 0.32))
             #endif
             ZStack(alignment: .topLeading) {
                 #if !os(tvOS)
@@ -443,6 +451,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 // Stable pane IDs retain renderers through single/multiple layouts and promotion.
                 ForEach(multiview.panes) { pane in
                     if let prepared = pane.preparation.current ?? pane.preparation.retainedForReplacement {
+                        #if os(tvOS)
+                        let singleVideoFrame = cornerPreview ? layout.cornerPreviewFrame(
+                            in: backgroundFrame, aspectRatio: pane.videoAspectRatio.map { CGFloat($0) },
+                            headerHeight: cornerHeaderHeight) : backgroundFrame
+                        #else
+                        let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
+                        #endif
                         let slotFrame = usesMultiviewLayout
                             ? LiveTVMultiviewGeometry.frame(
                                 for: pane.id, panes: multiview.panes.map(\.id),
@@ -481,6 +496,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                                              trailingReflectionWidth: trailingReflectionWidth,
                                              isPreviewVisible: !expanded && layout.heroHeight > 0))
                     #if os(tvOS)
+                    .environment(\.liveTVIsCornerPreview, cornerPreview)
                     .environment(\.liveTVShowsActivityInHeader, !expanded && !multiview.isEnabled && !isSearching)
                     #endif
                     .environment(\.playbackReflectionColorScheme, palette.isLight ? .light : .dark)
@@ -499,14 +515,18 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         cornerRadius: cornerRadius))
                     #endif
                     #if os(tvOS)
+                    // Outside the corner preview, allow the entire screen through (including native focus shadows).
+                    .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius)
+                        .inset(by: cornerPreview ? 0 : -max(backgroundFrame.width, backgroundFrame.height)))
                     .modifier(PrototypeVideoPlacement(frame:
-                        !usesMultiviewLayout && !inGuide && layoutDirection == .rightToLeft
+                        !usesMultiviewLayout && layoutDirection == .rightToLeft
                             ? CGRect(x: geometry.size.width - videoFrame.maxX, y: videoFrame.minY,
                                      width: videoFrame.width, height: videoFrame.height)
                             : containerFrame, focus: focus))
                     .animation(nil, value: usesMultiviewLayout)
                     .animation(nil, value: multiviewFocusPresented)
-                    .opacity(!inGuide || (showsGuideVideo && previewVideoID == prepared.id) ? 1 : 0)
+                    .opacity(!inGuide || (showsGuideVideo && previewVideoID == prepared.id)
+                        || (slidesGuide && previewStyle == .behindGuide && previewAfterWatching && preview.isRestoringGuideFocus) ? 1 : 0)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsGuideVideo)
                     .animation(multiview.isEditingLayout ? nil : playerTransition, value: multiview.isEditingLayout)
                     #else
@@ -523,9 +543,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #else
                     // The full-screen HUD's transparent middle otherwise occludes native card focus.
                     // Setup reserves control space; expanded pictures stay below their controls.
-                    // A standalone fullscreen player must sit above the guide for native focus.
                     .zIndex(showingMultiview && multiview.expandedPaneID == nil && pane.preparation.failure == nil
-                        ? (pane.id != multiview.primaryPaneID ? 4 : 3) : (expanded && !multiview.isEnabled ? 1 : 0))
+                        ? (pane.id != multiview.primaryPaneID ? 4 : 3)
+                        : (expanded && !multiview.isEnabled && !slidesGuide ? 1 : 0))
                     #endif
                     .opacity(multiviewSelection != nil && !usesMultiviewLayout
                         ? (pane.id == multiview.audiblePaneID ? 1 : 0)
@@ -569,7 +589,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                             ? geometry.size.width - backgroundFrame.midX : backgroundFrame.midX,
                         y: backgroundFrame.midY
                     )
-                    .opacity(expanded || inGuide || playback.preparation.current == nil ? 0 : 1)
+                    .opacity(expanded || playback.preparation.current == nil
+                        || (inGuide && (previewStyle != .behindGuide || !showsGuideVideo)) ? 0 : 1)
                     .animation(isMultiviewWorkspace && expanded ? nil : playerTransition, value: expanded)
                 #endif
 
@@ -586,9 +607,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     sidebarWidth: layout.sidebarWidth > 0 ? max(0, layout.videoFrame.minX) : 0,
                     sidebarOnTrailing: layoutDirection == .rightToLeft))
                 #endif
+                #if os(tvOS)
+                .opacity(guideHidden ? 0 : 1)
+                #else
                 .opacity(expanded ? 0 : 1)
+                #endif
                 #if os(iOS)
                 .offset(y: expanded && !reduceMotion ? 24 : 0)
+                #elseif os(tvOS)
+                .offset(y: guideHidden && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #else
                 .offset(y: expanded && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #endif
@@ -638,6 +665,20 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                               y: backgroundFrame.midY)
             }
             .environment(\.videoCardFocusMemory, multiviewFocusMemory)
+            .environment(\.liveTVPreviewHandoff, guideHandoff)
+            .onChange(of: expanded && slidesGuide ? guideSlideID : nil) { previousID, slideID in
+                withAnimation(playerTransition, completionCriteria: .removed) {
+                    activeGuideSlide = slideID
+                } completion: {
+                    if let slideID, activeGuideSlide == slideID, guideSlideID == slideID,
+                       preview.isExpanded, !multiview.isEnabled {
+                        completedGuideSlide = slideID
+                    } else if slideID == nil, activeGuideSlide == nil, guideSlideID == previousID {
+                        guideSlideID = nil
+                        completedGuideSlide = nil
+                    }
+                }
+            }
             #elseif os(iOS)
             .background(PrototypeToolbarBottomReader {
                 if !expanded, $0 > 0 { toolbarControlsBottom = $0 }
@@ -688,6 +729,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #if os(tvOS)
         .onPreferenceChange(LiveTVPreviewActivityKey.self) { previewActivity = $0 }
         .onPreferenceChange(LiveTVPreviewVideoKey.self) { previewVideoID = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: LiveTVViewSettingsStore.didChange)) { _ in
+            guard isActive, isProfileAuthorized() else { return }
+            applyViewSettings()
+        }
         #endif
         .environment(\.themePalette, palette)
         .tint(palette.accent)
@@ -771,7 +816,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             isPreviewVisible: isPreviewVisible && !multiview.isEnabled,
             expandPreview: {
                 guard activity.acceptsInteraction, !multiview.isEnabled else { return }
-                playback.expandPreview(presentationID: presentationID, preparedID: prepared.id)
+                guard playback.expandPreview(presentationID: presentationID, preparedID: prepared.id) else { return }
+                #if os(tvOS)
+                guideSlideID = !isSearching && prepared.archiveProgram == nil ? UUID() : nil
+                #endif
             },
             previewReflectionHeight: reflectionHeight,
             previewTopReflectionHeight: topReflectionHeight,
@@ -1722,7 +1770,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         guard homeModel.consume(request) else { return }
         // Reuse the coordinator's explicit watch path, including mobile network
         // policy, source approval, lease ownership and watched-only recents.
-        tune(request.route.channelID)
+        tune(request.route.channelID, fromGuide: false)
     }
 
     /// Before its first visit a preloading destination reads the lineup once; after that only
@@ -1947,11 +1995,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 watchTitle: multiviewSelection?.title,
                 isLoading: isInitialCatalogLoading,
                 activityLabel: previewActivity?.channelID == heroChannel?.id ? previewActivity?.label : nil,
-                showsProgrammeArtwork: !showsGuideVideo && !isSearching
+                showsProgrammeArtwork: !showsGuideVideo && !isSearching,
+                reservesPhysicalRightCorner: previewStyle == .topRight
             )
             .opacity(isSearching ? 0 : 1)
             .allowsHitTesting(!isSearching)
             .accessibilityHidden(isSearching)
+            .onGeometryChange(for: CGFloat?.self) { [previewStyle] geometry in
+                previewStyle == .topRight ? geometry.size.height : nil
+            } action: { cornerHeaderHeight = $0 }
         }
         #endif
         if let multiviewSelection {
@@ -2020,6 +2072,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
                 if multiviewSelection != nil {
                     finishMultiviewSelection()
+                    return
+                }
+                if let leadingExit {
+                    leadingExit()
                     return
                 }
                 controlsActive = true
@@ -2163,8 +2219,19 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
     private var isGuidePresented: Bool { !showingMultiview && !preview.isExpanded }
 
+    #if os(tvOS)
+    private var guideHandoff: LiveTVPreviewHandoff {
+        guard preview.isExpanded, !multiview.isEnabled, let guideSlideID else { return .none }
+        guard completedGuideSlide == guideSlideID else { return .dismissingGuide }
+        return previewStyle == .behindGuide ? .readyForCover : .none
+    }
+    #endif
+
     private func beginMultiviewSelection(_ selection: LiveTVMultiviewSelection) {
         guard activity.acceptsInteraction, multiview.isEnabled else { return }
+        #if os(tvOS)
+        guideSlideID = nil
+        #endif
         multiviewSelection = selection
         returnToGuide()
         if !preview.isRestoringGuideFocus { enterGuide() }
@@ -2246,9 +2313,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     #if os(tvOS)
     private var showsGuideVideo: Bool {
-        guard !isSearching, let current = playback.preparation.current, current.archiveProgram == nil,
-              current.id == previewVideoID,
-              current.channel.id == heroChannel?.id else { return false }
+        guard previewStyle != .off, !isSearching, let current = playback.preparation.current,
+              current.archiveProgram == nil, current.id == previewVideoID else { return false }
+        if preview.isHoldingWatchedChannel { return true }
+        guard current.channel.id == heroChannel?.id else { return false }
         guard let focusedProgram else { return true }
         return focusedProgram.channelID == current.channel.id
             && focusedProgram.id == model.currentProgram(for: current.channel.id)?.id
@@ -2362,6 +2430,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         if !isActive, !(await restoreDestination()) { return false }
         guard pane.preparation.current?.id == preparedID, allowsPlayback, !sourceApplicationFailed,
               authorizesPlayback(prepared) else { return false }
+        #if os(tvOS)
+        if !preview.isExpanded { guideSlideID = nil }
+        #endif
         preview.watch(prepared.channel.id)
         return true
     }
@@ -2375,7 +2446,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         returnToGuide()
         guard (!previewAfterWatching || prepared?.archiveProgram != nil),
               !multiview.isEnabled, !hasAuthorizedExternalPlayback else { return }
-        playback.stop(suppressingPreviewOf: leaving)
+        playback.stop(returningToGuideFrom: leaving)
         multiview.stop()
         updatePlaybackAvailability()
     }
@@ -2563,11 +2634,19 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         model.favoritesOnly = settings.favoritesOnly
         model.guideOnly = settings.guideOnly
         model.showsRecentChannels = settings.showsRecentChannels
-        previewAfterWatching = settings.previewAfterWatching
         preview.setKeepWatchingWhileBrowsing(settings.keepWatchingWhileBrowsing)
         #if os(tvOS)
+        let wasPreviewing = preview.followsFocus
+        previewStyle = settings.previewStyle
+        previewAfterWatching = settings.previewAfterWatching && settings.allowsAutomaticPreview
         needsPreviewChoice = !settings.hasChosenAutoPreview
         preview.setFollowsFocus(settings.allowsAutomaticPreview)
+        if wasPreviewing && !settings.allowsAutomaticPreview && !preview.isExpanded
+            && playback.pendingWatchChannelID == nil && !multiview.isEnabled && !hasAuthorizedExternalPlayback {
+            playback.stop()
+        }
+        #else
+        previewAfterWatching = settings.previewAfterWatching
         #endif
     }
 
@@ -2581,13 +2660,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
     }
 
-    private func choosePreviews(_ enabled: Bool) {
+    private func choosePreviews(_ style: LiveTVPreviewStyle) {
         guard isActive, scenePhase == .active, isProfileAuthorized(),
               needsPreviewChoice, let viewSettingsStore else { return }
         var settings = viewSettingsStore.load()
-        settings.chooseAutoPreview(enabled)
+        settings.choosePreviewStyle(style)
         viewSettingsStore.save(settings)
-        needsPreviewChoice = false
+        applyViewSettings()
     }
 
     private func persistViewFilters() {
@@ -2601,7 +2680,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func tune(_ id: String, origin: LiveTVGuideRowID? = nil, expandsPlayer: Bool = true,
-                      archiveProgram: LiveTVPrototypeProgram? = nil) {
+                      archiveProgram: LiveTVPrototypeProgram? = nil, fromGuide: Bool = true) {
         guard activity.acceptsInteraction else {
             let phase = scenePhase == .active ? "active" : scenePhase == .background ? "background" : "inactive"
             HandoffDiagnostics.emit(
@@ -2629,6 +2708,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         let selectedOrigin = !preview.isExpanded && selectedRowID?.channelID == id ? selectedRowID : nil
         let shouldUpdateSequence = !preview.isExpanded
+        #if os(tvOS)
+        if !preview.isExpanded, expandsPlayer {
+            guideSlideID = fromGuide && !isSearching && !multiview.isEnabled && archiveProgram == nil ? UUID() : nil
+            let playingBehindGuide = previewStyle == .behindGuide && showsGuideVideo
+                && playback.preparation.current?.channel.id == id && archiveProgram == nil
+            HandoffDiagnostics.emit("LIVE_TV event=watchSelect playingBehindGuide=\(playingBehindGuide) slidesGuide=\(guideSlideID != nil)")
+        }
+        #endif
         // Kick off playback preparation immediately; compute large channel-up/down sequences off
         // @MainActor so scanning thousands of channels never delays player launch or load.
         playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer, archiveProgram: archiveProgram)

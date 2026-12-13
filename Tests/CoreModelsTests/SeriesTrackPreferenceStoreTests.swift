@@ -102,6 +102,23 @@ final class SeriesTrackPreferenceStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(SeriesTrackPreference.self, from: JSONEncoder().encode(preference)), preference)
     }
 
+    func testSeriesMixPersistsAlongsideLegacyLanguageAndCanBeReplacedIndependently() throws {
+        let defaults = makeDefaults()
+        let store = SeriesTrackPreferenceStore(defaults: defaults, namespace: "one")
+        let other = SeriesTrackPreferenceStore(defaults: defaults, namespace: "two")
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: .init(
+            id: 8, kind: .audio, displayTitle: "Commentary", language: "eng", channels: 2)))
+        store.setSubtitle(.off, forKey: "show")
+        store.setSeriesAudio(choice, forKey: "show")
+        let reopened = SeriesTrackPreferenceStore(defaults: defaults, namespace: "one")
+        XCTAssertEqual(reopened.preference(forKey: "show")?.seriesAudio, choice)
+        XCTAssertEqual(reopened.preference(forKey: "show")?.audioLanguage, "en")
+        XCTAssertNil(other.preference(forKey: "show"))
+        reopened.setAudioLanguage("de", forKey: "show")
+        XCTAssertNil(store.preference(forKey: "show")?.seriesAudio)
+        XCTAssertEqual(store.preference(forKey: "show")?.subtitle, .off)
+    }
+
     func testAudioAndSubtitleCoexistOnSameSeries() {
         let store = SeriesTrackPreferenceStore(defaults: makeDefaults())
         let key = SeriesTrackPreferenceKey.make(sourceAccountID: "a", seriesID: "show")

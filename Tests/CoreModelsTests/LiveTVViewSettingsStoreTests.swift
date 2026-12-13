@@ -73,20 +73,49 @@ final class LiveTVViewSettingsStoreTests: XCTestCase {
 
     func testPreviewChoicePersistsIndependentlyForEachProfile() {
         let defaults = makeDefaults()
-        for enabled in [false, true] {
-            let namespace = "profile-\(enabled)"
+        for style in LiveTVPreviewStyle.allCases {
+            let namespace = "profile-\(style.rawValue)"
             let store = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace)
             var settings = store.load()
-            settings.chooseAutoPreview(enabled)
+            settings.choosePreviewStyle(style)
             store.save(settings)
+        }
+        for style in LiveTVPreviewStyle.allCases {
+            let namespace = "profile-\(style.rawValue)"
             let reopened = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace).load()
             XCTAssertTrue(reopened.hasChosenAutoPreview)
-            XCTAssertEqual(reopened.autoPreview, enabled)
-            XCTAssertEqual(reopened.allowsAutomaticPreview, enabled)
+            XCTAssertEqual(reopened.previewStyle, style)
+            XCTAssertEqual(reopened.allowsAutomaticPreview, style != .off)
         }
 
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().hasChosenAutoPreview)
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().allowsAutomaticPreview)
+    }
+
+    func testUpgradedProfilesNeedAnExplicitStyleChoiceEvenIfAnOlderBuildSavedAStyle() {
+        let upgrades: [(enabled: Bool, style: LiveTVPreviewStyle?)] = [
+            (true, nil), (false, nil), (true, .behindGuide), (true, .topRight), (false, .off)
+        ]
+        for (enabled, legacyStyle) in upgrades {
+            let defaults = makeDefaults()
+            defaults.set(true, forKey: "com.plozz.liveTV.view.hasChosenAutoPreview")
+            defaults.set(enabled, forKey: LiveTVViewSettingsStore.autoPreviewKey)
+            defaults.set(legacyStyle?.rawValue, forKey: LiveTVViewSettingsStore.previewStyleKey)
+            let store = LiveTVViewSettingsStore(defaults: defaults)
+            var settings = store.load()
+            XCTAssertFalse(settings.hasChosenAutoPreview)
+            XCTAssertFalse(settings.allowsAutomaticPreview)
+            settings.favoritesOnly = true
+            store.save(settings)
+            settings = store.load()
+            XCTAssertEqual(settings.previewStyle, legacyStyle ?? (enabled ? .behindGuide : .off))
+            XCTAssertFalse(settings.hasChosenAutoPreview)
+            settings.choosePreviewStyle(.topRight)
+            store.save(settings)
+            let reopened = LiveTVViewSettingsStore(defaults: defaults).load()
+            XCTAssertTrue(reopened.hasChosenAutoPreview)
+            XCTAssertEqual(reopened.previewStyle, .topRight)
+        }
     }
 
     func testNameCleanupIsOnUntilTurnedOffProfileScopedAndSurvivesOtherPreferenceChanges() {

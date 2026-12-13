@@ -764,6 +764,140 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
     }
 
     @MainActor
+    func testBehindGuideSlidesBothWaysWhileKeepingThePlayingPictureFullscreen() throws {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--playing-guide-preview", "--multiview-native-sidebar",
+                               "--visual-focus-fixture", "--motion-fixture", "--long-airing-program"]
+        app.launch()
+        defer { app.terminate() }
+        let program = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-")).firstMatch
+        select(program, in: app, activate: false)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        let previous = guideFrames(in: app)
+        let resting = try XCTUnwrap(previous.last)
+        XCTAssertGreaterThan(resting[4], 0.99)
+        let picture = try XCTUnwrap(pictureMotion(in: app).first)
+        XCTAssertGreaterThan(try XCTUnwrap(picture.last?.last), 0.99)
+        let continuity = app.staticTexts["guide-preview-continuity"]
+        let previewReading = try XCTUnwrap(continuity.value as? String)
+        XCTAssertTrue(previewReading.hasPrefix("guide:"))
+        let misses = try XCTUnwrap(previewReading.split(separator: ":").last)
+        XCUIRemote.shared.press(.select)
+        let uninterrupted = NSPredicate(format: "value == %@", "native:\(misses)")
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: uninterrupted, object: continuity)
+        ], timeout: 8), .completed, "The renderer must remain visible on every sampled frame until the native cover owns it: \(String(describing: continuity.value))")
+        XCTAssertTrue(app.buttons["live-channel-timeline"].waitForExistence(timeout: 8))
+        let samples = guideFrames(in: app).dropFirst(previous.count)
+        let evidence = XCTAttachment(string: "\(resting)\n\(Array(samples))\n\(pictureMotion(in: app))")
+        evidence.name = "Guide and renderer presentation frames"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        try assertVisibleSlide(samples, enteringGuide: false, height: app.frame.height)
+        XCTAssertLessThan(try XCTUnwrap(samples.last?[4]), 0.01)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        for sample in try XCTUnwrap(pictureMotion(in: app).first).dropFirst(max(0, picture.count - 1)) {
+            XCTAssertEqual(sample[2], app.frame.width, accuracy: 1)
+            XCTAssertEqual(sample[3], app.frame.height, accuracy: 1)
+            XCTAssertGreaterThan(sample[4], 0.99)
+        }
+        let beforeReturn = guideFrames(in: app).count
+        XCUIRemote.shared.press(.menu)
+        assertNativeFocus(program, in: app)
+        let returned = guideFrames(in: app).dropFirst(beforeReturn)
+        let returnEvidence = XCTAttachment(string: "\(Array(returned))")
+        returnEvidence.name = "Guide return presentation frames"
+        returnEvidence.lifetime = .keepAlways
+        add(returnEvidence)
+        try assertVisibleSlide(returned, enteringGuide: true, height: app.frame.height)
+        XCTAssertGreaterThan(try XCTUnwrap(returned.last?[4]), 0.99)
+        XCTAssertEqual(continuity.value as? String, "guide:\(misses)", continuity.label)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+    }
+
+    @MainActor
+    func testBehindGuideSlidesBothWaysWhileTheChannelIsStillLoading() throws {
+        try checkLoadingGuideSlide()
+    }
+
+    @MainActor
+    func testCornerPreviewUsesTheSameGuideSlide() throws {
+        try checkLoadingGuideSlide(corner: true)
+    }
+
+    @MainActor
+    func testReduceMotionOpensAndReturnsWithoutSlidingTheGuide() throws {
+        try checkLoadingGuideSlide(reduceMotion: true)
+    }
+
+    @MainActor
+    func testColdChannelLoadsBeforeTheGuideFinishesSliding() throws {
+        try checkLoadingGuideSlide(previewing: false)
+    }
+
+    @MainActor
+    private func checkLoadingGuideSlide(previewing: Bool = true, corner: Bool = false, reduceMotion: Bool = false) throws {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--loading-guide-preview", "--visual-focus-fixture",
+                               "--motion-fixture", "--long-airing-program", "--multiview-native-sidebar"]
+        if previewing { app.launchArguments.append("--playing-guide-preview") }
+        if corner { app.launchArguments.append("--corner-guide-preview") }
+        if reduceMotion { app.launchArguments.append("--guide-reduce-motion") }
+        app.launch()
+        defer { app.terminate() }
+        let program = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-")).firstMatch
+        select(program, in: app, activate: false)
+        assertMetrics(previewing ? "Engines 1 loads 1 stops 0 audible 1" : "Engines 0 loads 0 stops 0 audible 0", in: app)
+        for _ in 0..<(previewing && !corner && !reduceMotion ? 2 : 1) {
+            let previous = guideFrames(in: app)
+            XCUIRemote.shared.press(.select)
+            let native = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'native:'"),
+                                                   object: app.staticTexts["guide-preview-continuity"])
+            XCTAssertEqual(XCTWaiter.wait(for: [native], timeout: 8), .completed)
+            let hidden = guideFrames(in: app)
+            let outgoing = hidden.dropFirst(previous.count)
+            if !reduceMotion { try assertVisibleSlide(outgoing, enteringGuide: false, height: app.frame.height) }
+            if !previewing {
+                let load = try XCTUnwrap((app.staticTexts["guide-first-load"].value as? String).flatMap(Double.init))
+                let midSlide = try XCTUnwrap(outgoing.first { $0[4] < 0.5 })
+                XCTAssertLessThan(load, midSlide[5], "Channel loading must not wait for fullscreen presentation.")
+            }
+            XCUIRemote.shared.press(.menu)
+            assertNativeFocus(program, in: app)
+            let returned = guideFrames(in: app).dropFirst(hidden.count)
+            if reduceMotion {
+                for frames in [outgoing, returned] {
+                    XCTAssertFalse(frames.contains { (0.02...0.98).contains($0[4]) })
+                    let ys = frames.map { $0[1] }
+                    // The header can reflow, but the guide must not travel across the screen.
+                    XCTAssertLessThan(try XCTUnwrap(ys.max()) - XCTUnwrap(ys.min()), app.frame.height * 0.1)
+                }
+            } else {
+                try assertVisibleSlide(returned, enteringGuide: true, height: app.frame.height)
+            }
+            XCTAssertGreaterThan(try XCTUnwrap(returned.last?[4]), 0.99)
+        }
+    }
+
+    @MainActor
+    private func guideFrames(in app: XCUIApplication) -> [[Double]] {
+        (app.staticTexts["multiview-fixture-guide-motion"].value as? String ?? "")
+            .split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
+    }
+
+    private func assertVisibleSlide(_ samples: ArraySlice<[Double]>, enteringGuide: Bool, height: CGFloat) throws {
+        let intermediate = samples.filter { (0.02...0.98).contains($0[4]) && $0[6] == 0 }
+        let first = try XCTUnwrap(intermediate.first), last = try XCTUnwrap(intermediate.last)
+        XCTAssertGreaterThan(last[5] - first[5], 0.25, "The slide must be visible before the native cover takes over.")
+        XCTAssertGreaterThan(enteringGuide ? first[1] - last[1] : last[1] - first[1], height * 0.3)
+        XCTAssertGreaterThan(enteringGuide ? last[4] - first[4] : first[4] - last[4], 0.55)
+    }
+
+    @MainActor
     func testGuideDismissalDoesNotFadeAcrossMultiviewPictures() throws {
         continueAfterFailure = false
         let app = fixtureApplication()
@@ -772,24 +906,20 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         defer { app.terminate() }
         startProductionChannel(in: app)
         openMultiviewPicker(in: app)
-        func samples() -> [[Double]] {
-            let value = app.staticTexts["multiview-fixture-guide-motion"].value as? String ?? ""
-            return value.split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
-        }
         for count in 2...4 {
             if count > 2 { select(app.buttons["live-multiview-add"], in: app) }
             XCTAssertTrue(app.staticTexts["live-multiview-guide-selection"].waitForExistence(timeout: 5))
-            let before = samples()
-            XCTAssertGreaterThan(try XCTUnwrap(before.last?.last), 0.99)
+            let before = guideFrames(in: app)
+            XCTAssertGreaterThan(try XCTUnwrap(before.last?[4]), 0.99)
             chooseGuideChannel(count, in: app)
             _ = settledVideoFrame(1, in: app)
-            let after = samples().dropFirst(before.count)
+            let after = guideFrames(in: app).dropFirst(before.count)
             let evidence = XCTAttachment(string: after.map { "\($0)" }.joined(separator: "\n"))
             evidence.name = "Guide dismissal adding picture \(count)"
             evidence.lifetime = .keepAlways
             add(evidence)
             XCTAssertFalse(after.isEmpty)
-            XCTAssertLessThan(try XCTUnwrap(after.last?.last), 0.01)
+            XCTAssertLessThan(try XCTUnwrap(after.last?[4]), 0.01)
             XCTAssertFalse(after.contains { $0[4] > 0.01 && $0[4] < 0.99 },
                            "The guide must leave atomically, not fade across moving pictures.")
         }

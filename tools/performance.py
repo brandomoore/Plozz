@@ -320,6 +320,13 @@ SCENARIOS = {
         "description": "Production recommendation decoding/mapping across Home, picker, preview and two-shelf browsing; 5-ms synthetic transport, exact ordered contents.",
         "counters": ["requests", "bytes", "items"],
     },
+    "series-cached-watch-update": {
+        "suite": "core", "target": "FeatureHomeCoreTests",
+        "test": "SeriesWatchPerformanceTests/testWatchChangesAcrossCachedSeasons",
+        "file": "Tests/FeatureHomeCoreTests/SeriesWatchPerformanceTests.swift",
+        "description": "Mark a series watched and unwatched with 24 populated season caches; verify every episode after each change.",
+        "counters": ["cachedSeasons", "cachedEpisodes"],
+    },
     "home-single-collection-row": {
         "suite": "core", "target": "FeatureHomeCoreTests",
         "test": "CollectionSectionLoadingTests/testPerformanceSingleCollectionRow",

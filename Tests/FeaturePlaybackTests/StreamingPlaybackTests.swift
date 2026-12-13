@@ -1630,6 +1630,62 @@ final class StreamingPlaybackTests: XCTestCase {
         await model.stop()
     }
 
+    private func plexPart() throws -> PlaybackSource {
+        .authenticatedHTTP(try .init(
+            provider: .plex, accountID: "account", credentialRevision: CredentialRevision(),
+            itemID: "movie", mediaSourceID: "selected-cut", deliveryMode: .directFile,
+            purpose: .mediaStream, resource: try .init(pathBase: .configuredBaseURL, path: "library/parts/7/file.mkv")
+        ))
+    }
+
+    func testPlexPartOpening500NegotiatesTheSameVersionWithoutRetryingTheFile() async throws {
+        let provider = QualityPlaybackProvider()
+        await provider.setOrdinaryPlaybackSource(try plexPart())
+        let native = QualityEngine(), plozzigen = QualityEngine()
+        let model = PlayerViewModel(
+            provider: provider, itemID: "movie", startPosition: 120,
+            engineFactory: .init(makeNative: { _ in native }, makePlozzigen: { plozzigen })
+        )
+        await model.load()
+        let refusal = StreamingPlaybackFailure(kind: .server, httpStatus: 500, engineFailure: .sourceRefused)
+        plozzigen.streamingFailure = refusal
+        plozzigen.onFailure?(.invalidResponse)
+        await wait { plozzigen.positions.count == 2 && model.phase == .ready }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.source), ["selected-cut"])
+        XCTAssertEqual(calls.map(\.options.quality), [.original])
+        XCTAssertEqual(calls.map(\.forceTranscode), [true])
+        XCTAssertEqual(plozzigen.positions.first, plozzigen.positions.last, "Do not rewind again on recovery.")
+        XCTAssertTrue(native.positions.isEmpty)
+        plozzigen.onFailure?(.invalidResponse)
+        await wait { if case .failed = model.phase { true } else { false } }
+        let final = await provider.calls
+        XCTAssertEqual(final.count, 1)
+        XCTAssertEqual(model.streamingQualityError, .playback(refusal))
+        await model.stop()
+    }
+
+    func testPlexPartRefusalsDoNotStartConversionAfterFirstFrameOrForDeniedAccess() async throws {
+        for (status, presented) in [(500, true), (403, false), (429, false), (503, false)] {
+            let provider = QualityPlaybackProvider()
+            await provider.setOrdinaryPlaybackSource(try plexPart())
+            let (model, engine, _) = make(options: nil, provider: provider)
+            await model.load()
+            if presented { model.upNextDidPresentFirstFrame() }
+            let failure = StreamingPlaybackFailure(
+                kind: NativePlaybackFailure.classify(nil, httpStatus: status).kind,
+                httpStatus: status, engineFailure: .sourceRefused
+            )
+            engine.streamingFailure = failure
+            engine.onFailure?(.invalidResponse)
+            await wait { if case .failed = model.phase { true } else { false } }
+            let calls = await provider.calls
+            XCTAssertTrue(calls.isEmpty)
+            XCTAssertEqual(model.streamingQualityError, .playback(failure))
+            await model.stop()
+        }
+    }
+
     func testPlexNativeResourceFailureAfterEngineSwapCanPrepareOneServerRendition() async {
         let provider = QualityPlaybackProvider()
         let native = QualityEngine()
@@ -1782,6 +1838,188 @@ final class StreamingPlaybackTests: XCTestCase {
             XCTAssertEqual(model.phase, .ready)
             XCTAssertEqual(calls.first?.options.preferredAudioLanguages, ["ja"])
             XCTAssertEqual(calls.first?.options.selectedAudio(in: engine.audioTracks)?.id, 4)
+            await model.stop()
+        }
+    }
+
+    func testAutoplayHonorsASoundtrackPickedAfterNextEpisodeWasPrefetched() async throws {
+        for quality: StreamingQuality? in [nil, .hd720] {
+            let suite = "EpisodeMix-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let provider = QualityPlaybackProvider()
+            let first = MediaItem(id: "e1", title: "First", kind: .episode, seriesID: "show")
+            let next = MediaItem(id: "e2", title: "Next", kind: .episode, seriesID: "show")
+            let stereo = MediaTrack(id: 3, kind: .audio, displayTitle: "English", language: "en", isDefault: true, channels: 2)
+            let surround = MediaTrack(id: 4, kind: .audio, displayTitle: "English", language: "en", channels: 6)
+            await provider.setEpisode(first, tracks: [stereo, surround])
+            var commentary = surround
+            commentary.displayTitle = "Director commentary"
+            var nextSurround = surround
+            nextSurround.id = 7
+            let nextTracks = [commentary, stereo, nextSurround]
+            await provider.setEpisode(next, tracks: nextTracks)
+            func player(_ item: MediaItem, _ engine: QualityEngine,
+                        adopting: PlayerViewModel.PrefetchedPlayback? = nil) -> PlayerViewModel {
+                PlayerViewModel(provider: provider, itemID: item.id, episodeItem: item,
+                                playbackSettings: .init(audioLanguagePreference: .language("en")),
+                                streamingOptions: quality.map { .init(quality: $0) },
+                                seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                                seriesAccountFallbackID: "account", engineFactory: .init(makeNative: { _ in engine }),
+                                neighborResolver: { (nil, item.id == first.id ? next : nil) },
+                                adoptedResolved: adopting)
+            }
+            let outgoing = player(first, QualityEngine())
+            await outgoing.load()
+            await wait { outgoing.prefetchedNext?.itemID == next.id }
+            // The outgoing episode still owns its inventory: stream 4 is regular 5.1 there.
+            outgoing.selectAudioOption(id: surround.id)
+            let prefetched = try XCTUnwrap(outgoing.consumePrefetchedNext(matching: next.id))
+            await outgoing.stop()
+            let engine = QualityEngine()
+            let incoming = player(next, engine, adopting: prefetched)
+            await incoming.load()
+            XCTAssertEqual(engine.loadedRequests.last?.preferredAudioTrackID, 7)
+            if quality != nil {
+                let calls = await provider.calls
+                let options = try XCTUnwrap(calls.last?.options)
+                XCTAssertEqual(options.selectedAudio(in: nextTracks)?.id, 7)
+                XCTAssertEqual(calls.last?.item, next.id)
+            } else {
+                let ordinaryCalls = await provider.ordinaryCalls
+                XCTAssertEqual(ordinaryCalls, 2, "A direct handoff must reuse the prepared source")
+            }
+            await incoming.stop()
+        }
+    }
+
+    func testMissingDubFallsBackForOneEpisodeAndOnlyAManualPickChangesTheNextEpisode() async throws {
+        let broadcast = MediaTrack(id: 3, kind: .audio, displayTitle: "Broadcast mix", language: "en",
+                                   codec: "aac", isDefault: true, channels: 6)
+        let original = MediaTrack(id: 4, kind: .audio, displayTitle: "Original dub", language: "en", codec: "aac", channels: 2)
+        var redub = original
+        redub.displayTitle = "Anniversary redub"
+        var returning = original, returningRedub = redub
+        returning.id = 9
+        returning.channels = 6
+        returningRedub.id = 7
+
+        for manual in [false, true] {
+            let suite = "MissingDub-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let provider = QualityPlaybackProvider()
+            func play(_ id: String, _ tracks: [MediaTrack]) async -> (PlayerViewModel, QualityEngine) {
+                let item = MediaItem(id: id, title: id, kind: .episode, seriesID: "show")
+                await provider.setEpisode(item, tracks: tracks)
+                let engine = QualityEngine()
+                let model = PlayerViewModel(provider: provider, itemID: id, episodeItem: item,
+                                            playbackSettings: .init(audioLanguagePreference: .language("en")),
+                                            streamingOptions: .init(quality: .original),
+                                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                                            seriesAccountFallbackID: "test", engineFactory: .init(makeNative: { _ in engine }))
+                await model.load()
+                XCTAssertEqual(model.phase, .ready)
+                return (model, engine)
+            }
+            let (first, _) = await play("e1", [broadcast, original])
+            first.selectAudioOption(id: original.id)
+            await first.stop()
+
+            let middleTracks = [redub, broadcast]
+            let (middle, middleEngine) = await play("e2", middleTracks)
+            let middleCall = await provider.calls.last
+            XCTAssertEqual(middleCall?.options.selectedAudio(in: middleTracks)?.id, broadcast.id)
+            XCTAssertNil(middleEngine.loadedRequests.last?.preferredAudioTrackID)
+            XCTAssertFalse(middleEngine.localAudioSelections.contains(redub.id))
+            if manual { middle.selectAudioOption(id: redub.id) }
+            await middle.stop()
+
+            let lastTracks = [broadcast, returningRedub, returning]
+            let (last, lastEngine) = await play("e3", lastTracks)
+            let lastCall = await provider.calls.last
+            let expected = manual ? returningRedub.id : returning.id
+            XCTAssertEqual(lastCall?.options.selectedAudio(in: lastTracks)?.id, expected)
+            XCTAssertEqual(lastEngine.loadedRequests.last?.preferredAudioTrackID, expected)
+            await last.stop()
+        }
+    }
+
+    func testLateDecoderInventoryRestoresNamedUntaggedMixUnlessViewerChangedIt() async throws {
+        let suite = "LateSeriesMix-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let store = SeriesTrackPreferenceStore(defaults: defaults)
+        let first = MediaItem(id: "e1", title: "First", kind: .episode, seriesID: "show")
+        let next = MediaItem(id: "e2", title: "Next", kind: .episode, seriesID: "show")
+        let provisional = MediaTrack(id: 3, kind: .audio, displayTitle: "Track 3", isDefault: true)
+        var alternate = MediaTrack(id: 4, kind: .audio, displayTitle: "Festival mix")
+        func player(_ item: MediaItem, _ engine: QualityEngine) -> PlayerViewModel {
+            PlayerViewModel(provider: provider, itemID: item.id, episodeItem: item,
+                            playbackSettings: .init(audioLanguagePreference: .language("en")),
+                            streamingOptions: .init(quality: .original), seriesTrackStore: store,
+                            seriesAccountFallbackID: "test",
+                            engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }))
+        }
+        await provider.setEpisode(first, tracks: [provisional])
+        let firstEngine = QualityEngine(), outgoing = player(first, firstEngine)
+        await outgoing.load()
+        firstEngine.audioTracks = [provisional, alternate]
+        firstEngine.onTracksChanged?()
+        outgoing.selectAudioOption(id: alternate.id)
+        await outgoing.stop()
+        alternate.id = 8
+        await provider.setEpisode(next, tracks: [provisional])
+        for manual in [false, true] {
+            let engine = QualityEngine(), incoming = player(next, engine)
+            await incoming.load()
+            if manual { incoming.selectAudioOption(id: provisional.id) }
+            engine.audioTracks = [provisional, alternate]
+            engine.onTracksChanged?()
+            XCTAssertEqual(engine.currentAudioTrackID, manual ? provisional.id : alternate.id)
+            await incoming.stop()
+        }
+    }
+
+    func testDecoderStartupDoesNotUndoASeriesPreferenceImportedDuringLoad() async throws {
+        let local = MediaTrack(id: 4, kind: .audio, displayTitle: "Local dub", language: "en")
+        let imported = MediaTrack(id: 3, kind: .audio, displayTitle: "Imported dub", language: "fr")
+        let localChoice = try XCTUnwrap(RememberedSeriesAudio(track: local))
+        let namedChoice = try XCTUnwrap(RememberedSeriesAudio(track: imported))
+        for choice in [namedChoice, RememberedSeriesAudio(language: "fr")] {
+            let suite = "StartupSeriesImport-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = SeriesTrackPreferenceStore(defaults: defaults)
+            store.setSeriesAudio(localChoice, forKey: "test:show")
+            store.setSeriesAudio(choice, forKey: "show:tvdb:123")
+            let episode = MediaItem(id: "e2", title: "Next", kind: .episode, seriesID: "show")
+            let provider = QualityPlaybackProvider()
+            await provider.setEpisode(episode, tracks: [])
+            let engine = QualityEngine(), gate = QualityDecisionGate()
+            engine.loadGate = gate
+            engine.didLoad = { [weak engine] in
+                engine?.audioTracks = [local, imported]
+                engine?.currentAudioTrackID = imported.id
+            }
+            let model = PlayerViewModel(provider: provider, itemID: episode.id, episodeItem: episode,
+                                        streamingOptions: .init(quality: .original), seriesTrackStore: store,
+                                        seriesAccountFallbackID: "test",
+                                        engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                                        seriesIDResolver: { ["Tvdb": "123"] })
+            let loading = Task { await model.load() }
+            await gate.waitUntilEntered()
+            await wait { store.preference(forKey: "test:show")?.seriesAudio == choice }
+            await gate.release()
+            await loading.value
+            XCTAssertEqual(model.phase, .ready)
+            XCTAssertEqual(model.trackEngineKind, .plozzigen)
+            XCTAssertEqual(model.handoffRequest?.rememberedSeriesAudio, choice)
+            XCTAssertEqual(model.handoffRequest?.preferredAudioLanguages, ["fr"])
+            engine.onTracksChanged?()
+            XCTAssertEqual(engine.currentAudioTrackID, imported.id)
+            XCTAssertFalse(engine.localAudioSelections.contains(local.id))
             await model.stop()
         }
     }
@@ -2017,7 +2255,7 @@ final class StreamingPlaybackTests: XCTestCase {
         let controller = SubtitleTrackController(host: model)
         engine.didLoad = { [weak engine, weak controller] in
             engine?.currentTime = 0
-            controller?.queueImportedAudio(language: "jpn")
+            controller?.queueImportedAudio(.init(language: "jpn"))
         }
         await model.load()
         XCTAssertEqual(engine.positions, [120], "Import must preserve the configured five-second resume rewind.")
@@ -2230,6 +2468,10 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var chapters: [MediaChapter] = []
     private var movieTracks: [MediaTrack]?
     private var movieSource: ProviderKind?
+    private var episodes: [String: (item: MediaItem, tracks: [MediaTrack])] = [:]
+    func setEpisode(_ item: MediaItem, tracks: [MediaTrack]) {
+        episodes[item.id] = (item, tracks)
+    }
     func setMovieTracks(_ tracks: [MediaTrack], source: ProviderKind? = nil) {
         movieTracks = tracks
         movieSource = source
@@ -2266,10 +2508,13 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     func setChapters(_ chapters: [MediaChapter]) { self.chapters = chapters }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
         ordinaryCalls += 1
-        var request = baseRequest()
+        var request = baseRequest(for: itemID)
         if let ordinaryPlaybackSource {
             request.playbackSource = ordinaryPlaybackSource
             request.streamURL = nil
+            request.isManifestStream = ordinaryPlaybackSource.isManifestStream
+            request.isTranscoding = request.isManifestStream
+            request.deliveryMode = request.isTranscoding ? .transcode : .directPlay
         }
         return request
     }
@@ -2280,7 +2525,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if let preparationFailure, failingPreference == nil || failingPreference == streaming.codec { throw preparationFailure }
         if refusesQuality { throw StreamingQualityError.unavailable }
         if streaming.codec == .preferHEVC, let hevcFailure { throw hevcFailure }
-        var request = baseRequest()
+        var request = baseRequest(for: itemID)
         request.startPosition = serverResumePosition
         request.isTranscoding = !deliversOriginal
             && (streaming.requiresConversionPolicy || compatibilityRendition || forceTranscode)
@@ -2297,8 +2542,9 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     func releaseStreamingSession(_ request: PlaybackRequest) {
         if let id = request.streamingSessionID { released.append(id) }
     }
-    private func baseRequest() -> PlaybackRequest {
-        var request = PlaybackRequest(item: MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 600),
+    private func baseRequest(for itemID: String) -> PlaybackRequest {
+        let episode = episodes[itemID]
+        var request = PlaybackRequest(item: episode?.item ?? MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 600),
                         streamURL: URL(string: "https://fixture.test/master.m3u8")!,
                         audioTracks: [
                             .init(id: 3, kind: .audio, displayTitle: "English", language: "eng", isDefault: true),
@@ -2314,9 +2560,9 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if burnedSubtitle { request.burnedInSubtitleTrackID = 6 }
         request.scrubStillSource = scrubStillSource
         request.chapters = chapters
-        if let movieTracks {
+        if let tracks = episode?.tracks ?? movieTracks {
             request.audioSourceID = "cut-A"
-            request.audioTracks = movieTracks
+            request.audioTracks = tracks
             request.sourceProvider = movieSource
         }
         return request
@@ -2324,7 +2570,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { baseRequest().item }
+    func item(id: String) async throws -> MediaItem { baseRequest(for: id).item }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         .init(items: [], startIndex: 0, totalCount: 0)

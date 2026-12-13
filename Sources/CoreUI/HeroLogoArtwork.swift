@@ -936,6 +936,15 @@ public enum HeroUIKitLogoRenderer {
 /// Opportunistically prepares logo artwork before a hero slide becomes visible.
 /// The shared pipeline de-duplicates this work with any foreground request.
 public enum HeroLogoPreloader {
+    /// External cards reuse Home's prepared art. A cache miss must not start a logo request.
+    public static func cachedCardWordmark(for item: MediaItem, over background: ArtworkReference) async -> UIImage? {
+        guard !item.isPersonalVideo, !PosterCardPresentation.titleBearingArtwork(for: item).contains(background),
+              let prepared = await HeroLogoPipeline.shared.cachedLogo(for: item.artworkReferences(for: .logo))
+        else { return nil }
+        let logo = HeroLogoAnalysis.analyze(prepared, backgroundSample: nil)
+        return logo.isMonochrome ? logo.image.withTintColor(.white, renderingMode: .alwaysOriginal) : logo.image
+    }
+
     /// Downloads retain the same prepared wordmark that a live hero would use, including its alpha.
     public static func imageForDownload(
         references: [ArtworkReference], fallback: @escaping @Sendable () async -> URL?,
@@ -1155,6 +1164,13 @@ actor HeroLogoPipeline {
     private var revisionGenerations: [String: UInt64] = [:]
     private let capacity = 48
     private static let backgroundLimiter = ConcurrencyLimiter(limit: 2)
+
+    func cachedLogo(for references: [ArtworkReference]) -> PreparedLogo? {
+        for reference in references {
+            if let hit = cache[reference.privacySafeIdentity] { return hit.logo }
+        }
+        return nil
+    }
 
     func preparedLogo(
         for reference: ArtworkReference,

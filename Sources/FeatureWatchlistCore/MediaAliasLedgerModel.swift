@@ -50,8 +50,9 @@ public final class MediaAliasLedgerModel {
     private var loadingLedgersByProfile: [
         String: Task<MediaAliasLedger, Error>
     ] = [:]
-    private var removedProfileIDs: Set<String> = []
+    private var deletions: [String: UUID] = [:]
     private var pendingPurgeProfileIDs: Set<String> = []
+    @ObservationIgnored private var purgesByProfile: [String: Task<Void, Error>] = [:]
     @ObservationIgnored private var mutationGeneration: UInt64 = 0
 
     public init(
@@ -76,8 +77,9 @@ public final class MediaAliasLedgerModel {
         }
         do {
             let data = try Data(contentsOf: deletionURL)
-            removedProfileIDs = try Self.deletedProfileIDs(from: data)
-            pendingPurgeProfileIDs = removedProfileIDs
+            let deleted = try Self.deletedProfileIDs(from: data)
+            deletions = Dictionary(uniqueKeysWithValues: deleted.map { ($0, UUID()) })
+            pendingPurgeProfileIDs = deleted
         } catch {
             deletionStateRecoveryOccurred = true
             Self.quarantineCorruptDeletionState(at: deletionURL)
@@ -90,7 +92,7 @@ public final class MediaAliasLedgerModel {
     }
 
     public func activate(profileID: String) async throws {
-        try reviveProfiles([profileID])
+        try await reviveProfiles([profileID])
         let ledger = try await ledger(for: profileID)
         publish(await ledger.snapshot(), profileID: profileID)
         if activeProfileID != profileID {
@@ -100,11 +102,15 @@ public final class MediaAliasLedgerModel {
 
     public func loadProfiles(_ profileIDs: [String]) async throws {
         let profileIDs = Set(profileIDs)
-        try reviveProfiles(profileIDs)
+        try await reviveProfiles(profileIDs)
         for profileID in profileIDs.sorted() {
-            let ledger = try await ledger(for: profileID)
-            publish(await ledger.snapshot(), profileID: profileID)
+            try await loadSnapshot(for: profileID)
         }
+    }
+
+    private func loadSnapshot(for profileID: String) async throws {
+        let ledger = try await ledger(for: profileID)
+        publish(await ledger.snapshot(), profileID: profileID)
     }
 
     public func lookup(
@@ -113,7 +119,7 @@ public final class MediaAliasLedgerModel {
         preferredAliasID: MediaAliasID? = nil
     ) async throws -> MediaAliasID? {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else { return nil }
+        guard deletions[profileID] == nil else { return nil }
         let ledger = try await ledger(for: profileID)
         return await ledger.lookup(
             evidence: evidence,
@@ -127,7 +133,7 @@ public final class MediaAliasLedgerModel {
         evidence: MediaAliasEvidence,
         preferredAliasID: MediaAliasID? = nil
     ) async throws -> MediaAliasID {
-        try reviveProfiles([profileID])
+        try await reviveProfiles([profileID])
         let ledger = try await ledger(for: profileID)
         let id = try await ledger.resolveOrCreate(
             evidence: evidence,
@@ -142,7 +148,7 @@ public final class MediaAliasLedgerModel {
         requests: [MediaAliasResolutionRequest]
     ) async throws -> [MediaAliasID] {
         guard !requests.isEmpty else { return [] }
-        try reviveProfiles([profileID])
+        try await reviveProfiles([profileID])
         let ledger = try await ledger(for: profileID)
         let ids = try await ledger.resolveOrCreate(requests)
         publish(await ledger.snapshot(), profileID: profileID)
@@ -155,7 +161,7 @@ public final class MediaAliasLedgerModel {
         intents: [WatchlistIntent]
     ) async throws -> Int {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else {
+        guard deletions[profileID] == nil else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         let ledger = try await ledger(for: profileID)
@@ -170,7 +176,7 @@ public final class MediaAliasLedgerModel {
         evidence: MediaAliasEvidence
     ) async throws {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else {
+        guard deletions[profileID] == nil else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         let ledger = try await ledger(for: profileID)
@@ -184,7 +190,7 @@ public final class MediaAliasLedgerModel {
         aliasIDs: Set<MediaAliasID>
     ) async throws -> Int {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else {
+        guard deletions[profileID] == nil else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         let ledger = try await ledger(for: profileID)
@@ -203,7 +209,7 @@ public final class MediaAliasLedgerModel {
         enrichments: [MediaAliasEnrichment]
     ) async throws -> Int {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else {
+        guard deletions[profileID] == nil else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         let ledger = try await ledger(for: profileID)
@@ -217,21 +223,23 @@ public final class MediaAliasLedgerModel {
         fallback: [SyncRecordID: Data] = [:]
     ) async throws -> [SyncRecordID: Data] {
         try ensureDeletionStateAvailable()
-        for profileID in pendingPurgeProfileIDs.sorted() {
-            try await purgeProfileStorage(profileID)
-            pendingPurgeProfileIDs.remove(profileID)
-        }
-
         // Revival is an explicit consequence of the caller's profile list and
         // happens once. A retry after a concurrent deletion must not feed this
         // stale list through `loadProfiles` again and undo the new tombstone.
-        try await loadProfiles(profileIDs)
+        let requested = Set(profileIDs)
+        try await reviveProfiles(requested)
+        for profileID in pendingPurgeProfileIDs.sorted() {
+            try await purgeProfileStorage(profileID)
+        }
+        for profileID in requested.sorted() where deletions[profileID] == nil {
+            try await loadSnapshot(for: profileID)
+        }
         while true {
             try Task.checkCancellation()
             let generation = mutationGeneration
             var batches: [(profileID: String, dtos: [MediaAliasSyncDTO])] = []
             for profileID in ledgersByProfile.keys.sorted()
-            where !removedProfileIDs.contains(profileID) {
+            where deletions[profileID] == nil {
                 guard let ledger = ledgersByProfile[profileID] else { continue }
                 batches.append((
                     profileID: profileID,
@@ -239,7 +247,7 @@ public final class MediaAliasLedgerModel {
                 ))
             }
             guard mutationGeneration == generation else { continue }
-            let removed = removedProfileIDs
+            let removed = deletions.keys
             // Canonical JSON encoding is CPU work and a large ledger can take
             // seconds. This model is MainActor-isolated because it publishes
             // observable snapshots; serialization has no UI state and must not
@@ -292,7 +300,7 @@ public final class MediaAliasLedgerModel {
             try Task.checkCancellation()
             guard let captured else { throw CancellationError() }
             guard mutationGeneration == generation,
-                  removedProfileIDs == removed else {
+                  deletions.keys == removed else {
                 continue
             }
             return captured
@@ -327,7 +335,7 @@ public final class MediaAliasLedgerModel {
         var ignoredDeletedProfileRecordNames: [String] = []
         let grouped = Dictionary(grouping: changes, by: { $0.key.profileID })
         for profileID in grouped.keys.sorted() {
-            if removedProfileIDs.contains(profileID) {
+            if deletions[profileID] != nil {
                 ignoredDeletedProfileRecordNames.append(
                     contentsOf: grouped[profileID, default: []].map(\.key.recordName)
                 )
@@ -370,51 +378,45 @@ public final class MediaAliasLedgerModel {
 
     public func removeProfile(_ profileID: String) async throws {
         try ensureDeletionStateAvailable()
-        if removedProfileIDs.insert(profileID).inserted {
+        if deletions.updateValue(UUID(), forKey: profileID) == nil {
             do {
                 try persistDeletionState()
             } catch {
-                removedProfileIDs.remove(profileID)
+                deletions[profileID] = nil
                 throw error
             }
             mutationGeneration &+= 1
         }
         pendingPurgeProfileIDs.insert(profileID)
         try await purgeProfileStorage(profileID)
-        pendingPurgeProfileIDs.remove(profileID)
-        ledgersByProfile[profileID] = nil
-        snapshotsByProfile[profileID] = nil
-        if activeProfileID == profileID {
-            activeProfileID = nil
-        }
     }
 
     private func ledger(for profileID: String) async throws -> MediaAliasLedger {
         try ensureDeletionStateAvailable()
-        guard !removedProfileIDs.contains(profileID) else {
+        guard deletions[profileID] == nil else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         if let existing = ledgersByProfile[profileID] {
             return existing
         }
-        if let loading = loadingLedgersByProfile[profileID] {
-            return try await loading.value
+        let loading: Task<MediaAliasLedger, Error>
+        if let existing = loadingLedgersByProfile[profileID] {
+            loading = existing
+        } else {
+            let store = try makeStore(for: profileID)
+            loading = Task.detached(priority: .userInitiated) {
+                try MediaAliasLedger(profileID: profileID, store: store)
+            }
+            loadingLedgersByProfile[profileID] = loading
         }
-        let store = try makeStore(for: profileID)
-        let loading = Task.detached(priority: .userInitiated) {
-            try MediaAliasLedger(profileID: profileID, store: store)
+        defer {
+            if loadingLedgersByProfile[profileID] == loading {
+                loadingLedgersByProfile[profileID] = nil
+            }
         }
-        loadingLedgersByProfile[profileID] = loading
-        let created: MediaAliasLedger
-        do {
-            created = try await loading.value
-        } catch {
-            loadingLedgersByProfile[profileID] = nil
-            throw error
-        }
-        loadingLedgersByProfile[profileID] = nil
-        guard !removedProfileIDs.contains(profileID) else {
-            try await created.removeForProfileDeletion()
+        let created = try await loading.value
+        guard deletions[profileID] == nil,
+              loadingLedgersByProfile[profileID] == loading || ledgersByProfile[profileID] === created else {
             throw MediaAliasLedgerError.profileDeleted(profileID)
         }
         ledgersByProfile[profileID] = created
@@ -445,27 +447,51 @@ public final class MediaAliasLedgerModel {
     }
 
     private func purgeProfileStorage(_ profileID: String) async throws {
-        if let ledger = ledgersByProfile[profileID] {
-            try await ledger.removeForProfileDeletion()
-        } else {
-            try makeStore(for: profileID).destructiveRemove()
+        guard pendingPurgeProfileIDs.contains(profileID) else { return }
+        if let purge = purgesByProfile[profileID] { return try await purge.value }
+
+        let loading = loadingLedgersByProfile.removeValue(forKey: profileID)
+        let purge = Task {
+            defer { purgesByProfile[profileID] = nil }
+            if let ledger = ledgersByProfile[profileID] {
+                try await ledger.removeForProfileDeletion()
+            } else {
+                let store = try makeStore(for: profileID)
+                try await Task.detached {
+                    // A cold load may still be migrating storage. Purge after it
+                    // finishes, even if it failed to decode the old ledger.
+                    if let loading { _ = await loading.result }
+                    try store.destructiveRemove()
+                }.value
+            }
+            ledgersByProfile[profileID] = nil
+            snapshotsByProfile[profileID] = nil
+            if activeProfileID == profileID { activeProfileID = nil }
+            pendingPurgeProfileIDs.remove(profileID)
         }
-        ledgersByProfile[profileID] = nil
-        snapshotsByProfile[profileID] = nil
+        purgesByProfile[profileID] = purge
+        try await purge.value
     }
 
-    private func reviveProfiles(_ profileIDs: Set<String>) throws {
+    private func reviveProfiles(_ profileIDs: Set<String>) async throws {
         try ensureDeletionStateAvailable()
-        let revived = removedProfileIDs.intersection(profileIDs)
+        let requested = profileIDs.compactMap { id in deletions[id].map { (id, $0) } }
+        guard !requested.isEmpty else { return }
+        // Never expose the previous incarnation's aliases. A failed purge
+        // leaves its tombstone in place and the next caller retries it.
+        for (profileID, token) in requested where deletions[profileID] == token {
+            try await purgeProfileStorage(profileID)
+        }
+        try Task.checkCancellation()
+        // A newer removal wins over a roster that was waiting on another purge.
+        let revived = requested.filter { deletions[$0.0] == $0.1 }
         guard !revived.isEmpty else { return }
-        removedProfileIDs.subtract(revived)
-        pendingPurgeProfileIDs.subtract(revived)
+        for (profileID, _) in revived { deletions[profileID] = nil }
         do {
             try persistDeletionState()
             mutationGeneration &+= 1
         } catch {
-            removedProfileIDs.formUnion(revived)
-            pendingPurgeProfileIDs.formUnion(revived)
+            for (profileID, token) in revived { deletions[profileID] = token }
             throw error
         }
     }
@@ -478,7 +504,7 @@ public final class MediaAliasLedgerModel {
         guard let storageDirectory else { return }
         let state = DeletedProfilesState(
             version: DeletedProfilesState.currentVersion,
-            profileIDs: removedProfileIDs.sorted()
+            profileIDs: deletions.keys.sorted()
         )
         let data = try MediaAliasEncodingMetrics.canonicalData(state)
         let url = Self.deletionStateURL(in: storageDirectory)
