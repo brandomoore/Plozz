@@ -662,7 +662,12 @@ final class PlayerScrubInputTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(300))
             XCTAssertEqual(extractor.starts, initialCount)
-            if finish != 2 { XCTAssertNil(model.previewImage) }
+            if finish == 1 {
+                // A committed swipe keeps its landed frame for the next swipe; the bar hides it.
+                XCTAssertFalse(model.isScrubbing)
+            } else if finish != 2 {
+                XCTAssertNil(model.previewImage)
+            }
             XCTAssertEqual(recorder.targets, finish == 1 ? [target] : [])
         }
     }
@@ -778,7 +783,7 @@ final class PlayerScrubInputTests: XCTestCase {
             controller.handleSelect()
             XCTAssertEqual(recorder.targets, [target])
             XCTAssertFalse(model.isScrubbing)
-            XCTAssertNil(model.previewImage)
+            XCTAssertNotNil(model.previewImage, "The landed frame is kept for the next swipe; the bar hides it")
             XCTAssertEqual(extractor.maxInFlight, 1)
             try await Task.sleep(for: .milliseconds(100))
             XCTAssertEqual(extractor.inFlight, 0)
