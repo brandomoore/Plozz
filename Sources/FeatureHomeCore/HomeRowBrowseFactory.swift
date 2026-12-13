@@ -12,10 +12,14 @@ enum HomeRowBrowseFactory {
         recommendationScope: HomeRecommendationScope? = nil,
         homeSnapshot: @escaping HomeContentPageLoader.HomeSnapshot = { _ in throw AppError.notFound },
         allowHiddenSource: Bool = false,
-        isCurrent: @escaping @MainActor () -> Bool
+        isCurrent scopeIsCurrent: @escaping @MainActor () -> Bool
     ) -> HomeRowBrowseModel {
+        let revisions = accounts.map { $0.provider.trackerWatchHistory?.revision }
+        let trackerOnly = accounts.contains { $0.provider.trackerWatchHistory?.enabled == true }
+        let isCurrent: @MainActor () -> Bool = { scopeIsCurrent() && accounts.map { $0.provider.trackerWatchHistory?.revision } == revisions }
         if let definition = row.choice.collectionSection {
             let sources = definition.availableSources(accounts: accounts, visibility: visibility)
+            let verifiedHistory = trackerOnly && sources.contains(where: \.isHistoryFeed)
             let recent: HomeRowBrowseModel? = sources.contains(where: { $0.home == .recentlyAdded }) ? make(
                 .init(choice: .init(id: .global(.recentlyAdded), title: "", isProviderDefault: false),
                       source: .home(.init(kind: .recentlyAdded, items: []))),
@@ -29,7 +33,8 @@ enum HomeRowBrowseFactory {
                     expandsRecentlyAdded: expanded, identitySources: identitySources, homeSnapshot: homeSnapshot
                 )
                 return HomeContentPager(
-                    sources: sources, serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
+                    sources: sources, serverInfo: accounts.sourceServerInfo(),
+                    identitySources: { verifiedHistory ? [] : identitySources($0) }
                 ) { source, start, limit in
                     if !expanded, source.home == .recentlyAdded, let recent {
                         return try await recent.page(start: start, limit: limit)
@@ -39,7 +44,8 @@ enum HomeRowBrowseFactory {
             }
             let admitted = !sources.isEmpty && visibility.isHomeRowVisible(row.choice)
             let preview: [MediaItem]
-            if sources == definition.sources, case let .library(shelf) = row.source {
+            if sources == definition.sources, !verifiedHistory,
+               case let .library(shelf) = row.source {
                 preview = shelf.section.items
             } else {
                 // A merged preview cannot be attributed to just the remaining sources.
@@ -50,7 +56,7 @@ enum HomeRowBrowseFactory {
                 snapshot: preview, contentPager: pager(expanded: false),
                 expandedContentPager: sources.contains { $0.expandsForSavedQuery(in: accounts) } ? pager(expanded: true) : nil,
                 watchlistDates: definition.usesWatchlistDates,
-                query: definition.query, isCurrent: { admitted && isCurrent() }
+                query: definition.query, trackerOnly: trackerOnly, isCurrent: { admitted && isCurrent() }
             )
         }
         var loaders: [HomeRowBrowseModel.PageLoader] = []
@@ -81,7 +87,7 @@ enum HomeRowBrowseFactory {
                 }
                 let items = recentlyAdded && visibility.hideWatchedRecentlyAdded
                     ? try await account.provider.recentlyAddedWatchState(page.items) : page.items
-                let pending = isWatchHistory ? await pendingWatchMutations() : []
+                let pending = isWatchHistory && account.provider.trackerWatchHistory?.enabled != true ? await pendingWatchMutations() : []
                 let overlay = HomeViewModel.PendingHistory(pending)
                 return HomeRowPage(
                     items: items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
@@ -95,6 +101,13 @@ enum HomeRowBrowseFactory {
         case .home(let home):
             snapshot = home.items
             isContinueWatching = home.kind == .continueWatching
+            if trackerOnly, isContinueWatching {
+                let session = HomeContentPageLoader.Session(accounts: accounts, visibility: visibility,
+                    recommendationScope: recommendationScope, identitySources: identitySources, homeSnapshot: homeSnapshot)
+                loaders.append { start, limit in
+                    try await session.load(.init(home: .continueWatching), start: start, limit: limit)
+                }
+            }
             watchlistDates = home.kind == .watchlist
             if home.kind == .recentlyAdded {
                 style = .poster.forMediaGroup(snapshot)
@@ -147,18 +160,20 @@ enum HomeRowBrowseFactory {
             snapshot = section.items
             if let server = row.choice.serverRow {
                 isRecentlyAdded = server.section.kind == .recentlyAdded
-                let excluded = Set(visibility.disabledKeys.compactMap {
-                    $0.hasPrefix(server.accountID + ":") ? String($0.dropFirst(server.accountID.count + 1)) : nil
-                })
+                let excluded = visibility.excludedLibraryIDs(for: server.accountID)
+                let feed = accounts.first { $0.account.id == server.accountID }.map {
+                    TrackerHistoryFeed(provider: $0.provider, accountID: server.accountID)
+                }
                 append(accountID: server.accountID, libraryID: server.section.libraryID,
                        history: server.section.isAccountWideHistory,
                        recentlyAdded: server.section.kind == .recentlyAdded) { provider, start, limit in
-                    try await provider.homeRowPage(
+                    try await provider.viewerHomeRowPage(
                         .server(
                             server.section, excludedLibraryIDs: server.section.isAccountWideHistory ? [] : excluded,
                             anchorIDs: section.items.map(\.id), browseID: section.browseID
                         ),
-                        startIndex: start, limit: limit
+                        accountID: server.accountID, startIndex: start, limit: limit, trackerExclusions: excluded,
+                        traversal: feed ?? TrackerHistoryFeed(provider: provider, accountID: server.accountID)
                     )
                 }
             } else if let library = row.choice.library {
@@ -171,10 +186,22 @@ enum HomeRowBrowseFactory {
                         )
                     }
                 } else if section.id == LibraryHomeRowKind.nextUp.rawValue {
+                    let feed = accounts.first { $0.account.id == library.accountID }.map {
+                        TrackerHistoryFeed(provider: $0.provider, accountID: library.accountID)
+                    }
                     append(accountID: library.accountID, libraryID: library.library.id) { provider, start, limit in
-                        try await provider.homeRowPage(
-                            .nextUp(libraryID: library.library.id), startIndex: start, limit: limit
+                        try await provider.viewerHomeRowPage(
+                            .nextUp(libraryID: library.library.id), accountID: library.accountID, startIndex: start, limit: limit,
+                            trackerExclusions: visibility.excludedLibraryIDs(for: library.accountID),
+                            traversal: feed ?? TrackerHistoryFeed(provider: provider, accountID: library.accountID)
                         )
+                    }
+                } else if trackerOnly, section.id == "continueWatching",
+                          let account = accounts.first(where: { $0.account.id == library.accountID }) {
+                    let feed = TrackerHistoryFeed(provider: account.provider, accountID: library.accountID)
+                    append(accountID: library.accountID, libraryID: library.library.id) { _, start, limit in
+                        let rows = try await feed.items(.resume, inLibraries: [library.library.id])
+                        return .prefix(rows, startIndex: start, limit: limit)
                     }
                 } else if let browseID = section.browseID {
                     append(accountID: library.accountID, libraryID: library.library.id) { provider, start, limit in
@@ -197,6 +224,8 @@ enum HomeRowBrowseFactory {
         let mergeSources = mergesSources
         let hidesWatched = isRecentlyAdded && visibility.hideWatchedRecentlyAdded
         let curatesProgress = isContinueWatching
+        let verifiedPagingOnly = trackerOnly && (isContinueWatching || isNextUp)
+        if verifiedPagingOnly { snapshot = [] }
         if curatesProgress { snapshot = snapshot.filter(ContinueWatchingPolicy.admits) }
         let serverInfo = accounts.sourceServerInfo()
         if let sourceAccount = row.choice.serverRow?.accountID ?? row.choice.library?.accountID,
@@ -208,12 +237,13 @@ enum HomeRowBrowseFactory {
         return HomeRowBrowseModel(
             title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
             style: style,
-            snapshot: snapshot, loaders: loaders, snapshotProvider: snapshotProvider,
+            snapshot: snapshot, loaders: loaders, snapshotProvider: verifiedPagingOnly ? nil : snapshotProvider,
             watchlistDates: watchlistDates, preservesNextUpSuggestions: isContinueWatching || isNextUp,
-            isCurrent: { isAdmitted && isCurrent() }
+            trackerOnly: trackerOnly, isCurrent: { isAdmitted && isCurrent() }
         ) { groups in
             let items = mergeSources ? MediaItemMerger.merge(
-                HomeAggregator.interleave(groups), serverInfo: { serverInfo[$0] }, identitySources: identitySources
+                HomeAggregator.interleave(groups), serverInfo: { serverInfo[$0] },
+                identitySources: { verifiedPagingOnly ? [] : identitySources($0) }
             ) : groups.flatMap { $0 }
             return items.filter {
                 (!hidesWatched || !HomeRecentlyAddedPolicy.isWatched($0))

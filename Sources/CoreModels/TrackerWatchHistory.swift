@@ -1,0 +1,184 @@
+import Foundation
+import Observation
+
+/// One profile's read-only tracker history. Provider mapping can happen off the
+/// main actor; readers take one immutable index and never consult another profile.
+@Observable
+public final class TrackerWatchHistory: @unchecked Sendable {
+    private let lock = NSLock()
+    private let sessionID = UUID()
+    @ObservationIgnored private var index: Index?
+    /// Hints only: the history reader checks fresh viewer/library membership before using them.
+    @ObservationIgnored @MainActor public weak var libraryIndex: IdentityIndexSnapshotStore?
+    @ObservationIgnored let feedIndexHints = TrackerFeedIndexHints()
+    @MainActor public private(set) var revision: UInt64 = 0
+    @MainActor public private(set) var refreshGeneration: UInt64 = 0
+    @MainActor public var refreshFailed = false
+
+    public init(enabled: Bool = false) { index = enabled ? Index([]) : nil }
+
+    public var enabled: Bool { lock.withLock { index != nil } }
+    public var observations: [TrackerHistoryObservation] { lock.withLock { index?.observations ?? [] } }
+
+    /// External displays must not restore a previous connection's cards before
+    /// this profile's tracker evidence has been refreshed.
+    @MainActor public var exportScope: String? {
+        let version = revision
+        return enabled ? "\(sessionID.uuidString):\(version)" : nil
+    }
+
+    @MainActor public func setEnabled(_ enabled: Bool) {
+        guard self.enabled != enabled else { return }
+        lock.withLock { index = enabled ? Index([]) : nil }
+        refreshFailed = false
+        refreshGeneration &+= 1
+        revision &+= 1
+    }
+
+    @MainActor public func requestRefresh() {
+        if enabled { refreshGeneration &+= 1 }
+    }
+
+    @MainActor public func replace(snapshots: [TrackerHistorySnapshot]) {
+        install(Index(snapshots))
+    }
+
+    @MainActor package func install(_ replacement: Index) {
+        guard enabled else { return }
+        let previous = lock.withLock { index }
+        guard previous?.observations != replacement.observations else { return }
+        lock.withLock { index = replacement }
+        revision &+= 1
+    }
+
+    public func project(_ item: MediaItem) -> MediaItem {
+        guard let index = lock.withLock({ index }) else { return item }
+        return index.project(item)
+    }
+
+    package struct Index: Sendable {
+        let observations: [TrackerHistoryObservation]
+        private let byIdentity: [MediaIdentity: [Int]]
+        private let seriesCounts: [MediaIdentity: [Int]]
+
+        package init(_ snapshots: [TrackerHistorySnapshot]) {
+            observations = snapshots.sorted { $0.trackerID < $1.trackerID }.flatMap(\.observations)
+            var lookup: [MediaIdentity: [Int]] = [:]
+            var counts: [MediaIdentity: [Int]] = [:]
+            for (i, record) in observations.enumerated() {
+                if record.kind == .series, case .animeList = record.fact {
+                    for id in record.identities { counts[id, default: []].append(i) }
+                }
+                for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + record.seriesIdentities) {
+                    lookup[id, default: []].append(i)
+                }
+            }
+            byIdentity = lookup
+            seriesCounts = counts
+        }
+
+        func project(_ original: MediaItem) -> MediaItem {
+            var item = original
+            item.isServerWatchHistoryMember = false
+            item.usesPlaybackOriginForHistory = false
+            item.isPlayed = false
+            item.hasBeenPlayed = false
+            item.resumePosition = nil
+            item.playedPercentage = nil
+            item.lastPlayedAt = nil
+            item.unwatchedEpisodeCount = nil
+
+            let ids = MediaItemIdentity.identities(for: item)
+            let parentIDs = MediaItemIdentity.seriesIdentities(for: item)
+            let candidates = Set(ids.flatMap { byIdentity[$0] ?? [] })
+            var completed: Date?
+            var resume: (fraction: Double, at: Date)?
+            var watchedEpisodes: Set<[Int]> = []
+            var count = 0
+            if case let .episode(number) = AnimeListPlay(item) {
+                for id in parentIDs {
+                    for i in seriesCounts[id] ?? [] {
+                        let record = observations[i]
+                        guard case let .animeList(progress) = record.fact,
+                              let watched = progress.episodesWatched, number <= watched,
+                              !MediaItemIdentity.externalIdentitiesConflict(parentIDs, record.identities) else { continue }
+                        completed = max(completed ?? .distantPast, progress.updatedAt ?? .distantPast)
+                    }
+                }
+            }
+            for i in candidates {
+                let record = observations[i]
+                if item.kind == .series, record.kind == .episode {
+                    guard !Set(ids).isDisjoint(with: record.seriesIdentities),
+                          !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
+                          case let .watched(date) = record.fact, let s = record.season, let e = record.episode else { continue }
+                    watchedEpisodes.insert([s, e])
+                    if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }
+                    continue
+                }
+                guard record.matches(item) else { continue }
+                switch record.fact {
+                case .watched(let date):
+                    completed = max(completed ?? .distantPast, date ?? .distantPast)
+                case .animeList(let progress):
+                    if progress.status == .completed {
+                        completed = max(completed ?? .distantPast, progress.updatedAt ?? .distantPast)
+                    }
+                    count = max(count, progress.episodesWatched ?? 0)
+                case .episodeCount(let watched, _):
+                    count = max(count, watched)
+                case .resume(let seconds, let runtime, let date):
+                    if let duration = item.runtime, abs(duration - runtime) <= 1, seconds < duration {
+                        Self.consider(seconds / duration, at: date, for: &resume)
+                    }
+                case .pausedPercentage(let percent, let date), .resumePercentage(let percent, let date):
+                    if percent > 0, percent < 100 { Self.consider(percent / 100, at: date, for: &resume) }
+                case .explicitlyClearedResume, .explicitlyUnwatched, .listState:
+                    break
+                }
+            }
+
+            count = max(count, watchedEpisodes.count)
+            item.hasBeenPlayed = completed != nil || count > 0
+            item.isPlayed = completed != nil
+            if let completed, completed != .distantPast {
+                item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, completed)
+            }
+            if let resume, completed == nil || resume.at > (completed ?? .distantPast) {
+                item.isPlayed = false
+                item.playedPercentage = resume.fraction
+                if let duration = item.runtime, duration.isFinite, duration > 0 {
+                    item.resumePosition = resume.fraction * duration
+                }
+                if resume.at != .distantPast { item.lastPlayedAt = resume.at }
+            }
+            if item.kind == .series {
+                if item.isPlayed { item.playedPercentage = 1 }
+                else if count > 0, let total = item.catalogEpisodeCount, total > count {
+                    item.playedPercentage = Double(count) / Double(total)
+                }
+                // A catalogue total doesn't identify this library's available episodes.
+                // Only an explicit completion establishes that none are left unwatched.
+                item.unwatchedEpisodeCount = item.isPlayed ? 0 : nil
+            }
+            item.librarySortValues?.watched = item.isPlayed
+            item.librarySortValues?.playCount = item.hasBeenPlayed ? 1 : 0
+            item.librarySortValues?.episodeWatchRollup = item.kind == .series && count > 0
+            for i in item.sources.indices {
+                item.sources[i].isPlayed = item.isPlayed
+                item.sources[i].hasBeenPlayed = item.hasBeenPlayed
+                item.sources[i].resumePosition = item.resumePosition
+                item.sources[i].playedPercentage = item.playedPercentage
+                item.sources[i].lastPlayedAt = item.lastPlayedAt
+                item.sources[i].unwatchedEpisodeCount = item.unwatchedEpisodeCount
+            }
+            return item
+        }
+
+        private static func consider(_ fraction: Double, at date: Date?, for current: inout (fraction: Double, at: Date)?) {
+            let time = date ?? .distantPast
+            if let current, (time, fraction) <= (current.at, current.fraction) { return }
+            current = (fraction, time)
+        }
+    }
+}

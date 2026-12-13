@@ -4,6 +4,7 @@ import Foundation
 /// The ordinary browsing/playback contract backed exclusively by one profile's files.
 public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public var kind: ProviderKind { session.server.provider }
     public var connectionLocality: SourceLocality { .local }
     public var searchesOnDevice: Bool { true }
@@ -20,9 +21,11 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         account: Account, registry: DownloadedMediaRegistry,
         storage: any DownloadStorageLocating, sourceUserID: String? = nil,
         libraries: [MediaLibrary] = [],
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         authorize: @escaping @Sendable () async throws -> Void
     ) {
         session = account.session(token: "")
+        self.trackerWatchHistory = trackerWatchHistory
         accountID = account.id
         self.sourceUserID = sourceUserID
         self.knownLibraries = libraries
@@ -134,7 +137,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
             } else {
                 item.posterURL = posters[id] ?? item.seriesID.flatMap { posters[$0] } ?? item.posterURL
             }
-            catalog.items[id] = item
+            catalog.items[id] = projectingWatchHistory(item)
         }
         try await authorize()
         return catalog
@@ -244,6 +247,8 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
               }), let url = resolver.localPlaybackURL(for: record) else { throw AppError.notFound }
         item.selectedVersionID = record.versionID
         try await authorize()
+        if trackerWatchHistory?.enabled == true { item.runtime = record.snapshot.runtime }
+        item = projectingWatchHistory(item)
         return PlaybackRequest(
             item: item, streamURL: url, subtitleTracks: resolver.subtitleTracks(at: url),
             startPosition: item.resumePosition ?? 0, sourceMetadata: resolver.metadata(at: url),
@@ -253,6 +258,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
 
     public func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
         try await authorize()
+        guard trackerWatchHistory?.enabled != true else { return }
         try await registry.updatePlayback(
             accountID: accountID, itemID: progress.itemID,
             resumePosition: progress.positionSeconds, played: nil, clearResume: false, sourceUserID: sourceUserID

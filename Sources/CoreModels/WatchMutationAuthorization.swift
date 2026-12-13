@@ -172,7 +172,7 @@ public struct WatchMutationDeliveryAuthorization: Sendable {
     private let sourceRequirement: WatchMutationAuthorization?
     private let validator: @Sendable () async throws -> Void
 
-    init(
+    package init(
         serverScope: WatchMutationServerScope? = nil,
         sourceRequirement: WatchMutationAuthorization? = nil,
         validator: @escaping @Sendable () async throws -> Void

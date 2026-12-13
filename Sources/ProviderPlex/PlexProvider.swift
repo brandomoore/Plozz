@@ -13,6 +13,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
     public let kind: ProviderKind = .plex
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public let accountID: String
     public let credentialRevision: CredentialRevision
     package let homeInventoryProviderID = UUID()
@@ -62,6 +63,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         credentialRevision: CredentialRevision = CredentialRevision(),
         cloudTokenResolver: (@Sendable () async throws -> String?)? = nil,
         localMediaContext: LocalMediaContext? = nil,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
@@ -75,6 +77,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         }
     ) {
         self.session = session
+        self.trackerWatchHistory = trackerWatchHistory
         self.accountID = accountID ?? session.server.id
         self.credentialRevision = credentialRevision
         self.extraWatchState = localMediaContext.map {
@@ -800,8 +803,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     private func stampExtra(_ item: MediaItem) async -> MediaItem {
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return trackerWatchHistory.project(item) }
         guard let extraWatchState else { return item }
-        return await extraWatchState.stamp(item)
+        return projectingWatchHistory(await extraWatchState.stamp(item))
     }
 
     private func stampExtras(_ items: [MediaItem]) async -> [MediaItem] {
@@ -856,6 +860,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let members = container.Metadata ?? []
         var items = members.map(map(metadata:))
         let incompleteIDs = Array(Set(members.compactMap { member -> String? in
+            guard trackerWatchHistory?.enabled != true else { return nil }
             let kind = Self.kind(forItemType: member.type)
             guard kind == .series || kind == .season,
                   member.leafCount == nil || member.viewedLeafCount == nil,
@@ -1032,6 +1037,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             throw AppError.invalidResponse
         }
         let sectionID = Self.collectionSectionID(libraryID) ?? libraryID
+        if let projected = try await projectedLibraryPage(
+            in: Self.collectionLibraryID(sectionID: sectionID), kind: .collection, page: page
+        ) { return projected }
         let container = try await client.sectionCollections(
             sectionID: sectionID, start: page.startIndex, size: page.limit, sort: page.sort
         )
@@ -1060,6 +1068,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         if kind == .collection {
             return try await collectionMembers(of: containerID, page: page)
         }
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
         let type = Self.sectionType(forContainerKind: kind)
         PlozzLog.networking.info(
             "Plex library browse: section=\(containerID) kind=\(kind.rawValue) type=\(type.map(String.init) ?? "-") start=\(page.startIndex) size=\(page.limit) sort=\(page.sort.field.rawValue)/\(page.sort.direction.rawValue)"
@@ -1430,7 +1439,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 throw error
             }
         }
-        let mappedItem = await stampExtra(map(metadata: detail))
+        var mappedItem = await stampExtra(map(metadata: detail))
         let streams = part.Stream ?? []
         let selectedMediaSourceID = media.id.map(String.init)
         let audio = try streams.filter { $0.streamType == 2 }.map {
@@ -1492,6 +1501,12 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             mediaVideoDisplayTitle: media.videoStreamDisplayTitle
         )
 
+        if let trackerWatchHistory, trackerWatchHistory.enabled {
+            mappedItem.selectedVersionID = selectedMediaSourceID
+            mappedItem.runtime = PlexTime.seconds(fromMilliseconds: media.duration ?? part.duration)
+                ?? ((detail.Media?.count ?? 0) <= 1 ? mappedItem.runtime : nil)
+            mappedItem = trackerWatchHistory.project(mappedItem)
+        }
         var request = PlaybackRequest(
             item: mappedItem,
             playbackSource: .authenticatedHTTP(playbackLocator),
@@ -2347,7 +2362,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             percentage = nil
         }
 
-        return MediaItem(
+        let item = MediaItem(
             id: dto.ratingKey ?? "",
             title: dto.title ?? "Untitled",
             originalTitle: dto.originalTitle,
@@ -2419,6 +2434,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 watched: isContainer ? completedContainer : viewCount > 0
             )
         )
+        return projectingWatchHistory(item)
     }
 
     private func isPersonalVideo(_ dto: PlexMetadata, kind: MediaItemKind, sectionID: String?) -> Bool {

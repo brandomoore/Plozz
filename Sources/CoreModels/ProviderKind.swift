@@ -91,3 +91,11 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable {
         }
     }
 }
+extension ProviderKind {
+    public var supportsVideoHistoryProjection: Bool {
+        switch self {
+        case .plex, .jellyfin, .emby, .silo, .mediaShare, .iptv: true
+        case .subsonic: false
+        }
+    }
+}

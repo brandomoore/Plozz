@@ -114,6 +114,15 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         return false
     }
 
+    package var isHistoryFeed: Bool {
+        switch feed {
+        case .home(.continueWatching): true
+        case .server(let section): section.kind.isWatchHistory
+        case .recommendation(let id, _): id == LibraryHomeRowKind.nextUp.rawValue || id == "continueWatching"
+        default: false
+        }
+    }
+
     public var isValid: Bool {
         if case .home = feed { return accountID == nil && serverUserID == nil && libraryID == nil }
         guard accountID?.isEmpty == false, serverUserID?.isEmpty == false,

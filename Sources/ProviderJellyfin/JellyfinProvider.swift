@@ -39,6 +39,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     public let kind: ProviderKind
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public let accountID: String
     public let credentialRevision: CredentialRevision
     let client: JellyfinClient
@@ -80,6 +81,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         accountID: String? = nil,
         credentialRevision: CredentialRevision = CredentialRevision(),
         localMediaContext: LocalMediaContext? = nil,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
@@ -96,6 +98,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         precondition(session.server.provider.usesMediaBrowserAPI)
         self.kind = session.server.provider
         self.session = session
+        self.trackerWatchHistory = trackerWatchHistory
         self.accountID = accountID ?? session.server.id
         self.credentialRevision = credentialRevision
         homeDismissals = localMediaContext.flatMap { context in
@@ -819,7 +822,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 item.mediaInfo = facts.mediaInfo
                 item.filePresentationEvidence = .resolved(revision)
                 try Task.checkCancellation()
-                return item
+                return projectingWatchHistory(item)
             }
         }
         if kind == .jellyfin, dto.isIndexedSingleVideoFile {
@@ -835,7 +838,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             }
         }
         try Task.checkCancellation()
-        return item
+        return projectingWatchHistory(item)
     }
 
     private func filePresentationRevision(_ dto: BaseItemDto) -> String? {
@@ -915,7 +918,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             }
             await probeDescriptors.remember(itemID: id, sources: sources)
         }
-        return item
+        return projectingWatchHistory(item)
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
@@ -1180,6 +1183,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             guard kind == .collection, page.filters.isEmpty else { throw AppError.invalidResponse }
             return try await collections(in: containerID, page: page)
         }
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
         let (recursive, includeItemTypes) = Self.query(forContainerKind: kind)
         PlozzLog.networking.info(
             "Library browse: container=\(containerID) kind=\(kind.rawValue) recursive=\(recursive) types=\(includeItemTypes.joined(separator: ",")) start=\(page.startIndex) limit=\(page.limit) sort=\(page.sort.field.rawValue)/\(page.sort.direction.rawValue)"
@@ -2018,6 +2022,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             purpose: .originalFile
         )
 
+        mappedItem = projectingWatchHistory(mappedItem)
         var request = PlaybackRequest(
             item: mappedItem,
             playbackSource: .authenticatedHTTP(playbackLocator),
@@ -2787,11 +2792,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         // one.
         let runtime = JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
             .flatMap { $0 > 0 ? $0 : nil }
-            ?? Self.runtimeInferredFromProgress(
+            ?? (trackerWatchHistory?.enabled == true ? nil : Self.runtimeInferredFromProgress(
                 position: resumePosition,
                 fraction: playedPercentage
-            )
-        return MediaItem(
+            ))
+        let item = MediaItem(
             id: dto.Id,
             title: dto.Name ?? "Untitled",
             originalTitle: dto.OriginalTitle,
@@ -2870,6 +2875,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 watched: dto.UserData?.Played ?? false
             )
         )
+        return projectingWatchHistory(item)
     }
 
     private static func dimensionMetadata(for dto: BaseItemDto) -> MediaSourceMetadata? {

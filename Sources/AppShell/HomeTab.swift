@@ -291,6 +291,7 @@ struct HomeTab: View {
             scopeKey: runtime.scopeKey,
             accounts: accounts,
             profileNamespace: libraryPreferencesNamespace,
+            trackerWatchHistory: runtime.trackerWatchHistory,
             homeVisibility: homeVisibility,
             homeLayoutStore: homeLayoutStore,
             homeContentStore: homeContentStore,

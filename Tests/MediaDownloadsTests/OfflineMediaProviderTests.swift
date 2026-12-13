@@ -29,6 +29,30 @@ final class OfflineMediaProviderTests: XCTestCase {
         return record
     }
 
+    func testTrackerHistoryReplacesPinnedStateWithoutModifyingDownload() async throws {
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        var movie = DownloadTestFactory.movie(imdb: "tt123")
+        movie.sourceAccountID = "account1"
+        movie.resumePosition = 75
+        let saved = try await pin(movie, registry: registry, root: root)
+        let history = TrackerWatchHistory(enabled: true)
+        let provider = OfflineMediaProvider(
+            account: account(), registry: registry, storage: FixedDownloadStorageLocator(root: root),
+            trackerWatchHistory: history, authorize: {}
+        )
+        let detail = try await provider.item(id: movie.id)
+        let request = try await provider.playbackInfo(for: movie.id)
+        XCTAssertNil(detail.resumePosition)
+        XCTAssertEqual(request.startPosition, 0)
+        XCTAssertEqual(request.streamURL?.isFileURL, true)
+        await history.setEnabled(false)
+        let restored = try await provider.item(id: movie.id)
+        XCTAssertEqual(restored.resumePosition, saved.snapshot.resumePosition)
+        XCTAssertEqual(restored.resumePosition, 75)
+    }
+
     func testCatalogExcludesMissingIncompleteAndOtherAccountDownloads() async throws {
         let root = DownloadTestFactory.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -17,17 +17,19 @@ extension UniversalWatchlistHost {
 }
 
 public enum UpcomingFeedLoader {
-    public static func scopeKey(
+    @MainActor public static func scopeKey(
         profileID: String, accounts: [ResolvedAccount],
         requestIdentity: SeerRequestIdentity, connectionRevision: UUID?,
         language: String, regionCode: String?, requestServerURL: String? = nil
     ) -> String {
-        let sources = accounts.map {
-            [
-                $0.account.id, $0.account.server.id, $0.account.server.baseURL.absoluteString,
-                $0.account.userID, $0.plexHomeUserID ?? "",
-                $0.credentialRevision.rawValue.uuidString,
-            ].map { "\($0.utf8.count):\($0)" }.joined()
+        let sources = accounts.map { account in
+            var fields = [
+                account.account.id, account.account.server.id, account.account.server.baseURL.absoluteString,
+                account.account.userID, account.plexHomeUserID ?? "",
+                account.credentialRevision.rawValue.uuidString,
+            ]
+            if let history = account.provider.trackerWatchHistory?.exportScope { fields.append(history) }
+            return fields.map { "\($0.utf8.count):\($0)" }.joined()
         }.sorted().joined(separator: "|")
         return [
             "interested-titles-v3", profileID, sources, String(describing: requestIdentity),
@@ -234,20 +236,27 @@ public enum UpcomingFeedLoader {
             let seasons = Set(unchecked.compactMap(\.seasonNumber))
             let flat = unchecked.contains { $0.absoluteEpisodeNumber != nil }
             guard !seasons.isEmpty || flat else { continue }
-            func watched(_ item: MediaItem) -> Bool {
-                item.kind == .episode && (item.isPlayed || item.hasBeenPlayed)
-                    && (item.seriesID == nil || item.seriesID == seriesID)
+            func watched(_ item: MediaItem) -> MediaItem? {
+                guard item.kind == .episode, item.seriesID == nil || item.seriesID == seriesID else { return nil }
+                var item = item
+                if let history = account.provider.trackerWatchHistory, history.enabled {
+                    guard item.seriesID == seriesID else { return nil }
+                    item.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
+                    if item.episodeOrdering == nil { item.episodeOrdering = series.episodeOrdering }
+                    item = history.project(item)
+                }
+                return item.isPlayed || item.hasBeenPlayed ? item : nil
             }
             do {
                 try await checkScope(isCurrent)
                 let children = try await account.provider.children(of: seriesID)
-                evidence += children.filter(watched)
+                evidence += children.compactMap(watched)
                 for season in children where season.kind == .season {
                     guard season.seasonNumber.map(seasons.contains) == true
                         || (flat && (season.seasonNumber == nil || season.seasonNumber == 1)) else { continue }
                     try await checkScope(isCurrent)
                     let items = try await account.provider.episodes(inSeason: season.id, ofSeries: seriesID)
-                    evidence += items.filter(watched)
+                    evidence += items.compactMap(watched)
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -282,7 +291,8 @@ public enum UpcomingFeedLoader {
                     guard page.startIndex == offset,
                         !page.items.isEmpty || !page.hasMore
                     else { throw AppError.invalidResponse }
-                    for var item in page.items {
+                    for candidate in page.items {
+                        var item = account.provider.trackerWatchHistory?.project(candidate) ?? candidate
                         guard seen.insert(item.id).inserted else { throw AppError.invalidResponse }
                         guard item.kind == .series,
                             item.hasBeenPlayed || item.isPlayed
@@ -307,9 +317,9 @@ public enum UpcomingFeedLoader {
         // episode count yet. History above still retains caught-up series.
         try await checkScope(isCurrent)
         do {
-            let continuing = try await account.provider.continueWatching(
-                limit: .max, includeSeriesRecency: false
-            )
+            let continuing = try await account.provider.trackerWatchHistory?.enabled == true
+                ? TrackerHistoryFeed(provider: account.provider, accountID: account.account.id).items(.combined, inLibraries: libraries.map(\.id))
+                : account.provider.continueWatching(limit: .max, includeSeriesRecency: false)
             for var movie in continuing where movie.kind == .movie {
                 movie.sourceAccountID = account.account.id
                 series.append(movie)

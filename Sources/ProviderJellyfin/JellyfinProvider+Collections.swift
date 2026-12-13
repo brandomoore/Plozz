@@ -19,16 +19,23 @@ extension JellyfinProvider {
         guard !libraryID.isEmpty, page.startIndex >= 0, page.limit > 0 else {
             throw AppError.invalidResponse
         }
-        let key = "\(libraryID)#\(page.sort.field.rawValue)#\(page.sort.direction.rawValue)"
+        let revision = await projectedWatchRevision
+        let projectedQuery = revision != nil && page.usesWatchHistory
+        let sort = projectedQuery ? .default : page.sort
+        let key = "\(libraryID)#\(sort.field.rawValue)#\(sort.direction.rawValue)#\(revision.map(String.init) ?? "server")"
         let snapshot = try await collectionLibraryCache.snapshot(
             key: key, refresh: page.startIndex == 0
         ) {
-            try await self.collectionSnapshot(libraryID: libraryID, sort: page.sort)
+            try await self.collectionSnapshot(libraryID: libraryID, sort: sort)
         }
         try Task.checkCancellation()
+        guard await projectedWatchRevision == revision else { throw CancellationError() }
+        let ordered = projectedQuery ? snapshot.filter { LibraryQueryRecord($0).matches(page.filters) }.sorted {
+            LibraryQueryRecord($0).isOrdered(before: LibraryQueryRecord($1), by: page.sort)
+        } : snapshot
         return MediaPage(
-            items: Array(snapshot.dropFirst(page.startIndex).prefix(page.limit)),
-            startIndex: page.startIndex, totalCount: snapshot.count
+            items: Array(ordered.dropFirst(page.startIndex).prefix(page.limit)),
+            startIndex: page.startIndex, totalCount: ordered.count
         )
     }
 

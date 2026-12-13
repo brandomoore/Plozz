@@ -114,6 +114,14 @@ public struct LibraryQueryCapabilities: Equatable, Sendable {
             || !nativeSortFields.contains(page.sort.field)
             || (!nativeFacets && (page.filters.genre != nil || page.filters.year != nil))
     }
+
+    package func projected(using history: TrackerWatchHistory?) -> Self {
+        guard history?.enabled == true else { return self }
+        var result = self
+        result.nativeFilters.subtract([.unwatched, .inProgress])
+        result.nativeSortFields.subtract([.progress, .plays, .lastPlayed])
+        return result
+    }
 }
 
 /// Original server sort inputs, separate from externally enriched display ratings.
@@ -176,6 +184,14 @@ public protocol MediaLibraryQueryProviding: MediaProvider, MediaSortFieldProvidi
 }
 
 extension MediaLibraryQueryProviding {
+    /// Direct provider callers use the same bounded index as the library grid.
+    /// Applying a server watch predicate before projection would lose eligible titles.
+    package func projectedLibraryPage(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage? {
+        guard trackerWatchHistory?.enabled == true, page.usesWatchHistory else { return nil }
+        return try await LibraryQuerySession(provider: self, containerID: containerID, kind: kind)
+            .page(page) { _, _ in }
+    }
+
     public func prepareLibraryQueryCapabilities() async throws {}
     public func libraryQueryMergeInventory(_ records: [LibraryQueryRecord]) -> [LibraryQueryRecord]
     {

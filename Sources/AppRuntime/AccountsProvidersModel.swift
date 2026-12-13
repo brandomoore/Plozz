@@ -105,6 +105,30 @@ public final class AccountsProvidersModel {
     @ObservationIgnored private var sourceDiagnosticObserver: ObservationLease?
     @ObservationIgnored private var historySyncControllers: [String: (activation: String, controller: TrackerHistorySyncController)] = [:]
     public private(set) var trackerHistorySyncIsForeground = false
+    @ObservationIgnored public var activePlaybackSettings: @MainActor () -> PlaybackSettingsModel? = { nil }
+    @ObservationIgnored public weak var trackerLibraryIndex: IdentityIndexSnapshotStore?
+    @ObservationIgnored private var fallbackPlaybackSettings: PlaybackSettingsModel?
+    @ObservationIgnored private var trackerWatchHistoryLoader: TrackerWatchHistoryLoader?
+    public func bindTrackerWatchHistory(_ readers: [any TrackerHistorySyncReading],
+                                        isAuthorized: @escaping @MainActor () -> Bool) {
+        trackerWatchHistoryLoader = TrackerWatchHistoryLoader(readers: readers) { [weak self] in
+            guard let self else { return nil }
+            return (trackerWatchHistory, profilesModel.activeNamespace, isAuthorized(), trackerHistorySyncIsForeground)
+        }
+    }
+
+    public var trackerWatchHistory: TrackerWatchHistory {
+        let namespace = profilesModel.activeNamespace
+        let model: PlaybackSettingsModel
+        if let active = activePlaybackSettings(), active.namespace == namespace { model = active }
+        else if let fallbackPlaybackSettings, fallbackPlaybackSettings.namespace == namespace { model = fallbackPlaybackSettings }
+        else {
+            model = PlaybackSettingsModel(store: PlaybackSettingsStore(namespace: namespace))
+            fallbackPlaybackSettings = model
+        }
+        model.trackerWatchHistory.libraryIndex = trackerLibraryIndex
+        return model.trackerWatchHistory
+    }
 
     /// The auth token to use for an account id, preferring an in-memory Plex
     /// Home-user override over the account's stored (admin) token. Injected so the
@@ -326,7 +350,7 @@ public final class AccountsProvidersModel {
                     supportedCategories: tracker.historySyncCategories,
                     isAuthorized: { [weak self, weak tracker] in
                         guard let self else { return false }
-                        return self.trackerHistorySyncIsForeground && isAuthorized()
+                        return self.trackerHistorySyncIsForeground && !self.trackerWatchHistory.enabled && isAuthorized()
                             && !self.pendingHistorySyncRevocations.contains(.init(
                                 profileID: scope.profileID, trackerID: identity.trackerID
                             ))
@@ -418,7 +442,8 @@ public final class AccountsProvidersModel {
             return .init(account: account, userName: homeName)
         }
         let current: @MainActor @Sendable () -> Bool = { [weak self] in
-            guard let self, isAuthorized(), self.watchMutationServerScope == contextScope else { return false }
+            guard let self, isAuthorized(), !self.trackerWatchHistory.enabled,
+                  self.watchMutationServerScope == contextScope else { return false }
             return self.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: isPlexIdentityResolved)
         }
         return TrackerHistoryImportSession(
@@ -618,7 +643,7 @@ public final class AccountsProvidersModel {
         for account: Account,
         token: String
     ) -> ProviderResolutionContext {
-        let localMediaContext = [.mediaShare, .iptv, .plex, .jellyfin].contains(account.server.provider)
+        let localMediaContext = account.server.provider.supportsVideoHistoryProjection
             ? LocalMediaContext(
                 accountID: account.id,
                 profileID: profilesModel.activeProfileID,
@@ -666,8 +691,13 @@ public final class AccountsProvidersModel {
             accountID: account.id,
             credentialRevision: revision,
             localMediaContext: localMediaContext,
+            trackerWatchHistory: account.server.provider.supportsVideoHistoryProjection ? trackerWatchHistory : nil,
             cloudTokenResolver: cloudTokenResolver, embyConnectionToken: embyConnectionToken
         )
+    }
+
+    public func trackerWatchHistory(forProfileID id: String) -> TrackerWatchHistory? {
+        profilesModel.activeProfileID == id ? trackerWatchHistory : nil
     }
 
     /// Resolves a provider through the registry, logging any resolution error

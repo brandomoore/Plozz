@@ -16,7 +16,11 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public let localizedTitle: LocalizedStringResource?
     public let titleSuffix: String?
     public let style: LibrarySection.Style
-    public private(set) var items: [MediaItem] = []
+    private var loadedItems: [MediaItem] = []
+    public private(set) var items: [MediaItem] {
+        get { isCurrent() ? loadedItems : [] }
+        set { loadedItems = newValue }
+    }
     public private(set) var error: AppError?
     public private(set) var isLoading = false
     public private(set) var hasMore: Bool
@@ -31,6 +35,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
     @ObservationIgnored private let watchlistDates: Bool
     public let preservesNextUpSuggestions: Bool
+    @ObservationIgnored private let trackerOnly: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var openingPreview: [MediaItem]?
     @ObservationIgnored private var groups: [[MediaItem]]
@@ -45,6 +50,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil, watchlistDates: Bool = false,
         preservesNextUpSuggestions: Bool = false,
         query: HomeRowBrowseQuery = .init(),
+        trackerOnly: Bool = false,
         isCurrent: @escaping @MainActor () -> Bool = { true },
         merge: @escaping @Sendable ([[MediaItem]]) -> [MediaItem] = { $0.flatMap { $0 } }
     ) {
@@ -60,6 +66,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         self.snapshotProvider = snapshotProvider
         self.watchlistDates = watchlistDates
         self.preservesNextUpSuggestions = preservesNextUpSuggestions
+        self.trackerOnly = trackerOnly
         self.query = query
         let snapshot = isCurrent() ? snapshot : []
         groups = contentPager != nil ? [[]] : loaders.isEmpty ? [snapshot] : Array(repeating: [], count: loaders.count)
@@ -72,7 +79,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         appliedQuery = query
     }
 
-    public var liveSnapshot: [MediaItem]? { snapshotProvider?() }
+    public var liveSnapshot: [MediaItem]? { isCurrent() ? snapshotProvider?() : nil }
     public var scopeIsCurrent: Bool { isCurrent() }
 
     func page(start: Int, limit: Int) async throws -> HomeRowPage {
@@ -90,7 +97,12 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
 
     public func applyMutation(_ mutation: MediaItemMutation) async {
         guard isCurrent() else { invalidate(); return }
-        mutations.append(mutation)
+        if trackerOnly {
+            guard let favorite = mutation.favorite else { return }
+            mutations.append(.init(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs, favorite: favorite))
+        } else {
+            mutations.append(mutation)
+        }
         do {
             try await project(query: appliedQuery, generation: generation, isMutation: true)
         } catch is CancellationError {

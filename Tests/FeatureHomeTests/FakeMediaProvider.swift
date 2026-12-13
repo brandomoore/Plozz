@@ -19,6 +19,7 @@ class FakeMediaProvider: MediaProvider, InteractiveBrowseActivityReporting,
     SupplementalStreamFactsProviding, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession
+    var trackerWatchHistory: TrackerWatchHistory?
     var playbackInventoryRequiresEnrichment = false
     var playbackItemHandler: (@Sendable (String) async throws -> MediaItem)?
 

@@ -31,14 +31,16 @@ final class DownloadMutationPermit: @unchecked Sendable {
 /// flushed to the store synchronously.
 public actor DownloadedMediaRegistry {
     private let store: any DownloadedMediaStoring
+    private let permitsSourceHistory: @Sendable () -> Bool
     private var state: DownloadedMediaRegistryState
     private var lastProgressPersistence:
         [String: (date: Date, bytes: Int64)] = [:]
 
     private var continuations: [UUID: AsyncStream<DownloadProgressEvent>.Continuation] = [:]
 
-    public init(store: any DownloadedMediaStoring) {
+    public init(store: any DownloadedMediaStoring, permitsSourceHistory: @escaping @Sendable () -> Bool = { true }) {
         self.store = store
+        self.permitsSourceHistory = permitsSourceHistory
         self.state = store.load()
     }
 
@@ -106,6 +108,8 @@ public actor DownloadedMediaRegistry {
             } else if let resumePosition, resumePosition.isFinite {
                 record.snapshot.resumePosition = max(0, resumePosition)
             }
+            // Recheck the originating profile after the actor hop, once per pinned version.
+            guard permitsSourceHistory() else { return }
             try persist(record)
         }
     }

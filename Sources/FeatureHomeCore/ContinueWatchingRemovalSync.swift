@@ -16,7 +16,9 @@ final class ContinueWatchingRemovalSync {
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
         handler: any HistoryRemovalSyncHandling, isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async {
-        guard accounts.count > 1, isCurrent(), let (scope, outbox) = handler.historyRemovalDestination(namespace: namespace),
+        let revisions = accounts.map { $0.provider.trackerWatchHistory?.revision }
+        guard !accounts.contains(where: { $0.provider.trackerWatchHistory?.enabled == true }),
+              accounts.count > 1, isCurrent(), let (scope, outbox) = handler.historyRemovalDestination(namespace: namespace),
               scope == WatchMutationServerScope(profileID: scope.profileID, resolvedAccounts: accounts) else { return }
         func origins() -> ContinueWatchingOrigin {
             ContinueWatchingOrigin(namespace: namespace, accounts: accounts, defaults: defaults)
@@ -39,7 +41,8 @@ final class ContinueWatchingRemovalSync {
             }
         }
         let current: @MainActor @Sendable () -> Bool = { [weak handler, weak outbox] in
-            guard !Task.isCancelled, isCurrent(), let destination = handler?.historyRemovalDestination(namespace: namespace) else { return false }
+            guard !Task.isCancelled, isCurrent(), accounts.map({ $0.provider.trackerWatchHistory?.revision }) == revisions,
+                  let destination = handler?.historyRemovalDestination(namespace: namespace) else { return false }
             return destination.scope == scope && destination.outbox === outbox
         }
         let snapshot = origins()
@@ -145,6 +148,7 @@ final class ContinueWatchingRemovalSync {
 
     private nonisolated static func inventory(_ reader: any CompleteWatchHistoryProviding, accountID: String) async throws -> [MediaItem] {
         try Task.checkCancellation()
+        guard (reader as? any MediaProvider)?.trackerWatchHistory?.enabled != true else { throw CancellationError() }
         let rows = try await reader.completeWatchHistory()
         guard rows.allSatisfy({ !$0.id.isEmpty && $0.kind != .unknown && ($0.sourceAccountID == nil || $0.sourceAccountID == accountID)
             && ($0.kind != .episode || $0.seriesID?.isEmpty == false) }) else {

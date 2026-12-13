@@ -481,6 +481,7 @@ public struct HomeAggregator: Sendable {
         let serverInfo = accounts.sourceServerInfo()
         let preparedLibraries = await homeLoad?.take(for: accounts) ?? [:]
         let seriesIdentities = accounts.map { _ in SeriesIdentities() }
+        let trackerFeeds = accounts.map { TrackerHistoryFeed(provider: $0.provider, accountID: $0.account.id) }
         let scopedDiscoveryAccounts = Set(accounts.indices.filter { index in
             forceLibraryScoping || visibility.disabledKeys.contains {
                 $0.hasPrefix("\(accounts[index].account.id):")
@@ -577,6 +578,7 @@ public struct HomeAggregator: Sendable {
                                 latestLimit: latestLimit, perLibraryLimit: perLibraryLimit ?? 20,
                                 visibility: visibility,
                                 seriesIdentities: seriesIdentities,
+                                trackerFeeds: trackerFeeds,
                                 collectionSession: collectionSession, expandedSession: expandedSession, identitySources: identitySources,
                                 onContinueWatching: onContinueWatching
                             )
@@ -704,16 +706,18 @@ public struct HomeAggregator: Sendable {
                             let history = accounts.indices.map { index in
                                 let id = accounts[index].account.id
                                 let feed = perAccount[index]
-                                if let failure = feed.failures[.continueWatching], !failure.deniesLibraryAccess,
+                                if accounts[index].provider.trackerWatchHistory?.enabled != true,
+                                   let failure = feed.failures[.continueWatching], !failure.deniesLibraryAccess,
                                    feed.failures[.libraries]?.deniesLibraryAccess != true {
                                     return previousHistory[id] ?? []
                                 }
                                 return groups[index]
                             }
                             sourceHistory = Dictionary(uniqueKeysWithValues: zip(accounts.map(\.account.id), history))
+                            let trackerOnly = accounts.contains { $0.provider.trackerWatchHistory?.enabled == true }
                             content.continueWatching = Array(sortedByRecency(mergedHistory(
-                                interleave(history), origin: historyOrigin,
-                                serverInfo: { serverInfo[$0] }, identitySources: identitySources
+                                interleave(history), origin: trackerOnly ? ContinueWatchingOrigin() : historyOrigin,
+                                serverInfo: { serverInfo[$0] }, identitySources: { trackerOnly ? [] : identitySources($0) }
                             )).prefix(max(0, continueWatchingLimit)))
                             supply(.continueWatching, content.continueWatching, failure: failures[row])
                             PlozzLog.app.info(
@@ -806,6 +810,7 @@ public struct HomeAggregator: Sendable {
         perLibraryLimit: Int,
         visibility: HomeLibraryVisibility,
         seriesIdentities: [SeriesIdentities],
+        trackerFeeds: [TrackerHistoryFeed],
         collectionSession: HomeContentPageLoader.Session,
         expandedSession: HomeContentPageLoader.Session,
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
@@ -824,11 +829,19 @@ public struct HomeAggregator: Sendable {
             let provider = resolved.provider
             let operation: @Sendable () async -> Result<FeedItems, AppError> = {
                 await fetch(feed.row.rawValue, from: resolved) {
+                    let history = provider.trackerWatchHistory
+                    let revision = await history?.revision
                     let items: [MediaItem]
                     var candidates: [MediaItem]?
                     switch feed {
                     case .continueWatching:
-                        if visibility.mergesNextUpRows {
+                        if provider.trackerWatchHistory?.enabled == true {
+                            items = try await trackerFeeds[index].items(
+                                visibility.trackerContinueWatchingShelf(for: resolved),
+                                excluding: visibility.excludedLibraryIDs(for: resolved.account.id),
+                                limit: continueWatchingLimit
+                            )
+                        } else if visibility.mergesNextUpRows {
                             items = try await provider.homeContinueWatching(
                                 limit: continueWatchingLimit, inLibraries: nil, separateNextUp: false
                             )
@@ -850,6 +863,7 @@ public struct HomeAggregator: Sendable {
                             )
                         }
                         try Task.checkCancellation()
+                        guard await history?.revision == revision else { throw CancellationError() }
                         let playable = items.filter {
                             $0.kind == .movie || $0.kind == .episode || $0.kind == .video
                         }
@@ -871,9 +885,10 @@ public struct HomeAggregator: Sendable {
                         items = try await (provider as? any WatchlistProviding)?.watchlist() ?? []
                     }
                     try Task.checkCancellation()
-                    let identities = feed == .watchlist
+                    let identities = feed == .watchlist || (feed == .continueWatching && history?.enabled == true)
                         ? [:]
                         : await seriesIdentities[index].resolve(candidates ?? items, provider: provider)
+                    guard await history?.revision == revision else { throw CancellationError() }
                     return FeedItems(
                         items: stampSeriesProviderIDs(identities, onto: items).map {
                             $0.taggingSource(resolved.account.id)
@@ -913,9 +928,9 @@ public struct HomeAggregator: Sendable {
                 let sections: [LibrarySection]
                 switch kind {
                 case .nextUp:
-                    let items = try await resolved.provider.homeNextUp(
-                        libraryID: library.library.id, limit: previewRequestLimit
-                    )
+                    let items = try await resolved.provider.trackerWatchHistory?.enabled == true
+                        ? trackerFeeds[index].items(.nextUp, inLibraries: [library.library.id], limit: previewRequestLimit)
+                        : resolved.provider.homeNextUp(libraryID: library.library.id, limit: previewRequestLimit)
                     sections = items.isEmpty ? [] : [
                         LibrarySection(id: "nextUp", title: "Next Up", localizedTitle: "Next Up",
                                        style: .landscape, items: items, isHomeDefault: true)
@@ -949,7 +964,8 @@ public struct HomeAggregator: Sendable {
                     }
                 }
                 var prepared = sections.filter {
-                    visibility.isHomeRowVisible(
+                    !(kind == .hubs && resolved.provider.trackerWatchHistory?.enabled == true && $0.isWatchHistory)
+                        && visibility.isHomeRowVisible(
                         HomeRowChoice(section: $0, library: library)
                     )
                 }
@@ -969,9 +985,12 @@ public struct HomeAggregator: Sendable {
             })
         case let .collection(definition, snapshots, _):
             do {
+                let sources = definition.availableSources(accounts: accounts, visibility: visibility)
+                let verifiedHistory = sources.contains(where: \.isHistoryFeed)
+                    && accounts.contains { $0.provider.trackerWatchHistory?.enabled == true }
                 let pager = HomeContentPager(
-                    sources: definition.availableSources(accounts: accounts, visibility: visibility),
-                    serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
+                    sources: sources, serverInfo: accounts.sourceServerInfo(),
+                    identitySources: { verifiedHistory ? [] : identitySources($0) }
                 ) { source, start, limit in
                     if !definition.query.isDefault, source.expandsForSavedQuery(in: accounts) {
                         return try await expandedSession.load(source, start: start, limit: limit)
@@ -1015,7 +1034,7 @@ public struct HomeAggregator: Sendable {
                 }
                 return cancelled ? .cancelled : .succeeded
             }) {
-                await resolved.provider.serverHomeContent(
+                await resolved.provider.viewerServerHomeContent(
                     sections: definitions.map(\.section),
                     limit: HomeRecentlyAddedPolicy.requestLimit(
                         previewRequestLimit,
@@ -1023,7 +1042,9 @@ public struct HomeAggregator: Sendable {
                             && definitions.contains { $0.section.kind == .recentlyAdded }
                     ),
                     excludingLibraryIDs: definitions.allSatisfy { $0.section.isAccountWideHistory }
-                        ? [] : excludedLibraries(visibility, accountID: resolved.account.id)
+                        ? [] : visibility.excludedLibraryIDs(for: resolved.account.id),
+                    trackerExclusions: visibility.excludedLibraryIDs(for: resolved.account.id),
+                    traversal: trackerFeeds[index]
                 )
             }
             var results: [HomeRowID: Result<HomeRowPreview, AppError>] = [:]
@@ -1068,15 +1089,6 @@ public struct HomeAggregator: Sendable {
             }
             return .server(results)
         }
-    }
-
-    private static func excludedLibraries(
-        _ visibility: HomeLibraryVisibility, accountID: String
-    ) -> Set<String> {
-        let prefix = accountID + ":"
-        return Set(visibility.disabledKeys.filter { $0.hasPrefix(prefix) }.map {
-            String($0.dropFirst(prefix.count))
-        })
     }
 
     private static func fetch<Value: Sendable>(

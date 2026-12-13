@@ -289,6 +289,13 @@ public struct MediaItemMutation: Sendable, Equatable {
         self.refreshEpisodeCounts = refreshEpisodeCounts
     }
 
+    /// Watchlist changes are independent of which source supplies viewing history.
+    package func allowed(by history: TrackerWatchHistory?) -> Self? {
+        guard history?.enabled == true else { return self }
+        guard let favorite else { return nil }
+        return Self(itemIDs: itemIDs, scopedItemIDs: scopedItemIDs, favorite: favorite, item: item, kind: kind)
+    }
+
     /// Reconstructs the optimistic UI portion of a durable outbox mutation. This
     /// lets a relaunched surface preserve the user's watched/unwatched intent while
     /// a server is offline, without coupling UI code to outbox persistence details.

@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class HomeRowBrowseTests: XCTestCase {
+    func testTrackerHistoryBrowserRejectsServerPreviewAndServerWatchMutations() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+            observations: [.init(recordID: "resume", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                 fact: .pausedPercentage(percent: 25, updatedAt: nil))], expectedCount: 1)])
+        let movie = MediaItem(id: "tracked", title: "Movie", kind: .movie, runtime: 1_000, providerIDs: ["Tmdb": "12"])
+        let old = MediaItem(id: "server-only", title: "Old preview", kind: .movie, resumePosition: 300)
+        let provider = BrowseFactoryProvider([movie, old], trackerWatchHistory: history)
+        let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
+        let browser = HomeRowBrowseFactory.make(
+            .init(choice: choice, source: .home(.init(kind: .continueWatching, items: [old]))),
+            accounts: [account], visibility: .default, snapshotProvider: { [old] }, isCurrent: { true }
+        )
+        XCTAssertTrue(browser.items.isEmpty)
+        await browser.load()
+        await browser.applyMutation(.init(itemIDs: ["tracked"], played: true, favorite: true, resumePosition: 0))
+        XCTAssertEqual(browser.items.map(\.id), ["tracked"])
+        XCTAssertEqual(browser.items.first?.resumePosition, 250)
+        XCTAssertEqual(browser.items.first?.isFavorite, true)
+        history.setEnabled(false)
+        XCTAssertTrue(browser.items.isEmpty)
+    }
+
     func testPendingDismissalFiltersOnlyObservedHistoryForItsSource() {
         let next = MediaItem(id: "episode", title: "Next episode", kind: .episode)
         let now = Date()
@@ -718,6 +742,7 @@ private actor Pages {
 
 private actor BrowseFactoryProvider: MediaProvider {
     nonisolated let kind = ProviderKind.plex
+    nonisolated let trackerWatchHistory: TrackerWatchHistory?
     nonisolated let session = UserSession(
         server: .init(id: "server", name: "Server", baseURL: URL(string: "https://media.test")!, provider: .plex),
         userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "test-token"
@@ -727,7 +752,8 @@ private actor BrowseFactoryProvider: MediaProvider {
     let browseID: String?
     private(set) var offsets: [Int] = []
     private(set) var serverBrowseIDs: [String?] = []
-    init(_ media: [MediaItem], hasLibraries: Bool = true, browseID: String? = nil) {
+    init(_ media: [MediaItem], hasLibraries: Bool = true, browseID: String? = nil, trackerWatchHistory: TrackerWatchHistory? = nil) {
+        self.trackerWatchHistory = trackerWatchHistory
         self.media = media
         self.hasLibraries = hasLibraries
         self.browseID = browseID

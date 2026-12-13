@@ -185,7 +185,7 @@ extension AggregatedLibraryProvider {
         let merged = MediaItemMerger.merge(records.map(\.identityItem), serverInfo: { inventoryServerInfo[$0] },
                                            identitySources: inventoryIdentitySources)
         return merged.map { item in
-            var record = LibraryQueryRecord(item, includeFormats: false)
+            var record = LibraryQueryRecord(projectingWatchHistory(item), includeFormats: false)
             record.reference.sources = record.reference.sources.filter { source in
                 bySource[LibraryBrowsePreferencesStore.address(
                     accountID: source.accountID, libraryID: source.itemID, mode: item.kind.rawValue
@@ -254,6 +254,6 @@ extension AggregatedLibraryProvider {
         guard refined.count == 1, let item = refined.first else {
             throw LibraryQueryFailure.refinedSources(items)
         }
-        return item
+        return projectingWatchHistory(item)
     }
 }

@@ -63,6 +63,7 @@ final class WatchProgressReporter {
         let item: MediaItem
         let percent: Double
         let scrobble: Bool
+        let permitsSourceHistory: Bool
     }
 
     private final class PendingProgress {
@@ -168,7 +169,8 @@ final class WatchProgressReporter {
         let report = Report(
             progress: progress, event: event, item: request.item, percent: percent,
             scrobble: scrobble && scrobblesLibraryItem
-                && !request.item.isExtra && !request.item.isTrailer && !request.item.isYouTubeTrailer
+                && !request.item.isExtra && !request.item.isTrailer && !request.item.isYouTubeTrailer,
+            permitsSourceHistory: provider.trackerWatchHistory?.enabled != true
         )
         if event == .progress, let pendingProgress {
             pendingProgress.entry.report = report
@@ -204,7 +206,9 @@ final class WatchProgressReporter {
                     + " session=\(HandoffDiagnostics.correlationID(progress.playSessionID)) event=\(event)"
             )
             do {
-                try await provider.reportPlayback(progress, event: event)
+                try await provider.reportVideoPlayback(
+                    progress, event: event, permitsSourceHistory: delivery.permitsSourceHistory
+                )
             } catch {
                 if event == .stop {
                     PlozzLog.playback.error("Final playback report failed.")
@@ -214,6 +218,7 @@ final class WatchProgressReporter {
             }
             if delivery.scrobble {
                 await scrobbler.scrobble(item: delivery.item, progress: delivery.percent, event: event)
+                if event == .stop { provider.trackerWatchHistory?.requestRefresh() }
             }
         }
         if let progressEntry { pendingProgress = (progressEntry, task) }

@@ -238,6 +238,8 @@ extension SettingsSearchCatalog {
               keywords: "account profile sources libraries watching as server user"),
         .init("watcher-plex-user", page: .accountLibraries, title: "Plex Home user",
               keywords: "account profile sources libraries watching as server user"),
+        .init("tracker-only-watch-history", page: .trackers, title: "Use only trackers for watch history",
+              keywords: "continue watching up next resume watched progress media servers"),
         .init("cross-server-watch-sync", page: .trackers, title: "Sync watch state across servers",
               keywords: "watch state synchronize watched progress across servers"),
         .init("publicmetadb-account", page: .publicMetaDB, title: .verbatim("PublicMetaDB"),

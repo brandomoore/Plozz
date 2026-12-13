@@ -134,7 +134,8 @@ public final class AppState {
         let accounts = accountsProviders.navigationAccounts.sorted { $0.id < $1.id }
         guard accountsProviders.hasResolvedAccounts, !accountsProviders.activeProfileAwaitsIdentity,
               !selected.isEmpty, Set(accounts.map(\.id)) == selected else { return nil }
-        return Self.shelfOwner(profile: profilesModel.activeProfile, accounts: accounts)
+        return Self.shelfOwner(profile: profilesModel.activeProfile, accounts: accounts,
+                               trackerScope: accountsProviders.trackerWatchHistory.exportScope)
     }
 
     /// Retire caches for deleted profiles, changed server identities and removed
@@ -146,14 +147,16 @@ public final class AppState {
         return Set(profilesModel.profiles.compactMap { profile in
             let selected = Set(accountsProviders.activeAccountIDs(forProfile: profile.id))
             guard !selected.isEmpty else { return nil }
-            return Self.shelfOwner(profile: profile, accounts: accounts.filter { selected.contains($0.id) })
+            let trackerScope = accountsProviders.trackerWatchHistory(forProfileID: profile.id)?.exportScope
+            return Self.shelfOwner(profile: profile, accounts: accounts.filter { selected.contains($0.id) },
+                                   trackerScope: trackerScope)
         })
     }
 
-    private static func shelfOwner(profile: Profile, accounts: [Account]) -> Data {
+    private static func shelfOwner(profile: Profile, accounts: [Account], trackerScope: String?) -> Data {
         let scope = WatchMutationServerScope(profile: profile, accounts: accounts)
         let identity = scope.persistenceKey + accounts.map { $0.credentialRevision.rawValue.uuidString }.joined()
-        return Data(SHA256.hash(data: Data(identity.utf8)))
+        return Data(SHA256.hash(data: Data((identity + (trackerScope.map { "|tracker:\($0)" } ?? "")).utf8)))
     }
 
     var topShelfViewer: TopShelfPublication.Viewer? {
@@ -424,6 +427,7 @@ public final class AppState {
             crossServerWatchSyncEnabled: { [unowned self] in
                 self.profileSettings.playbackModel.settings.syncWatchAcrossServers
             },
+            trackerOnlyWatchHistory: { [unowned self] in self.profileSettings.playbackModel.settings.trackerOnlyWatchHistory },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
                       profilesModel.activeNamespace == namespace else { return nil }
@@ -702,6 +706,9 @@ public final class AppState {
         return WatchStateReconciler(
             store: store,
             applier: applier,
+            permitsSourceHistory: { [store = PlaybackSettingsStore(namespace: trackerNamespace)] in
+                !store.load().trackerOnlyWatchHistory
+            },
             onPersistenceFailure: {
                 PlozzLog.app.error("Durable watch outbox write failed")
             },
@@ -716,6 +723,12 @@ public final class AppState {
                         } catch { return }
                     }
                     mutation.postConfirmedWatchRefresh()
+                }
+            },
+            onTrackerHistoryChanged: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.profilesModel.activeProfileID == profileID else { return }
+                    self.accountsProviders.trackerWatchHistory.requestRefresh()
                 }
             },
             automaticRetryAllowed: { [weak self] in
@@ -839,8 +852,8 @@ public final class AppState {
     /// coordinator and player use so every watch fans out to all servers + Trakt and
     /// survives relaunch.
     public func enqueueWatchMutation(_ mutation: WatchMutation) {
-        let mutation = mutation.bindingServerScope(accountsProviders.watchMutationServerScope)
         let reconciler = watchReconciler
+        let mutation = reconciler.preparingSourceDelivery(mutation.bindingServerScope(accountsProviders.watchMutationServerScope))
         Task {
             await reconciler.enqueue(mutation)
             await reconciler.drain()
@@ -866,7 +879,8 @@ public final class AppState {
         }
         return WatchOutboxBridge(
             beginLiveSession: { accountID, item in
-                if isCurrent(), let viewer = serverScope.accounts.first(where: { $0.accountID == accountID }) {
+                if isCurrent(), !PlaybackSettingsStore(namespace: namespace).load().trackerOnlyWatchHistory,
+                   let viewer = serverScope.accounts.first(where: { $0.accountID == accountID }) {
                     ContinueWatchingOrigin.record(item, viewer: viewer, namespace: namespace)
                 }
                 Task {
@@ -874,7 +888,7 @@ public final class AppState {
                 }
             },
             finishPlayback: { [weak self] accountID, itemID, percent, mutation, item in
-                let mutation = mutation?.bindingServerScope(serverScope)
+                let mutation = mutation.map { reconciler.preparingSourceDelivery($0.bindingServerScope(serverScope)) }
                 if isCurrent() {
                     self?.publishOptimisticWatchState(
                         itemID: itemID, mutation: mutation, watchedPercent: percent, item: item
@@ -887,7 +901,7 @@ public final class AppState {
                 }
             },
             checkpoint: { mutation in
-                let mutation = mutation.bindingServerScope(serverScope)
+                let mutation = reconciler.preparingSourceDelivery(mutation.bindingServerScope(serverScope))
                 Task {
                     await reconciler.enqueue(mutation)
                     await reconciler.drain()
@@ -926,8 +940,8 @@ public final class AppState {
     /// Synchronous shell actions only; ordinary player callbacks use their captured
     /// `makePlaybackWatchBridge()` instead of resolving the current viewer here.
     public func finishLiveWatchSession(accountID: String?, itemID: String, watchedPercent: Double, mutation: WatchMutation?, item: MediaItem? = nil) {
-        let mutation = mutation?.bindingServerScope(accountsProviders.watchMutationServerScope)
         let reconciler = watchReconciler
+        let mutation = mutation.map { reconciler.preparingSourceDelivery($0.bindingServerScope(accountsProviders.watchMutationServerScope)) }
         // (a) Index state captured at the moment of stop — the value the fan-out
         // actually saw. If crossServer=0 here, the index never warmed a union for
         // any title, so the stop's targets could only be origin-only.
@@ -956,7 +970,8 @@ public final class AppState {
     ///    looks untouched" bug. `watchedPercent` (0...100) becomes the `0...1`
     ///    fraction `PosterCardView` reads.
     private func publishOptimisticWatchState(itemID: String, mutation: WatchMutation?, watchedPercent: Double, item: MediaItem? = nil) {
-        guard let mutation else { return }
+        guard let mutation, !mutation.targets.isEmpty,
+              !profileSettings.playbackModel.settings.trackerOnlyWatchHistory else { return }
         var ids = Set(mutation.targets.map(\.itemID))
         ids.insert(itemID)
         // Account-scope the optimistic post to the exact (account,item) copies the
@@ -1564,6 +1579,8 @@ public final class AppState {
         // media-share preferred-keys hook now that `self` is fully initialized.
         // These keep Plex-home-user and media-share state out of the hub while
         // preserving exact resolution behavior.
+        accountsProviders.activePlaybackSettings = { [weak self] in self?.profileSettings.playbackModel }
+        accountsProviders.trackerLibraryIndex = identityIndex.identitySnapshotStore
         accountsProviders.tokenResolver = { [weak self] accountID in
             self?.plexHomeUsers.resolvedToken(for: accountID)
         }
@@ -1696,7 +1713,8 @@ public final class AppState {
                 session: context.session,
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
-                localMediaContext: context.localMediaContext, durableStore: durableLocalStateStore,
+                localMediaContext: context.localMediaContext, trackerWatchHistory: context.trackerWatchHistory,
+                durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: HybridPlayback.enabled
             )
@@ -1711,6 +1729,7 @@ public final class AppState {
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
                 localMediaContext: context.localMediaContext,
+                trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: HybridPlayback.enabled,
@@ -1790,6 +1809,10 @@ public final class AppState {
         // on) and start observing local config changes to publish them.
         for tracker in historySyncReaders {
             accountsProviders.bindTrackerHistorySync(tracker, store: durableLocalStateStore)
+        }
+        accountsProviders.bindTrackerWatchHistory(historySyncReaders) { [weak self] in
+            guard let self else { return false }
+            return trackersAreScopedToActiveProfile && isActiveProfileAuthorized
         }
         self.traktService.onConnectionAvailable = { [weak self] in
             Task { await self?.resumeUniversalWatchlistAuthentication() }
@@ -1917,6 +1940,7 @@ public final class AppState {
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
               externalPlaybackContext().identity == identity else { return }
+        guard !result.trackerOnlyWatchHistory, !profileSettings.playbackModel.settings.trackerOnlyWatchHistory else { return }
         if let viewer = mutation.serverScope?.accounts.first(where: { $0.accountID == result.item.sourceAccountID }) {
             ContinueWatchingOrigin.record(result.item, viewer: viewer, namespace: profilesModel.activeNamespace, now: result.reportedAt)
         }
@@ -3271,7 +3295,11 @@ public final class AppState {
         trackerProfileGeneration &+= 1
         let generation = trackerProfileGeneration
         let identityGeneration = plexHomeUsers.plexIdentityGeneration
-        trackerScopedNamespace = nil
+        let changedViewer = !trackersAreScopedToActiveProfile
+        if changedViewer {
+            trackerScopedNamespace = nil
+            accountsProviders.trackerWatchHistory.requestRefresh()
+        }
         // Only a real change of WHO IS WATCHING invalidates the library index.
         // This runs on every profile-flow event and on every watchlist prepare,
         // and flushing the index cancels the library scan that was filling it —
@@ -3325,6 +3353,7 @@ public final class AppState {
         guard generation == trackerProfileGeneration else { return }
         trackerScopedNamespace = .some(ns)
         trackerScopedIdentityGeneration = identityGeneration
+        if changedViewer { accountsProviders.trackerWatchHistory.requestRefresh() }
         Task { await self.synchronizeTrackerHistoryOnForeground() }
         // Refill what the reset emptied, now that the trackers are actually
         // scoped to this viewer. Last, not inline with the reset: an index warmed

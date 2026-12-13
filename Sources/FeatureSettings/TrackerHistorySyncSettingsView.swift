@@ -21,6 +21,7 @@ public struct TrackerAccountSettingsRows: View {
 }
 
 public struct TrackerHistorySyncLink: View {
+    @Environment(PlaybackSettingsModel.self) private var playback: PlaybackSettingsModel?
     @MainActor private final class Entry {
         let makeSession: @MainActor () -> TrackerHistoryImportSession
         lazy var session = makeSession()
@@ -32,7 +33,8 @@ public struct TrackerHistorySyncLink: View {
     }
 
     public var body: some View {
-        if let sync = entry.session.ongoingSync, sync.hasSettingsDestination {
+        if playback?.settings.trackerOnlyWatchHistory != true,
+           let sync = entry.session.ongoingSync, sync.hasSettingsDestination {
             TrackerTwoWaySyncRows(session: entry.session, sync: sync)
         }
     }

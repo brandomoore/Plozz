@@ -107,6 +107,7 @@ extension SiloProviderTests {
     guard case .authenticatedHTTP(let locator) = request.playbackSource else {
       return XCTFail("Missing grant")
     }
+
     XCTAssertFalse(locator.resource.path.contains("stream-secret"))
     let url = try await provider.resolveHTTPResource(locator)
     XCTAssertTrue(url.absoluteString.contains("st=stream-secret"))
@@ -127,6 +128,33 @@ extension SiloProviderTests {
     }
     XCTAssertEqual(bodies.compactMap { $0["sequence"] as? Int }, [1, 2])
     XCTAssertNotNil(bodies.last?["stop_id"])
+  }
+
+  func testTrackerOnlyPlaybackUsesClientPersistenceAndPositionFreeStop() async throws {
+    let raw = try credential().encoded()
+    let http = SiloHTTPStub(playbackResponses())
+    let provider = try SiloProvider(
+      context: context(raw, trackerWatchHistory: TrackerWatchHistory(enabled: true)),
+      credentials: SiloCredentialStub(raw), http: http)
+    let request = try await provider.playbackInfo(for: "movie:1", mediaSourceID: nil, forceTranscode: false)
+    XCTAssertNil(request.item.resumePosition)
+    XCTAssertEqual(request.startPosition, 0)
+    let progress = PlaybackProgress(
+      itemID: request.item.id, playSessionID: request.playSessionID, positionSeconds: 535, isPaused: false)
+    for event in [PlaybackEvent.start, .progress, .pause, .stop] {
+      try await provider.reportVideoPlayback(progress, event: event)
+    }
+    let requests = await http.requests
+    let start = try XCTUnwrap(requests.first { $0.path.hasSuffix("/playback/start") })
+    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(start.body)) as? [String: Any])
+    XCTAssertEqual(body["progress_persistence"] as? String, "client")
+    let reports = requests.filter { $0.path.contains("/session1") }
+    XCTAssertEqual(reports.map(\.method), [.delete])
+    let stop = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(reports.first?.body)) as? [String: Any])
+    XCTAssertEqual(Set(stop.keys), ["installation_id", "stop_id"])
+    guard case .authenticatedHTTP(let locator) = request.playbackSource else { return XCTFail("Missing playback grant") }
+    do { _ = try await provider.resolveHTTPResource(locator); XCTFail("Stopped grant still resolves") }
+    catch { XCTAssertEqual(error as? AppError, .notFound) }
   }
 
   func testForcedServerTranscodeHLSMarksRequestAndRevokesGrantOnStop() async throws {
@@ -595,12 +623,12 @@ final class SiloProviderTests: XCTestCase {
     return SiloCredential(tokens: tokens, profile: profile, profileToken: profileToken)
   }
 
-  func context(_ token: String) -> ProviderResolutionContext {
+  func context(_ token: String, trackerWatchHistory: TrackerWatchHistory? = nil) -> ProviderResolutionContext {
     .init(
       session: UserSession(
         server: MediaServer(id: "server1", name: "Silo", baseURL: base, provider: .silo),
         userID: "user1:profile1", userName: "Viewer", deviceID: "device1", accessToken: token),
-      accountID: "account1", credentialRevision: CredentialRevision())
+      accountID: "account1", credentialRevision: CredentialRevision(), trackerWatchHistory: trackerWatchHistory)
   }
 
   func testSiloIsNativeAndPlaybackNegotiationIsNotEager() {

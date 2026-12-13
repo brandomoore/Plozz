@@ -24,6 +24,7 @@ extension SiloProvider: ServerProfilePhotoProviding {
 public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, ServerProfilePINVerifying, Sendable {
     public let kind: ProviderKind = .silo
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public let accountID: String
     public let credentialRevision: CredentialRevision
     let client: SiloClient
@@ -47,6 +48,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         addressProbe: any HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery)
     ) throws {
         session = context.session
+        trackerWatchHistory = context.trackerWatchHistory
         accountID = context.accountID
         credentialRevision = context.credentialRevision
         client = try SiloClient(context: context, store: credentials, http: http, addressProbe: addressProbe)
@@ -76,6 +78,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         guard page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
         if page.sort.field == .lastEpisodeDateAdded && kind != .series { throw AppError.invalidResponse }
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
         return try await catalogPage(
             [URLQueryItem(name: "library_id", value: containerID),
              URLQueryItem(name: "type", value: kind.rawValue)],
@@ -134,7 +137,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 var child = map($0, kind: .season)
                 child.seriesID = itemID
                 child.parentTitle = parent.title
-                return child
+                return projectingWatchHistory(child)
             }
         }
         if parent.kind == .season {
@@ -145,7 +148,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 child.seriesID = parent.seriesID
                 child.seasonID = itemID
                 child.parentTitle = parent.parentTitle
-                return child
+                return projectingWatchHistory(child)
             }
         }
         throw AppError.notFound
@@ -592,7 +595,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         } else {
             progress = Self.playbackFraction(position: position, duration: runtime) ?? dto.sort_metrics?.progress_ratio
         }
-        return MediaItem(
+        let item = MediaItem(
             id: dto.content_id, title: dto.title, originalTitle: dto.original_title,
             kind: itemKind, isExtra: isExtra,
             overview: dto.overview, parentTitle: dto.series_title,
@@ -630,6 +633,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                     }
                 }
             ))
+        return projectingWatchHistory(item)
     }
 
     static func playbackFraction(position: Double?, duration: Double?) -> Double? {

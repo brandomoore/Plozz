@@ -304,13 +304,15 @@ public struct PlexClient: Sendable {
     private func send(
         _ endpoint: Endpoint,
         using client: HTTPClient? = nil,
-        preservingStatus: Bool = false
+        preservingStatus: Bool = false,
+        watchWrite: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         var endpoint = endpoint
         endpoint.redirectPolicy = .sameOrigin
         let client = client ?? http
         let base = await resolvedBaseURL()
         try Task.checkCancellation()
+        if watchWrite { try await WatchMutationDeliveryAuthorization.check() }
         do {
             if preservingStatus { return try await client.sendRaw(endpoint, baseURL: base) }
             return try await client.send(endpoint, baseURL: base)
@@ -319,6 +321,7 @@ public struct PlexClient: Sendable {
             let retry = await resolvedBaseURL()
             try Task.checkCancellation()
             guard retry != base else { throw AppError.serverUnreachable }
+            if watchWrite { try await WatchMutationDeliveryAuthorization.check() }
             if preservingStatus { return try await client.sendRaw(endpoint, baseURL: retry) }
             return try await client.send(endpoint, baseURL: retry)
         }
@@ -721,6 +724,14 @@ public struct PlexClient: Sendable {
             path: "/library/metadata/\(ratingKey)/children",
             query: [URLQueryItem(name: "includeGuids", value: "1")]
         ).MediaContainer.Metadata ?? []
+    }
+
+    func trackerEpisodes(ratingKey: String, page: PageRequest) async throws -> PlexMediaContainer {
+        let endpoint = Endpoint(
+            path: "/library/metadata/\(ratingKey)/allLeaves",
+            queryItems: containerQuery(start: page.startIndex, size: page.limit), headers: headers
+        )
+        return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
     }
 
     /// Use the collection namespace: metadata children can report smart collections as empty.
@@ -1436,7 +1447,7 @@ public struct PlexClient: Sendable {
             path: "/:/timeline", queryItems: query, headers: requestHeaders,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `GET /:/progress` — set the saved resume point (`viewOffset`) **out-of-
@@ -1459,7 +1470,7 @@ public struct PlexClient: Sendable {
             headers: headers,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `PUT /actions/removeFromContinueWatching` — dismisses a title from the
@@ -1482,7 +1493,7 @@ public struct PlexClient: Sendable {
             ],
             headers: headers
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `GET /:/scrobble` (watched) or `GET /:/unscrobble` (unwatched) — toggles
@@ -1499,7 +1510,7 @@ public struct PlexClient: Sendable {
             headers: headers,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     func setMusicRating(_ rating: Double?, ratingKey: String) async throws {

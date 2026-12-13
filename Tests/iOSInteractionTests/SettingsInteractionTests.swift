@@ -1369,6 +1369,20 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
+    func testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference() {
+        openSettingsPage("Trackers")
+        let trackerOnly = app.switches["tracker-only-watch-history"].firstMatch
+        let crossServer = app.switches["cross-server-watch-sync"].firstMatch
+        XCTAssertTrue(trackerOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(crossServer.exists)
+        let previous = crossServer.value as? String
+        tapNativeSwitch(trackerOnly)
+        XCTAssertTrue(crossServer.waitForNonExistence(timeout: 5))
+        tapNativeSwitch(trackerOnly)
+        XCTAssertTrue(crossServer.waitForExistence(timeout: 5))
+        XCTAssertEqual(crossServer.value as? String, previous)
+    }
+
     func testTrackersOpenNamedAccountPagesAndReturnToOneList() {
         openSettingsPage("Trackers")
         XCTAssertFalse(app.buttons["settings-page-wetrakr"].exists)

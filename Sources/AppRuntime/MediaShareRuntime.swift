@@ -303,6 +303,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
             return ShareProvider(
                 session: context.session,
                 localMediaContext: localMediaContext,
+                trackerWatchHistory: context.trackerWatchHistory,
                 credentialRevision: context.credentialRevision,
                 sessionFactory: sessionFactory,
                 catalogCoordinator: coordinator,

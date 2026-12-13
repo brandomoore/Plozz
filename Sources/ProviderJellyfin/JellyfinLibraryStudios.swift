@@ -79,7 +79,7 @@ extension JellyfinProvider: LibraryStudioProviding {
                     let id = row.Id
                     group.addTask {
                         try Task.checkCancellation()
-                        return try await client.studioMovie(id, belongsTo: libraryID, userID: session.userID) ? id : nil
+                        return try await client.item(id, belongsTo: libraryID, userID: session.userID) ? id : nil
                     }
                 }
                 for try await id in group { if let id { ids.insert(id) } }

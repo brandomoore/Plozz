@@ -377,8 +377,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         upcoming.refreshIfStale(now: now)
     }
 
-    public private(set) var state: LoadState<Content> = .idle {
-        didSet { stateRevision &+= 1 }
+    private var loadedState: LoadState<Content> = .idle
+    public private(set) var state: LoadState<Content> {
+        get { isHistoryCurrent ? loadedState : .idle }
+        set { loadedState = newValue; stateRevision &+= 1 }
     }
     @ObservationIgnored private var stateRevision: UInt64 = 0
     @ObservationIgnored private var reenrichGeneration: UInt64 = 0
@@ -404,6 +406,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// Detail opens can use a server's native episode ids before the other servers
     /// finish, and after the visible row merges those copies into a single card.
     public var continueWatchingForDetail: [MediaItem] {
+        guard isHistoryCurrent else { return [] }
         let content = state.value
         let visible = hasReceivedLiveContent ? content?.continueWatching ?? [] : []
         let native = accounts.flatMap { detailResumeByAccount[$0.account.id] ?? [] }
@@ -470,6 +473,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public private(set) var skeletonLayout: [HomeRowLayout]
 
     private let accounts: [ResolvedAccount]
+    private let trackerWatchHistory: TrackerWatchHistory?
+    private var historyRevision: UInt64?
+    private var isHistoryCurrent: Bool { historyRevision == trackerWatchHistory?.revision }
+    private var trackerOnly: Bool { trackerWatchHistory?.enabled == true }
     private let aggregator: HomeAggregator
     private let layoutStore: HomeLayoutStoring
     /// Persists a bounded snapshot of the last successful `Content` so the next
@@ -481,7 +488,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private var durableStore: HomeContentStore? { contentStore as? HomeContentStore }
     public private(set) var needsLaunchPreparation = false
     private var cachedRows: Content? {
-        guard !isInvalidated, isSnapshotAccessAllowed() else { return nil }
+        guard !isInvalidated, !trackerOnly, isHistoryCurrent, isSnapshotAccessAllowed() else { return nil }
         if let durableStore { return durableStore.cachedRows }
         return contentStore.load()
     }
@@ -620,11 +627,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private var needsReenrichmentAfterPause = false
     private let isLoadingAllowed: @MainActor () -> Bool
     private let isSnapshotAccessAllowed: @MainActor () -> Bool
-    private var canLoadContent: Bool { !isInvalidated && isLoadingAllowed() }
+    private var canLoadContent: Bool { !isInvalidated && isHistoryCurrent && isLoadingAllowed() }
 
     public init(
         accounts: [ResolvedAccount],
         profileNamespace: String? = nil,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         aggregator: HomeAggregator = HomeAggregator(),
         layoutStore: HomeLayoutStoring = HomeLayoutStore(),
         contentStore: HomeContentStoring = NoOpHomeContentStore(),
@@ -649,6 +657,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         onInitialLiveLoadSettled: @escaping @MainActor () -> Void = {}
     ) {
         self.accounts = accounts
+        let history = trackerWatchHistory ?? accounts.lazy.compactMap { $0.provider.trackerWatchHistory }.first
+        self.trackerWatchHistory = history
+        self.historyRevision = history?.revision
         self.profileNamespace = profileNamespace
         watchlistBrowse = WatchlistBrowseModel(
             store: WatchlistBrowsePreferencesStore(namespace: profileNamespace)
@@ -664,8 +675,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         self.isLoadingAllowed = isLoadingAllowed
         self.isSnapshotAccessAllowed = isSnapshotAccessAllowed ?? isLoadingAllowed
         self.sectionDiagnostics = sectionDiagnostics
-        self.pendingWatchMutations = pendingWatchMutations
-        self.recentlyAppliedRecency = recentlyAppliedRecency
+        self.pendingWatchMutations = { history?.enabled == true ? [] : await pendingWatchMutations() }
+        self.recentlyAppliedRecency = { history?.enabled == true ? [:] : await recentlyAppliedRecency() }
         self.policy = policy
         self.contentPublisher = contentPublisher
         self.onInitialLiveLoadSettled = onInitialLiveLoadSettled
@@ -695,6 +706,42 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 guard let change = note.object as? WatchlistProviderChange else { return }
                 self?.recommendationContext.refresh()
                 self?.scheduleCollectionRefresh(after: change)
+            }
+        }
+        observeHistoryAuthority()
+    }
+
+    private func observeHistoryAuthority() {
+        guard let trackerWatchHistory, !isInvalidated else { return }
+        withObservationTracking {
+            _ = trackerWatchHistory.revision
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.isInvalidated else { return }
+                let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot
+                self.cancelPendingLoad()
+                self.topShelfPublishTask?.cancel()
+                self.durableWatchlistSaveTask?.cancel()
+                self.heroPersistenceTask?.cancel()
+                self.cachedHeroSelections.removeAll()
+                self.mutationsDuringLoad = []
+                self.historyRevision = trackerWatchHistory.revision
+                self.state = .idle
+                self.upcoming.invalidate()
+                self.upcoming.refreshRevision += 1
+                self.detailResumeByAccount = [:]
+                self.lastSourceHistory = [:]
+                self.liveHistoryPreviews = [:]
+                self.serverConfirmedTargets = []
+                self.unconfirmedContinueWatchingIDs = []
+                self.receivedLiveRows = []
+                self.publishedLoadRows = []
+                self.hasReceivedLiveContent = false
+                self.hasCompletedHomeLoad = false
+                self.isShowingCachedSnapshot = false
+                self.lastLoadedVisibility = nil
+                self.observeHistoryAuthority()
+                if needsReload { await self.load(showLoadingState: true) }
             }
         }
     }
@@ -1095,13 +1142,13 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         let accounts = self.accounts
         let namespace = profileNamespace
         var configuredAggregator = self.aggregator
-        if accounts.count > 1 {
+        if !trackerOnly, accounts.count > 1 {
             configuredAggregator.historyOrigin = await Task.detached(priority: .userInitiated) {
                 ContinueWatchingOrigin(namespace: namespace, accounts: accounts)
             }.value
             guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
         }
-        configuredAggregator.previousHistory = historyVisibility == visibility ? lastSourceHistory : [:]
+        configuredAggregator.previousHistory = !trackerOnly && historyVisibility == visibility ? lastSourceHistory : [:]
         let aggregator = configuredAggregator
         let identitySources = self.identitySources
         let policy = self.policy
@@ -1172,7 +1219,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 merged.continueWatching,
                 pending: pending,
                 appliedRecency: appliedRecency,
-                carryForward: state.value?.continueWatching ?? onScreenContinueWatching,
+                carryForward: trackerOnly ? [] : (state.value?.continueWatching ?? onScreenContinueWatching),
                 serverConfirmed: serverConfirmedTargets
             )
             noteUnconfirmed(reconciled: reconciledCW, fetched: merged.continueWatching)
@@ -1231,7 +1278,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 unmerged.continueWatching,
                 pending: pending,
                 appliedRecency: appliedRecency,
-                carryForward: state.value?.continueWatching ?? onScreenContinueWatching,
+                carryForward: trackerOnly ? [] : (state.value?.continueWatching ?? onScreenContinueWatching),
                 serverConfirmed: serverConfirmedTargets
             )
             noteUnconfirmed(reconciled: reconciledCW, fetched: unmerged.continueWatching)
@@ -1360,7 +1407,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // The model accepted this load. Re-hosting Home can cancel the calling
         // view task, but must not leave the shelf on the previous accepted row.
         publishCurrentContent()
-        if accounts.count > 1, !aggregator.historyOrigin.isEmpty, !liveHistoryPreviews.isEmpty,
+        if !trackerOnly, accounts.count > 1, !aggregator.historyOrigin.isEmpty, !liveHistoryPreviews.isEmpty,
            let handler = mediaItemActionHandler as? any HistoryRemovalSyncHandling {
             let previews = liveHistoryPreviews
             historyRemovalTask = Task { [weak self, historyRemovalSync] in
@@ -1516,7 +1563,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             noteServerConfirmed(progress.content.continueWatching)
             resume = Self.reconcileContinueWatching(
                 progress.content.continueWatching, pending: pending, appliedRecency: recency,
-                carryForward: state.value?.continueWatching ?? [],
+                carryForward: trackerOnly ? [] : (state.value?.continueWatching ?? []),
                 serverConfirmed: serverConfirmedTargets
             )
             if let resume {
@@ -1747,6 +1794,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// the title from the Watchlist row.
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         recommendationContext.refresh()
+        var mutation = mutation
+        if let history = trackerWatchHistory, history.enabled {
+            guard let favorite = mutation.favorite else { return }
+            mutation = MediaItemMutation(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs,
+                                         favorite: favorite, item: mutation.item.map(history.project), kind: mutation.kind)
+        }
         if mutation.refreshContinueWatching || mutation.refreshEpisodeCounts {
             if accounts.contains(where: { account in
                 mutation.itemIDs.contains {
@@ -1957,7 +2010,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         _ rows: [HomeServerRow], previous: [HomeServerRow]
     ) -> [HomeServerRow] {
         rows.map { row in
-            guard row.isLoading || row.failure != nil,
+            guard !(trackerOnly && row.definition.section.kind.isWatchHistory), row.isLoading || row.failure != nil,
                   let cached = previous.first(where: { $0.definition == row.definition }) else { return row }
             var row = row
             row.items = cached.items
@@ -1977,7 +2030,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             let pending = group.loadingRows.union(group.failures.keys)
             let freshIDs = Set(group.sections.map(\.id))
             group.sections += previous.sections.filter {
-                pending.contains(LibraryHomeRowKind(rawValue: $0.id) ?? .hubs) && !freshIDs.contains($0.id)
+                !(trackerOnly && $0.isWatchHistory)
+                    && pending.contains(LibraryHomeRowKind(rawValue: $0.id) ?? .hubs) && !freshIDs.contains($0.id)
             }
             return group
         }
@@ -1987,7 +2041,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         _ rows: [HomeCollectionRow], previous: [HomeCollectionRow]
     ) -> [HomeCollectionRow] {
         rows.map { row in
-            guard row.items.isEmpty, row.isLoading || row.failure != nil,
+            guard !(trackerOnly && row.definition.sources.contains(where: \.isHistoryFeed)),
+                  row.items.isEmpty, row.isLoading || row.failure != nil,
                   let cached = previous.first(where: { $0.definition == row.definition }) else { return row }
             var row = row
             row.items = cached.items
@@ -2271,6 +2326,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// be written during the gesture. Coalescing to the last change also means a
     /// burst writes once instead of once per press.
     private func scheduleDurableWatchlistSave(_ content: Content) {
+        guard !trackerOnly, isHistoryCurrent else { return }
         durableWatchlistSaveGeneration &+= 1
         let localGeneration = durableWatchlistSaveGeneration
         let storeGeneration = Self.nextSnapshotPersistenceGeneration()
@@ -2310,7 +2366,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// (or by one whose enrichment added a resumable source ref afterwards) cannot
     /// repaint a stale playback position either.
     public func cachedHeroItems(for settings: HeroSettings, language: String = "en") -> [MediaItem]? {
-        guard !isInvalidated, isSnapshotAccessAllowed(), settings.isActive, !cachedHeroIsInvalidated else { return nil }
+        guard !trackerOnly, !isInvalidated, isHistoryCurrent, isSnapshotAccessAllowed(), settings.isActive, !cachedHeroIsInvalidated else { return nil }
         let isPreparing = needsLaunchPreparation
         let key = HeroConfigurationKey(settings: settings, language: language)
         let visibility = currentVisibility()
@@ -2582,7 +2638,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         preservingUnseen: Bool = false,
         language: String = "en"
     ) {
-        guard settings.isActive else { return }
+        guard !trackerOnly, isHistoryCurrent, settings.isActive else { return }
         let durable = pool.durable()
         guard !durable.isEmpty else { return }
         let generation = Self.nextSnapshotPersistenceGeneration()
@@ -2602,7 +2658,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     public func cacheHeroItems(_ items: [MediaItem], for settings: HeroSettings, language: String = "en") {
-        guard settings.isActive, !items.isEmpty else { return }
+        guard !trackerOnly, isHistoryCurrent, settings.isActive, !items.isEmpty else { return }
         let generation = Self.nextSnapshotPersistenceGeneration()
         heroPersistenceGeneration = generation
         let store = contentStore
@@ -2622,6 +2678,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// set — otherwise a failed refresh would erase a good snapshot — so running
     /// out of content needs to say so explicitly rather than by omission.
     public func clearCachedHeroItems() {
+        guard !trackerOnly, isHistoryCurrent else { return }
         let generation = Self.nextSnapshotPersistenceGeneration()
         heroPersistenceGeneration = generation
         cachedHeroIsInvalidated = true
@@ -2733,7 +2790,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// reason to expect it; it is not something to repaint from disk days later,
     /// when the reason has long since expired and no server ever agreed.
     private func saveSnapshot(_ content: Content) {
-        guard !isLoading || loadingRows.isEmpty else { return }
+        guard !trackerOnly, isHistoryCurrent, !isLoading || loadingRows.isEmpty else { return }
         durableWatchlistSaveGeneration &+= 1
         let storeGeneration = Self.nextSnapshotPersistenceGeneration()
         durableWatchlistSaveTask?.cancel()
@@ -3346,6 +3403,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         let serverInfoMap = accounts.sourceServerInfo()
         let sources = identitySources
         let namespace = profileNamespace
+        let trackerOnly = self.trackerOnly
+        let usesOrigin = !trackerOnly && accounts.count > 1
 
         while !Task.isCancelled, canLoadContent, generation == reenrichGeneration {
             guard case let .loaded(current) = state else { return }
@@ -3357,10 +3416,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 let resolve: (String) -> SourceServerInfo? = { serverInfoMap[$0] }
                 var updated = current
                 guard !Task.isCancelled else { return nil }
-                let origin = accounts.count > 1
+                let origin = usesOrigin
                     ? ContinueWatchingOrigin(namespace: namespace, accounts: accounts) : ContinueWatchingOrigin()
                 updated.continueWatching = HomeAggregator.mergedHistory(
-                    current.continueWatching, origin: origin, serverInfo: resolve, identitySources: sources,
+                    current.continueWatching, origin: origin, serverInfo: resolve,
+                    identitySources: { trackerOnly ? [] : sources($0) },
                     previousContributors: !origin.isEmpty && !history.isEmpty
                         ? accounts.flatMap { history[$0.account.id] ?? [] } : nil
                 )
@@ -3410,6 +3470,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard !Task.isCancelled, let self else { return }
             await self.reenrich()
             guard !Task.isCancelled else { return }
+            if self.trackerOnly, self.trackerWatchHistory?.observations.isEmpty == false {
+                self.scheduleHistoryReload()
+            }
             onSettled()
         }
     }
