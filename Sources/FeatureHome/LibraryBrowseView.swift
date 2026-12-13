@@ -1305,7 +1305,7 @@ private struct LetterJumpBubble: View {
 
     var body: some View {
         Text(letter)
-            .font(.system(size: 140, weight: .heavy, design: .rounded))
+            .font(PlozzTypography.font(size: 140, weight: .heavy))
             .foregroundStyle(.white)
             .frame(width: 220, height: 220)
             .background(

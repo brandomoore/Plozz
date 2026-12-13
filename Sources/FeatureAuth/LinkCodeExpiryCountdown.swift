@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import CoreUI
 import SwiftUI
 
 public struct LinkCodeExpiryCountdown: View {
@@ -40,8 +41,7 @@ public struct LinkCodeExpiryCountdown: View {
                         Text(Int(remaining.rounded(.up)), format: .number)
                     }
                 }
-                .font(.system(size: size * 0.327, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+                .font(PlozzTypography.countdown(size: size * 0.327))
                 #if os(iOS)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)

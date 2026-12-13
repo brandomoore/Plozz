@@ -1549,7 +1549,7 @@ struct ContinueWatchingSeriesLogo: View {
                     onResolve: { logoTone = $0 }
                 ) {
                     title
-                        .font(.system(size: max(17, width * 0.092), weight: .bold, design: .rounded))
+                        .font(PlozzTypography.font(size: max(17, width * 0.092), weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)

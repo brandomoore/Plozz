@@ -653,8 +653,7 @@ struct TraktExpiryCountdown: View {
                     .stroke(tint, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(Self.format(remaining, lifetime: lifetime))
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+                    .font(PlozzTypography.countdown(size: 20))
                     .foregroundStyle(tint)
                     .contentTransition(.numericText())
             }
@@ -728,7 +727,7 @@ private struct AttributionCard: View {
 
     private func licenseBadge(_ license: PlozzAttributionLicense) -> some View {
         Text(license.label)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(PlozzTypography.font(size: 11, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)

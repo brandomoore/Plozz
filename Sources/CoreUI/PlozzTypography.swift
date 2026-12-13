@@ -4,6 +4,15 @@ import SwiftUI
 
 /// Semantic text metrics shared by SwiftUI, UIKit, placeholders, and previews.
 public enum PlozzTypography {
+    /// Sized interface text keeps the native typeface; callers own layout and scaling.
+    public static func font(size: CGFloat, weight: Font.Weight) -> Font {
+        .system(size: size, weight: weight)
+    }
+
+    public static func countdown(size: CGFloat) -> Font {
+        font(size: size, weight: .semibold).monospacedDigit()
+    }
+
     public struct Style: Equatable, Sendable {
         public let pointSize: CGFloat
         public let lineSpacing: CGFloat
