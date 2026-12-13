@@ -2,25 +2,10 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "id": "release/077.0",
-      "version": "2026.12.11",
-      "marketingVersion": "2026.12.11",
-      "build": "77.0",
-      "releasedAt": "2026-12-11",
-      "sections": [
-        {
-          "category": "Fixed",
-          "items": [
-            "Some movies and episodes failed to start from a remote Plex server even when the server could stream them."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "release/076.14",
+      "id": "release/078",
       "version": "2026.12.13",
-      "marketingVersion": "2026.11.29",
-      "build": "76.14",
+      "marketingVersion": "2026.12.13",
+      "build": 78,
       "releasedAt": "2026-12-13",
       "sections": [
         {
@@ -54,6 +39,21 @@
             "Refreshing accounts could interrupt Live TV.",
             {"text": "The Live TV guide could open empty on launch until you switched tabs.", "platforms": ["iOS"]},
             "Volume Boost could stay unavailable after switching away from a spatial soundtrack."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/077.0",
+      "version": "2026.12.11",
+      "marketingVersion": "2026.12.11",
+      "build": "77.0",
+      "releasedAt": "2026-12-11",
+      "sections": [
+        {
+          "category": "Fixed",
+          "items": [
+            "Some movies and episodes failed to start from a remote Plex server even when the server could stream them."
           ]
         }
       ]
