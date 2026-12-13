@@ -250,7 +250,10 @@ private final class CarPlayMusicBrowser {
 
     private func play(_ tracks: [CoreModels.MusicTrack], index: Int) {
         guard isCurrent, tracks.indices.contains(index), let model, let player = model.music?.player,
-              let account = source(tracks[index].sourceAccountID) else { return }
+              let account = source(tracks[index].sourceAccountID),
+              tracks.allSatisfy({ $0.sourceAccountID == account.accountID }) else { return }
+        scene?.videoPlayback.stop()
+        _ = HomeViewPlaybackHandoff.request()
         playMusicQueue(
             tracks, startingAt: index, from: account, using: player.controller,
             authenticatedHTTPResolver: model.authenticatedHTTPResolver,

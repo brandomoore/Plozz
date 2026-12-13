@@ -15,9 +15,17 @@ final class PlozziOSCarPlayVideoPlayback {
     private var drain: Task<Void, Never>?
     private var player: PlayerViewModel?
     private var live: PlozziOSCarPlayVideoLivePlayer?
+    private var selectionProcessed: (() -> Void)?
+
+    private func completeSelection() {
+        let completion = selectionProcessed
+        selectionProcessed = nil
+        completion?()
+    }
 
     func stop() {
         generation = UUID()
+        completeSelection()
         operation?.cancel()
         operation = nil
         let outgoing = player
@@ -36,16 +44,19 @@ final class PlozziOSCarPlayVideoPlayback {
     }
 
     func play(_ selection: MediaItem, app: PlozziOSAppModel, downloadOnly: Bool,
+              processed: @escaping () -> Void,
               isCurrent: @escaping @MainActor @Sendable () -> Bool, failure: @escaping @MainActor () -> Void) {
         guard isCurrent(), let accountID = selection.sourceAccountID,
               let owner = app.accountsProviders.homeAccounts.first(where: { $0.account.id == accountID })
-        else { return }
+        else { processed(); return }
         let scope = LibraryMatchScope(accountIDs: [accountID], disabledKeys: app.settings.homeVisibility.visibility.disabledKeys)
         guard [.movie, .episode, .video].contains(selection.kind), selection.locallyValidatedPlayableSource,
               !selection.opensExternalSource, !selection.isYouTubeTrailer,
-              scope.allows(accountID: accountID, libraryID: selection.libraryID) else { failure(); return }
+              scope.allows(accountID: accountID, libraryID: selection.libraryID) else { processed(); failure(); return }
 
         stop()
+        selectionProcessed = processed
+        let handoff = HomeViewPlaybackHandoff.request()
         let id = generation
         let previous = drain
         let session = app.makePlaybackSession()
@@ -53,7 +64,9 @@ final class PlozziOSCarPlayVideoPlayback {
             self?.generation == id && isCurrent() && app?.isCurrentPlaybackSession(session) == true
         }
         operation = Task { [weak self] in
+            defer { if self?.generation == id { self?.completeSelection() } }
             await previous?.value
+            await handoff.waitForCleanup()
             guard let self, !Task.isCancelled, authorized() else { return }
             // A download must never silently become a network stream if its local file disappears.
             let provider: any MediaProvider
@@ -122,15 +135,21 @@ final class PlozziOSCarPlayVideoPlayback {
         }
     }
 
-    func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, failure: @escaping @MainActor (LocalizedStringResource) -> Void) {
+    func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, processed: @escaping () -> Void,
+                  failure: @escaping @MainActor (LocalizedStringResource) -> Void) {
         stop()
+        selectionProcessed = processed
+        let handoff = HomeViewPlaybackHandoff.request()
         let id = generation
         let previous = drain
         live = channel
         operation = Task { [weak self] in
             await previous?.value
+            await handoff.waitForCleanup()
             guard let self, self.generation == id, !Task.isCancelled else { return }
-            await channel.start { [weak self, weak channel] failed in
+            await channel.start(onPublished: { [weak self] in
+                if self?.generation == id { self?.completeSelection() }
+            }) { [weak self, weak channel] failed in
                 guard let self, let channel, self.generation == id else { return }
                 self.stop()
                 if failed { failure(channel.failureMessage) }

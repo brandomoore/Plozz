@@ -974,6 +974,40 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
         XCTAssertEqual(closes, 1)
     }
 
+    func testHomeViewHandoffWaitsForHandsetTunerWithoutStoppingALaterSelection() async throws {
+        let closing = expectation(description: "Handset tuner retiring")
+        let gate = PreparationFixtureGate()
+        let first = try lease(closeEntered: closing, closeGate: gate)
+        let scope = PreparationFixtureScope(provider: PreparationFixtureProvider(["one": [.init(lease: first)]]))
+        let phone = owner(scope)
+        let accepted = await prepare(phone, channel: channel(), reference: reference(), scope: scope)
+        XCTAssertTrue(accepted)
+
+        let token = NotificationCenter.default.addObserver(forName: HomeViewPlaybackHandoff.requested, object: nil, queue: nil) { note in
+            MainActor.assumeIsolated {
+                phone.stop()
+                (note.object as? HomeViewPlaybackHandoff)?.retainCleanup(phone.pendingCleanup())
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let handoff = HomeViewPlaybackHandoff.request()
+        XCTAssertNil(phone.current)
+        var ready = false
+        let startup = Task {
+            await handoff.waitForCleanup()
+            ready = true
+        }
+        await fulfillment(of: [closing], timeout: 2)
+        let newer = await seedIPTV(phone, scope: scope)
+        XCTAssertFalse(ready)
+        await gate.release()
+        await startup.value
+        let closes = await first.closeCalls
+        XCTAssertEqual(closes, 1)
+        XCTAssertEqual(phone.current?.id, newer)
+        await phone.close()
+    }
+
     func testAuthenticatedLocatorForDifferentAccountIsRejectedWithoutResolving() async throws {
         let candidate = try lease(accountID: "another-account")
         let provider = PreparationFixtureProvider(["one": [.init(lease: candidate)]])

@@ -90,12 +90,16 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
 
     func action(_ title: String, detail: String? = nil, disclosure: Bool = false,
                 perform: @escaping @MainActor () -> Void) -> CPListItem {
+        selectionRow(title, detail: detail, disclosure: disclosure) { done in perform(); done() }
+    }
+
+    func selectionRow(_ title: String, detail: String?, disclosure: Bool = false,
+                      select: @escaping @MainActor (@escaping () -> Void) -> Void) -> CPListItem {
         let row = CPListItem(text: title, detailText: detail)
         if disclosure { row.accessoryType = .disclosureIndicator }
         row.handler = { [weak self] _, done in
-            defer { done() }
-            guard self?.current == true else { return }
-            perform()
+            guard self?.current == true else { done(); return }
+            select(done)
         }
         return row
     }
@@ -114,12 +118,13 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         let container = item.kind == .series || item.kind == .season
         let subtitle = item.kind == .episode ? [item.parentTitle, item.seasonEpisodeLabel].compactMap { $0 }.joined(separator: " · ")
             : item.productionYear.map(String.init)
-        let row = action(item.title, detail: subtitle, disclosure: container) { [weak self] in
-            guard let self, self.allowed(item), let scene = self.scene else { return }
+        let row = selectionRow(item.title, detail: subtitle, disclosure: container) { [weak self] done in
+            guard let self, self.allowed(item), let scene = self.scene else { done(); return }
             if container {
                 scene.push(self.children(of: item))
+                done()
             } else {
-                scene.videoPlayback.play(item, app: self.app, downloadOnly: downloadID != nil, isCurrent: { [weak scene, app = self.app,
+                scene.videoPlayback.play(item, app: self.app, downloadOnly: downloadID != nil, processed: done, isCurrent: { [weak scene, app = self.app,
                     authorization = self.authorization] in
                     guard scene?.canBrowseVideo == true, scene?.isCurrent(authorization) == true else { return false }
                     guard let downloadID else { return true }

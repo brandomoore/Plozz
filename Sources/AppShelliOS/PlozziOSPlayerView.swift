@@ -296,6 +296,9 @@ struct PlozziOSPlayerView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
+            viewModel?.setPaused(true)
+        }
         .onChange(of: versionChoice.prompt?.id) { _, id in
             if id != nil { viewModel?.setPaused(true) }
             if id != nil, !orientation.isPlaybackActive { showedPrePlayChooser = true }

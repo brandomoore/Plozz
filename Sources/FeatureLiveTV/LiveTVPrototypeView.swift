@@ -886,6 +886,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             libraryNavigationIssue = .authorizationChanged
             return
         }
+        relinquishPlayback()
+        onOpenTitle(item.navigationSubject)
+    }
+
+    private func relinquishPlayback() {
         pendingSheetWatch = nil
         externalPlayback = nil
         multiviewSelection = nil
@@ -893,7 +898,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         multiview.stop()
         playback.stop()
         onExpandedChange(false)
-        onOpenTitle(item.navigationSubject)
     }
 
     private func countsAsWatching(paneID: UUID) -> Bool {
@@ -1237,6 +1241,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     private var playbackObservedContent: some View {
         playerStateObservedContent
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { notification in
+            guard let handoff = notification.object as? HomeViewPlaybackHandoff else { return }
+            relinquishPlayback()
+            handoff.retainCleanup(playback.preparation.pendingCleanup())
+            handoff.retainCleanup(multiview.pendingCleanup())
+        }
+        #endif
         .onChange(of: sources?.mutationRevision) { _, _ in
             guard applySourceConfiguration() else { return }
             loadedRequest = nil

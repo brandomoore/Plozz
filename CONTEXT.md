@@ -8,6 +8,8 @@ to its underlying media sources.
 **Apple HomeView**:
 The shared Apple display on which a connected iPhone presents Plozz for its
 active, authorized profile. It is distinct from the Home page inside Plozz.
+Browsing leaves phone playback alone. Selecting something to play pauses the
+phone's video or closes its live channel to release the tuner.
 
 **Home section**:
 A configurable part of Home, such as Continue Watching, a library's Recently

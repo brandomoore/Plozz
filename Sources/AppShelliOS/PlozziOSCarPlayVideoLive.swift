@@ -54,12 +54,12 @@ extension PlozziOSCarPlayVideoBrowser {
             return localPage(catalog.channels, start: start) { channel in
                 guard catalog.allows(channel) else { return nil }
                 let program = catalog.model.currentProgram(for: channel.id)
-                let row = action(channel.name, detail: program?.title ?? channel.category) { [weak self] in
-                    guard let self, let scene = self.scene, self.current else { return }
+                let row = selectionRow(channel.name, detail: program?.title ?? channel.category) { [weak self] done in
+                    guard let self, let scene = self.scene, self.current else { done(); return }
                     guard catalog.validateScope(), catalog.allows(channel), catalog.network.allowsPlayback,
-                          !catalog.guideOnly(channel) else { scene.showFailure(); return }
+                          !catalog.guideOnly(channel) else { done(); scene.showFailure(); return }
                     let live = PlozziOSCarPlayVideoLivePlayer(catalog: catalog, channel: channel)
-                    scene.videoPlayback.playLive(live) { [weak scene] message in scene?.showFailure(message) }
+                    scene.videoPlayback.playLive(live, processed: done) { [weak scene] message in scene?.showFailure(message) }
                 }
                 if catalog.guideOnly(channel) { row.isEnabled = false } else { configurePlayback(row) }
                 displayed.append((row, channel))
@@ -303,7 +303,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
                                          libraryChannelResolver: { [weak catalog] in try catalog?.libraryReference($0) })
     }
 
-    func start(finished: @escaping (Bool) -> Void) async {
+    func start(onPublished: @escaping @MainActor () -> Void, finished: @escaping (Bool) -> Void) async {
         self.finished = finished
         let app = catalog.browser.app
         guard authorized else { finished(true); return }
@@ -348,7 +348,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 update: { [weak self] update in self?.report(update, id: prepared.id) },
                 failed: { [weak self] report in
                     self?.failureMessage = report.message
-                    HandoffDiagnostics.emit("homeview LIVE_TV engineFailed")
+                    HandoffDiagnostics.emit("homeview LIVE_TV engineFailed external=\(self?.boundPlayer?.isExternalPlaybackActive == true) http=\(report.diagnostic?.httpStatus ?? 0)")
                     self?.finished?(true)
                 })
             self.player = player
@@ -359,11 +359,13 @@ final class PlozziOSCarPlayVideoLivePlayer {
             engine.onPresentationLayerChanged = { [weak self] in
                 guard let self, self.bindSystemOutput() else { return }
                 self.publish()
+                onPublished()
             }
             await player.start()
             guard !stopped, !Task.isCancelled else { return }
             guard bindSystemOutput() else { finished(true); return }
             publish()
+            onPublished()
         } catch {
             if !stopped, !Task.isCancelled { finished(true) }
         }
