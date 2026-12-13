@@ -418,6 +418,53 @@ final class VideoZoomPresentationTests: XCTestCase {
         XCTAssertNil(video.ambientLighting, "Edge-to-edge pictures need no color output.")
     }
 
+    func testAmbientFalloffIsClippedByTheScreenRatherThanCompressedIntoEachBar() throws {
+        let host = CALayer()
+        host.bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let lighting = PlayerAmbientLighting()
+        let engine = NativeVideoEngine(startsMuted: true)
+        defer { lighting.stop() }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(bounds: host.bounds, format: format)
+        let context = CIContext()
+        // Pillarbox, letterbox, then both (e.g. encoded bars inside an already fitted frame).
+        for (dx, dy): (CGFloat, CGFloat) in [(12, 0), (0, 60), (12, 60)] {
+            let picture = host.bounds.insetBy(dx: dx, dy: dy)
+            lighting.update(in: host, picture: picture, engine: engine)
+            lighting.layer.updateVideoColors(Array(repeating: SIMD4<Float>(repeating: 1), count: 3), animated: false)
+            let rendered = renderer.image { lighting.layer.render(in: $0.cgContext) }
+            let image = try XCTUnwrap(CIImage(image: rendered))
+            func alpha(_ x: CGFloat, _ y: CGFloat) -> Float {
+                var pixel = [Float](repeating: 0, count: 4)
+                context.render(image, toBitmap: &pixel, rowBytes: 16,
+                               bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
+                return pixel[3]
+            }
+            var inner: Float = 0
+            if dx > 0 {
+                inner = alpha(dx - 1, picture.midY)
+                XCTAssertGreaterThan(inner, 0.1)
+                for x in [CGFloat(0), host.bounds.maxX - 1] {
+                    XCTAssertGreaterThan(alpha(x, picture.midY), inner * 0.85, "Narrow bars must stay lit.")
+                }
+            }
+            if dy > 0 {
+                inner = alpha(picture.midX, dy - 1)
+                XCTAssertGreaterThan(inner, 0.1)
+                for y in [CGFloat(0), host.bounds.maxY - 1] {
+                    let outer = alpha(picture.midX, y)
+                    XCTAssertGreaterThan(outer, inner * 0.45, "Wider bars should not end in a black stripe.")
+                    XCTAssertLessThan(outer, inner * 0.9, "Keep a visible taper in wider bars.")
+                }
+            }
+            XCTAssertGreaterThan(alpha(0, 0), inner * 0.4, "Do not cut or round off the glow at screen corners.")
+            XCTAssertEqual(alpha(picture.minX, picture.minY), 0, "The picture must have a square, unlit corner.")
+            XCTAssertEqual(alpha(picture.midX, picture.midY), 0)
+        }
+    }
+
     func testAmbientModeFindsEncodedBarsWithoutZooming() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

@@ -483,7 +483,9 @@ watchdog, periodic reload or engine-phase inference is added. See
 colors from the video. It is off by default and remembered per profile on Apple
 TV, iPhone, and iPad. It applies to local fullscreen playback, including live
 channels, without changing picture framing, subtitles, or the existing Live TV
-preview and multiview effects. The player uses its displayed video bounds and,
+preview and multiview effects. The glow falls off over a distance relative to the
+screen, not the width of each bar: narrow bars stay lit to the edge, while wider
+bars have room to darken gradually. The player uses its displayed video bounds and,
 on supported engines, its existing active-picture detector for bars encoded in
 the video. No color sampler runs when the picture fills the player. Reduce
 Transparency disables the effect; Reduce Motion disables palette crossfades.
