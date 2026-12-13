@@ -352,6 +352,53 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(harness.accounts.loadAccounts().map(\.id), [login.id])
     }
 
+    func testAddingPlexWhenCurrentProfileSharesAHomeUser() async throws {
+        try await checkAddingPlexWithSharedHomeUser(currentSharesUser: true)
+    }
+
+    func testAddingPlexWhenOtherProfilesShareAnUnrelatedHomeUser() async throws {
+        try await checkAddingPlexWithSharedHomeUser(currentSharesUser: false)
+    }
+
+    private func checkAddingPlexWithSharedHomeUser(currentSharesUser: Bool) async throws {
+        let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex)
+        let app = harness.state
+        let profiles = harness.profiles
+        let account = try XCTUnwrap(harness.accounts.loadAccounts().first)
+        let shared = PlexHomeUser(id: "shared", name: "Shared viewer", requiresPIN: true)
+        let other = PlexHomeUser(id: "other", name: "Other viewer", requiresPIN: true)
+        let binding = PlexHomeUserBinding(homeUserID: shared.id, name: shared.name, requiresPIN: true)
+        let first = profiles.activeProfile.settingHomeUserBinding(binding, forPlexAccount: account.id)
+        profiles.update(first)
+        profiles.setActiveAccountIDs([account.id], for: first.id)
+        let second = profiles.add(name: "Second", plexHomeUserBindings: [account.id: binding], isAwaitingSetup: false)
+        let active = currentSharesUser ? second : profiles.add(name: "Local", isAwaitingSetup: false)
+        profiles.select(active.id)
+        let before = Set(profiles.profiles.map(\.id))
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [shared, other] }
+        app.bootstrap()
+        app.addAccount()
+        XCTAssertTrue(app.didAuthenticate(account.session(token: "test-token")))
+        for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil {
+            if case .failed = app.state { break }
+            await Task.yield()
+        }
+        guard case .onboarding(.selectPlexUser, _) = app.state else {
+            return XCTFail("Expected Plex user selection, got \(app.state)")
+        }
+        let chosen = currentSharesUser ? shared : other
+        XCTAssertTrue(app.selectPlexUserDuringOnboarding(chosen))
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
+        XCTAssertEqual(profiles.activeProfileID, active.id)
+        XCTAssertEqual(profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)?.homeUserID, chosen.id)
+        XCTAssertNotNil(app.plexHomeUsers.pendingPlexPINRequest)
+        XCTAssertNil(app.plexHomeUsers.resolvedToken(for: account.id))
+        XCTAssertEqual(Set(profiles.profiles.map(\.id)), before)
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: first.id), [account.id])
+        if !currentSharesUser { XCTAssertEqual(try profiles.confirmedSourceMembership(for: second.id), []) }
+    }
+
     func testPlexEnrollmentAfterAnUnreadableLaunchPreservesTheHouseholdAndRequiresItsPIN() async throws {
         let secure = AdmissionMembershipStore()
         let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex, profileSecrets: secure)

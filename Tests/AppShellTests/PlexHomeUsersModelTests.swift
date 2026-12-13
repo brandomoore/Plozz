@@ -851,6 +851,46 @@ final class PlexHomeUsersModelTests: XCTestCase {
         XCTAssertEqual(model.plexPINEntryAvailability, .unavailable)
     }
 
+    func testSharedPlexIdentityNeedsAnExplicitCurrentMatchBeforeBulkImportWrites() async throws {
+        let (model, _, profiles) = try makeModel(accountIDs: ["new"])
+        let user = PlexHomeUser(id: "shared", name: "Shared viewer", requiresPIN: true)
+        let origin = PlexHomeImportIdentity(ownerUserID: "user-new", homeUserID: user.id)
+        let first = profiles.add(name: "First", plexHomeImportIdentity: origin)
+        var locked = profiles.add(name: "Second", plexHomeImportIdentity: origin)
+        locked.replaceLock(with: ProfileLock.make(pin: "1234", iterations: 1))
+        profiles.update(locked)
+        let newUser = PlexHomeUser(id: "new-user", name: "New viewer", requiresPIN: false, isAdmin: true)
+        let initialID = profiles.activeProfileID
+        profiles.setActiveAccountIDs([], for: initialID)
+        model.plexHomeUsersFetch = { _, _ in [newUser, user] }
+        let request = model.beginOnboarding(accountIDs: ["new"])
+        guard case .choose(let selection) = try await model.prepareOnboarding(request, isFirstRun: false) else {
+            return XCTFail("Expected Plex Home import")
+        }
+        XCTAssertEqual(selection.profileChoices[user.id], [first.id: first.name, locked.id: locked.name])
+        XCTAssertTrue(model.presentPreparedUserSelection(selection))
+        let before = profiles.profiles
+        XCTAssertEqual(model.importOnboardingProfiles(), .failed)
+        XCTAssertEqual(model.importOnboardingProfiles(profileChoices: [user.id: initialID]), .failed)
+        XCTAssertEqual(profiles.profiles, before)
+        let third = profiles.add(name: "Third", plexHomeImportIdentity: origin)
+        XCTAssertEqual(model.importOnboardingProfiles(profileChoices: [user.id: locked.id]), .failed)
+        XCTAssertNil(model.importedOnboardingProfileID(for: newUser))
+        let next = model.beginOnboarding(accountIDs: ["new"])
+        guard case .choose(let refreshed) = try await model.prepareOnboarding(next, isFirstRun: false) else {
+            return XCTFail("Expected refreshed choices")
+        }
+        XCTAssertTrue(model.presentPreparedUserSelection(refreshed))
+        XCTAssertEqual(model.importOnboardingProfiles(profileChoices: [user.id: locked.id]), .added)
+        XCTAssertEqual(model.importedOnboardingProfileID(for: user), locked.id)
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: locked.id), ["new"])
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: first.id), [])
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: third.id), [])
+        XCTAssertEqual(profiles.activeProfileID, initialID)
+        XCTAssertFalse(profiles.isProfileUnlocked(locked.id))
+        XCTAssertNil(model.resolvedToken(for: "new"))
+    }
+
     func testOpenScopeChoiceDoesNotOverwriteAnotherConnectionOrStaleProfileRoster() async throws {
         let user = PlexHomeUser(id: "viewer", name: "Viewer", requiresPIN: false)
         for anotherConnection in [true, false] {

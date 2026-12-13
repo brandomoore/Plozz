@@ -175,7 +175,10 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   that profile without matching names or transferring authentication. Existing
   device-local bindings take precedence; changing the mapped Home user clears
   the provenance. Older profiles without provenance and existing duplicate
-  profiles are not automatically merged.
+  profiles are not automatically merged. If multiple Plozz profiles share a
+  Plex user, connecting that user keeps the initiating profile when it matches.
+  Otherwise the viewer chooses which matching local profile to connect.
+  Choosing a different Plex user needs no decision about the shared identity.
   New profiles have explicit membership in that login's selected Plex servers,
   their own Home-user bindings/photos, and the normal setup gate. Existing
   profiles keep their names, locks, settings and unrelated sources.

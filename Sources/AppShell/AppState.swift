@@ -2230,7 +2230,9 @@ public final class AppState {
     }
 
     @discardableResult
-    public func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool = false) -> Bool {
+    public func selectPlexUserDuringOnboarding(
+        _ user: PlexHomeUser, addAllProfiles: Bool = false, profileChoices: [String: String] = [:]
+    ) -> Bool {
         let stageOwner = isConnectingFirstProfileSource ? firstProfileSource?.id : nil
         guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
         if let stageOwner {
@@ -2238,7 +2240,7 @@ public final class AppState {
             guard Set(validatedPlexAccounts(refs, for: stageOwner, visit: profileFlow.setupVisit).map(\.id))
                     == Set(pending.applyToAccountIDs) else { return false }
         }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles, profileChoices: profileChoices),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         profileFlow.switchProfileForPlexOnboarding(to: profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
@@ -2249,8 +2251,8 @@ public final class AppState {
         return true
     }
 
-    public func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
-        plexHomeUsers.importOnboardingProfiles()
+    public func importPlexHomeProfilesDuringOnboarding(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        plexHomeUsers.importOnboardingProfiles(profileChoices: profileChoices)
     }
 
     private func finishPlexUserOnboarding(

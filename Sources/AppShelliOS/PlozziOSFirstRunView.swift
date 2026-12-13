@@ -85,12 +85,7 @@ struct PlozziOSFirstRunView: View {
         case .plexUser:
             if let selection = appModel.plexHomeUsers.pendingPlexUserSelection
                 ?? lastPlexSelection {
-                PlozziOSPlexUserSelectionView(
-                    appModel: appModel,
-                    selection: selection,
-                    onImportAll: appModel.importPlexHomeProfilesDuringOnboarding,
-                    onSelect: appModel.selectPlexUserDuringOnboarding
-                )
+                PlozziOSPlexUserSelectionView(appModel: appModel, selection: selection)
             }
         case .libraries:
             if let selection = appModel.pendingLibrarySelection {

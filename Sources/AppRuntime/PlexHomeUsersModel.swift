@@ -36,7 +36,8 @@ public final class PlexHomeUsersModel {
         /// run (drives whether we continue to profile-setup or the app).
         public let isFirstRun: Bool
         public let id: UUID
-        fileprivate var matchedProfiles: [String: String] = [:]
+        fileprivate var matchedProfiles: [String: Set<String>] = [:]
+        public fileprivate(set) var profileChoices: [String: [String: String]] = [:]
         fileprivate var expectsUnconnectedTargets = false
         fileprivate var profileScopedTargets: Set<String> = []
         public var existingUserIDs: Set<String> { Set(matchedProfiles.keys) }
@@ -741,6 +742,7 @@ public final class PlexHomeUsersModel {
             users = try await plexHomeUsersFetch(token, accountsProviders.deviceID)
         } catch {
             _ = try currentOnboardingRequest(id)
+            if error as? AppError == .conflict { HandoffDiagnostics.emit("plex.onboarding conflict=homeRosterResponse") }
             throw error
         }
         try Task.checkCancellation()
@@ -756,6 +758,7 @@ public final class PlexHomeUsersModel {
             // A saved Home decision must not turn into owner access when the
             // roster changes while the chooser is closed.
             guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
+                HandoffDiagnostics.emit("plex.onboarding conflict=changedLocalRoster")
                 throw AppError.conflict
             }
             guard !requiresHomeSelection, targets.allSatisfy({ id in
@@ -772,7 +775,10 @@ public final class PlexHomeUsersModel {
             accountID: first, serverName: names.formatted(.list(type: .and)), users: users, isFirstRun: isFirstRun,
             applyToAccountIDs: targets, id: id
         )
-        selection.matchedProfiles = try recognizedProfiles(in: selection, owner: owner)
+        captureMatches(in: &selection, owner: owner, initiatingProfileID: request.profile.id)
+        if selection.matchedProfiles.values.contains(where: { $0.count > 1 }) {
+            HandoffDiagnostics.emit("plex.onboarding chooser=sharedHomeIdentity")
+        }
         selection.expectsUnconnectedTargets = true
         selection.profileScopedTargets = scoped.intersection(targets)
         return .choose(selection)
@@ -810,28 +816,33 @@ public final class PlexHomeUsersModel {
         return true
     }
 
-    private func matchingProfile(for user: PlexHomeUser, owner: Account) throws -> Profile? {
+    private func matchingProfiles(for user: PlexHomeUser, owner: Account) -> [Profile] {
         let origin = PlexHomeImportIdentity(ownerUserID: owner.userID, homeUserID: user.id)
         let siblings = accountsProviders.accounts.filter { $0.server.provider == .plex && $0.userID == owner.userID }
-        let matches = profilesModel.profilesForSync.filter { profile in
+        return profilesModel.profilesForSync.filter { profile in
             let bindings = siblings.compactMap { profile.homeUserBinding(forPlexAccount: $0.id) }
             if bindings.isEmpty { return profile.plexHomeImportIdentity == origin }
             return bindings.allSatisfy { $0.homeUserID == user.id }
         }
-        guard matches.count < 2 else { throw AppError.conflict }
-        return matches.first
     }
 
-    private func recognizedProfiles(in selection: PendingPlexUserSelection, owner: Account) throws -> [String: String] {
-        var matches: [String: String] = [:]
-        for user in selection.users { matches[user.id] = try matchingProfile(for: user, owner: owner)?.id }
-        return matches
+    private func captureMatches(in selection: inout PendingPlexUserSelection, owner: Account, initiatingProfileID: String) {
+        for user in selection.users {
+            let matches = matchingProfiles(for: user, owner: owner)
+            guard !matches.isEmpty else { continue }
+            let ids = Set(matches.map(\.id))
+            selection.matchedProfiles[user.id] = ids
+            if matches.count > 1, !ids.contains(initiatingProfileID) {
+                selection.profileChoices[user.id] = matches.reduce(into: [:]) { $0[$1.id] = $1.name }
+            }
+        }
     }
 
     /// Publish metadata before membership. A partial write may leave an inactive
     /// binding, but can never publish an unbound membership (owner access).
     private func connect(
-        _ users: [PlexHomeUser], in selection: PendingPlexUserSelection, selectedUserID: String? = nil
+        _ users: [PlexHomeUser], in selection: PendingPlexUserSelection, selectedUserID: String? = nil,
+        profileChoices: [String: String]
     ) throws {
         let request = try currentOnboardingRequest(selection.id)
         guard let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }),
@@ -855,16 +866,23 @@ public final class PlexHomeUsersModel {
         }
         // Check the whole plan before making the first edit. Never arbitrarily
         // choose between two local profiles that both claim a Home identity.
-        let matches = try users.map { try matchingProfile(for: $0, owner: owner) }
         let initial = profilesModel.activeProfile
         try profilesModel.confirmPersistedProfile(initial)
-        for (index, user) in users.enumerated() {
-            let expected = importedOnboardingProfiles[user.id] ?? selection.matchedProfiles[user.id]
-            guard matches[index]?.id == expected else { throw AppError.conflict }
-            if let profile = matches[index] {
-                try profilesModel.confirmPersistedProfile(profile)
-                _ = try profilesModel.confirmedSourceMembership(for: profile.id)
-            }
+        let matches = try users.map { user -> Profile? in
+            let candidates = matchingProfiles(for: user, owner: owner)
+            let imported = importedOnboardingProfiles[user.id]
+            var expected = selection.matchedProfiles[user.id] ?? []
+            if let imported { expected.insert(imported) }
+            guard Set(candidates.map(\.id)) == expected else { throw AppError.conflict }
+            guard !candidates.isEmpty else { return nil }
+            let id: String?
+            if candidates.count == 1 { id = candidates[0].id }
+            else if expected.contains(initial.id) { id = initial.id }
+            else { id = profileChoices[user.id] ?? imported }
+            guard let profile = candidates.first(where: { $0.id == id }) else { throw AppError.conflict }
+            try profilesModel.confirmPersistedProfile(profile)
+            _ = try profilesModel.confirmedSourceMembership(for: profile.id)
+            return profile
         }
         let priorSources = try profilesModel.confirmedSourceMembership(for: initial.id)
         let useCurrentProfile = !selection.profileScopedTargets.isEmpty
@@ -920,7 +938,7 @@ public final class PlexHomeUsersModel {
         // start the initiating viewer's Plex switch before anyone chose a viewer.
     }
 
-    public func importOnboardingProfiles() -> PlexHomeProfileImportResult {
+    public func importOnboardingProfiles(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
         guard let selection = pendingPlexUserSelection,
               (try? currentOnboardingRequest(selection.id)) != nil else { return .failed }
         // The local profile already exists; don't assign it to the first Plex
@@ -929,7 +947,7 @@ public final class PlexHomeUsersModel {
         let before = profilesModel.profiles.count
         do {
             let ordered = selection.users.filter(\.isAdmin) + selection.users.filter { !$0.isAdmin }
-            try connect(ordered, in: selection)
+            try connect(ordered, in: selection, profileChoices: profileChoices)
             return profilesModel.profiles.count > before ? .added : .existing
         } catch {
             PlozzLog.auth.error("Could not connect Plex Home profiles")
@@ -953,14 +971,17 @@ public final class PlexHomeUsersModel {
     }
 
     @discardableResult
-    public func selectOnboardingUser(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
+    public func selectOnboardingUser(_ user: PlexHomeUser, addAllProfiles: Bool, profileChoices: [String: String] = [:]) -> Bool {
         guard let selection = pendingPlexUserSelection, selection.users.contains(user),
               (try? currentOnboardingRequest(selection.id)) != nil else { return false }
         if addAllProfiles && selection.profileScopedTargets.isEmpty {
             if !selection.users.allSatisfy({ importedOnboardingProfileID(for: $0) != nil }),
-               importOnboardingProfiles() == .failed { return false }
+               importOnboardingProfiles(profileChoices: profileChoices) == .failed { return false }
         } else {
-            do { try connect(addAllProfiles ? selection.users : [user], in: selection, selectedUserID: user.id) }
+            do {
+                try connect(addAllProfiles ? selection.users : [user], in: selection,
+                            selectedUserID: user.id, profileChoices: profileChoices)
+            }
             catch {
                 PlozzLog.auth.error("Could not connect the selected Plex Home profile")
                 return false
@@ -2052,7 +2073,7 @@ public final class PlexHomeUsersModel {
         guard var selection else { clearUserSelection(); return }
         beginOnboarding(accountIDs: selection.applyToAccountIDs, id: selection.id)
         if let owner = accountsProviders.accounts.first(where: { $0.id == selection.accountID }) {
-            selection.matchedProfiles = (try? recognizedProfiles(in: selection, owner: owner)) ?? [:]
+            captureMatches(in: &selection, owner: owner, initiatingProfileID: profilesModel.activeProfileID)
         }
         presentPreparedUserSelection(selection)
     }

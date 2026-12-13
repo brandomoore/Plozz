@@ -692,12 +692,7 @@ public struct PlozziOSRootView: View {
         .plozzSheet(
             item: plexUserSelectionBinding
         ) { selection in
-            PlozziOSPlexUserSelectionView(
-                appModel: appModel,
-                selection: selection,
-                onImportAll: appModel.importPlexHomeProfilesDuringOnboarding,
-                onSelect: appModel.selectPlexUserDuringOnboarding
-            )
+            PlozziOSPlexUserSelectionView(appModel: appModel, selection: selection)
         }
         .plozzSheet(
             item: librarySelectionBinding

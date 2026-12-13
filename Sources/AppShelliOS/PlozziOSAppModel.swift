@@ -3485,7 +3485,9 @@ final class PlozziOSAppModel {
     }
 
     @discardableResult
-    func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
+    func selectPlexUserDuringOnboarding(
+        _ user: PlexHomeUser, addAllProfiles: Bool, profileChoices: [String: String] = [:]
+    ) -> Bool {
         let setupOwner = profileSetupOwnsSourcePresentation ? profileOnboardingID : nil
         guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
         if isConnectingFirstProfileSource, let setupOwner {
@@ -3494,7 +3496,7 @@ final class PlozziOSAppModel {
                   Set(plexHomeUsers.stagedSetupAccounts(matching: refs, for: setupOwner).map(\.id)) == Set(pending.applyToAccountIDs)
             else { return false }
         }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles, profileChoices: profileChoices),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         selectProfileForPlexOnboarding(profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
@@ -3505,8 +3507,8 @@ final class PlozziOSAppModel {
         return true
     }
 
-    func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
-        plexHomeUsers.importOnboardingProfiles()
+    func importPlexHomeProfilesDuringOnboarding(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        plexHomeUsers.importOnboardingProfiles(profileChoices: profileChoices)
     }
 
     private func finishPlexUserOnboarding(_ pending: PlexHomeUsersModel.PendingPlexUserSelection) {
