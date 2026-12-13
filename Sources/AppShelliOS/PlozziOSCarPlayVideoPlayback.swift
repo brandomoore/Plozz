@@ -137,7 +137,6 @@ final class PlozziOSCarPlayVideoPlayback {
 
     func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, processed: @escaping () -> Void,
                   failure: @escaping @MainActor (LocalizedStringResource) -> Void) {
-        if let live { channel.inheritPresentation(from: live) }
         stop()
         selectionProcessed = processed
         let handoff = HomeViewPlaybackHandoff.request()

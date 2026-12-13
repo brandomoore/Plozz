@@ -305,12 +305,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
                                          libraryChannelResolver: { [weak catalog] in try catalog?.libraryReference($0) })
     }
 
-    func inheritPresentation(from previous: PlozziOSCarPlayVideoLivePlayer) {
-        guard catalog === previous.catalog, authorized else { return }
-        nowPlaying.takeOver(from: previous.nowPlaying, onCommand: { [weak self] in self?.perform($0) },
-                            onResigned: { [weak self] in self?.finished?(false) })
-    }
-
     func announceSelection(finished: @escaping (Bool) -> Void) {
         self.finished = finished
         guard authorized else { finished(true); return }

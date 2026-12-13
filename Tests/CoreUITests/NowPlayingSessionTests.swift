@@ -88,35 +88,31 @@ final class NowPlayingSessionTests: XCTestCase {
         next.invalidate()
     }
 
-    func testChannelHandoffKeepsSessionAndDropsQueuedCommandsFromOldStation() async throws {
+    func testRapidStationSwitchesRejectLatePlayerBindings() {
         let ownership = NowPlayingOwnership()
-        let backend = Backend()
-        let first = NowPlayingSession(ownership: ownership, backend: backend)
-        let next = NowPlayingSession(ownership: ownership, backend: Backend())
-        first.activate(onCommand: { _ in XCTFail("Obsolete channel command") }, onResigned: {})
-        let stale = try XCTUnwrap(backend.handler)
-        let delivered = expectation(description: "New channel receives play")
-        next.takeOver(from: first, onCommand: { command in
-            XCTAssertEqual(command, .play)
-            delivered.fulfill()
-        }, onResigned: {})
-        first.invalidate()
-        stale(.stop)
-        next.bind(player: AVPlayer())
-        next.publish(["title": "Station"], state: .playing, transport: .init())
-        backend.handler?(.play)
-        await fulfillment(of: [delivered], timeout: 1)
-        XCTAssertEqual(backend.replacements, 1)
-        XCTAssertEqual(backend.clearCount, 0)
-        XCTAssertEqual(backend.publications.last?["title"] as? String, "Station")
-        next.invalidate()
-        XCTAssertEqual(backend.clearCount, 1)
+        var previous: NowPlayingSession?
+        var previousBackend: Backend?
+        for _ in 0..<3 {
+            let backend = Backend()
+            let current = NowPlayingSession(ownership: ownership, backend: backend)
+            let player = AVPlayer()
+            previous?.invalidate()
+            current.activate(onCommand: { _ in }, onResigned: {})
+            current.bind(player: player)
+            previous?.bind(player: player)
+            previous?.invalidate()
+            XCTAssertNil(previousBackend?.player)
+            XCTAssertTrue(backend.player === player)
+            XCTAssertEqual(backend.clearCount, 0)
+            previous = current
+            previousBackend = backend
+        }
+        previous?.invalidate()
     }
 
     private final class Backend: NowPlayingBackend {
-        func bind(player: AVPlayer?) {}
-        var replacements = 0
-        func replacePlayer(_ player: AVPlayer) { replacements += 1 }
+        var player: AVPlayer?
+        func bind(player: AVPlayer?) { self.player = player }
         var handler: (@Sendable (NowPlayingCommand) -> Void)?
         var publications: [[String: Any]] = []
         var transport = NowPlayingTransport()
@@ -138,6 +134,7 @@ final class NowPlayingSessionTests: XCTestCase {
         }
 
         func clear() {
+            player = nil
             clearCount += 1
         }
     }

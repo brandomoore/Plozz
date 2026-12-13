@@ -59,9 +59,8 @@ public protocol NowPlayingPublishing: AnyObject {
 public final class NowPlayingSession: NowPlayingPublishing {
     private let id = UUID()
     private let ownership: NowPlayingOwnership
-    private var backend: any NowPlayingBackend
+    private let backend: any NowPlayingBackend
     private var activation = UUID()
-    private var inheritedPlayer = false
     private var onCommand: (@MainActor (NowPlayingCommand) -> Void)?
     private var onResigned: (@MainActor () -> Void)?
 
@@ -78,12 +77,7 @@ public final class NowPlayingSession: NowPlayingPublishing {
 
     public func bind(player: AVPlayer?) {
         guard isActive else { return }
-        if inheritedPlayer, let player {
-            backend.replacePlayer(player)
-            inheritedPlayer = false
-        } else {
-            backend.bind(player: player)
-        }
+        backend.bind(player: player)
     }
 
     public func activate(
@@ -92,25 +86,6 @@ public final class NowPlayingSession: NowPlayingPublishing {
     ) {
         guard !isActive else { return }
         ownership.owner?.resign()
-        claim(onCommand: onCommand, onResigned: onResigned)
-    }
-
-    /// Keep a live display's system session, not the outgoing channel's command authority.
-    public func takeOver(from previous: NowPlayingSession,
-                         onCommand: @escaping @MainActor (NowPlayingCommand) -> Void,
-                         onResigned: @escaping @MainActor () -> Void) {
-        guard ownership === previous.ownership, previous.isActive, !isActive else { return }
-        previous.activation = UUID()
-        previous.onCommand = nil
-        previous.onResigned = nil
-        previous.backend.removeHandlers()
-        swap(&backend, &previous.backend)
-        inheritedPlayer = true
-        claim(onCommand: onCommand, onResigned: onResigned)
-    }
-
-    private func claim(onCommand: @escaping @MainActor (NowPlayingCommand) -> Void,
-                       onResigned: @escaping @MainActor () -> Void) {
         self.onCommand = onCommand
         self.onResigned = onResigned
         activation = UUID()
@@ -136,7 +111,6 @@ public final class NowPlayingSession: NowPlayingPublishing {
     }
 
     public func invalidate() {
-        inheritedPlayer = false
         activation = UUID()
         backend.removeHandlers()
         if isActive {
@@ -190,7 +164,6 @@ final class NowPlayingOwnership {
 @MainActor
 protocol NowPlayingBackend: AnyObject {
     func bind(player: AVPlayer?)
-    func replacePlayer(_ player: AVPlayer)
     func install(_ handler: @escaping @Sendable (NowPlayingCommand) -> Void)
     func publish(_ info: [String: Any], state: MPNowPlayingPlaybackState, transport: NowPlayingTransport)
     func removeHandlers()
@@ -205,14 +178,6 @@ private final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
     private weak var player: AVPlayer?
     private var handler: (@Sendable (NowPlayingCommand) -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
-
-    func replacePlayer(_ player: AVPlayer) {
-        guard let session, let outgoing = self.player else { bind(player: player); return }
-        guard outgoing !== player else { return }
-        session.addPlayer(player)
-        session.removePlayer(outgoing)
-        self.player = player
-    }
 
     func bind(player: AVPlayer?) {
         guard self.player !== player else { return }
