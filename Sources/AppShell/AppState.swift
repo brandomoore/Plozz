@@ -327,6 +327,8 @@ public final class AppState {
     @ObservationIgnored
     public var universalWatchlistRefreshGeneration: UInt64 = 0
     @ObservationIgnored
+    public var nativeWatchlistRefreshInFlight: WatchlistReconciler?
+    @ObservationIgnored
     public var universalWatchlistProfileID: String?
     @ObservationIgnored
     public var universalWatchlistRetryScheduler: WatchlistRetryScheduler?

@@ -72,6 +72,7 @@ struct HomeTab: View {
     let accounts: [ResolvedAccount]
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
     var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var refreshWatchlist: @MainActor () async -> Void = {}
     var isProfileAuthorized: @MainActor () -> Bool = { false }
     /// Every server added to the device, regardless of what this profile has
     /// switched on. Home needs it to tell "no servers yet" from "all off".
@@ -450,6 +451,7 @@ struct HomeTab: View {
             spoilerSettings: spoilerSettings,
             onSelect: { navigate($0) }
         )
+        .task { await refreshWatchlist() }
     }
 
     /// One library's paged grid. Shared by the pushed `MediaLibrary` destination
