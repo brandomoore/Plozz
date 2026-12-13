@@ -107,8 +107,9 @@ extension LiveTVPrototypeImportModel {
         try publishPlaylists(into: model)
     }
 
-    public func reloadServers(into model: LiveTVPrototypeModel, forceRefresh: Bool = true) async {
-        _ = await reloadServersResult(into: model, forceRefresh: forceRefresh)
+    @discardableResult
+    public func reloadServers(into model: LiveTVPrototypeModel, forceRefresh: Bool = true) async -> ReloadResult {
+        await reloadServersResult(into: model, forceRefresh: forceRefresh)
     }
 
     func reloadServersResult(

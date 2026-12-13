@@ -3,6 +3,16 @@ import XCTest
 @testable import FeatureLiveTVCore
 
 final class LiveTVCatalogActivationTests: XCTestCase {
+    func testVisibleGuideStartsItsPendingRequestWhenStorageReopens() {
+        func launch(storageAvailable: Bool) -> LiveTVCatalogActivation {
+            .init(isActive: true, hasBeenActive: true, preloadsCatalog: false,
+                  isAuthorized: true, storageAvailable: storageAvailable)
+        }
+        XCTAssertFalse(launch(storageAvailable: false).loadsCatalog)
+        XCTAssertEqual(launch(storageAvailable: false).taskID(reloadRequest: 0), -1)
+        XCTAssertEqual(launch(storageAvailable: true).taskID(reloadRequest: 0), 0)
+    }
+
     func testOpeningJoinsHiddenPreload() {
         let hidden = activation(active: false)
         let open = activation(active: true, visited: true)

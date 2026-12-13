@@ -195,7 +195,9 @@ titles and that no channels from the previous profile remain selectable.
 Try a known-working channel with a phone guide preview already active. The
 preview must not veto a HomeView tune; provider tuner limits still apply.
 Also cold-launch the iPhone into an IPTV profile: an unchanged account refresh
-must not interrupt the first lineup load or an active channel stream.
+must not interrupt the first lineup load or an active channel stream. The guide
+should load when foreground storage becomes available, without a tab switch;
+an interrupted request is not evidence that the source has zero channels.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)
