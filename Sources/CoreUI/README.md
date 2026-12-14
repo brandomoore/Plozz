@@ -1673,6 +1673,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   A resting-only rounded clip preserves their corners while native effects are
   disarmed. It is removed before focus, so it never trims enlargement or tilt;
   stale animation completions cannot restore it during a newer transition.
+  Keep the focused shadow outside the resting bounds. A rounded mask at
+  `focusedFrameGuide` stays put as the image tilts and cuts a hard edge into
+  the shadow. Legacy tvOS 26 action buttons request a native capsule;
+  explicit icon circles and card shapes stay distinct.
   Ordinary native poster artwork and placeholders are opaque rectangles. While artwork
   loads, the image view stretches one shared dark-gray pixel to the card bounds
   instead of rasterizing a placeholder at each layout size. Pre-rounded alpha

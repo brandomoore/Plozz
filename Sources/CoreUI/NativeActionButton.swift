@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(tvOS)
+import CoreModels
+#endif
 #if os(iOS)
 import UIKit
 #endif
@@ -13,8 +16,8 @@ public extension View {
     /// Regular secondary actions, independent of the surrounding row or header typography.
     func plozzInlineActionButton(iconOnly: Bool = false) -> some View {
         labelStyle(InlineActionLabelStyle(iconOnly: iconOnly))
-            .plozzActionButton(role: .secondary)
             .buttonBorderShape(iconOnly ? .circle : .capsule)
+            .plozzActionButton(role: .secondary)
             .controlSize(.regular)
             .font(.body)
             .settingsControlTarget()
@@ -104,6 +107,13 @@ private struct InlineActionLabelStyle: LabelStyle {
 }
 
 private struct NativeActionButtonModifier: ViewModifier {
+    #if os(tvOS)
+    private static let needsExplicitCapsule: Bool = {
+        if #available(tvOS 27, *) { return false }
+        if #available(tvOS 26, *) { return HardwarePerformanceTier.resolve(override: nil).isLegacy }
+        return false
+    }()
+    #endif
     let prominence: ActionButtonProminence
     var usesPageActionAppearance = false
     @Environment(\.themePalette) private var palette
@@ -111,6 +121,19 @@ private struct NativeActionButtonModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if os(tvOS)
+        if Self.needsExplicitCapsule {
+            styled(content).buttonBorderShape(.capsule)
+        } else {
+            styled(content)
+        }
+        #else
+        styled(content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func styled(_ content: Content) -> some View {
         switch prominence {
         case .primary:
             primary(content)

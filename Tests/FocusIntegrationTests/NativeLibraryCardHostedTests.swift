@@ -574,7 +574,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let controller = LibraryFocusController()
-        controller.view.backgroundColor = .black
+        controller.view.backgroundColor = count == nil ? .black : UIColor(white: 0.35, alpha: 1)
         let size = CGSize(width: width, height: width / aspect)
         let source = UIGraphicsImageRenderer(size: size).image {
             (count != nil ? UIColor.red : checksSheen ? UIColor(white: 0.35, alpha: 1) : .white).setFill()
@@ -678,6 +678,22 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             }
             lighting[name] = samples
             if count != nil {
+                // Black on black hides a shadow cut off by a stationary focus mask.
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                    let radius = Int((dx == 0 ? frame.height : frame.width) / 2)
+                    let offsets = (radius - 32...radius + 48).map { distance in
+                        let x = Int(frame.midX) + dx * distance
+                        let y = Int(frame.midY) + dy * distance
+                        return (y * bitmap.width + x) * 4
+                    }
+                    let lastRed = try XCTUnwrap(offsets.lastIndex {
+                        Int(pixels[$0]) - Int(pixels[$0 + 1]) > 32
+                    }, "Missing red artwork edge at \(name), direction \(dx),\(dy)")
+                    let shadow = offsets.dropFirst(lastRed + 3).map { Int(pixels[$0 + 1]) }
+                    let jump = zip(shadow, shadow.dropFirst()).map { abs($1 - $0) }.max()
+                    XCTAssertLessThanOrEqual(try XCTUnwrap(jump), 8,
+                                             "The shadow must fade into the backdrop at \(name), direction \(dx),\(dy).")
+                }
                 var minX = bitmap.width, maxX = 0, minY = bitmap.height, maxY = 0
                 for y in Int(frame.minY) - 5..<Int(frame.minY) + 100 {
                     for x in Int(frame.maxX) - 140...Int(frame.maxX) + 5 {

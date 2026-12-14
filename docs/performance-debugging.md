@@ -936,7 +936,11 @@ Their source bitmaps and placeholders are fully opaque rectangles, as required
 by UIKit's non-content-masked mode. UIKit owns the only outer corner shape.
 Retaining baked rounded-alpha corners underneath that surface left competing
 artwork/highlight silhouettes; transparent sources now receive a dark
-backing before composition. No clipping view or per-frame mask is added.
+backing before composition. The native focused corners are nearly square on
+a first-generation Apple TV 4K running tvOS 26.6.1. Do not mask the image view
+at `focusedFrameGuide`: on that hardware the artwork tilts past the stationary
+mask, which cuts a second, hard edge into its shadow. Compare diagonal tilt
+over a gray background, not just centered focus on black.
 Rows and Browse share `NativePosterImageView`; the existing
 UIButton or collection cell remains the sole focus owner. There is no card
 ancestor or custom animation.

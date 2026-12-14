@@ -1,5 +1,6 @@
 import CoreModels
 @testable import CoreUI
+@testable import FeatureHome
 import Observation
 import SwiftUI
 import TVUIKit
@@ -10,6 +11,11 @@ import XCTest
 @MainActor
 final class NativeInformationCardHostedTests: XCTestCase {
     func testFocusedPageActionsHaveCapsuleEnds() async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -21,8 +27,12 @@ final class NativeInformationCardHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let button = Button {} label: { Text(verbatim: "Watch now") }
-        for role in [ActionButtonProminence.primary, .secondary] {
-            let host = NativeInformationFocusHost(rootView: AnyView(button.plozzPageActionButton(role: role)
+        for (name, action) in [
+            ("primary", AnyView(button.plozzPageActionButton(role: .primary))),
+            ("secondary", AnyView(button.plozzPageActionButton(role: .secondary))),
+            ("hero", AnyView(button.modifier(HeroActionButtonStyle(prominent: true))))
+        ] {
+            let host = NativeInformationFocusHost(rootView: AnyView(action
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black).ignoresSafeArea()))
             window.rootViewController = host
@@ -43,8 +53,8 @@ final class NativeInformationCardHostedTests: XCTestCase {
                     func brightness(at inset: CGFloat) -> UInt8 {
                         pixels[(Int(y) * 1920 + Int(edge + direction * inset * h)) * 4]
                     }
-                    XCTAssertLessThan(brightness(at: 0.12), 80, "\(role) must not have a square shoulder.")
-                    XCTAssertGreaterThan(brightness(at: 0.28), 100, "\(role) must fill the capsule.")
+                    XCTAssertLessThan(brightness(at: 0.12), 80, "\(name) must not have a square shoulder.")
+                    XCTAssertGreaterThan(brightness(at: 0.28), 100, "\(name) must fill the capsule.")
                 }
             }
         }

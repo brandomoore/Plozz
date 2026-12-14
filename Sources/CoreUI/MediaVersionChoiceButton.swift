@@ -45,8 +45,8 @@ public struct MediaVersionChoiceButton: View {
                 .environment(\.colorScheme, isFocused ? .light : colorScheme)
                 #endif
         }
-        .plozzActionButton(role: .secondary)
         .buttonBorderShape(.roundedRectangle(radius: 16))
+        .plozzActionButton(role: .secondary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
