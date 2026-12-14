@@ -181,13 +181,7 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         XCTAssertEqual(style.textColor.alpha, Double(MACaptionAppearanceGetForegroundOpacity(.user, nil)))
         XCTAssertEqual(style.glyphBackground.alpha, Double(MACaptionAppearanceGetBackgroundOpacity(.user, nil)))
         XCTAssertEqual(style.background.color.alpha, Double(MACaptionAppearanceGetWindowOpacity(.user, nil)))
-        let rawRadius = Double(MACaptionAppearanceGetWindowRoundedCornerRadius(.user, nil))
-        let expectedRadius = rawRadius > 0
-            ? rawRadius
-            : SystemCaptionAppearance.systemBackgroundMetrics(
-                fontSize: Double(SubtitleOverlayView.baseFontSize) * style.fontScale
-            ).cornerRadius
-        XCTAssertEqual(style.background.cornerRadius, expectedRadius)
+        XCTAssertEqual(style.background.cornerRadius, Double(MACaptionAppearanceGetWindowRoundedCornerRadius(.user, nil)))
         XCTAssertEqual(style.captionEdgeStyleRawValue, Int(MACaptionAppearanceGetTextEdgeStyle(.user, nil).rawValue))
         let readers: [(WritableKeyPath<SubtitleCaptionSourceOverrides, Bool>, (UnsafeMutablePointer<MACaptionAppearanceBehavior>) -> Void)] = [
             (\.font, { _ = MACaptionAppearanceCopyFontDescriptorForStyle(.user, $0, .default).takeRetainedValue() }),
@@ -246,7 +240,7 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         XCTAssertNil(style.textStyleRules())
     }
 
-    func testSystemBackgroundPaddingAndFallbackRadiusScaleWithFontSize() {
+    func testSystemPaddingScalesWithoutRoundingSquareWindowCorners() {
         var small = largeYellowOnBlackBox
         small.relativeSize = 0.35
         small.windowCornerRadius = 0
@@ -259,10 +253,10 @@ final class SystemCaptionAppearanceTests: XCTestCase {
 
         XCTAssertLessThan(smallStyle.background.horizontalPadding, largeStyle.background.horizontalPadding)
         XCTAssertLessThan(smallStyle.background.verticalPadding, largeStyle.background.verticalPadding)
-        XCTAssertLessThan(smallStyle.background.cornerRadius, largeStyle.background.cornerRadius)
+        XCTAssertEqual(smallStyle.background.cornerRadius, 0)
+        XCTAssertEqual(largeStyle.background.cornerRadius, 0)
         XCTAssertEqual(Int(smallStyle.background.horizontalPadding) % 2, 0)
         XCTAssertEqual(Int(smallStyle.background.verticalPadding) % 2, 0)
-        XCTAssertEqual(Int(smallStyle.background.cornerRadius) % 2, 0)
     }
 
     func testSystemSizeBucketsMapToTargetLadder() {

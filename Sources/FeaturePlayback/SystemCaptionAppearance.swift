@@ -67,16 +67,13 @@ struct SystemCaptionAppearance: Equatable {
         return last.scale
     }
 
-    /// Proportional box geometry derived from the effective caption point size
-    /// (matching Rivulet/AVKit proportions), rounded to even points so values
-    /// align with the style editor's stepper ticks when frozen on first edit.
+    /// Round Plozz's proportional padding to the editor's stepper ticks.
     private static func evenPoints(_ value: Double) -> Double {
         min(40, max(2, (value / 2).rounded() * 2))
     }
 
-    static func systemBackgroundMetrics(fontSize: Double) -> (cornerRadius: Double, horizontalPadding: Double, verticalPadding: Double) {
+    static func systemBackgroundMetrics(fontSize: Double) -> (horizontalPadding: Double, verticalPadding: Double) {
         (
-            cornerRadius: evenPoints(fontSize * 0.25),
             horizontalPadding: evenPoints(fontSize * 0.30),
             verticalPadding: evenPoints(fontSize * 0.10)
         )
@@ -85,8 +82,7 @@ struct SystemCaptionAppearance: Equatable {
     /// `style` drawn in this appearance. The device decides the typeface, size,
     /// colours, backgrounds, edge and per-field content-override policy. `style`
     /// keeps placement, HDR brightness and dual subtitles, for which the device
-    /// exposes no caption appearance preference. Padding (and fallback corner
-    /// radius when the device reports none) scales proportionally with the
+    /// exposes no caption appearance preference. Plozz scales padding with the
     /// resolved point size while system-style matching is active.
     @MainActor func applied(to style: SubtitleStyle) -> SubtitleStyle {
         var resolved = style
@@ -117,7 +113,7 @@ struct SystemCaptionAppearance: Equatable {
         resolved.background.color = windowColor ?? .clear
         let effectiveFontSize = Double(SubtitleOverlayView.baseFontSize) * resolved.fontScale
         let metrics = Self.systemBackgroundMetrics(fontSize: effectiveFontSize)
-        resolved.background.cornerRadius = windowCornerRadius > 0 ? windowCornerRadius : metrics.cornerRadius
+        resolved.background.cornerRadius = windowCornerRadius
         resolved.background.horizontalPadding = metrics.horizontalPadding
         resolved.background.verticalPadding = metrics.verticalPadding
         return resolved

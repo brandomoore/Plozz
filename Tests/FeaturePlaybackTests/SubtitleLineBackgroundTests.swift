@@ -53,12 +53,14 @@ final class SubtitleLineBackgroundTests: XCTestCase {
             let cg = try XCTUnwrap(image.cgImage)
             let w = cg.width, h = cg.height
             var pixels = [UInt8](repeating: 0, count: w * h * 4)
-            let ctx = try XCTUnwrap(CGContext(
-                data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            try pixels.withUnsafeMutableBytes { bytes in
+                let ctx = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
             var minTextY = h
             var maxTextY = -1
             for y in 0..<h {
