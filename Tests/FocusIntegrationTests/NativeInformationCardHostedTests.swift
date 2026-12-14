@@ -9,6 +9,47 @@ import XCTest
 
 @MainActor
 final class NativeInformationCardHostedTests: XCTestCase {
+    func testFocusedPageActionsHaveCapsuleEnds() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let button = Button {} label: { Text(verbatim: "Watch now") }
+        for role in [ActionButtonProminence.primary, .secondary] {
+            let host = NativeInformationFocusHost(rootView: AnyView(button.plozzPageActionButton(role: role)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black).ignoresSafeArea()))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let item = try XCTUnwrap(focusItems(in: window).first)
+            host.target = item
+            host.setNeedsFocusUpdate()
+            host.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === item)
+            let pixels = try informationPixels(window)
+            let frame = try paintedCardFrame(item, in: window, pixels: pixels, backgroundX: 0)
+            // At 10% of its height, a semicircular end is inset by 20% of the height.
+            let h = frame.height
+            for y in [frame.minY + 0.1 * h, frame.maxY - 0.1 * h - 1] {
+                for (edge, direction) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
+                    func brightness(at inset: CGFloat) -> UInt8 {
+                        pixels[(Int(y) * 1920 + Int(edge + direction * inset * h)) * 4]
+                    }
+                    XCTAssertLessThan(brightness(at: 0.12), 80, "\(role) must not have a square shoulder.")
+                    XCTAssertGreaterThan(brightness(at: 0.28), 100, "\(role) must fill the capsule.")
+                }
+            }
+        }
+    }
+
     func testSharedDetailReaderHugsShortContentAndCapsLongContent() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

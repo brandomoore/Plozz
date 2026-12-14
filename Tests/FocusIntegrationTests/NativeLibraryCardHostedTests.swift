@@ -855,10 +855,12 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 XCTAssertTrue(poster.image === bitmap)
                 let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
                 let rendered = snapshot(window)
-                for x in [frame.minX + 1, frame.maxX - 2] {
-                    for y in [frame.minY + 1, frame.maxY - 2] {
-                        XCTAssertLessThan(try pixel(rendered, at: CGPoint(x: x, y: y))[2], 80,
-                                          "UIKit must round opaque artwork at \(state), without a baked alpha cutout.")
+                for (edge, direction) in [(frame.minX, CGFloat(1)), (frame.maxX - 1, -1)] {
+                    for y in [frame.minY + 4, frame.maxY - 5] {
+                        XCTAssertLessThan(try pixel(rendered, at: CGPoint(x: edge + direction * 3, y: y))[2], 80,
+                                          "A barely softened square is not the native poster corner at \(state).")
+                        XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: edge + direction * 16, y: y))[2], 150,
+                                             "The native curve must rejoin the artwork at \(state).")
                     }
                 }
                 XCTAssertGreaterThan(try pixel(rendered, at: CGPoint(x: frame.midX, y: frame.midY))[2], 180)
