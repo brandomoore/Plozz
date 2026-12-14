@@ -87,8 +87,8 @@ through read-only verification. A credential-persistence failure stays visible;
 closing the form cannot imply that the required retry succeeded.
 The replacement and disconnect launchers are ordinary native buttons; only
 their confirmed actions have the destructive role.
-The server watch-status setting explains watched status and playback progress
-without repeating its row label or adding a server-count availability message.
+The server watch-status setting uses marking a movie watched as its example:
+the update applies to matching copies on all the viewer's servers.
 **Use only trackers for watch history** is an experimental per-profile opt-in under Trackers.
 It leaves the cross-server sync preference intact but hides it while on. Servers
 and media shares still supply playable titles, not watched status or resume

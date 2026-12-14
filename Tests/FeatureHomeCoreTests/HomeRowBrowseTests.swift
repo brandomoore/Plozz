@@ -26,8 +26,17 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertEqual(browser.items.map(\.id), ["tracked"])
         XCTAssertEqual(browser.items.first?.resumePosition, 250)
         XCTAssertEqual(browser.items.first?.isFavorite, true)
-        history.setEnabled(false)
+        history.replace(snapshots: [try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+            observations: [.init(recordID: "resume", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                 fact: .pausedPercentage(percent: 50, updatedAt: nil))], expectedCount: 1)])
         XCTAssertTrue(browser.items.isEmpty)
+        let refreshed = try XCTUnwrap(browser.refreshedForHistoryChange())
+        await refreshed.load()
+        XCTAssertEqual(refreshed.items.map(\.id), ["tracked"])
+        XCTAssertEqual(refreshed.items.first?.resumePosition, 500)
+        history.setEnabled(false)
+        XCTAssertTrue(refreshed.items.isEmpty)
+        XCTAssertNil(refreshed.refreshedForHistoryChange())
     }
 
     func testPendingDismissalFiltersOnlyObservedHistoryForItsSource() {

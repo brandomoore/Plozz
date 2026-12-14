@@ -15,8 +15,20 @@ enum HomeRowBrowseFactory {
         isCurrent scopeIsCurrent: @escaping @MainActor () -> Bool
     ) -> HomeRowBrowseModel {
         let revisions = accounts.map { $0.provider.trackerWatchHistory?.revision }
-        let trackerOnly = accounts.contains { $0.provider.trackerWatchHistory?.enabled == true }
+        let historyModes = accounts.map { $0.provider.trackerWatchHistory?.enabled == true }
+        let trackerOnly = historyModes.contains(true)
         let isCurrent: @MainActor () -> Bool = { scopeIsCurrent() && accounts.map { $0.provider.trackerWatchHistory?.revision } == revisions }
+        func renewable(_ model: HomeRowBrowseModel) -> HomeRowBrowseModel {
+            model.rebuildForHistoryChange = {
+                guard scopeIsCurrent(), !isCurrent(),
+                      accounts.map({ $0.provider.trackerWatchHistory?.enabled == true }) == historyModes else { return nil }
+                return make(row, accounts: accounts, visibility: visibility, libraries: libraries,
+                            identitySources: identitySources, snapshotProvider: snapshotProvider,
+                            pendingWatchMutations: pendingWatchMutations, recommendationScope: recommendationScope,
+                            homeSnapshot: homeSnapshot, allowHiddenSource: allowHiddenSource, isCurrent: scopeIsCurrent)
+            }
+            return model
+        }
         if let definition = row.choice.collectionSection {
             let sources = definition.availableSources(accounts: accounts, visibility: visibility)
             let verifiedHistory = trackerOnly && sources.contains(where: \.isHistoryFeed)
@@ -51,13 +63,13 @@ enum HomeRowBrowseFactory {
                 // A merged preview cannot be attributed to just the remaining sources.
                 preview = []
             }
-            return HomeRowBrowseModel(
+            return renewable(HomeRowBrowseModel(
                 title: definition.title, localizedTitle: definition.localizedTitle, style: .poster,
                 snapshot: preview, contentPager: pager(expanded: false),
                 expandedContentPager: sources.contains { $0.expandsForSavedQuery(in: accounts) } ? pager(expanded: true) : nil,
                 watchlistDates: definition.usesWatchlistDates,
                 query: definition.query, trackerOnly: trackerOnly, isCurrent: { admitted && isCurrent() }
-            )
+            ))
         }
         var loaders: [HomeRowBrowseModel.PageLoader] = []
         var completeShelves: [Int: HomeRowBrowseModel.ShelfLoader] = [:]
@@ -259,7 +271,7 @@ enum HomeRowBrowseFactory {
         }
         let isAdmitted = (allowHiddenSource || visibility.isHomeRowVisible(row.choice))
             && row.choice.library.map { visibility.isEnabled($0.key) } != false
-        return HomeRowBrowseModel(
+        return renewable(HomeRowBrowseModel(
             title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
             style: style,
             snapshot: snapshot, loaders: loaders, completeShelves: completeShelves,
@@ -274,7 +286,7 @@ enum HomeRowBrowseFactory {
             return items.filter {
                 (!hidesWatched || !HomeRecentlyAddedPolicy.isWatched($0))
                     && (!curatesProgress || ContinueWatchingPolicy.admits($0))
-            }
+            })
         }
     }
 }

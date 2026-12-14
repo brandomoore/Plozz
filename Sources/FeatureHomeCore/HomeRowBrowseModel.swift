@@ -97,6 +97,14 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public var liveSnapshot: [MediaItem]? { isCurrent() ? snapshotProvider?() : nil }
     public var scopeIsCurrent: Bool { isCurrent() }
 
+    @ObservationIgnored var rebuildForHistoryChange: (@MainActor () -> HomeRowBrowseModel?)?
+
+    func refreshedForHistoryChange() -> HomeRowBrowseModel? {
+        guard let fresh = rebuildForHistoryChange?() else { return nil }
+        fresh.query = query
+        return fresh
+    }
+
     private nonisolated static func forEachPresentationKey(of item: MediaItem, _ visit: (String) -> Void) {
         visit(item.stablePresentationID)
         guard item.watchlistAliasID == nil, item.sourceAccountID != nil else { return }

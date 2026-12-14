@@ -23,7 +23,7 @@ public struct TrackerOnlyWatchHistoryControl: View {
             .accessibilityIdentifier("tracker-only-watch-history")
             .settingsSearchAnchor("tracker-only-watch-history")
         } description: {
-            Text("Media servers won’t supply watch history or receive playback progress.")
+            Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
         }
         if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
             Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
@@ -262,7 +262,7 @@ struct IntegrationsDetailView: View {
                             .disabled(!canSyncAcrossServers)
                             .settingsSearchAnchor("cross-server-watch-sync")
                     } description: {
-                        Text("Keep watched status and playback progress in sync.")
+                        Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
                     }
                 }
             }

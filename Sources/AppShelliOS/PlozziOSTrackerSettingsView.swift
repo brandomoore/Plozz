@@ -29,7 +29,7 @@ struct PlozziOSTrackerSettingsView: View {
                             .accessibilityIdentifier("cross-server-watch-sync")
                             .settingsSearchAnchor("cross-server-watch-sync")
                     } description: {
-                        Text("Keep watched status and playback progress in sync.")
+                        Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
                     }
                 }
             }
