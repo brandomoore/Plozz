@@ -1584,16 +1584,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         guard outputPolicy.isAudible, !outputPolicy.sharesAudioSession else { return }
         try Task.checkCancellation()
         #if os(iOS) || os(tvOS)
-        // Browsing previews mix with other audio. Aether preserves host category
-        // settings, so each movie load must clear that process-wide preview policy.
+        // Browsing previews mix with other audio, which resets routeSharingPolicy
+        // to .default while leaving category at .playback. Restore .longFormAudio
+        // on tvOS so HomePod / AirPlay 2 buffered A/V sync stays coordinated.
         try await Task.detached(priority: .userInitiated) {
             let session = AVAudioSession.sharedInstance()
             #if os(tvOS)
-            let defaultPolicy: AVAudioSession.RouteSharingPolicy = .longFormAudio
+            let policy: AVAudioSession.RouteSharingPolicy = .longFormAudio
             #else
-            let defaultPolicy: AVAudioSession.RouteSharingPolicy = .default
+            let policy = session.category == .playback ? session.routeSharingPolicy : .default
             #endif
-            let policy = session.category == .playback ? session.routeSharingPolicy : defaultPolicy
             try session.setCategory(.playback, mode: .moviePlayback, policy: policy, options: [])
         }.value
         #endif
