@@ -1304,6 +1304,36 @@ private struct ExternalPlaybackProvider: StreamingSessionReleasing, ExternalPlay
 
 @MainActor
 final class NativePlayerTraktDeliveryTests: XCTestCase {
+    func testTrackerOnlyReturnAfterRelaunchScrobblesWithoutSourceWrites() async throws {
+        let fixture = fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.trackerOnlyWatchHistory = true
+        let launched = try await fixture.launch()
+        XCTAssertTrue(launched)
+        XCTAssertTrue(fixture.runtime.receive(try fixture.callback(position: "600", progress: "1.0000")))
+        fixture.settings.trackerOnlyWatchHistory = false
+        let restored = ExternalPlaybackRuntime(
+            defaults: fixture.defaults, callbackScheme: fixture.callbackScheme,
+            canOpen: { _ in false }, open: { _ in false }
+        )
+        let probe = delivery(fixture)
+        await restored.processReturn(context: { fixture.context }) { result in
+            XCTAssertTrue(result.trackerOnlyWatchHistory)
+            let mutation = try XCTUnwrap(WatchMutationFactory.playbackStop(
+                item: result.item, position: result.position, watchedPercent: result.watchedPercent,
+                primaryAccountID: result.item.sourceAccountID, crossServerSync: true, reportTraktProgress: true
+            ))
+            let accepted = try await result.enqueue(mutation, using: probe.reconciler)
+            XCTAssertTrue(accepted)
+        }
+        await probe.reconciler.drainAndWait()
+        XCTAssertNil(restored.receipt)
+        XCTAssertTrue(fixture.playedWrites.isEmpty)
+        XCTAssertTrue(fixture.resumeWrites.isEmpty)
+        let requests = await probe.http.requests
+        XCTAssertEqual(requests.map(\.path), ["/scrobble/stop"])
+    }
+
     func testCompletedCallbacksReachTraktDespiteMissingOrMismatchedRuntime() async throws {
         for provider in [ProviderKind.jellyfin, .emby, .plex] {
             for kind in [MediaItemKind.movie, .episode] {

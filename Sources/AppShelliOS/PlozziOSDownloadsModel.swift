@@ -97,7 +97,7 @@ final class PlozziOSDownloadsModel {
         local.logoURL = matches.lazy.compactMap { self.artworkURL(for: $0, role: .logo) }.first
         local.isFavorite = true
         local.allowsTitleBasedMetadataMatching = false
-        return local
+        return trackerWatchHistory()?.project(local) ?? local
     }
 
     func offlineProvider(
@@ -106,7 +106,8 @@ final class PlozziOSDownloadsModel {
         guard let registry, let storage else { return nil }
         return OfflineMediaProvider(
             account: account, registry: registry, storage: storage,
-            sourceUserID: sourceUserID?(account.id), libraries: libraries, authorize: authorize
+            sourceUserID: sourceUserID?(account.id), libraries: libraries,
+            trackerWatchHistory: trackerWatchHistory(), authorize: authorize
         )
     }
 
@@ -225,6 +226,7 @@ final class PlozziOSDownloadsModel {
     private var acceptsNewWork = true
     private let providerKind: @MainActor (String) -> ProviderKind?
     private let sourceUserID: (@MainActor @Sendable (String) -> String?)?
+    private let trackerWatchHistory: @MainActor () -> TrackerWatchHistory?
     private let preferredAudioLanguages: @MainActor (MediaItem) -> [String]
     private let resolveArtworkItem: @MainActor (DownloadedMediaRecord) async throws -> MediaItem?
     private let loadArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
@@ -261,6 +263,7 @@ final class PlozziOSDownloadsModel {
         networkFileResolver: any MediaTransportNetworkFileResolving,
         providerKind: @escaping @MainActor (String) -> ProviderKind?,
         sourceUserID: (@MainActor @Sendable (String) -> String?)? = nil,
+        trackerWatchHistory: @escaping @MainActor () -> TrackerWatchHistory? = { nil },
         preferredAudioLanguages:
             @escaping @MainActor (MediaItem) -> [String],
         artworkPolicy: @escaping @MainActor () -> ArtworkPresentationPolicy = { .init(area: .downloads) },
@@ -335,6 +338,7 @@ final class PlozziOSDownloadsModel {
         self.policy = policy
         self.providerKind = providerKind
         self.sourceUserID = sourceUserID
+        self.trackerWatchHistory = trackerWatchHistory
         self.preferredAudioLanguages = preferredAudioLanguages
         self.artworkPolicy = artworkPolicy
         self.resolveArtworkItem = resolveArtworkItem
@@ -450,6 +454,7 @@ final class PlozziOSDownloadsModel {
         self.applicationIsActive = true
         self.providerKind = { _ in nil }
         self.sourceUserID = nil
+        self.trackerWatchHistory = { nil }
         self.preferredAudioLanguages = { _ in [] }
         self.resolveArtworkItem = { _ in nil }
         self.loadArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1) }
@@ -817,7 +822,7 @@ final class PlozziOSDownloadsModel {
             )]
             item.selectedVersionID = versionID
         }
-        return item
+        return trackerWatchHistory()?.project(item) ?? item
     }
 
     /// A playback-ready item reconstructed from a downloaded record, enriched
@@ -1306,13 +1311,14 @@ final class PlozziOSDownloadsModel {
     }
 
     func applyWatchMutation(_ mutation: WatchMutation) async {
-        guard let registry else { return }
+        guard let registry, !mutation.targets.isEmpty else { return }
         guard let scope = mutation.serverScope, scope.profileID == profileID else {
             PlozzLog.app.info("Downloaded progress ignored for an incompatible profile")
             return
         }
         do {
             for target in mutation.effectiveOptimisticTargets {
+                guard trackerWatchHistory()?.enabled != true else { return }
                 guard let viewer = scope.accounts.first(where: { $0.accountID == target.accountID })?.downloadUserID
                 else { continue }
                 try await registry.updatePlayback(

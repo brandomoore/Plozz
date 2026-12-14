@@ -665,10 +665,11 @@ server addresses, credentials, media IDs/titles or response bodies.
   Native content requests batch by account and library so several Plex rows
   reuse one promoted-hub response. Sharing lasts only for that refresh; it never
   leaves Next Up stale behind a cross-refresh item cache.
-  Continue Watching admits ordinary resume positions at 5% of duration, bounded
-  between 5 and 60 seconds (60 seconds when duration is unknown). Saving resume
-  progress is independent of this visibility threshold. Detail and card progress
-  indicators use the same minimum, so brief plays still look unstarted. A
+  Plex, Jellyfin, Emby and Silo decide membership in their own Continue Watching
+  and Next Up feeds. Plozz keeps the reported position, even after a few seconds.
+  A local or unconfirmed resume earns a card at 5% of duration, bounded between
+  5 and 60 seconds (60 seconds when duration is unknown). Detail and card progress
+  indicators use that minimum independently, so brief plays still look unstarted. A
   percentage-only item uses its runtime when available; without either a position
   or duration, its reported progress is retained. Unstarted Next Up episodes
   remain eligible; trailers never enter the row or propagate watch state to their
@@ -984,6 +985,11 @@ and authoritative-empty handling.
 If library visibility changes while a load is in flight, the model replaces the
 obsolete load even when Home's view-owned task is absent. Discarding stale
 results must never strand a row on loading placeholders.
+
+Opening Watchlist or returning to Plozz refreshes the active profile's native
+watchlists, including additions made in Plex. The page can show cached titles
+while that read runs; overlapping visits do not start a second read for the
+same reconciler.
 
 Adding an owned library title to Watchlist retains its verified source and full
 presentation in memory, even when Search is the only place that loaded it.

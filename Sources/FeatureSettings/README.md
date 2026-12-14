@@ -87,8 +87,18 @@ through read-only verification. A credential-persistence failure stays visible;
 closing the form cannot imply that the required retry succeeded.
 The replacement and disconnect launchers are ordinary native buttons; only
 their confirmed actions have the destructive role.
-The server watch-status setting explains watched status and playback progress
-without repeating its row label or adding a server-count availability message.
+The server watch-status setting uses marking a movie watched as its example:
+the update applies to matching copies on all the viewer's servers.
+**Use only trackers for watch history** is an experimental per-profile opt-in under Trackers.
+It leaves the cross-server sync preference intact but hides it while on. Servers
+and media shares still supply playable titles, not watched status or resume
+positions. Connected, enabled video trackers supply the history; disconnecting
+all of them leaves Continue Watching and Up Next empty. With multiple trackers,
+a newer pause can resume a previously completed title; completion wins a tie.
+A tracker without playback positions can still contribute watched episodes to
+Up Next. Both shelves require a matching playable library item. Turning the
+setting off restores server history without backfilling tracker-only plays.
+Watchlists and favorites are independent.
 Native media menus, Picks, list entries and history records share title-level
 controls for explicit tracker history and ratings. Publishing
 and deleting contributions require confirmation and fresh readback; votes use

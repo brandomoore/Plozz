@@ -134,6 +134,11 @@ public final class ItemDetailViewModel {
     /// paths assigned `.loaded` twice in the same millisecond (measured on device),
     /// which re-rendered the whole hero for an identical value.
     private func publish(_ detail: Detail) {
+        var detail = detail
+        if let history = activeProvider?.trackerWatchHistory, history.enabled {
+            detail.item = history.project(detail.item)
+            detail.serverResumeEpisode = detail.serverResumeEpisode.map(history.project)
+        }
         guard state.value != detail else { return }
         state = .loaded(detail)
         reconcileSeriesSelection()
@@ -480,7 +485,11 @@ public final class ItemDetailViewModel {
     /// keying go through these, never the immutable base, so an in-place switch
     /// re-keys cleanly. The base lets are kept so the page's original identity is
     /// recoverable and the documented immutability of the opened source holds.
-    private var activeProvider: (any MediaProvider)?
+    private var activeProvider: (any MediaProvider)? {
+        didSet {
+            if oldValue?.trackerWatchHistory !== activeProvider?.trackerWatchHistory { observeWatchHistory() }
+        }
+    }
     private var activeItemID: String
     private var activeSourceAccountID: String?
     private let editionOpeningSource: MediaItemSourceIdentity?
@@ -547,9 +556,9 @@ public final class ItemDetailViewModel {
     /// Single-source pages have no picker entries, but playback still needs
     /// their opening source stamped with the current detail, not the old card.
     public var playbackSources: [MediaSourceRef] {
-        guard sources.isEmpty else { return sources }
-        guard let item = state.value?.item else { return initialSources }
-        return initialSources.map { stampedPrimarySource($0, from: item) }
+        guard var item = state.value?.item else { return initialSources }
+        item.sources = sources.isEmpty ? initialSources.map { stampedPrimarySource($0, from: item) } : sources
+        return activeProvider?.projectingWatchHistory(item).sources ?? item.sources
     }
 
     /// Accounts whose alternate-source enrichment fetch **failed** (server offline
@@ -771,7 +780,8 @@ public final class ItemDetailViewModel {
     }
 
     private func snapshotKey(for itemID: String) -> String {
-        Self.snapshotKey(itemID: itemID, accountID: activeSourceAccountID, language: metadataLanguage)
+        let key = Self.snapshotKey(itemID: itemID, accountID: activeSourceAccountID, language: metadataLanguage)
+        return activeProvider?.trackerWatchHistory?.enabled == true ? key + "|tracker-watch" : key
     }
 
     public nonisolated static func snapshotKey(itemID: String, accountID: String?, language: String) -> String {
@@ -885,6 +895,7 @@ public final class ItemDetailViewModel {
                 )
             }
             let resume = initialResumeEpisode.flatMap { episode -> MediaItem? in
+                guard provider?.trackerWatchHistory?.enabled != true else { return nil }
                 guard episode.kind == .episode,
                       episode.locallyValidatedPlayableSource,
                       episode.seriesID == itemID,
@@ -897,6 +908,40 @@ public final class ItemDetailViewModel {
             // (AniList/TMDb/Trakt) is the slowest part of the Related row and is
             // independent of the primary item fetch.
             relatedTitlesLoader?.prepareRecommendations(for: seeded)
+        }
+        observeWatchHistory()
+    }
+
+    private func observeWatchHistory() {
+        guard let history = activeProvider?.trackerWatchHistory else { return }
+        withObservationTracking {
+            _ = history.revision
+        } onChange: { [weak self, weak history] in
+            Task { @MainActor in
+                guard let self, let history, self.activeProvider?.trackerWatchHistory === history else { return }
+                self.observeWatchHistory()
+                guard var detail = self.state.value, let provider = self.activeProvider else { return }
+                self.watchChangeCount &+= 1
+                detail.serverResumeEpisode = nil
+                if history.enabled {
+                    detail.children = detail.children.map(history.project)
+                    for season in self.seasonStates.values {
+                        season.setEpisodes(season.episodes?.map(history.project))
+                    }
+                    self.episodeBadgeEnrichment.reset()
+                    self.seasonEpisodeRosters.reset()
+                }
+                self.publish(detail)
+                self.applyUnifiedWatchState()
+                guard !self.seasonLoadingSuspended else { return }
+                if history.enabled {
+                    if detail.item.kind == .series, detail.childrenLoaded {
+                        _ = await self.publishServerResumeEpisode(for: detail.item, provider: provider, sourceGeneration: self.sourceGeneration)
+                    }
+                } else {
+                    await self.refreshAfterReturn()
+                }
+            }
         }
     }
 
@@ -1040,7 +1085,8 @@ public final class ItemDetailViewModel {
                 self.openingResolver = nil
                 openingItem = resolved.item
                 publish(Detail(
-                    item: resolved.item, children: [], serverResumeEpisode: resolved.resumeEpisode
+                    item: resolved.item, children: [],
+                    serverResumeEpisode: resolved.provider.trackerWatchHistory?.enabled == true ? nil : resolved.resumeEpisode
                 ))
             } catch {
                 isResolvingOpening = false
@@ -2376,6 +2422,7 @@ public final class ItemDetailViewModel {
     /// SwiftUI updates just the affected cards and the user's focus stays exactly
     /// where it was.
     public func applyWatchedState(_ mutation: MediaItemMutation) {
+        guard let mutation = mutation.allowed(by: activeProvider?.trackerWatchHistory) else { return }
         var matchingItem = state.value?.item
         if !sources.isEmpty { matchingItem?.sources = sources }
         let targetsDetail = matchingItem.map(mutation.targets) == true
@@ -2486,7 +2533,7 @@ public final class ItemDetailViewModel {
             return updated
         }
         updated.sources = updated.sources.map { applyingDetailWatchMutations(to: $0) }
-        return updated
+        return activeProvider?.projectingWatchHistory(updated) ?? updated
     }
 
     /// Quietly re-fetches the detail, its children, and any season episode lists
@@ -3025,14 +3072,19 @@ public final class ItemDetailViewModel {
         for item: MediaItem, provider: any MediaProvider
     ) async throws -> MediaItem? {
         let accountID = item.sourceAccountID ?? activeSourceAccountID
+        let history = provider.trackerWatchHistory
+        let historyRevision = history?.revision
         let episode: MediaItem?
-        if let scopedProvider = provider as? any SeriesResumeProviding {
+        if history?.enabled == true {
+            episode = try await TrackerHistoryFeed(provider: provider, accountID: accountID).seriesEntry(for: item)
+        } else if let scopedProvider = provider as? any SeriesResumeProviding {
             episode = try await scopedProvider.resumeEpisode(inSeries: item.id)
         } else {
             // A preview-sized feed can miss a series farther down Continue Watching.
             let feed = try await provider.homeContinueWatching(limit: .max, inLibraries: nil, separateNextUp: false)
             episode = feed.first { $0.seriesID == item.id }
         }
+        guard history?.revision == historyRevision else { throw CancellationError() }
         guard let episode else { return nil }
         guard episode.kind == .episode, episode.seriesID == item.id,
               episode.sourceAccountID == nil || episode.sourceAccountID == accountID else {
@@ -4896,9 +4948,15 @@ public final class ItemDetailViewModel {
     private func applyUnifiedWatchState() {
         sources = sources.map { applyingDetailWatchMutations(to: $0) }
         guard !sources.isEmpty, case var .loaded(detail) = state else { return }
-        let unified = MediaItemMerger.unifiedWatchState(from: sources)
         detail.item.sources = sources
         detail.item.rejectedSourceIDs.formUnion(rejectedSourceIDs)
+        if let history = activeProvider?.trackerWatchHistory, history.enabled {
+            detail.item = history.project(detail.item)
+            sources = detail.item.sources
+            publish(detail)
+            return
+        }
+        let unified = MediaItemMerger.unifiedWatchState(from: sources)
         detail.item.resumePosition = unified.resumePosition
         detail.item.playedPercentage = unified.playedPercentage
         detail.item.unwatchedEpisodeCount = unified.unwatchedEpisodeCount

@@ -1,6 +1,46 @@
 import CoreModels
 import Foundation
 
+extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterProviding {
+    package func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem] {
+        let records = try await client.libraryItems(userID: session.userID, ids: ids)
+        // Jellyfin's explicit Ids route can bypass ParentId filtering, and a physical
+        // folder id can differ from its user-view id. Prove one lineage per parent.
+        let groups = Dictionary(grouping: records) { record in
+            record.ParentId.flatMap { $0.isEmpty ? nil : "parent:\($0)" } ?? "item:\(record.Id)"
+        }
+        var verified = Set(records.filter { $0.ParentId == libraryID }.map(\.Id))
+        let unverified = groups.values.filter { $0.first?.ParentId != libraryID }
+        for start in stride(from: 0, to: unverified.count, by: 4) {
+            try Task.checkCancellation()
+            let slice = unverified[start..<min(start + 4, unverified.count)]
+            try await withThrowingTaskGroup(of: [String].self) { group in
+                for siblings in slice {
+                    guard let id = siblings.first?.Id else { continue }
+                    let ids = siblings.map(\.Id)
+                    group.addTask {
+                        do {
+                            return try await client.item(id, belongsTo: libraryID, userID: session.userID) ? ids : []
+                        } catch AppError.notFound { return [] }
+                    }
+                }
+                for try await ids in group { verified.formUnion(ids) }
+            }
+        }
+        try Task.checkCancellation()
+        return records.filter { verified.contains($0.Id) }.map { map(item: $0).taggingLibrary(libraryID) }
+    }
+
+    package func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage {
+        let response = try await client.items(
+            userID: session.userID, parentID: seriesID, includeItemTypes: ["Episode"], recursive: true,
+            startIndex: page.startIndex, limit: page.limit, sort: .default, fields: "Overview,ProviderIds,ParentId,LocationType"
+        )
+        guard let total = response.TotalRecordCount else { throw AppError.invalidResponse }
+        return MediaPage(items: response.Items.map(map(item:)), startIndex: page.startIndex, totalCount: total)
+    }
+}
+
 extension JellyfinProvider: MediaLibraryQueryProviding {
     public func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] {
         if containerID == collectionDirectoryID { return [.name, .dateAdded, .random] }
@@ -23,7 +63,7 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
         return LibraryQueryCapabilities(
             filters: LibraryFilter.allCases, nativeFilters: nativeFilters, nativeSortFields: fields,
             supportsGenres: true, supportsYears: true, nativeFacets: true
-        )
+        ).projected(using: trackerWatchHistory)
     }
 
     public func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets {
@@ -69,6 +109,7 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
     }
 
     public func libraryQueryLetterIndex(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
+        if trackerWatchHistory?.enabled == true, page.usesWatchHistory { return [] }
         if page.usesServerCollections(for: kind) {
             // Released servers can apply name predicates before collapsing into differently named box sets.
             return LibraryLetterIndex.deferredEntries(direction: page.sort.direction)

@@ -4,11 +4,13 @@ public struct OfflinePlaybackAsset: Sendable {
     public let fileURL: URL
     public let subtitleTracks: [MediaTrack]
     public let metadata: MediaSourceMetadata?
+    public let duration: TimeInterval?
 
-    public init(fileURL: URL, subtitleTracks: [MediaTrack] = [], metadata: MediaSourceMetadata? = nil) {
+    public init(fileURL: URL, subtitleTracks: [MediaTrack] = [], metadata: MediaSourceMetadata? = nil, duration: TimeInterval? = nil) {
         self.fileURL = fileURL
         self.subtitleTracks = subtitleTracks
         self.metadata = metadata
+        self.duration = duration
     }
 }
 

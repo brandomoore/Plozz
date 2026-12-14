@@ -61,6 +61,28 @@ final class LibraryNavigationTests: XCTestCase {
         XCTAssertTrue(picker.entry(snapshot: store.loadCurrent(), now: .now, family: .systemMedium).items.isEmpty)
     }
 
+    func testEnablingTrackerHistoryRevokesPublishedServerWidgetCards() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let playback = app.settings.playback
+        let previous = playback.settings.trackerOnlyWatchHistory
+        defer { playback.settings.trackerOnlyWatchHistory = previous }
+        playback.settings.trackerOnlyWatchHistory = false
+        let serverScope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(serverScope)
+        let film = MediaItem(id: "film", title: "Server resume", kind: .movie, sourceAccountID: "jellyfin")
+        let input = PlozziOSHomeWidgetPublisher.Input(scope: serverScope, watching: [film], upcoming: nil, language: "en")
+        await app.homeWidgets.publish(input, appModel: app)
+        XCTAssertEqual(store.loadCurrent()?.watching.first?.title, film.title)
+        playback.settings.trackerOnlyWatchHistory = true
+        XCTAssertNotEqual(app.homeWidgetScope, serverScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        await app.homeWidgets.publish(input, appModel: app)
+        XCTAssertNil(store.loadCurrent())
+    }
+
     func testWidgetWithholdsHistoryWhileLeavingAKidsProfileNeedsParentalApproval() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let app = try makeApp(homeWidgetStore: HomeWidgetStore(directory: directory))

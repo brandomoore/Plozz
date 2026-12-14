@@ -101,6 +101,9 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
 /// optional played flag, plus an optional one-shot Trakt mirror. The reconciler
 /// drains it best-effort and idempotently — applying it twice is harmless.
 public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
+    /// Broadcast completion crosses asynchronous authorization before the shell
+    /// can create its durable mutation. Do not lose the event's capture policy.
+    @TaskLocal package static var trackerOnlyAtCapture = false
     public var id: UUID
     public private(set) var authorization: WatchMutationAuthorization?
     public private(set) var serverScope: WatchMutationServerScope?
@@ -162,6 +165,15 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     /// Servers still needing this write. The reconciler removes a target as it
     /// succeeds, so a partial fan-out resumes exactly where it left off.
     public var targets: [WatchMutationTarget]
+
+    /// Keep source identity for tracker matching, but never expand or deliver
+    /// this intent to a media server (including a share's local watch store).
+    package mutating func discardSourceDelivery() {
+        targets.removeAll()
+        expansionPending = false
+        targetRetries.removeAll()
+    }
+
     struct TargetRetry: Codable, Hashable, Sendable {
         var failures: Int
         var notBefore: Date

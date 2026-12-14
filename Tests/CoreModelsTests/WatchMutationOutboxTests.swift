@@ -1207,6 +1207,52 @@ final class WatchOutboxTraktProgressTests: XCTestCase {
 }
 
 final class WatchOutboxTraktTests: XCTestCase {
+    func testTrackerOnlyAdmissionSurvivesToggleOffRelaunchAndQueuedTwinExpansion() async throws {
+        let mode = TrackerWatchHistory()
+        let store = InMemoryWatchMutationStore()
+        let applier = FakeWatchApplier()
+        let reconciler = WatchStateReconciler(store: store, applier: applier, permitsSourceHistory: { !mode.enabled })
+        let now = Date()
+        var old = playedMutation(capturedAt: now, targets: [target("jellyfin", "a")])
+        old.expansionPending = true
+        await reconciler.enqueue(old)
+
+        await mode.setEnabled(true)
+        var latest = playedMutation(capturedAt: now.addingTimeInterval(1), targets: [target("share", "b")], trakt: intent())
+        latest.expansionPending = true
+        let captured = reconciler.preparingSourceDelivery(latest)
+        await mode.setEnabled(false)
+        await reconciler.enqueue(captured)
+        let queued = await reconciler.snapshot().pending
+        XCTAssertEqual(queued.count, 1)
+        XCTAssertTrue(try XCTUnwrap(queued.first).targets.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(queued.first).expansionPending)
+        let restored = WatchStateReconciler(store: store, applier: applier)
+        await restored.drain()
+        XCTAssertTrue(applier.playedAttempts.isEmpty)
+        XCTAssertTrue(applier.resumeWrites.isEmpty)
+        XCTAssertEqual(applier.traktScrobbles.count, 1)
+        XCTAssertEqual(applier.simklScrobbles.count, 1)
+    }
+
+    func testTrackerOnlyDrainRetiresExistingSourceTargetsButKeepsTrackerDelivery() async {
+        let mode = TrackerWatchHistory()
+        let applier = FakeWatchApplier()
+        let reconciler = WatchStateReconciler(
+            store: InMemoryWatchMutationStore(), applier: applier, permitsSourceHistory: { !mode.enabled }
+        )
+        await reconciler.enqueue(playedMutation(capturedAt: Date(), targets: [target("plex", "a")], trakt: intent()))
+        await mode.setEnabled(true)
+        await reconciler.drain()
+        await mode.setEnabled(false)
+        await reconciler.drain()
+        let state = await reconciler.snapshot()
+        XCTAssertTrue(state.pending.isEmpty)
+        XCTAssertTrue(applier.playedAttempts.isEmpty)
+        XCTAssertTrue(applier.resumeWrites.isEmpty)
+        XCTAssertEqual(applier.traktScrobbles.count, 1)
+    }
+
     private func intent() -> TraktScrobbleIntent {
         TraktScrobbleIntent(kind: .movie, title: "Dune", year: 2021, seasonNumber: nil, episodeNumber: nil, providerIDs: ["imdb": "tt1160419"], progress: 100)
     }

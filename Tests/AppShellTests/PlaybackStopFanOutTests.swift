@@ -195,7 +195,7 @@ final class PlaybackStopFanOutTests: XCTestCase {
                 return []
             }
         )
-        bridge.beginLiveSession("shared-plex", item.id)
+        bridge.beginLiveSession("shared-plex", item)
         try await waitUntil {
             await originalReconciler.isLiveSession(accountID: "shared-plex", itemID: item.id)
         }
@@ -205,7 +205,7 @@ final class PlaybackStopFanOutTests: XCTestCase {
         app.identityIndex.identitySnapshotStore.update(snapshot(peer: "viewer-b-only"))
         let otherReconciler = app.watchReconciler
         let otherBridge = app.makePlaybackWatchBridge()
-        otherBridge.beginLiveSession("shared-plex", item.id)
+        otherBridge.beginLiveSession("shared-plex", item)
         try await waitUntil {
             await otherReconciler.isLiveSession(accountID: "shared-plex", itemID: item.id)
         }

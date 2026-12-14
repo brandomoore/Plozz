@@ -418,6 +418,7 @@ struct MainTabView: View {
     let homeRuntime: HomeTabRuntime
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
     var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var refreshWatchlist: @MainActor () async -> Void = {}
     let isAccountIncludedInActiveProfile: (String) -> Bool
     let onSetAccountIncluded: (String, Bool) -> Void
     let onSaveProfile: (ProfileDraft) -> Void
@@ -1291,6 +1292,7 @@ struct MainTabView: View {
                 accounts: accounts,
                 upcomingAccounts: upcomingAccounts,
                 upcomingWatchlist: upcomingWatchlist,
+                refreshWatchlist: refreshWatchlist,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
                 configuredServerCount: displayAccounts.count,
                 libraryPreferencesNamespace: liveTVPreferencesNamespace,

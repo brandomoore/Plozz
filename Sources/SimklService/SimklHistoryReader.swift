@@ -37,14 +37,16 @@ final class SimklHistoryReader {
         defer { reading = false }
         if cache?.connectionID != connectionID { cache = nil }
         let before = try await activity(accessToken: accessToken, validateScope: validateScope)
-        if let cache, cache.activity == before { return cache.snapshot }
-        var entries = cache?.entries ?? [:]
-        var playback = cache?.playback ?? []
+        // Without both activity timestamps there is no watermark for reuse or a delta.
+        let baseline = before.all != nil && cache?.activity.all != nil ? cache : nil
+        if let baseline, baseline.activity == before { return baseline.snapshot }
+        var entries = baseline?.entries ?? [:]
+        var playback = baseline?.playback ?? []
         for kind in SimklHistoryKind.allCases {
-            let previous = cache?.activity[kind]
+            let previous = baseline?.activity[kind]
             if previous == nil || kind.listFields.contains(where: { previous?[$0] != before[kind][$0] }) {
                 let delta = try await readEntries(
-                    kind: kind, since: cache?.activity.all, idsOnly: false,
+                    kind: kind, since: baseline?.activity.all, idsOnly: false,
                     accessToken: accessToken, validateScope: validateScope
                 )
                 for (id, entry) in delta { entries[kind, default: [:]][id] = entry }
@@ -61,9 +63,9 @@ final class SimklHistoryReader {
                 entries[kind] = entries[kind, default: [:]].filter { remaining[$0.key] != nil }
             }
         }
-        let refreshPlayback = cache == nil || SimklHistoryKind.allCases.contains { kind in
+        let refreshPlayback = baseline == nil || SimklHistoryKind.allCases.contains { kind in
             (kind.listFields + ["playback", "removed_from_list"]).contains {
-                cache?.activity[kind][$0] != before[kind][$0]
+                baseline?.activity[kind][$0] != before[kind][$0]
             }
         }
         if refreshPlayback {

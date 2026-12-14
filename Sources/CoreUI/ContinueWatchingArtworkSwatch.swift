@@ -177,7 +177,7 @@ public struct ContinueWatchingArtworkSwatch: View {
 
     private func wordmark(width: CGFloat) -> some View {
         Text(Self.logoPlaceholder)
-            .font(.system(size: width * 0.10, weight: .black, design: .rounded))
+            .font(PlozzTypography.font(size: width * 0.10, weight: .black))
             .tracking(width * 0.012)
             .foregroundStyle(.white)
             .lineLimit(1)

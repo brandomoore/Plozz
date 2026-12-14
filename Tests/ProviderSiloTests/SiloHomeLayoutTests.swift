@@ -248,7 +248,7 @@ extension SiloProviderTests {
         let result = await provider.serverHomeItems(
             sections: ["a", "b"].map { .init(id: $0, kind: .nextUp) }, limit: 10, excludingLibraryIDs: []
         )
-        XCTAssertNil(try XCTUnwrap(result["a"]?.get().first).resumePosition)
+        XCTAssertEqual(try result["a"]?.get().first?.resumePosition, 12)
         XCTAssertEqual(try result["b"]?.get().first?.resumePosition, 134)
         let requests = await http.requests
         XCTAssertEqual(requests.filter { $0.path.hasPrefix("/api/v2/catalog/items/") }.count, 1)

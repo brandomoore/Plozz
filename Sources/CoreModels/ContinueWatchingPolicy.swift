@@ -2,8 +2,8 @@ import Foundation
 
 /// Continue Watching keeps eligible provider titles. Recency determines
 /// order, not membership: an older next episode still belongs until the server
-/// or viewer removes it. Brief plays and trailers retain their saved progress
-/// without appearing in this row. Age restrictions are explicit caller overrides.
+/// or viewer removes it. A brief local play does not earn membership. Trailers
+/// never appear in the row. Age restrictions are explicit caller overrides.
 public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
     /// An explicit presentation limit; `.max` keeps every eligible title.
     /// Providers use bounded requests even when the total result is unlimited.
@@ -61,20 +61,16 @@ public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
         return position > 0 && position < minimumResumePosition(duration: duration)
     }
 
-    /// Only call with independent evidence this episode belongs on Next Up.
-    /// A short offset alone is not evidence that the viewer started a series.
-    public static func presentingNextUp(_ item: MediaItem) -> MediaItem {
-        guard item.kind == .episode, !item.isPlayed,
-              isBriefResume(item.resumePosition, duration: item.runtime) else { return item }
+    /// Mark only a card returned by the viewer's server-owned history feed.
+    public static func serverMember(_ item: MediaItem) -> MediaItem {
         var copy = item
-        copy.resumePosition = nil
-        copy.playedPercentage = nil
+        copy.isServerWatchHistoryMember = true
         return copy
     }
 
     public static func preservesSuggestion(_ item: MediaItem, afterResume position: TimeInterval?) -> Bool {
-        item.kind == .episode && !item.isPlayed && (item.resumePosition ?? 0) == 0
-            && isBriefResume(position, duration: item.runtime)
+        !item.isServerWatchHistoryMember && item.kind == .episode && !item.isPlayed
+            && (item.resumePosition ?? 0) == 0 && isBriefResume(position, duration: item.runtime)
     }
 
     /// Resume storage is independent of row eligibility. Zero-position episodes
@@ -83,6 +79,7 @@ public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
         guard !item.isTrailer, !item.isYouTubeTrailer else { return false }
         guard let position = item.resumePosition else { return true }
         guard position.isFinite, position >= 0 else { return false }
+        if item.isServerWatchHistoryMember { return true }
         if position == 0 { return item.kind == .episode }
         return position >= minimumResumePosition(duration: item.runtime)
     }

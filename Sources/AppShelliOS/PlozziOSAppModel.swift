@@ -680,6 +680,14 @@ final class PlozziOSAppModel {
             crossServerWatchSyncEnabled: { [unowned self] in
                 self.settings.playback.settings.syncWatchAcrossServers
             },
+            trackerOnlyWatchHistory: { [unowned self] in self.settings.playback.settings.trackerOnlyWatchHistory },
+            scopedHistoryOutbox: { [weak self] namespace in
+                guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
+                      profiles.activeNamespace == namespace else { return nil }
+                let scope = accountsProviders.watchMutationServerScope
+                guard accountsProviders.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: plexHomeUsers.hasResolvedWatchMutationIdentity) else { return nil }
+                return (scope, watchReconciler)
+            },
             enqueueWatchMutation: { [unowned self] mutation in
                 self.applyWatchMutation(mutation, confirmsUserAction: true)
             },
@@ -783,6 +791,7 @@ final class PlozziOSAppModel {
     @ObservationIgnored var universalWatchlistDestinationIDs:
         Set<WatchlistDestinationID> = []
     @ObservationIgnored var universalWatchlistRefreshGeneration: UInt64 = 0
+    @ObservationIgnored var nativeWatchlistRefreshInFlight: WatchlistReconciler?
     @ObservationIgnored var universalWatchlistNativeViewLoaded = false
     @ObservationIgnored var universalWatchlistProfileID: String?
     @ObservationIgnored var universalWatchlistRetryScheduler:
@@ -1048,6 +1057,8 @@ final class PlozziOSAppModel {
                 self?.refreshForPlexIdentityChange()
             }
         )
+        accountsProviders.activePlaybackSettings = { [weak self] in self?.settings.playback }
+        accountsProviders.trackerLibraryIndex = identityIndex.identitySnapshotStore
         accountsProviders.tokenResolver = { [weak self] accountID in
             self?.plexHomeUsers.resolvedToken(for: accountID)
         }
@@ -1134,6 +1145,10 @@ final class PlozziOSAppModel {
         // on) and start observing local config changes to publish them.
         for tracker in historySyncReaders {
             accountsProviders.bindTrackerHistorySync(tracker, store: durableLocalStateStore)
+        }
+        accountsProviders.bindTrackerWatchHistory(historySyncReaders) { [weak self] in
+            guard let self else { return false }
+            return trackersAreScopedToActiveProfile && allowsHomeContentAccess
         }
         self.traktService.onConnectionAvailable = { [weak self] in
             Task { await self?.resumeUniversalWatchlistAuthentication() }
@@ -1386,7 +1401,13 @@ final class PlozziOSAppModel {
             applicationIsActive = transition.isActive
             refreshTrackerHistoryAdmission()
             if !transition.isActive { portableCredentialPublisher.cancelPendingPublication() }
-            if transition.isActive { retryWatchOutboxIfAllowed() }
+            if transition.isActive {
+                retryWatchOutboxIfAllowed()
+                Task {
+                    guard applicationIsActive, allowsHomeContentAccess, !isChangingOfflineMode else { return }
+                    await refreshWatchlistOnRevisit()
+                }
+            }
         }
     }
 
@@ -2337,7 +2358,7 @@ final class PlozziOSAppModel {
         }
         trackerProfileGeneration &+= 1
         let generation = trackerProfileGeneration
-        trackerScopedNamespace = nil
+        if !trackersAreScopedToActiveProfile { trackerScopedNamespace = nil }
         guard generation == trackerProfileGeneration else { return }
         publicMetaDBService.selectProfile(namespace: namespace)
         await traktService.setActiveProfile(namespace: namespace)
@@ -2370,8 +2391,8 @@ final class PlozziOSAppModel {
         confirmsUserAction: Bool = false
     ) {
         let confirmation = confirmsUserAction && mutation.played != nil ? makeLibraryActionFeedback() : nil
-        let mutation = mutation.bindingServerScope(accountsProviders.watchMutationServerScope)
         let reconciler = watchReconciler
+        let mutation = reconciler.preparingSourceDelivery(mutation.bindingServerScope(accountsProviders.watchMutationServerScope))
         let capturedDownloads = downloads
         Task {
             await reconciler.enqueue(mutation) {
@@ -2516,6 +2537,10 @@ final class PlozziOSAppModel {
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
               externalPlaybackContext().identity == identity else { return }
+        guard !result.trackerOnlyWatchHistory, !settings.playback.settings.trackerOnlyWatchHistory else { return }
+        if let viewer = mutation.serverScope?.accounts.first(where: { $0.accountID == result.item.sourceAccountID }) {
+            ContinueWatchingOrigin.record(result.item, viewer: viewer, namespace: profiles.activeNamespace, now: result.reportedAt)
+        }
         await downloads.applyWatchMutation(mutation)
         publishPlaybackMutation(mutation, item: result.item, watchedPercent: result.watchedPercent)
     }
@@ -2549,6 +2574,10 @@ final class PlozziOSAppModel {
             return
         }
         let reconciler = session.reconciler
+        if isCurrentPlaybackSession(session), !settings.playback.settings.trackerOnlyWatchHistory,
+           let viewer = session.serverScope.accounts.first(where: { $0.accountID == accountID }) {
+            ContinueWatchingOrigin.record(item.taggingSource(accountID), viewer: viewer, namespace: session.namespace)
+        }
         Task {
             await reconciler.beginLiveSession(
                 accountID: accountID,
@@ -2576,9 +2605,10 @@ final class PlozziOSAppModel {
         }
         let reconciler = session.reconciler
         let capturedDownloads = session.downloads
+        let admitted = reconciler.preparingSourceDelivery(mutation)
         Task {
-            await reconciler.enqueue(mutation) {
-                Task { await capturedDownloads.applyWatchMutation(mutation) }
+            await reconciler.enqueue(admitted) {
+                Task { await capturedDownloads.applyWatchMutation(admitted) }
             }
             await reconciler.drain()
         }
@@ -2614,12 +2644,13 @@ final class PlozziOSAppModel {
         }
         let reconciler = session.reconciler
         let capturedDownloads = session.downloads
+        let admitted = mutation.map { reconciler.preparingSourceDelivery($0) }
         Task {
             await reconciler.finishLiveSession(
-                accountID: accountID, itemID: item.id, mutation: mutation, serverScope: session.serverScope
+                accountID: accountID, itemID: item.id, mutation: admitted, serverScope: session.serverScope
             ) {
-                if let mutation {
-                    Task { await capturedDownloads.applyWatchMutation(mutation) }
+                if let admitted {
+                    Task { await capturedDownloads.applyWatchMutation(admitted) }
                 }
             }
         }
@@ -2650,8 +2681,9 @@ final class PlozziOSAppModel {
                 && LibraryChannelHistorySettings.shared(namespace: namespace).authorizationID == authorizationID
                 && owner.accountsProviders.resolvedActiveAccounts.contains { $0.account.id == accountID }
         }
-        publishPlaybackMutation(mutation, item: item, watchedPercent: 100)
-        applyWatchMutation(mutation)
+        let admitted = watchReconciler.preparingSourceDelivery(mutation)
+        publishPlaybackMutation(admitted, item: item, watchedPercent: 100)
+        applyWatchMutation(admitted)
     }
 
     private func publishPlaybackMutation(
@@ -2659,7 +2691,7 @@ final class PlozziOSAppModel {
         item: MediaItem,
         watchedPercent: Double
     ) {
-        guard let mutation else { return }
+        guard let mutation, !mutation.targets.isEmpty, !settings.playback.settings.trackerOnlyWatchHistory else { return }
         let targets = mutation.effectiveOptimisticTargets
         guard !targets.isEmpty else { return }
         var itemIDs = Set(targets.map(\.itemID))
@@ -2842,6 +2874,9 @@ final class PlozziOSAppModel {
         return WatchStateReconciler(
             store: store,
             applier: applier,
+            permitsSourceHistory: { [store = PlaybackSettingsStore(namespace: namespace)] in
+                !store.load().trackerOnlyWatchHistory
+            },
             onPersistenceFailure: {
                 PlozzLog.app.error("iOS durable watch outbox write failed")
             },
@@ -2856,6 +2891,12 @@ final class PlozziOSAppModel {
                         } catch { return }
                     }
                     mutation.postConfirmedWatchRefresh()
+                }
+            },
+            onTrackerHistoryChanged: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.profiles.activeProfileID == profileID else { return }
+                    self.accountsProviders.trackerWatchHistory.requestRefresh()
                 }
             },
             automaticRetryAllowed: { [weak self] in
@@ -2894,9 +2935,10 @@ final class PlozziOSAppModel {
         do {
             let model = PlozziOSDownloadsModel(
                 profileID: namespace,
-                registry: DownloadedMediaRegistry(store: try DurableDownloadedMediaStore(
-                    store: durableStore, profileID: namespace
-                )),
+                registry: DownloadedMediaRegistry(
+                    store: try DurableDownloadedMediaStore(store: durableStore, profileID: namespace),
+                    permitsSourceHistory: { !playbackStore.load().trackerOnlyWatchHistory }
+                ),
                 storage: PlatformDownloadStorageLocator(subdirectory: "PlozzDownloads/\(namespace)"),
                 networkFileResolver: mediaShareRuntime.networkFileResolver,
                 providerKind: { accountID in
@@ -2907,6 +2949,7 @@ final class PlozziOSAppModel {
                 sourceUserID: { accountID in
                     accountsProviders.downloadUserID(for: accountID, profileID: namespace)
                 },
+                trackerWatchHistory: { accountsProviders.trackerWatchHistory(forProfileID: namespace) },
                 preferredAudioLanguages: { item in
                     let playbackSettings = playbackStore.load()
                     let policy = audioPolicyStore.resolvedPolicy(

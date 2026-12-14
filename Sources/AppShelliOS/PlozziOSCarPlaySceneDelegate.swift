@@ -94,6 +94,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         let music: Bool
         let video: Bool
         let live: Bool
+        let historyRevision: UInt64?
     }
 
     private func watch(_ id: UUID) {
@@ -113,7 +114,8 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         let scope = authorization
         let music = model?.music?.availability.hasMusic == true && model?.isOfflineMode == false
         let live = model.map { !$0.isOfflineMode && PlozziOSTabShell.configuredDestinations(appModel: $0).contains(.liveTV) } ?? false
-        let menu = Menu(authorization: scope, locale: model?.appLanguage.locale ?? .current, music: music, video: canBrowseVideo, live: live)
+        let menu = Menu(authorization: scope, locale: model?.appLanguage.locale ?? .current, music: music,
+                        video: canBrowseVideo, live: live, historyRevision: model?.accountsProviders.trackerWatchHistory.revision)
         let previous = rendered
         guard menu != previous else { return }
         if scope != previous?.authorization || (previous?.video == true && !menu.video)
@@ -153,7 +155,8 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         }
         let sections = rows.isEmpty ? [] : [CPListSection(items: rows)]
         if let previous, previous.authorization == menu.authorization, previous.locale == menu.locale,
-           previous.video == menu.video, previous.live == menu.live, !previous.music && menu.music,
+           previous.video == menu.video, previous.live == menu.live, previous.historyRevision == menu.historyRevision,
+           !previous.music && menu.music,
            let root = interface.rootTemplate as? CPListTemplate {
             root.updateSections(sections)
             return

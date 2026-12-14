@@ -38,6 +38,31 @@ private struct DetailRecommendations: RelatedTitlesProviding {
 
 @MainActor
 final class ItemDetailViewModelTests: XCTestCase {
+    func testTrackerHistoryReprojectsSeedAndEveryPlaybackSourceWithoutLosingFavorites() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let provider = FakeMediaProvider(allItems: [])
+        provider.trackerWatchHistory = history
+        let refs = ["first", "second"].map {
+            MediaSourceRef(accountID: $0, itemID: "m", resumePosition: 42, isPlayed: true)
+        }
+        var movie = MediaItem(id: "m", title: "Movie", kind: .movie, runtime: 600, resumePosition: 42,
+                              isPlayed: true, providerIDs: ["TMDb": "12"], sourceAccountID: "first")
+        movie.sources = refs
+        let detail = ItemDetailViewModel(provider: provider, itemID: movie.id, initialItem: movie,
+                                        sourceAccountID: "first", initialSources: refs)
+        XCTAssertFalse(try XCTUnwrap(detail.state.value).item.isPlayed)
+        XCTAssertTrue(detail.playbackSources.allSatisfy { $0.resumePosition == nil && !$0.hasBeenPlayed })
+        detail.applyWatchedState(.init(itemIDs: [movie.id], played: true, favorite: true, resumePosition: 50))
+        XCTAssertEqual(detail.state.value?.item.isFavorite, true)
+        XCTAssertNil(detail.state.value?.item.resumePosition)
+        history.replace(snapshots: [try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "resumed", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                  fact: .resume(seconds: 60, runtime: 600, updatedAt: nil))
+        ], expectedCount: 1)])
+        await waitUntil { detail.state.value?.item.resumePosition == 60 }
+        XCTAssertEqual(detail.playbackSources.map(\.resumePosition), [60, 60])
+    }
+
     func testArtworkWaitsForAuthoritativeItemButNotChildren() async {
         let itemStarted = expectation(description: "Native detail started")
         let childrenStarted = expectation(description: "Children started")

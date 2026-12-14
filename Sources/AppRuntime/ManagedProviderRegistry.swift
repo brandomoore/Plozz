@@ -53,7 +53,8 @@ public enum ManagedProviderRegistry {
                 session: context.session,
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
-                localMediaContext: context.localMediaContext, durableStore: durableStore,
+                localMediaContext: context.localMediaContext, trackerWatchHistory: context.trackerWatchHistory,
+                durableStore: durableStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: hybridEngineEnabled
             )
@@ -66,6 +67,7 @@ public enum ManagedProviderRegistry {
                 credentialRevision: context.credentialRevision,
                 cloudTokenResolver: context.cloudTokenResolver,
                 localMediaContext: context.localMediaContext,
+                trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: hybridEngineEnabled,
@@ -82,6 +84,7 @@ public enum ManagedProviderRegistry {
         registry.register(.emby) { context in
             JellyfinProvider(
                 session: context.session, accountID: context.accountID, credentialRevision: context.credentialRevision,
+                trackerWatchHistory: context.trackerWatchHistory,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 embyConnectionToken: context.embyConnectionToken, hybridEngineEnabled: hybridEngineEnabled,
                 authenticatedStreamProber: authenticatedStreamProber

@@ -28,6 +28,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     weak var scene: PlozziOSCarPlaySceneDelegate?
     let authorization: String
     let app: PlozziOSAppModel
+    let historyRevision: UInt64
     private var searchTask: Task<Void, Never>?
     private var searchRevision = UUID()
 
@@ -35,10 +36,12 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         self.scene = scene
         self.authorization = authorization
         self.app = app
+        historyRevision = app.accountsProviders.trackerWatchHistory.revision
     }
 
     var current: Bool {
         scene?.canBrowseVideo == true && scene?.isCurrent(authorization) == true && app.allowsHomeContentAccess
+            && app.accountsProviders.trackerWatchHistory.revision == historyRevision
     }
 
     var libraryScope: LibraryMatchScope {
@@ -162,9 +165,10 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
                 for account in accounts {
                     try check()
                     do {
-                        let items = try await account.provider.homeContinueWatching(
-                            limit: pageSize, inLibraries: nil, separateNextUp: !visibility.mergesNextUpRows
-                                && (visibility.separatesNextUp || account.provider.kind == .mediaShare)
+                        let items = try await account.provider.viewerContinueWatching(
+                            accountID: account.account.id, limit: pageSize, inLibraries: nil,
+                            separateNextUp: !visibility.mergesNextUpRows && (visibility.separatesNextUp || account.provider.kind == .mediaShare),
+                            excluding: visibility.excludedLibraryIDs(for: account.account.id)
                         )
                         try check()
                         anySucceeded = true
@@ -178,12 +182,23 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
                 try check()
                 if !anySucceeded, let failure, scene?.recentMusicHomeRow() == nil { throw failure }
                 let servers = accounts.sourceServerInfo()
-                let merged = HomeAggregator.sortedByRecency(MediaItemMerger.merge(hits, serverInfo: { servers[$0] }))
-                let pending = await app.pendingWatchMutations()
-                try check()
-                let recency = await app.appliedWatchRecency()
-                try check()
-                cached = HomeViewModel.reconcileContinueWatching(merged, pending: pending, appliedRecency: recency)
+                let scope = libraryScope
+                let sources = app.identityIndex.identitySourcesProvider
+                let merged = HomeAggregator.sortedByRecency(HomeAggregator.mergedHistory(
+                    hits, origin: app.accountsProviders.trackerWatchHistory.enabled ? ContinueWatchingOrigin()
+                        : ContinueWatchingOrigin(namespace: app.profiles.activeNamespace, accounts: accounts),
+                    serverInfo: { servers[$0] }, identitySources: { item in
+                        sources(item).filter { scope.allows(accountID: $0.accountID, libraryID: $0.libraryID) }
+                    }))
+                if app.accountsProviders.trackerWatchHistory.enabled {
+                    cached = merged
+                } else {
+                    let pending = await app.pendingWatchMutations()
+                    try check()
+                    let recency = await app.appliedWatchRecency()
+                    try check()
+                    cached = HomeViewModel.reconcileContinueWatching(merged, pending: pending, appliedRecency: recency)
+                }
             }
             let music = start == 0 ? scene?.recentMusicHomeRow() : nil
             recent = music

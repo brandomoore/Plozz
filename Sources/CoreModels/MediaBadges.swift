@@ -484,7 +484,7 @@ public extension MediaItem {
     }
 
     /// Whether browsing surfaces should show playback as started. Saved positions
-    /// remain untouched; playable titles share Continue Watching's minimum.
+    /// remain untouched; playable titles share the local resume admission minimum.
     /// Container percentages count completed children, not elapsed playback.
     var hasVisiblePlaybackProgress: Bool {
         switch kind {

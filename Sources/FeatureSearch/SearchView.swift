@@ -54,7 +54,7 @@ public struct SearchView: View {
     private var showsBrowser: Bool { hasBrowse && query.isEmpty }
 
     public var body: some View {
-        let work = SearchWork(query: viewModel.query, refresh: refresh)
+        let work = SearchWork(query: viewModel.query, refresh: refresh, historyRevision: viewModel.watchHistoryRevision)
         #if !os(tvOS)
         let scopes = query.isEmpty ? [] : SearchSection.scopes(in: viewModel.state.value ?? [])
         #endif
@@ -155,6 +155,7 @@ public struct SearchView: View {
     private struct SearchWork: Equatable {
         let query: String
         let refresh: Int
+        let historyRevision: UInt64?
     }
 }
 

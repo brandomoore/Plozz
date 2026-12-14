@@ -278,6 +278,8 @@ feed cannot turn that failure into authoritative empty history. Home and
 series-resume callers receive the failure instead. Support details identify
 Resume and Next Up separately; bounded recent activity records only scope,
 endpoint counts and the number of successful feeds, without media or account IDs.
+Either feed establishes membership regardless of the saved offset. If both
+return an episode, Resume's copy wins without clearing brief progress.
 Upcoming requests the same complete membership with `includeSeriesRecency: false`.
 That skips parent-date and last-played-episode enrichment only; it must not drop
 Next Up, since series containers can omit otherwise valid viewing history.

@@ -1867,6 +1867,7 @@ struct PlozziOSTabShell: View {
         return HomeViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             profileNamespace: appModel.profiles.activeNamespace,
+            trackerWatchHistory: appModel.accountsProviders.trackerWatchHistory,
             contentStore: appModel.isOfflineMode
                 ? NoOpHomeContentStore()
                 : HomeContentStore(namespace: appModel.profiles.activeNamespace),
@@ -3137,6 +3138,10 @@ struct PlozziOSWatchlistLandingView: View {
             watchlistIntentRevision &+= 1
         }
         .navigationTitle(navigationTitles(NavigationLibraryLayout.watchlistKey, default: Text("Watchlist")))
+        .task {
+            guard appModel.allowsHomeContentLoading else { return }
+            await appModel.refreshWatchlistOnRevisit()
+        }
         .environment(\.plozzCardCaptionView, .watchlist)
         .toolbarTitleDisplayMode(isOverflowDestination ? .inline : .large)
         .toolbar {

@@ -313,7 +313,8 @@ final class NextEpisodeCoordinator {
                 + " session=\(HandoffDiagnostics.correlationID(request.playSessionID))"
                 + " encoding=\(HandoffDiagnostics.correlationID(request.streamingSessionID))"
         )
-        if request.streamingOptions != nil, let provider = host?.upNextProvider as? any StreamingQualityProviding {
+        if request.streamingOptions != nil || (host?.upNextProvider.trackerWatchHistory?.enabled == true && request.streamingSessionID != nil),
+           let provider = host?.upNextProvider as? any StreamingQualityProviding {
             await provider.releaseStreamingSession(request)
             return
         }
@@ -321,7 +322,7 @@ final class NextEpisodeCoordinator {
         guard let sessionID = request.playSessionID, !sessionID.isEmpty else { return }
         let progress = PlaybackProgress(
             itemID: request.item.id, playSessionID: sessionID, positionSeconds: 0, isPaused: true)
-        try? await host.upNextProvider.reportPlayback(progress, event: .stop)
+        try? await host.upNextProvider.reportVideoPlayback(progress, event: .stop)
         PlozzLog.playback.info("Released orphaned prefetched next-episode session")
     }
 

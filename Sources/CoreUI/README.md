@@ -111,7 +111,9 @@ explains when a row needs a helper instead of a group footer.
 separator follows the description rather than splitting it from the control.
 On Apple TV, leave slightly less space below the last line of help than between
 the title and the help. Rows without help keep their normal height. On mobile,
-no extra gap separates the control's minimum-height area from its helper.
+the shared Settings switch reserves vertical padding inside the row minimum.
+This keeps at least 12 points above a switch inside a card and 8 points before
+its helper, even when a wrapped label or badge exceeds the minimum row height.
 Supporting copy uses `SettingsRowMetrics.descriptionFont`
 through `settingsHelperText()` (including group footers); do not add local font
 sizes or manually spaced control/description stacks.
@@ -357,7 +359,10 @@ to Recent Activity; native icon-only toolbars and titles inside menus remain int
 wraps independently, preserving the avatar, native focus treatment, and trailing
 selection indicator without squeezing the name alongside badges.
 
-`PlozzTypography` owns semantic text metrics, including additional line spacing,
+`PlozzTypography.font(size:weight:)` supplies the standard system face for
+custom-sized interface text. `PlozzTypography.countdown(size:)` uses the same
+face with fixed-width digits so the timer does not jitter.
+`PlozzTypography` also owns semantic text metrics, including additional line spacing,
 and composes local adjustments with `plozzHeroBaseTextScale` once at a surface boundary.
 On tvOS that baseline includes the native metadata text scale and `plozzAppTextScale`.
 SwiftUI text and the UIKit Home foreground resolve the same styles; badge children

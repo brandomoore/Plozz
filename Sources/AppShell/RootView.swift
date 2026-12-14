@@ -872,6 +872,7 @@ public struct RootView: View {
                                 appState?.allowsHomeAccess(to: key) == true
                             },
                             topShelf: appState.topShelfPublication,
+                            trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,
                             pendingPlay: appState.pendingPlay,
                             screenshotDirector: appState.screenshotDirector,
                             mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
@@ -880,6 +881,10 @@ public struct RootView: View {
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
+                        refreshWatchlist: {
+                            guard appState.isActiveProfileAuthorized else { return }
+                            await appState.refreshWatchlistOnRevisit()
+                        },
                         isAccountIncludedInActiveProfile: { appState.profileFlow.isAccountIncludedInActiveProfile($0) },
                         onSetAccountIncluded: { appState.profileFlow.setAccount($0, includedInActiveProfile: $1) },
                         onSaveProfile: { appState.profileFlow.saveProfile($0) },
@@ -1259,6 +1264,10 @@ public struct RootView: View {
                     if allowed { Task { await appState.synchronizeTrackerHistoryOnForeground() } }
                 },
                 onBecameActive: {
+                    Task {
+                        guard appState.isActiveProfileAuthorized else { return }
+                        await appState.refreshWatchlistOnRevisit()
+                    }
                     appState.accountsProviders.refreshProfilePhotos()
                     appState.retryUnconfirmedCredentials()
                     appState.drainWatchOutbox()

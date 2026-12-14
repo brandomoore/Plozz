@@ -1,4 +1,3 @@
-import CoreModels
 import Foundation
 
 public enum LibraryQueryFailure: Error, Sendable {
@@ -18,7 +17,7 @@ public enum LibraryQueryFailure: Error, Sendable {
 }
 
 /// Per-destination, off-main compact cache. The native path never inventories.
-actor LibraryQuerySession {
+package actor LibraryQuerySession {
     private let provider: any MediaProvider
     private let containerID: String
     private let kind: MediaItemKind
@@ -27,6 +26,7 @@ actor LibraryQuerySession {
     private var ordered: [LibraryQueryRecord] = []
     private var orderedQuery: LibraryBrowsePreferences?
     private var revision = 0
+    private var watchRevision: UInt64?
     private var invalidationGeneration = 0
     private let materialization = ConcurrencyLimiter(limit: 3)
     private var inventoryDate: Date?
@@ -41,13 +41,21 @@ actor LibraryQuerySession {
         let episodes: Bool
     }
 
-    init(provider: any MediaProvider, containerID: String, kind: MediaItemKind) {
+    package init(provider: any MediaProvider, containerID: String, kind: MediaItemKind) {
         self.provider = provider
         self.containerID = containerID
         self.kind = kind
     }
 
-    func invalidate(preservingFileFacts: Bool = false) async {
+    private func refreshWatchRevision() async {
+        let current = await provider.projectedWatchRevision
+        if current != watchRevision {
+            watchRevision = current
+            await invalidate()
+        }
+    }
+
+    package func invalidate(preservingFileFacts: Bool = false) async {
         invalidationGeneration += 1
         let generation = invalidationGeneration
         revision += 1
@@ -81,14 +89,18 @@ actor LibraryQuerySession {
         }
     }
 
-    func page(_ page: PageRequest, progress: @escaping @Sendable (Int, Int) async -> Void)
+    package func page(_ page: PageRequest, progress: @escaping @Sendable (Int, Int) async -> Void)
         async throws -> MediaPage
     {
         guard page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        await refreshWatchRevision()
+        let expected = watchRevision
         guard let source = provider as? any MediaLibraryQueryProviding,
             source.libraryQueryCapabilities(in: containerID, kind: kind).needsIndex(for: page)
         else {
-            return try await provider.items(in: containerID, kind: kind, page: page)
+            let result = try await provider.items(in: containerID, kind: kind, page: page)
+            guard await provider.projectedWatchRevision == expected else { throw LibraryQueryFailure.restartRequired }
+            return result
         }
         var correctedSources = Set<String>()
         let requestGeneration = invalidationGeneration
@@ -97,7 +109,9 @@ actor LibraryQuerySession {
             guard requestGeneration == invalidationGeneration else { throw CancellationError() }
             let generation = revision
             do {
-                return try await indexedPage(source, page: page, progress: progress)
+                let result = try await indexedPage(source, page: page, progress: progress)
+                guard await provider.projectedWatchRevision == expected else { throw LibraryQueryFailure.restartRequired }
+                return result
             } catch LibraryQueryFailure.refinedSources(let items) {
                 try Task.checkCancellation()
                 guard requestGeneration == invalidationGeneration else { throw CancellationError() }
@@ -209,7 +223,8 @@ actor LibraryQuerySession {
         return MediaPage(items: items, startIndex: page.startIndex, totalCount: total)
     }
 
-    func letterIndex(page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
+    package func letterIndex(page: PageRequest) async throws -> [LibraryLetterIndexEntry] {
+        await refreshWatchRevision()
         if orderedQuery == LibraryBrowsePreferences(sort: page.sort, filters: page.filters) {
             var seen = Set<String>()
             return ordered.enumerated().compactMap { index, record in
@@ -224,7 +239,8 @@ actor LibraryQuerySession {
         return try await provider.letterIndex(in: containerID, kind: kind, sort: page.sort)
     }
 
-    func letterPosition(_ letter: String, page: PageRequest) async throws -> Int? {
+    package func letterPosition(_ letter: String, page: PageRequest) async throws -> Int? {
+        await refreshWatchRevision()
         if orderedQuery == LibraryBrowsePreferences(sort: page.sort, filters: page.filters) {
             return ordered.firstIndex {
                 LibraryLetterIndex.bucket(forPrefix: $0.sortName) == letter
@@ -361,13 +377,18 @@ actor LibraryQuerySession {
                 }
             }
         }
-        let inventoryFilters: LibraryFilters = cachedFiles == nil ? page.filters : .all
+        var inventoryFilters: LibraryFilters = cachedFiles == nil ? page.filters : .all
+        var inventorySort = page.sort
+        if source.trackerWatchHistory?.enabled == true {
+            if [.inProgress, .unwatched].contains(inventoryFilters.filter) { inventoryFilters.filter = .all }
+            if [.plays, .lastPlayed, .progress].contains(inventorySort.field) { inventorySort = .default }
+        }
         repeat {
             try Task.checkCancellation()
             let batch = try await source.libraryQueryInventory(
                 in: containerID, kind: kind,
                 page: PageRequest(
-                    startIndex: offset, limit: 120, sort: page.sort, filters: inventoryFilters)
+                    startIndex: offset, limit: 120, sort: inventorySort, filters: inventoryFilters)
             )
             guard batch.startIndex == offset, batch.totalCount >= offset + batch.items.count,
                 batch.items.count <= 120, !batch.items.isEmpty || offset == batch.totalCount
@@ -426,7 +447,7 @@ actor LibraryQuerySession {
                 let batch = try await source.libraryQueryEpisodeInventory(
                     in: containerID,
                     page: PageRequest(
-                        startIndex: offset, limit: 120, sort: page.sort, filters: inventoryFilters)
+                        startIndex: offset, limit: 120, sort: inventorySort, filters: inventoryFilters)
                 )
                 guard batch.startIndex == offset, batch.totalCount >= offset + batch.items.count,
                     batch.items.count <= 120, !batch.items.isEmpty || offset == batch.totalCount

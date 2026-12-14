@@ -34,11 +34,12 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
 /// provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Jellyfin specifics live.
-public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public let accountID: String
     public let credentialRevision: CredentialRevision
     let client: JellyfinClient
@@ -80,6 +81,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         accountID: String? = nil,
         credentialRevision: CredentialRevision = CredentialRevision(),
         localMediaContext: LocalMediaContext? = nil,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
@@ -96,6 +98,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         precondition(session.server.provider.usesMediaBrowserAPI)
         self.kind = session.server.provider
         self.session = session
+        self.trackerWatchHistory = trackerWatchHistory
         self.accountID = accountID ?? session.server.id
         self.credentialRevision = credentialRevision
         homeDismissals = localMediaContext.flatMap { context in
@@ -260,6 +263,13 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         return recommendationSections(recommendations, limit: limit, forHome: true)
     }
 
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        let outcome = try await continueWatchingDTOs(limit: .max, parentID: nil, forHome: true)
+        if let error = outcome.firstError { throw error }
+        guard outcome.items.allSatisfy({ $0.Type?.isEmpty == false }) else { throw AppError.invalidResponse }
+        return outcome.items.map(historyItem)
+    }
+
     public func homeContinueWatching(
         limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
     ) async throws -> [MediaItem] {
@@ -278,8 +288,9 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             let resume = try await client.resumeItems(
                 userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: parentID
             )
-            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.map { dto in
-                let item = map(item: dto)
+            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.compactMap { dto in
+                let item = historyItem(dto)
+                guard ContinueWatchingPolicy.admits(item) else { return nil }
                 return parentID.map { item.taggingLibrary($0) } ?? item
             }
         }
@@ -293,7 +304,8 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         let items = try await client.nextUpItems(
             userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: libraryID
         )
-        return items.lazy.filter(dismissals.admits).prefix(limit).map { ContinueWatchingPolicy.presentingNextUp(map(item: $0)) }
+        let visible = items.lazy.filter(dismissals.admits).map(historyItem).filter(ContinueWatchingPolicy.admits)
+        return Array(visible.prefix(limit))
     }
 
     /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
@@ -331,7 +343,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         // must be able to survive the `limit` cut on its stamped recency rather than
         // being dropped merely because in-progress Resume items filled the limit
         // first (r6-jf-precap).
-        let stamped = merged.map { historyItem($0, outcome: outcome, seriesDates: seriesDates) }
+        let stamped = merged.map { stampingSeriesRecency(historyItem($0), using: seriesDates) }
         logContinueWatchingFeed(merged, endpoint: "Items/Resume + Shows/NextUp")
         let ordered = orderedByEffectiveRecency(forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped)
         return limit == Int.max ? ordered : Array(ordered.prefix(limit))
@@ -433,24 +445,16 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
 
     private struct ContinueWatchingDTOOutcome {
         let items: [BaseItemDto]
-        let nextUpIDs: Set<String>
         let successfulEndpointCount: Int
         let firstError: AppError?
     }
 
-    private func historyItem(
-        _ dto: BaseItemDto, outcome: ContinueWatchingDTOOutcome, seriesDates: [String: Date]
-    ) -> MediaItem {
-        let item = map(item: dto)
-        return stampingSeriesRecency(
-            outcome.nextUpIDs.contains(dto.Id) ? ContinueWatchingPolicy.presentingNextUp(item) : item,
-            using: seriesDates
-        )
+    private func historyItem(_ dto: BaseItemDto) -> MediaItem {
+        ContinueWatchingPolicy.serverMember(map(item: dto))
     }
 
     /// Fetches the two server-owned Continue Watching feeds independently.
-    /// Raw history keeps Resume's position. Home can prefer an independently
-    /// earned Next Up card over a brief resume of the same episode.
+    /// When both feeds return an episode, keep Resume's saved position.
     private func continueWatchingDTOs(
         limit: Int,
         parentID: String?,
@@ -505,23 +509,13 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         }
 
         var seen = Set<String>()
-        let nextUpIDs: Set<String> = forHome ? Set(nextUp.map(\.Id)) : []
-        // Prefer useful resume progress, but not a brief play over the same
-        // episode independently returned by the non-resumable Next Up feed.
-        let preferredResume = resume.filter { dto in
-            !nextUpIDs.contains(dto.Id) || !ContinueWatchingPolicy.isBriefResume(
-                JellyfinTicks.seconds(fromTicks: dto.UserData?.PlaybackPositionTicks),
-                duration: JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
-            )
-        }
-        let merged = (preferredResume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
+        let merged = (resume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
         let scope = parentID == nil ? "account" : seriesID == nil ? "library" : "series"
         PlozzLog.networking.info(
             "\(kind.rawValue) history scope=\(scope) resume=\(resume.count) nextUp=\(nextUp.count) successfulFeeds=\(successfulEndpointCount)/2 items=\(merged.count)"
         )
         return ContinueWatchingDTOOutcome(
             items: merged,
-            nextUpIDs: nextUpIDs,
             successfulEndpointCount: successfulEndpointCount,
             firstError: firstError
         )
@@ -758,7 +752,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         var result: [MediaItem] = []
         for (libraryID, outcome) in zip(libraryIDs, perLibrary) {
             for dto in outcome.items {
-                let item = historyItem(dto, outcome: outcome, seriesDates: seriesDates)
+                let item = stampingSeriesRecency(historyItem(dto), using: seriesDates)
                 guard !forHome || ContinueWatchingPolicy.admits(item), seen.insert(dto.Id).inserted else { continue }
                 result.append(item.taggingLibrary(libraryID))
             }
@@ -828,7 +822,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 item.mediaInfo = facts.mediaInfo
                 item.filePresentationEvidence = .resolved(revision)
                 try Task.checkCancellation()
-                return item
+                return projectingWatchHistory(item)
             }
         }
         if kind == .jellyfin, dto.isIndexedSingleVideoFile {
@@ -844,7 +838,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             }
         }
         try Task.checkCancellation()
-        return item
+        return projectingWatchHistory(item)
     }
 
     private func filePresentationRevision(_ dto: BaseItemDto) -> String? {
@@ -924,7 +918,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             }
             await probeDescriptors.remember(itemID: id, sources: sources)
         }
-        return item
+        return projectingWatchHistory(item)
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
@@ -1189,6 +1183,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             guard kind == .collection, page.filters.isEmpty else { throw AppError.invalidResponse }
             return try await collections(in: containerID, page: page)
         }
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
         let (recursive, includeItemTypes) = Self.query(forContainerKind: kind)
         PlozzLog.networking.info(
             "Library browse: container=\(containerID) kind=\(kind.rawValue) recursive=\(recursive) types=\(includeItemTypes.joined(separator: ",")) start=\(page.startIndex) limit=\(page.limit) sort=\(page.sort.field.rawValue)/\(page.sort.direction.rawValue)"
@@ -2027,6 +2022,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             purpose: .originalFile
         )
 
+        mappedItem = projectingWatchHistory(mappedItem)
         var request = PlaybackRequest(
             item: mappedItem,
             playbackSource: .authenticatedHTTP(playbackLocator),
@@ -2796,11 +2792,11 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         // one.
         let runtime = JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
             .flatMap { $0 > 0 ? $0 : nil }
-            ?? Self.runtimeInferredFromProgress(
+            ?? (trackerWatchHistory?.enabled == true ? nil : Self.runtimeInferredFromProgress(
                 position: resumePosition,
                 fraction: playedPercentage
-            )
-        return MediaItem(
+            ))
+        let item = MediaItem(
             id: dto.Id,
             title: dto.Name ?? "Untitled",
             originalTitle: dto.OriginalTitle,
@@ -2879,6 +2875,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 watched: dto.UserData?.Played ?? false
             )
         )
+        return projectingWatchHistory(item)
     }
 
     private static func dimensionMetadata(for dto: BaseItemDto) -> MediaSourceMetadata? {

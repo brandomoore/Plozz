@@ -200,6 +200,10 @@ final class AccountsProvidersModelTests: XCTestCase {
         await sync.synchronize(manual: false)
         XCTAssertNil(sync.error, "Durable consent does not depend on the original comparison remaining open")
         let reads = tracker.reads
+        model.trackerWatchHistory.setEnabled(true)
+        await sync.synchronize(manual: true)
+        XCTAssertEqual(tracker.reads, reads, "Tracker-only mode must not import through a previously enrolled controller")
+        model.trackerWatchHistory.setEnabled(false)
         await sync.synchronize(manual: false)
         XCTAssertEqual(tracker.reads, reads, "Repeated foreground/index callbacks obey the interval")
         tracker.setTrackerEnabled(false)

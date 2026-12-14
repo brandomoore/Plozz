@@ -582,7 +582,14 @@ public final class PlayerViewModel {
     /// Explicit start position (seconds) that overrides the provider's resume
     /// point when set. `nil` keeps the default behaviour (derive from the
     /// `PlaybackRequest`); `0` forces "start over"; a positive value resumes.
-    private let startPositionOverride: TimeInterval?
+    private let requestedStartPosition: TimeInterval?
+    private var startPositionOverride: TimeInterval? {
+        guard let requestedStartPosition, requestedStartPosition > 0,
+              let initialPlaybackItem, initialPlaybackItem.resumePosition == requestedStartPosition,
+              let history = provider.trackerWatchHistory, history.enabled else { return requestedStartPosition }
+        // A cached card's resume is not a user-selected seek or a continuation.
+        return history.project(request?.item ?? initialPlaybackItem).resumePosition
+    }
 
     /// Builds the engine for a routed ``PlaybackEngineKind``. Injected by the
     /// composition root so this module never depends on the VLCKit engine.
@@ -814,7 +821,7 @@ public final class PlayerViewModel {
     /// server as a live session so the convergence reconciler defers out-of-band
     /// writes against it until playback ends — a mid-play drain can never disturb
     /// the now-playing session. Idempotent on the receiver. Defaults to a no-op.
-    private let onPlaybackStarted: @Sendable () -> Void
+    private let onPlaybackStarted: @Sendable (MediaItem) -> Void
     private let scrobblesLibraryItem: Bool
 
     /// Periodic mid-playback convergence hook, called roughly every
@@ -896,7 +903,7 @@ public final class PlayerViewModel {
         seriesIDResolver: (@Sendable () async -> [String: String]?)? = nil,
         onPlaybackStopped: @escaping @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void = { _, _ in },
         onPlaybackStoppedWithoutProgress: @escaping @Sendable () -> Void = {},
-        onPlaybackStarted: @escaping @Sendable () -> Void = {},
+        onPlaybackStarted: @escaping @Sendable (MediaItem) -> Void = { _ in },
         onPlaybackCheckpoint: @escaping @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void = { _, _ in },
         onTrackerPlayback: @escaping @Sendable (TrackerPlaybackSample) -> Void = { _ in },
         checkpointInterval: TimeInterval = 60,
@@ -932,7 +939,7 @@ public final class PlayerViewModel {
             rememberAudio: playbackSettings.rememberAudioTrackPerSeries,
             rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries
         )
-        self.startPositionOverride = startPosition
+        self.requestedStartPosition = startPosition
         self.scrobbler = scrobbler
         self.communitySkipMarkers = communitySkipMarkers
         self.engineFactory = engineFactory
@@ -1552,6 +1559,10 @@ public final class PlayerViewModel {
             }
 
             var request = resolved.request
+            if let history = provider.trackerWatchHistory, history.enabled, !request.suppressOrdinaryWatchReporting {
+                request.item = history.project(request.item)
+                request.startPosition = request.item.resumePosition ?? 0
+            }
             // A direct next episode may have been prefetched before the viewer changed mixes.
             if reusedPrefetch, request.item.kind == .episode,
                request.rememberedSeriesAudio != seriesMemory.rememberedSeriesAudio(for: request.item) {
@@ -1725,9 +1736,14 @@ public final class PlayerViewModel {
         let opened = (offlineCandidate ?? self.offlineItem).flatMap {
             Self.shouldUseOfflineFastPath(offlineItem: $0, requestedItemID: itemID) ? $0 : nil
         }
-        if let offlineItem = opened,
+        if let opened,
            let local = await offlinePlaybackResolver?
-               .localPlaybackAsset(for: offlineItem, versionID: mediaSourceID) {
+               .localPlaybackAsset(for: opened, versionID: mediaSourceID) {
+            var offlineItem = opened
+            if let history = provider.trackerWatchHistory, history.enabled {
+                offlineItem.runtime = local.duration
+                offlineItem = history.project(offlineItem)
+            }
             var request = PlaybackRequest(
                 item: offlineItem,
                 streamURL: local.fileURL,
@@ -1861,6 +1877,11 @@ public final class PlayerViewModel {
         }
         request = Self.applyingOfflineRewrite(to: request, localURL: local?.fileURL)
         if let local {
+            if let history = provider.trackerWatchHistory, history.enabled {
+                request.item.runtime = local.duration
+                request.item = history.project(request.item)
+                request.startPosition = request.item.resumePosition ?? 0
+            }
             request.subtitleTracks = local.subtitleTracks
             if let metadata = local.metadata {
                 request.sourceMetadata = metadata
@@ -2560,7 +2581,7 @@ public final class PlayerViewModel {
         // Register the live session (idempotent) now that the server has a real
         // now-playing session, so convergence writes against this server defer
         // until stop() ends it.
-        if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted() }
+        if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted(self.request?.item ?? request.item) }
         // Begin periodic mid-play convergence checkpoints from the resumed point so
         // progress fans out to other servers without waiting for Back. Seeded so the
         // first checkpoint only fires after real forward progress past the resume.

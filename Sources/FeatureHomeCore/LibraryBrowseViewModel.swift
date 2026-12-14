@@ -362,6 +362,32 @@ public final class LibraryBrowseViewModel {
             availableContentModes.contains($0) ? $0 : nil
         } ?? defaultMode
         if contentMode == .titles { restorePreferences() }
+        observeWatchHistory()
+    }
+
+    private func observeWatchHistory() {
+        guard let history = provider.trackerWatchHistory else { return }
+        withObservationTracking {
+            _ = history.revision
+        } onChange: { [weak self, weak history] in
+            Task { @MainActor in
+                guard let self, let history else { return }
+                self.observeWatchHistory()
+                let visible = self.browseVisible
+                self.cancelPendingQuery()
+                self.browseVisible = visible
+                self.recommendationGeneration += 1
+                self.recommendationWatchRevision += 1
+                self.recommendationsDirty = true
+                self.recommendationState = .idle
+                self.watchQueryDirty = true
+                for slot in self.slots.values {
+                    if let item = slot.item { slot.item = history.enabled ? history.project(item) : nil }
+                }
+                guard visible else { return }
+                await self.loadFirstPageIfNeeded()
+            }
+        }
     }
 
     /// The item at `index`, or `nil` if it hasn't been loaded yet (placeholder).
@@ -677,6 +703,7 @@ public final class LibraryBrowseViewModel {
     /// slots. Plex, Jellyfin, SMB, and future share transports all use this path, so
     /// badges and progress bars update immediately without a provider refetch.
     public func applyWatchedState(_ mutation: MediaItemMutation) {
+        guard let mutation = mutation.allowed(by: provider.trackerWatchHistory) else { return }
         var refreshEpisodeCounts = false
         for slot in slots.values {
             guard let item = slot.item else { continue }
@@ -1233,7 +1260,12 @@ public final class LibraryBrowseViewModel {
             try await provider.libraryRecentlyAddedPage(in: libraryID, kind: kind, startIndex: 0, limit: limit)
         }
         async let continueWatching = HTTPResponseDiagnostics.capture {
-            try await provider.homeContinueWatching(limit: limit, inLibraries: [libraryID], separateNextUp: false)
+            // The aggregate has no catalogue of its own. Its history reader proves
+            // membership separately in each underlying account and library.
+            if let aggregate = provider as? AggregatedLibraryProvider {
+                return try await aggregate.continueWatching(limit: limit, inLibraries: [libraryID])
+            }
+            return try await provider.viewerContinueWatching(accountID: accountID, limit: limit, inLibraries: [libraryID], separateNextUp: false)
         }
         async let hubs = HTTPResponseDiagnostics.capture {
             try await provider.libraryHubs(libraryID: libraryID, kind: kind, limit: limit)
@@ -1276,7 +1308,10 @@ public final class LibraryBrowseViewModel {
         case .failure(let error):
             record(error, section: .continueWatching, responses: watchingResult.responses, paging: watchingResult.paging,
                    transport: watchingResult.transport, http: watchingResult.http)
-            sections += previousSections.filter { $0.id == "continueWatching" }
+            if provider.trackerWatchHistory?.enabled != true,
+               (provider as? AggregatedLibraryProvider)?.sources.contains(where: { $0.provider.trackerWatchHistory?.enabled == true }) != true {
+                sections += previousSections.filter { $0.id == "continueWatching" }
+            }
         }
         switch hubResult.result {
         case .success(let hubs):
@@ -1327,7 +1362,7 @@ public final class LibraryBrowseViewModel {
         }
         guard !Task.isCancelled, generation == recommendationGeneration,
               watchRevision == recommendationWatchRevision else { return }
-        if sections.contains(where: \.isWatchHistory) {
+        if provider.trackerWatchHistory?.enabled != true, sections.contains(where: \.isWatchHistory) {
             let pending = await pendingWatchMutations()
             guard !Task.isCancelled, generation == recommendationGeneration,
                   watchRevision == recommendationWatchRevision else { return }
@@ -1722,8 +1757,7 @@ public final class LibraryBrowseViewModel {
 
     /// Stamps an item with this library's owning account (if any).
     private func tagged(_ item: MediaItem) -> MediaItem {
-        guard let sourceAccountID else { return item }
-        return item.taggingSource(sourceAccountID)
+        provider.projectingWatchHistory(sourceAccountID.map(item.taggingSource) ?? item)
     }
 
     private func noteInteractiveBrowseActivity() async {

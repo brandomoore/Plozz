@@ -13,6 +13,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
     public let kind: ProviderKind = .plex
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
     public let accountID: String
     public let credentialRevision: CredentialRevision
     package let homeInventoryProviderID = UUID()
@@ -62,6 +63,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         credentialRevision: CredentialRevision = CredentialRevision(),
         cloudTokenResolver: (@Sendable () async throws -> String?)? = nil,
         localMediaContext: LocalMediaContext? = nil,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
@@ -75,6 +77,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         }
     ) {
         self.session = session
+        self.trackerWatchHistory = trackerWatchHistory
         self.accountID = accountID ?? session.server.id
         self.credentialRevision = credentialRevision
         self.extraWatchState = localMediaContext.map {
@@ -238,17 +241,18 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             endpoint: endpoint,
             requestedLimit: limit
         )
-        let stamped = try await historyItems(items, forHome: forHome)
+        let stamped = try await historyItems(items)
         return forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped
     }
 
-    func historyItems(_ items: [PlexMetadata], forHome: Bool, enrichAll: Bool = true) async throws -> [MediaItem] {
-        let mapped = items.map(map(metadata:))
+    func historyItems(_ items: [PlexMetadata], enrichAll: Bool = true) async throws -> [MediaItem] {
+        let mapped = items.map { ContinueWatchingPolicy.serverMember(map(metadata: $0)) }
+        // The native shelf's narrower parent lookup fills artwork and recency only.
         let needingSeries = enrichAll ? items : zip(items, mapped).compactMap { dto, item in
             item.kind == .episode && ContinueWatchingPolicy.isBriefResume(item.resumePosition, duration: item.runtime) ? dto : nil
         }
         let seriesMetadata = try await seriesMetadataBestEffort(for: needingSeries)
-        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata, forHome: forHome) }
+        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata) }
         logSeriesRecencyLifts(from: mapped, to: stamped)
         return stamped
     }
@@ -392,7 +396,6 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     private struct ContinueWatchingSeriesMetadata {
-        let hasCompletedEpisodes: Bool
         let lastPlayedAt: Date?
         let logoURL: URL?
         let providerIDs: [String: String]
@@ -448,7 +451,6 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                     continue
                 }
                 result[ratingKey] = ContinueWatchingSeriesMetadata(
-                    hasCompletedEpisodes: (show.viewedLeafCount ?? 0) > 0,
                     lastPlayedAt: show.lastViewedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) },
                     logoURL: logoURL(from: show),
                     providerIDs: Self.providerIDs(from: show)
@@ -463,7 +465,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     /// parent supplies missing logos and series-scoped external IDs; playable
     /// episode identity and watched/resume state remain unchanged.
     private func stampingSeriesMetadata(
-        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata], forHome: Bool
+        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata]
     ) -> MediaItem {
         guard item.kind == .episode,
               let seriesID = item.seriesID,
@@ -474,7 +476,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         }
         if copy.logoURL == nil { copy.logoURL = series.logoURL }
         copy.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
-        return forHome && series.hasCompletedEpisodes && !copy.hasBeenPlayed ? ContinueWatchingPolicy.presentingNextUp(copy) : copy
+        return copy
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {
@@ -801,8 +803,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     private func stampExtra(_ item: MediaItem) async -> MediaItem {
+        if let trackerWatchHistory, trackerWatchHistory.enabled { return trackerWatchHistory.project(item) }
         guard let extraWatchState else { return item }
-        return await extraWatchState.stamp(item)
+        return projectingWatchHistory(await extraWatchState.stamp(item))
     }
 
     private func stampExtras(_ items: [MediaItem]) async -> [MediaItem] {
@@ -857,6 +860,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let members = container.Metadata ?? []
         var items = members.map(map(metadata:))
         let incompleteIDs = Array(Set(members.compactMap { member -> String? in
+            guard trackerWatchHistory?.enabled != true else { return nil }
             let kind = Self.kind(forItemType: member.type)
             guard kind == .series || kind == .season,
                   member.leafCount == nil || member.viewedLeafCount == nil,
@@ -1033,6 +1037,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             throw AppError.invalidResponse
         }
         let sectionID = Self.collectionSectionID(libraryID) ?? libraryID
+        if let projected = try await projectedLibraryPage(
+            in: Self.collectionLibraryID(sectionID: sectionID), kind: .collection, page: page
+        ) { return projected }
         let container = try await client.sectionCollections(
             sectionID: sectionID, start: page.startIndex, size: page.limit, sort: page.sort
         )
@@ -1061,6 +1068,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         if kind == .collection {
             return try await collectionMembers(of: containerID, page: page)
         }
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
         let type = Self.sectionType(forContainerKind: kind)
         PlozzLog.networking.info(
             "Plex library browse: section=\(containerID) kind=\(kind.rawValue) type=\(type.map(String.init) ?? "-") start=\(page.startIndex) size=\(page.limit) sort=\(page.sort.field.rawValue)/\(page.sort.direction.rawValue)"
@@ -1431,7 +1439,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 throw error
             }
         }
-        let mappedItem = await stampExtra(map(metadata: detail))
+        var mappedItem = await stampExtra(map(metadata: detail))
         let streams = part.Stream ?? []
         let selectedMediaSourceID = media.id.map(String.init)
         let audio = try streams.filter { $0.streamType == 2 }.map {
@@ -1493,6 +1501,12 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             mediaVideoDisplayTitle: media.videoStreamDisplayTitle
         )
 
+        if let trackerWatchHistory, trackerWatchHistory.enabled {
+            mappedItem.selectedVersionID = selectedMediaSourceID
+            mappedItem.runtime = PlexTime.seconds(fromMilliseconds: media.duration ?? part.duration)
+                ?? ((detail.Media?.count ?? 0) <= 1 ? mappedItem.runtime : nil)
+            mappedItem = trackerWatchHistory.project(mappedItem)
+        }
         var request = PlaybackRequest(
             item: mappedItem,
             playbackSource: .authenticatedHTTP(playbackLocator),
@@ -2348,7 +2362,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             percentage = nil
         }
 
-        return MediaItem(
+        let item = MediaItem(
             id: dto.ratingKey ?? "",
             title: dto.title ?? "Untitled",
             originalTitle: dto.originalTitle,
@@ -2420,6 +2434,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 watched: isContainer ? completedContainer : viewCount > 0
             )
         )
+        return projectingWatchHistory(item)
     }
 
     private func isPersonalVideo(_ dto: PlexMetadata, kind: MediaItemKind, sectionID: String?) -> Bool {
@@ -3222,6 +3237,15 @@ extension PlexProvider: ContinueWatchingRemovable {
             ))
             throw error
         }
+    }
+}
+
+extension PlexProvider: CompleteWatchHistoryProviding {
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        // Never infer a removal from the legacy On Deck fallback.
+        let rows = try await client.continueWatchingHub(limit: .max, requireCompleteHub: true)
+        guard rows.allSatisfy({ $0.type?.isEmpty == false && $0.ratingKey?.isEmpty == false }) else { throw AppError.invalidResponse }
+        return rows.map { ContinueWatchingPolicy.serverMember(map(metadata: $0)) }
     }
 }
 

@@ -2216,6 +2216,23 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         #endif
     }
 
+    func testTrackerOnlyWatchHistoryHasExperimentalLabel() throws {
+        #if targetEnvironment(simulator)
+        let app = try launchSettings(style: "tabBar", syncEnabled: false)
+        try focus(section("integrations", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let toggle = app.switches.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Use only trackers for watch history"
+        )).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        try focus(toggle, in: app)
+        XCTAssertTrue(toggle.label.contains("Experimental"), toggle.label)
+        capture("tracker-only-experimental", in: app)
+        #else
+        throw XCTSkip("Simulator-only Settings review.")
+        #endif
+    }
+
     func testTrackersHideUnreleasedWetrakr() throws {
         #if targetEnvironment(simulator)
         let app = try launchSettings(style: "tabBar")

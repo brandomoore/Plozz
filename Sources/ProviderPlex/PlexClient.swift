@@ -304,13 +304,15 @@ public struct PlexClient: Sendable {
     private func send(
         _ endpoint: Endpoint,
         using client: HTTPClient? = nil,
-        preservingStatus: Bool = false
+        preservingStatus: Bool = false,
+        watchWrite: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         var endpoint = endpoint
         endpoint.redirectPolicy = .sameOrigin
         let client = client ?? http
         let base = await resolvedBaseURL()
         try Task.checkCancellation()
+        if watchWrite { try await WatchMutationDeliveryAuthorization.check() }
         do {
             if preservingStatus { return try await client.sendRaw(endpoint, baseURL: base) }
             return try await client.send(endpoint, baseURL: base)
@@ -319,6 +321,7 @@ public struct PlexClient: Sendable {
             let retry = await resolvedBaseURL()
             try Task.checkCancellation()
             guard retry != base else { throw AppError.serverUnreachable }
+            if watchWrite { try await WatchMutationDeliveryAuthorization.check() }
             if preservingStatus { return try await client.sendRaw(endpoint, baseURL: retry) }
             return try await client.send(endpoint, baseURL: retry)
         }
@@ -723,6 +726,14 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
+    func trackerEpisodes(ratingKey: String, page: PageRequest) async throws -> PlexMediaContainer {
+        let endpoint = Endpoint(
+            path: "/library/metadata/\(ratingKey)/allLeaves",
+            queryItems: containerQuery(start: page.startIndex, size: page.limit), headers: headers
+        )
+        return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
+    }
+
     /// Use the collection namespace: metadata children can report smart collections as empty.
     /// Omitting `sort` preserves the server's configured collection order.
     func collectionMembers(ratingKey: String, start: Int, size: Int) async throws -> PlexMediaContainer {
@@ -999,19 +1010,19 @@ public struct PlexClient: Sendable {
     ///
     /// Older servers may not route the `items` variant; the provider falls back to
     /// the plain hub and then the legacy feed only when an endpoint fails.
-    func continueWatchingHub(limit: Int, itemsVariant: Bool = true) async throws -> [PlexMetadata] {
+    func continueWatchingHub(limit: Int, itemsVariant: Bool = true, requireCompleteHub: Bool = false) async throws -> [PlexMetadata] {
         try await HTTPResponseDiagnostics.$route.withValue(itemsVariant ? .continueWatchingItems : .continueWatchingHub) {
-            try await continueWatchingHubPage(limit: limit, itemsVariant: itemsVariant)
+            try await continueWatchingHubPage(limit: limit, itemsVariant: itemsVariant, requireCompleteHub: requireCompleteHub)
         }
     }
 
-    private func continueWatchingHubPage(limit: Int, itemsVariant: Bool) async throws -> [PlexMetadata] {
+    private func continueWatchingHubPage(limit: Int, itemsVariant: Bool, requireCompleteHub: Bool) async throws -> [PlexMetadata] {
         let path = itemsVariant ? "/hubs/continueWatching/items" : "/hubs/continueWatching"
         if limit == Int.max {
             return try await exhaustiveResumeFeed(
                 path: path,
                 acceptsNestedHubs: true,
-                streamEnriched: false
+                streamEnriched: false, requireCompleteHub: requireCompleteHub
             )
         }
         let container = try await decode(
@@ -1046,7 +1057,7 @@ public struct PlexClient: Sendable {
     private func exhaustiveResumeFeed(
         path: String,
         acceptsNestedHubs: Bool,
-        streamEnriched: Bool
+        streamEnriched: Bool, requireCompleteHub: Bool = false
     ) async throws -> [PlexMetadata] {
         let pageSize = 100
         var collected: [PlexMetadata] = []
@@ -1077,6 +1088,14 @@ public struct PlexClient: Sendable {
                 }
                 receivedResponse = true
 
+                if requireCompleteHub {
+                    if let hubs = container.Hub, !hubs.isEmpty {
+                        guard hubs.count == 1, let hub = hubs.first, container.Metadata?.isEmpty != false,
+                              hub.Metadata != nil || hub.size == 0 else { throw AppError.invalidResponse }
+                    } else {
+                        guard container.Metadata != nil || container.size == 0 else { throw AppError.invalidResponse }
+                    }
+                }
                 let page = resumeFeedPage(
                     from: container,
                     acceptsNestedHubs: acceptsNestedHubs
@@ -1428,7 +1447,7 @@ public struct PlexClient: Sendable {
             path: "/:/timeline", queryItems: query, headers: requestHeaders,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `GET /:/progress` — set the saved resume point (`viewOffset`) **out-of-
@@ -1451,7 +1470,7 @@ public struct PlexClient: Sendable {
             headers: headers,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `PUT /actions/removeFromContinueWatching` — dismisses a title from the
@@ -1474,7 +1493,7 @@ public struct PlexClient: Sendable {
             ],
             headers: headers
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     /// `GET /:/scrobble` (watched) or `GET /:/unscrobble` (unwatched) — toggles
@@ -1491,7 +1510,7 @@ public struct PlexClient: Sendable {
             headers: headers,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint)
+        _ = try await send(endpoint, watchWrite: true)
     }
 
     func setMusicRating(_ rating: Double?, ratingKey: String) async throws {
@@ -1822,16 +1841,56 @@ public struct PlexClient: Sendable {
     }
 
     func watchlist() async throws -> [PlexMetadata] {
+        let items: [PlexMetadata]
         do {
-            return try await readWatchlist(sort: Self.watchlistSort)
+            items = try await readWatchlist(sort: Self.watchlistSort)
         } catch WatchlistPageError.unsupportedSort {
             // Restart from zero because an offset only has meaning within one
             // ordering. A mixed sorted/unsorted read can repeat and omit titles.
             PlozzLog.networking.error(
                 "Plex refused the watchlist sort; re-reading in the service's own order"
             )
-            return try await readWatchlist(sort: nil)
+            items = try await readWatchlist(sort: nil)
         }
+        return try await fillingWatchlistDates(in: items)
+    }
+
+    /// Discover sorts its list by watchlistedAt but can omit the field even
+    /// when requested. Its account-scoped userState resource accepts multiple
+    /// Discover keys and returns the actual add times, not library/import dates.
+    private func fillingWatchlistDates(in items: [PlexMetadata]) async throws -> [PlexMetadata] {
+        var result = items
+        let missing: [(index: Int, key: String)] = items.enumerated().compactMap { index, item in
+            guard item.watchlistedAt == nil,
+                  let key = item.ratingKey ?? Self.watchlistMetadataID(fromGuid: item.guid),
+                  !key.isEmpty, key.count <= 64, key.allSatisfy(\.isHexDigit) else { return nil }
+            return (index, key)
+        }
+        for start in stride(from: 0, to: missing.count, by: 50) {
+            try Task.checkCancellation()
+            let batch = missing[start..<min(start + 50, missing.count)]
+            let keys = batch.map(\.key).joined(separator: ",")
+            let endpoint = Endpoint(path: "/library/metadata/\(keys)/userState", headers: plexTVHeaders)
+            do {
+                let (data, _) = try await http.send(endpoint, baseURL: Self.watchlistBase)
+                let response = try JSONDecoder().decode(PlexWatchlistUserStateResponse.self, from: data)
+                var dates: [String: Int] = [:]
+                for state in response.MediaContainer.UserState {
+                    if let date = state.watchlistedAt, date > 0 { dates[state.ratingKey] = date }
+                }
+                for item in batch { result[item.index].watchlistedAt = dates[item.key] }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled
+                    || (error as? AppError)?.deniesLibraryAccess == true
+                    || (error as? AppError) == .cancelled { throw error }
+                // Membership was already read successfully. Keep the entries
+                // and stop optional requests, including when Plex rate-limits.
+                PlozzLog.networking.error("Plex watchlist add dates unavailable; retaining list order for undated titles")
+                break
+            }
+        }
+        return result
     }
 
     private func readWatchlist(sort: String?) async throws -> [PlexMetadata] {

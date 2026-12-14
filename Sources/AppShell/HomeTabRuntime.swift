@@ -29,6 +29,7 @@ struct HomeTabRuntime {
     let scopeKey: String
     let allowsHomeAccess: @MainActor (String) -> Bool
     let topShelf: TopShelfPublication
+    var trackerWatchHistory: TrackerWatchHistory? = nil
     /// Home's Continue Watching row as shown, for the player (#388).
     @MainActor var continueWatchingRow: [MediaItem] {
         homeViewModel.existingValue(forKey: scopeKey)?.state.value?.continueWatching ?? []
@@ -59,6 +60,7 @@ struct HomeTabRuntime {
         scopeKey: String,
         accounts: [ResolvedAccount],
         profileNamespace: String?,
+        trackerWatchHistory: TrackerWatchHistory? = nil,
         homeVisibility: HomeLibraryVisibilityModel,
         homeLayoutStore: HomeLayoutStoring,
         homeContentStore: HomeContentStoring,
@@ -75,6 +77,7 @@ struct HomeTabRuntime {
             HomeViewModel(
                 accounts: accounts,
                 profileNamespace: profileNamespace,
+                trackerWatchHistory: trackerWatchHistory,
                 layoutStore: homeLayoutStore,
                 contentStore: homeContentStore,
                 identitySources: identitySources,
@@ -161,6 +164,7 @@ struct HomeTabRuntime {
             scopeKey: appState.currentHomeScopeKey,
             accounts: appState.accountsProviders.homeAccounts,
             profileNamespace: namespace,
+            trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,
             homeVisibility: visibilityModel,
             homeLayoutStore: HomeLayoutStore(namespace: namespace),
             homeContentStore: HomeContentStore(namespace: namespace),
