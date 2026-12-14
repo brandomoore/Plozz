@@ -286,7 +286,7 @@ enum HomeRowBrowseFactory {
             return items.filter {
                 (!hidesWatched || !HomeRecentlyAddedPolicy.isWatched($0))
                     && (!curatesProgress || ContinueWatchingPolicy.admits($0))
-            })
-        }
+            }
+        })
     }
 }

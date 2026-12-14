@@ -671,7 +671,9 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(target.frame.minY, page.frame.maxY)
             XCTAssertLessThanOrEqual(target.frame.maxY, app.frame.maxY)
             if id == "cross-server-watch-sync" {
-                let description = app.staticTexts["Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it."]
+                let description = app.staticTexts.matching(NSPredicate(format: "label == %@",
+                    "Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it."
+                )).firstMatch
                 XCTAssertTrue(description.exists)
                 XCTAssertGreaterThanOrEqual(description.frame.minY, target.frame.maxY)
                 capture("cross-server-watch-sync")
@@ -1378,7 +1380,9 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(crossServer.exists)
         let card = app.cells.containing(.switch, identifier: "tracker-only-watch-history").firstMatch
         let title = trackerOnly.staticTexts["Use only trackers for watch history"]
-        let helper = card.staticTexts["Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo."]
+        let helper = card.staticTexts.matching(NSPredicate(format: "label == %@",
+            "Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo."
+        )).firstMatch
         XCTAssertGreaterThanOrEqual((title.frame.minY - card.frame.minY).rounded(), 12)
         XCTAssertGreaterThanOrEqual((helper.frame.minY - trackerOnly.frame.maxY).rounded(), 8)
         capture("tracker-only-experimental")
