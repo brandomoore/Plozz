@@ -39,6 +39,21 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         Self.canBrowseVideo(in: configuration)
     }
 
+    var supportsVideoPlayback: Bool {
+        guard #available(iOS 26.4, *), let configuration else { return false }
+        return configuration.supportsVideoPlayback
+    }
+
+    var isCarMotionRestricted: Bool {
+        guard let configuration else { return false }
+        return !configuration.limitedUserInterfaces.isEmpty
+    }
+
+    var carDisplayScale: CGFloat {
+        let scale = interface?.carTraitCollection.displayScale ?? 2
+        return scale > 0 ? scale : 2
+    }
+
     static func canBrowseVideo(in configuration: CPSessionConfiguration?) -> Bool {
         guard #available(iOS 26.4, *) else { return false }
         // Playable rows request system video presentation, which can fall back to Now Playing.
@@ -86,6 +101,12 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         configuration = nil
         rendered = nil
         model = nil
+    }
+
+    public func sessionConfiguration(_ sessionConfiguration: CPSessionConfiguration,
+                                     limitedUserInterfacesChanged limitedUserInterfaces: CPLimitableUserInterface) {
+        guard sessionConfiguration === configuration else { return }
+        videoPlayback.updateVideoAvailabilityPolicy()
     }
 
     private struct Menu: Equatable {

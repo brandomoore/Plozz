@@ -16,27 +16,15 @@ import Observation
 extension PlozziOSCarPlayVideoBrowser {
     func liveTV() -> CPListTemplate {
         var catalog: CarPlayLiveCatalog?
-        var displayed: [(CPListItem, LiveTVPrototypeChannel)] = []
+        var categories: [CarPlayLiveCategory] = []
         weak var list: CPListTemplate?
-        let template = pagedList(LocalizedStringResource("Live TV").carPlayText(in: self.app), empty: LocalizedStringResource("No channels available.").carPlayText(in: self.app), afterDisplay: { [self] start in
-            guard let source = catalog, source.validateScope() else { throw AppError.accessRestricted }
-            let rows = displayed
-            HandoffDiagnostics.emit("homeview LIVE_TV pageDisplayed rows=\(rows.count)")
-            do {
-                try await source.loadPrograms(start: start, count: pageSize)
-            } catch {
-                try check()
-                guard source.validateScope() else { throw AppError.accessRestricted }
-                PlozzLog.app.error("HomeView Live TV listings could not be updated.")
-                return
-            }
-            try check()
-            guard source.validateScope() else { throw AppError.accessRestricted }
-            for (row, channel) in rows where source.allows(channel) {
-                if let title = source.model.currentProgram(for: channel.id)?.title { row.setDetailText(title) }
-            }
-        }) { [self] start in
-            displayed = []
+        let favoritesTitle = LocalizedStringResource("Favorites").carPlayText(in: self.app)
+        let allChannelsTitle = LocalizedStringResource("All channels").carPlayText(in: self.app)
+
+        let template = pagedList(
+            LocalizedStringResource("Live TV").carPlayText(in: self.app),
+            empty: LocalizedStringResource("No channels available.").carPlayText(in: self.app)
+        ) { [self] start in
             if catalog?.valid != true {
                 HandoffDiagnostics.emit("homeview LIVE_TV catalogBegin")
                 try await enrollLiveServers()
@@ -48,26 +36,138 @@ extension PlozziOSCarPlayVideoBrowser {
                 try await source.load()
                 try check()
                 catalog = source
-                HandoffDiagnostics.emit("homeview LIVE_TV catalogReady channels=\(source.channels.count)")
+                let allowed = source.channels.filter(source.allows)
+                categories = CarPlayLiveCategory.build(
+                    from: allowed,
+                    favoriteIDs: source.model.favoriteIDs,
+                    orderedCategories: source.model.browsingCategories.map(\.name),
+                    favoritesTitle: favoritesTitle,
+                    allChannelsTitle: allChannelsTitle
+                )
+                HandoffDiagnostics.emit("homeview LIVE_TV catalogReady channels=\(source.channels.count) categories=\(categories.count)")
             }
             guard let catalog, catalog.validateScope() else { throw AppError.accessRestricted }
-            return localPage(catalog.channels, start: start) { channel in
-                guard catalog.allows(channel) else { return nil }
-                let program = catalog.model.currentProgram(for: channel.id)
-                let row = selectionRow(channel.name, detail: program?.title ?? channel.category) { [weak self] done in
-                    guard let self, let scene = self.scene, self.current else { done(); return }
-                    guard catalog.validateScope(), catalog.allows(channel), catalog.network.allowsPlayback,
-                          !catalog.guideOnly(channel) else { done(); scene.showFailure(); return }
-                    let live = PlozziOSCarPlayVideoLivePlayer(catalog: catalog, channel: channel)
-                    scene.videoPlayback.playLive(live, processed: done) { [weak scene] message in scene?.showFailure(message) }
+            let symbolScale = scene?.carDisplayScale ?? 2
+            return localPage(categories, start: start) { category in
+                let row = action(category.title, detail: "\(category.channels.count)", disclosure: true) { [weak self] in
+                    guard let self, catalog.validateScope() else { return }
+                    self.scene?.push(self.liveTVChannels(title: category.title, channels: category.channels, catalog: catalog))
                 }
-                if catalog.guideOnly(channel) { row.isEnabled = false } else { configurePlayback(row) }
-                displayed.append((row, channel))
+                row.setImage(CarPlayLiveArtwork.categorySymbolImage(category.symbolName, scale: symbolScale))
                 return row
             }
         }
         list = template
         return template
+    }
+
+    private func liveTVChannels(
+        title: String, // l10n:content - resolved CarPlay category title.
+        channels: [LiveTVPrototypeChannel],
+        catalog: CarPlayLiveCatalog
+    ) -> CPListTemplate {
+        var displayed: [(CPListItem, LiveTVPrototypeChannel)] = []
+        let logoSize = CarPlayLiveArtwork.listLogoSize()
+        let logoScale = scene?.carDisplayScale ?? 2
+        let nowLabel = LocalizedStringResource("Now").carPlayText(in: self.app)
+        let nextLabel = LocalizedStringResource("Next").carPlayText(in: self.app)
+
+        func applyPresentation(to row: CPListItem, channel: LiveTVPrototypeChannel, in source: CarPlayLiveCatalog, now: Date) {
+            let presentation = CarPlayLiveRowPresentation(
+                channel: channel,
+                current: source.model.currentProgram(for: channel.id),
+                next: source.model.nextProgram(for: channel.id),
+                now: now,
+                locale: app.appLanguage.locale ?? .current,
+                nowLabel: nowLabel,
+                nextLabel: nextLabel
+            )
+            row.setText(presentation.text)
+            row.setDetailText(presentation.detailText)
+            row.setAccessoryImage(nil)
+            let progress: CGFloat? = presentation.duration > 0 ? presentation.progress : nil
+            row.setImage(CarPlayLiveArtwork.cachedListLogo(for: channel, size: logoSize, scale: logoScale, progress: progress))
+            if !source.guideOnly(channel), scene?.supportsVideoPlayback == true {
+                configurePlayback(row, showsPlayIcon: false)
+            }
+        }
+
+        return pagedList(title, empty: LocalizedStringResource("No channels available.").carPlayText(in: self.app), afterDisplay: { [self] _ in
+            guard catalog.validateScope() else { throw AppError.accessRestricted }
+            let rows = displayed
+            let visibleChannels = rows.map(\.1)
+            HandoffDiagnostics.emit("homeview LIVE_TV pageDisplayed rows=\(rows.count)")
+
+            let logoTask = Task { @MainActor in
+                for (row, channel) in rows {
+                    guard let url = channel.logoURL else { continue }
+                    guard !Task.isCancelled, current, catalog.validateScope() else { return }
+                    guard catalog.allows(channel) else { continue }
+                    if ChannelLogoUIKitLoader.cached(for: url, prefersLight: false) != nil {
+                        continue
+                    }
+                    guard await ChannelLogoUIKitLoader.load(for: url, prefersLight: false) != nil else { continue }
+                    guard !Task.isCancelled, current, catalog.validateScope(), catalog.allows(channel) else { return }
+                    let progress = catalog.model.currentProgram(for: channel.id).map { CGFloat($0.progress(at: catalog.model.now)) }
+                    row.setImage(CarPlayLiveArtwork.cachedListLogo(for: channel, size: logoSize, scale: logoScale, progress: progress))
+                }
+            }
+            defer { logoTask.cancel() }
+
+            do {
+                try await catalog.loadPrograms(for: visibleChannels)
+                try check()
+                guard catalog.validateScope() else { throw AppError.accessRestricted }
+                let now = catalog.model.now
+                for (row, channel) in rows where catalog.allows(channel) {
+                    applyPresentation(to: row, channel: channel, in: catalog, now: now)
+                }
+            } catch {
+                try check()
+                guard catalog.validateScope() else { throw AppError.accessRestricted }
+                PlozzLog.app.error("HomeView Live TV listings could not be updated.")
+            }
+
+            await logoTask.value
+        }) { [self] start in
+            displayed = []
+            guard catalog.validateScope() else { throw AppError.accessRestricted }
+            let now = Date()
+            catalog.model.synchronizeClock(to: now)
+            return localPage(channels, start: start) { channel in
+                guard catalog.allows(channel) else { return nil }
+                let presentation = CarPlayLiveRowPresentation(
+                    channel: channel,
+                    current: catalog.model.currentProgram(for: channel.id),
+                    next: catalog.model.nextProgram(for: channel.id),
+                    now: now,
+                    locale: app.appLanguage.locale ?? .current,
+                    nowLabel: nowLabel,
+                    nextLabel: nextLabel
+                )
+                let row = selectionRow(presentation.text, detail: presentation.detailText) { [weak self] done in
+                    guard let self, let scene = self.scene, self.current else { done(); return }
+                    guard catalog.validateScope(), catalog.allows(channel), catalog.network.allowsPlayback,
+                          !catalog.guideOnly(channel) else { done(); scene.showFailure(); return }
+                    let live = PlozziOSCarPlayVideoLivePlayer(catalog: catalog, channel: channel)
+                    let pushesNowPlaying = !scene.supportsVideoPlayback
+                    scene.videoPlayback.playLive(live, processed: done) { [weak scene] message in scene?.showFailure(message) }
+                    if pushesNowPlaying {
+                        scene.push(CPNowPlayingTemplate.shared)
+                    }
+                }
+                let progress: CGFloat? = presentation.duration > 0 ? presentation.progress : nil
+                row.setImage(CarPlayLiveArtwork.cachedListLogo(for: channel, size: logoSize, scale: logoScale, progress: progress))
+                row.setAccessoryImage(nil)
+                if catalog.guideOnly(channel) {
+                    row.isEnabled = false
+                } else if scene?.supportsVideoPlayback == true {
+                    configurePlayback(row, showsPlayIcon: false)
+                }
+                displayed.append((row, channel))
+                return row
+            }
+        }
     }
 
     private func enrollLiveServers() async throws {
@@ -231,12 +331,20 @@ final class CarPlayLiveCatalog {
         }
     }
 
+    private static let guideLookaheadSeconds: TimeInterval = 6 * 3_600
+
     func loadPrograms(start: Int, count: Int) async throws {
         guard start < channels.count else { return }
         let visible = Array(channels[start..<min(start + count, channels.count)].filter(allows))
+        try await loadPrograms(for: visible)
+    }
+
+    func loadPrograms(for targetChannels: [LiveTVPrototypeChannel]) async throws {
+        let visible = targetChannels.filter(allows)
+        guard !visible.isEmpty else { return }
         let ids = visible.map(\.id)
         let now = Date()
-        let range = DateInterval(start: now, duration: 60)
+        let range = DateInterval(start: now, duration: Self.guideLookaheadSeconds)
         model.synchronizeClock(to: now)
         await imports.loadGuideWindow(channelIDs: ids, range: range, into: model)
         try requireScope()
@@ -283,14 +391,25 @@ final class CarPlayLiveCatalog {
 /// CarPlay hands system playback controls to the shared phone tuner and live player, never to a raw stream URL.
 @MainActor
 final class PlozziOSCarPlayVideoLivePlayer {
+    private struct ArtworkKey: Equatable {
+        let guideURL: URL?
+        let logoURL: URL?
+    }
+
     private let catalog: CarPlayLiveCatalog
     private let channel: LiveTVPrototypeChannel
     private let lease: LiveTVPlaybackPreparation
     private let hold: LiveTVPlaybackIdentityHold
     private let nowPlaying = NowPlayingSession()
     private weak var boundPlayer: AVPlayer?
+    private var playerObservations: [NSKeyValueObservation] = []
+    private var lastPrefersAudioOnly: Bool?
     private var player: LiveChannelSystemSession?
     private var engine: (any LiveChannelEngine)?
+    private var artwork: MPMediaItemArtwork?
+    private var artworkKey: ArtworkKey?
+    private var artworkTask: Task<Void, Never>?
+    private var programRefreshTask: Task<Void, Never>?
     private var stopped = false
     private var reportTail: Task<Void, Never>?
     private var finished: ((Bool) -> Void)?
@@ -308,9 +427,13 @@ final class PlozziOSCarPlayVideoLivePlayer {
     func announceSelection(finished: @escaping (Bool) -> Void) {
         self.finished = finished
         guard authorized else { finished(true); return }
+        if artwork == nil {
+            artwork = CarPlayLiveArtwork.cachedNowPlayingLogo(for: channel)
+        }
         nowPlaying.activate(onCommand: { [weak self] in self?.perform($0) },
                             onResigned: { [weak self] in self?.finished?(false) })
         publish()
+        startProgramRefreshLoop()
     }
 
     func start(onPublished: @escaping @MainActor () -> Void) async {
@@ -416,16 +539,119 @@ final class PlozziOSCarPlayVideoLivePlayer {
         nowPlaying.bind(player: avPlayer)
         if boundPlayer !== avPlayer {
             boundPlayer = avPlayer
+            playerObservations = [
+                avPlayer.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.applyBandwidthPolicy() }
+                },
+                avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.applyBandwidthPolicy() }
+                }
+            ]
             HandoffDiagnostics.emit("homeview LIVE_TV systemPlayerBound external=\(avPlayer.isExternalPlaybackActive)")
         }
+        applyBandwidthPolicy()
         avPlayer.volume = 1
         player?.beginWatching()
         return true
     }
 
+    func applyBandwidthPolicy() {
+        guard !stopped, authorized, let avPlayer = boundPlayer else { return }
+        let prefersAudioOnly = CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
+            supportsVideoPlayback: catalog.browser.scene?.supportsVideoPlayback == true,
+            isMotionRestricted: catalog.browser.scene?.isCarMotionRestricted == true,
+            isExternalPlaybackActive: avPlayer.isExternalPlaybackActive
+        )
+        let modeChanged = lastPrefersAudioOnly != prefersAudioOnly
+        if modeChanged {
+            lastPrefersAudioOnly = prefersAudioOnly
+            HandoffDiagnostics.emit("homeview LIVE_TV bandwidthMode=\(prefersAudioOnly ? "audioOnly" : "video")")
+        }
+        if let item = avPlayer.currentItem {
+            CarPlayLiveBandwidthPolicy.apply(to: item, prefersAudioOnly: prefersAudioOnly)
+        }
+        if modeChanged {
+            publish()
+        }
+    }
+
+    private func currentProgram(at now: Date, behindLiveSeconds: TimeInterval) -> LiveTVPrototypeProgram? {
+        catalog.model.synchronizeClock(to: now)
+        let offset = behindLiveSeconds.isFinite ? max(0, behindLiveSeconds) : 0
+        if offset > 1 {
+            let effectiveNow = now.addingTimeInterval(-offset)
+            if let earlier = catalog.model.earlierPrograms(for: channel.id).first(where: { $0.start <= effectiveNow && effectiveNow < $0.end }) {
+                return earlier
+            }
+        }
+        return catalog.model.currentProgram(for: channel.id)
+    }
+
+    private func ensureArtwork(for program: LiveTVPrototypeProgram?) {
+        let key = ArtworkKey(guideURL: program?.details?.artworkURL, logoURL: channel.logoURL)
+        guard key != artworkKey else { return }
+        artworkKey = key
+        artworkTask?.cancel()
+        artworkTask = Task { [weak self] in
+            guard let self else { return }
+            let loaded = await CarPlayLiveArtwork.loadNowPlayingArtwork(channel: self.channel, program: program)
+            guard !Task.isCancelled, !self.stopped, self.authorized, self.artworkKey == key else { return }
+            self.artwork = loaded
+            self.publish()
+        }
+    }
+
+    private func startProgramRefreshLoop() {
+        programRefreshTask?.cancel()
+        programRefreshTask = Task { [weak self] in
+            while let self, !Task.isCancelled, !self.stopped, self.authorized {
+                let now = Date()
+                var program = self.currentProgram(at: now, behindLiveSeconds: self.player?.behindLiveSeconds ?? 0)
+                if program == nil {
+                    try? await self.catalog.loadPrograms(for: [self.channel])
+                    guard !Task.isCancelled, !self.stopped, self.authorized else { return }
+                    program = self.currentProgram(at: Date(), behindLiveSeconds: self.player?.behindLiveSeconds ?? 0)
+                    self.publish()
+                }
+                let delay: TimeInterval
+                if let program {
+                    let remaining = program.end.timeIntervalSinceNow + 1
+                    delay = min(max(remaining, 5), 15 * 60)
+                } else {
+                    delay = 30
+                }
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, !self.stopped, self.authorized else { return }
+                self.publish()
+            }
+        }
+    }
+
     private func publish() {
-        nowPlaying.publish([MPMediaItemPropertyTitle: channel.name, MPNowPlayingInfoPropertyIsLiveStream: true,
-                            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue],
+        let now = Date()
+        let behindLive = player?.behindLiveSeconds ?? 0
+        let program = currentProgram(at: now, behindLiveSeconds: behindLive)
+        ensureArtwork(for: program)
+        let prefersAudioOnly = CarPlayLiveBandwidthPolicy.prefersAudioOnlyHLS(
+            supportsVideoPlayback: catalog.browser.scene?.supportsVideoPlayback == true,
+            isMotionRestricted: catalog.browser.scene?.isCarMotionRestricted == true,
+            isExternalPlaybackActive: boundPlayer?.isExternalPlaybackActive == true
+        )
+        let info = CarPlayLiveNowPlayingPresentation.info(
+            channel: channel,
+            program: program,
+            now: now,
+            behindLiveSeconds: behindLive,
+            isPaused: player?.paused == true,
+            prefersAudioOnly: prefersAudioOnly,
+            artwork: artwork,
+            locale: catalog.browser.app.appLanguage.locale ?? .current
+        )
+        nowPlaying.publish(info,
                            state: player.map { $0.paused ? .paused : .playing } ?? .unknown,
                            transport: .init(canPlay: player?.canPause == true))
         if player?.isComplete == true { finished?(false) }
@@ -448,6 +674,12 @@ final class PlozziOSCarPlayVideoLivePlayer {
         finished = nil
         catalog.onPlayerInvalidated = nil
         catalog.network.onPolicyChange = nil
+        artworkTask?.cancel()
+        artworkTask = nil
+        programRefreshTask?.cancel()
+        programRefreshTask = nil
+        playerObservations = []
+        lastPrefersAudioOnly = nil
         reportTail?.cancel()
         player?.stop()
         nowPlaying.invalidate()

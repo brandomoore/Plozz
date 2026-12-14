@@ -21,6 +21,7 @@ public final class LiveChannelSystemSession {
     public var canPause: Bool { model.canPause }
     public var paused: Bool { model.phase == .paused }
     public var isComplete: Bool { model.phase == .completed }
+    public var behindLiveSeconds: TimeInterval { model.behindLiveSeconds }
 
     public init(engine: any LiveChannelEngine, channelID: String, input: LiveChannelInput,
                 trackPreferences: LiveChannelTrackPreferences, reportID: UUID,
