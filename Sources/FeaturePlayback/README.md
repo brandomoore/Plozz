@@ -463,8 +463,9 @@ Movie/episode loads explicitly select non-mixing `.playback` / `.moviePlayback`
 audio on tvOS and iOS/iPadOS, including when an engine instance is reused.
 Browsing trailers and theme music retain their non-interrupting mixing policy,
 but that process-wide setting must not carry into primary video playback.
+Both engines restore `.longFormAudio` for tvOS video after a mixing preview.
 Plozzigen declares the category off-main before loading, preserves an existing
-playback route-sharing policy, and leaves activation to the engine. Muted or
+playback route-sharing policy on iOS/iPadOS, and leaves activation to the engine. Muted or
 shared-session channel players do not claim this policy; live multiview keeps
 its existing ownership.
 
