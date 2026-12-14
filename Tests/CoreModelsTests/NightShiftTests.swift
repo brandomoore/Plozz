@@ -227,4 +227,33 @@ final class NightShiftModelTests: XCTestCase {
         // Active or idle, an enabled manual schedule mentions "Manual".
         XCTAssertTrue(String(localized: model.scheduleSummary()).contains("Manual"))
     }
+
+    func testAutoMenuShowsTheSameNightAsTheFilterInTheSelectedCity() throws {
+        let model = makeModel(.default)
+        model.settings.regionID = "Europe/London"
+        let region = model.region
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = region.timeZone
+        let locale = Locale(identifier: "en_GB")
+        let clock = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: region.timeZone)
+        func date(_ day: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 10, day: day, hour: hour)))
+        }
+        func events(_ day: Int) throws -> (sunrise: Date, sunset: Date) {
+            try XCTUnwrap(SolarTime.sunriseSunset(latitude: region.latitude, longitude: region.longitude,
+                                                 on: try date(day, 12), timeZone: region.timeZone))
+        }
+        // London falls back on the 26th. Before dawn show the night already in
+        // progress; by noon show the next night, even though its tint is idle.
+        for (hour, start, end, intensity) in [(0, 25, 26, 1.0), (12, 26, 27, 0.0), (23, 26, 27, 1.0)] {
+            let now = try date(26, hour)
+            model.settings.isEnabled = false
+            let label = String(localized: model.scheduleMenuLabel(now: now, locale: locale))
+            XCTAssertTrue(label.contains(try events(start).sunset.formatted(clock)))
+            XCTAssertTrue(label.contains(try events(end).sunrise.formatted(clock)))
+            model.settings.isEnabled = true
+            model.previewDate = now
+            XCTAssertEqual(model.currentIntensity, intensity, accuracy: 0.0001)
+        }
+    }
 }

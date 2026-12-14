@@ -11,6 +11,23 @@ import XCTest
 @MainActor
 final class VideoZoomPresentationTests: XCTestCase {
     #if os(tvOS)
+    func testPlaybackMenuTogglesAmbientModeWithoutChangingZoom() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults)
+        let model = PlayerControlsModel()
+        model.engineCapabilities = [.videoZoom]
+        model.videoZoom.bindAutoCropFraming(to: PlaybackSettingsModel(store: store), platform: .television)
+        let rows = PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: .init()) { _ in }
+        let row = try XCTUnwrap(rows.first { $0.slot == PlaybackOptionsPane.ambientSlot })
+        guard case let .toggle(isOn, flip) = row.kind else { return XCTFail("Expected a toggle beside Zoom.") }
+        XCTAssertFalse(isOn)
+        flip()
+        XCTAssertTrue(store.load().ambientMode)
+        XCTAssertEqual(model.videoZoom.settings.mode, .fit)
+    }
+
     func testCornerPreviewFitsRenderedVideoWithoutLosingFullscreenZoom() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -104,7 +121,6 @@ final class VideoZoomPresentationTests: XCTestCase {
                                format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
             return (value[0] + value[1] + value[2]) / 3
         }
-        try await Task.sleep(for: .milliseconds(1300))
         for scale: CGFloat in [1, 2] {
             let borderPixels = 2 + Int(scale)
             let samplePixels = 0..<(borderPixels + 3)
@@ -161,7 +177,7 @@ final class VideoZoomPresentationTests: XCTestCase {
         try await assertAudioGlowTransitions(reduceMotion: false)
     }
 
-    func testAudioGlowKeepsItsDwellDelayButSkipsFadesWithReducedMotion() async throws {
+    func testAudioGlowAppearsImmediatelyWithoutFadesWithReducedMotion() async throws {
         try await assertAudioGlowTransitions(reduceMotion: true)
     }
 
@@ -175,10 +191,12 @@ final class VideoZoomPresentationTests: XCTestCase {
             let surface: UIView
             let glow: VideoAudioGlowState
             let active: Bool
+            let glowID: Int
             var body: some View {
                 Surface(view: surface)
                     .videoCardFocusSurface { focused in
                         VideoAudioGlow(state: glow, isActive: active, cornerRadius: 20, isFocused: focused)
+                            .id(glowID)
                     }
                     .environment(\.videoCardFocus, VideoCardFocus(
                         identifier: "audio-glow-test", title: "Video", audible: active, presentsEffect: true,
@@ -195,8 +213,12 @@ final class VideoZoomPresentationTests: XCTestCase {
         let surface = UIView()
         surface.backgroundColor = .blue
         let glow = VideoAudioGlowState()
-        let fixture = { (active: Bool) in
-            Fixture(surface: surface, glow: glow, active: active)
+        if !reduceMotion {
+            // A decoded palette makes the first part of the ramp measurable in the 8-bit window snapshot.
+            glow.updatePalette(Array(repeating: SIMD4<Float>(0.6, 0.8, 1, 0.9), count: 3))
+        }
+        func fixture(_ active: Bool, glowID: Int = 0) -> some View {
+            Fixture(surface: surface, glow: glow, active: active, glowID: glowID)
                 .environment(\._accessibilityReduceMotion, reduceMotion)
         }
         let host = UIHostingController(rootView: fixture(false))
@@ -229,16 +251,13 @@ final class VideoZoomPresentationTests: XCTestCase {
         let initial = try edgeIntensity()
         host.rootView = fixture(true)
         try await Task.sleep(for: .milliseconds(650))
-        XCTAssertEqual(try edgeIntensity(), initial, accuracy: 0.001,
-                       "A newly audible picture must wait before showing its glow.")
-        try await Task.sleep(for: .milliseconds(1250))
         let entering = try edgeIntensity()
-        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertGreaterThan(entering, initial, "The glow must already be visible during the former one-second dwell.")
+        try await Task.sleep(for: .milliseconds(1050))
         let midway = try edgeIntensity()
         try await Task.sleep(for: .milliseconds(1700))
         let active = try edgeIntensity()
         if !reduceMotion {
-            XCTAssertGreaterThan(entering, initial)
             XCTAssertGreaterThan(midway, entering)
             XCTAssertGreaterThan(active, midway, "The three-second fade-in must continue beyond its old 1.5-second duration.")
         } else {
@@ -256,7 +275,8 @@ final class VideoZoomPresentationTests: XCTestCase {
         XCTAssertGreaterThan(active - inactive, 0.005, "The glow must remain visible 73-80 points beyond the lifted picture.")
         XCTAssertGreaterThan(falloff[1], falloff[0] * 0.25, "The outer glow must fade gradually, not end at a narrow rim.")
         XCTAssertGreaterThan(falloff[2], 0.0006, "A soft tail must remain visible 133-140 points beyond the picture.")
-        XCTAssertLessThan(falloff[3], 0.002, "The glow must eventually fade into the surrounding black.")
+        XCTAssertLessThanOrEqual(falloff[3], reduceMotion ? 0.002 : 1.0 / 255,
+                                 "Even the bright palette's far tail must be within one 8-bit level of black.")
         for (near, far) in zip(falloff, falloff.dropFirst()) {
             XCTAssertGreaterThan(near, far, "The glow must weaken smoothly with distance: \(falloff)")
         }
@@ -269,14 +289,11 @@ final class VideoZoomPresentationTests: XCTestCase {
         host.rootView = fixture(true)
         try await Task.sleep(for: .milliseconds(350))
         host.rootView = fixture(false)
-        try await Task.sleep(for: .milliseconds(900))
+        try await Task.sleep(for: .milliseconds(1600))
         XCTAssertEqual(try edgeIntensity(), inactive, accuracy: 0.001,
-                       "Passing briefly over a picture must cancel its pending glow.")
-        host.rootView = fixture(true)
+                       "A brief activation must fade away without a delayed reveal.")
+        host.rootView = fixture(true, glowID: 1)
         try await Task.sleep(for: .milliseconds(650))
-        XCTAssertEqual(try edgeIntensity(), inactive, accuracy: 0.001,
-                       "Returning to the picture must start a fresh dwell delay.")
-        try await Task.sleep(for: .milliseconds(1250))
         let appearing = try edgeIntensity()
         try await Task.sleep(for: .milliseconds(2500))
         let restored = try edgeIntensity()
@@ -347,6 +364,140 @@ final class VideoZoomPresentationTests: XCTestCase {
         }
     }
     #endif
+
+    func testAmbientModeLightsOnlyTheBarsAndReleasesTheFrameOutput() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = NativeVideoEngine(startsMuted: true)
+        let video = VideoPresentationView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+        host.view.addSubview(video)
+        video.attach(engine)
+        defer {
+            engine.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        await engine.load(request: PlaybackRequest(
+            item: MediaItem(id: "ambient", title: "Synthetic video", kind: .movie),
+            streamURL: folder.appendingPathComponent("glow-hd.mp4")), startPosition: 0)
+        try await waitUntil { engine.hasPresentedVideoFrame && engine.videoAspectRatio != nil }
+        video.update(zoom: .init())
+        let before = try XCTUnwrap(video.videoRect)
+        let item = try XCTUnwrap(engine.nowPlayingPlayer?.currentItem)
+        let outputCount = item.outputs.count
+        XCTAssertNil(video.ambientLighting)
+        video.ambientMode = true
+        try await waitUntil { video.ambientLighting?.layer.colors?.isEmpty == false }
+        let glow = try XCTUnwrap(video.ambientLighting?.layer)
+        if !UIAccessibility.isReduceMotionEnabled {
+            let reveal = try XCTUnwrap(glow.animation(forKey: "visibility") as? CABasicAnimation)
+            XCTAssertEqual(reveal.fromValue as? Float, 0)
+            XCTAssertEqual(reveal.toValue as? Float, glow.opacity)
+            XCTAssertEqual(reveal.duration, 3, accuracy: 0.001)
+        }
+        let image = UIGraphicsImageRenderer(bounds: glow.bounds).image { glow.render(in: $0.cgContext) }
+        let ci = try XCTUnwrap(CIImage(image: image))
+        func opacity(at point: CGPoint) -> Float {
+            var pixel = [Float](repeating: 0, count: 4)
+            CIContext().render(ci, toBitmap: &pixel, rowBytes: 16,
+                               bounds: CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return pixel[3]
+        }
+        XCTAssertGreaterThan(opacity(at: CGPoint(x: before.midX, y: before.minY - 5)), 0.01)
+        XCTAssertEqual(opacity(at: CGPoint(x: before.midX, y: before.midY)), 0)
+        XCTAssertEqual(before, video.videoRect)
+        XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
+        video.ambientMode = false
+        XCTAssertNil(video.ambientLighting)
+        XCTAssertNil(glow.superlayer)
+        XCTAssertEqual(item.outputs.count, outputCount)
+        video.update(zoom: .init(mode: .stretch))
+        video.ambientMode = true
+        XCTAssertNil(video.ambientLighting, "Edge-to-edge pictures need no color output.")
+    }
+
+    func testAmbientFalloffIsClippedByTheScreenRatherThanCompressedIntoEachBar() throws {
+        let host = CALayer()
+        host.bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let lighting = PlayerAmbientLighting()
+        let engine = NativeVideoEngine(startsMuted: true)
+        defer { lighting.stop() }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(bounds: host.bounds, format: format)
+        let context = CIContext()
+        // Pillarbox, letterbox, then both (e.g. encoded bars inside an already fitted frame).
+        for (dx, dy): (CGFloat, CGFloat) in [(12, 0), (0, 60), (12, 60)] {
+            let picture = host.bounds.insetBy(dx: dx, dy: dy)
+            lighting.update(in: host, picture: picture, engine: engine)
+            lighting.layer.updateVideoColors(Array(repeating: SIMD4<Float>(repeating: 1), count: 3),
+                                            visibleOpacity: 0.38, animated: false)
+            let rendered = renderer.image { lighting.layer.render(in: $0.cgContext) }
+            let image = try XCTUnwrap(CIImage(image: rendered))
+            func alpha(_ x: CGFloat, _ y: CGFloat) -> Float {
+                var pixel = [Float](repeating: 0, count: 4)
+                context.render(image, toBitmap: &pixel, rowBytes: 16,
+                               bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
+                return pixel[3]
+            }
+            var inner: Float = 0
+            if dx > 0 {
+                inner = alpha(dx - 1, picture.midY)
+                XCTAssertGreaterThan(inner, 0.1)
+                for x in [CGFloat(0), host.bounds.maxX - 1] {
+                    XCTAssertGreaterThan(alpha(x, picture.midY), inner * 0.85, "Narrow bars must stay lit.")
+                }
+            }
+            if dy > 0 {
+                inner = alpha(picture.midX, dy - 1)
+                XCTAssertGreaterThan(inner, 0.1)
+                for y in [CGFloat(0), host.bounds.maxY - 1] {
+                    let outer = alpha(picture.midX, y)
+                    XCTAssertGreaterThan(outer, inner * 0.45, "Wider bars should not end in a black stripe.")
+                    XCTAssertLessThan(outer, inner * 0.9, "Keep a visible taper in wider bars.")
+                }
+            }
+            XCTAssertGreaterThan(alpha(0, 0), inner * 0.4, "Do not cut or round off the glow at screen corners.")
+            XCTAssertEqual(alpha(picture.minX, picture.minY), 0, "The picture must have a square, unlit corner.")
+            XCTAssertEqual(alpha(picture.midX, picture.midY), 0)
+        }
+    }
+
+    func testAmbientModeFindsEncodedBarsWithoutZooming() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = CropSeekVideoEngine()
+        let video = VideoPresentationView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        host.view.addSubview(video)
+        video.attach(engine)
+        video.update(zoom: .init())
+        XCTAssertEqual(engine.samples, 0)
+        video.ambientMode = true
+        try await waitUntil { video.ambientLighting != nil }
+        XCTAssertEqual(engine.output.transform, .identity)
+        XCTAssertEqual(video.activePictureRect?.height ?? 0, 126, accuracy: 0.01)
+        video.removeFromSuperview()
+        XCTAssertNil(video.ambientLighting)
+    }
 
     func testPerformancePictureEnabled() async throws {
         try await measurePicture(players: 1, enabled: true)
@@ -456,6 +607,11 @@ final class VideoZoomPresentationTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profile = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        profile.settings.ambientMode = true
         for (expanded, multiview) in [(true, false), (false, false), (true, true)] {
             let previous = scene.windows.first(where: \.isKeyWindow)
             let window = UIWindow(windowScene: scene)
@@ -467,7 +623,7 @@ final class VideoZoomPresentationTests: XCTestCase {
                 isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
                 isExpanded: expanded, onExpandPreview: {}, isAudible: false, isMultiview: multiview,
                 trackPreferences: LiveChannelTrackPreferences()
-            ).environment(\.scenePhase, .active))
+            ).environment(profile).environment(\.scenePhase, .active))
             host.safeAreaRegions = []
             window.rootViewController = host
             window.makeKeyAndVisible()
@@ -479,7 +635,14 @@ final class VideoZoomPresentationTests: XCTestCase {
             }
             try await waitUntil {
                 window.layoutIfNeeded()
-                return self.presentationView(for: engine.makeVideoOutputView())?.subtitleViewport != nil
+                guard let view = self.presentationView(for: engine.makeVideoOutputView()) else { return false }
+                return view.subtitleViewport != nil && engine.hasPresentedVideoFrame
+                    && view.ambientMode == (expanded && !multiview)
+            }
+            if expanded && !multiview {
+                profile.settings.ambientMode = false
+                try await waitUntil { self.presentationView(for: engine.makeVideoOutputView())?.ambientMode == false }
+                profile.settings.ambientMode = true
             }
         }
     }
@@ -1402,6 +1565,7 @@ final class VideoZoomPresentationTests: XCTestCase {
 @MainActor
 private final class CropSeekVideoEngine: VideoEngine {
     let output = UIView()
+    var hasPresentedVideoFrame: Bool { true }
     var videoAspectRatio: Double? = 16 / 9
     var supportsActivePictureAnalysis: Bool { true }
     var activePictureSourceID: UUID? = UUID()

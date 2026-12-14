@@ -20,7 +20,7 @@ public enum PlayerMenuLayout: Equatable {
 }
 
 public enum PlayerMenuSection: String, CaseIterable, Identifiable {
-    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, versions, upscaling, fel
+    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, ambientMode, circadian, versions, upscaling, fel
     case discMenu, discVideos, playVideo, discRegion
     public var id: Self { self }
 
@@ -31,6 +31,8 @@ public enum PlayerMenuSection: String, CaseIterable, Identifiable {
         case .speed: "Playback Speed"
         case .quality: "Quality"
         case .zoom: "Zoom"
+        case .ambientMode: "Ambient Mode"
+        case .circadian: "Circadian Mode"
         case .upscaling: "Upscaling"
         case .fel: "P7 FEL → P8.1 conversion"
         case .versions: "Version"
@@ -168,7 +170,11 @@ public enum PlayerMoreMenu {
         if availability.maximumSpeed != nil, model.engineCapabilities.contains(.playbackSpeed) { sections.append(.speed) }
         if availability.quality != nil { sections.append(.quality) }
         if availability.multiview { sections.append(.multiview) }
-        if availability.video && model.engineCapabilities.contains(.videoZoom) { sections.append(.zoom) }
+        if availability.video && model.engineCapabilities.contains(.videoZoom) {
+            sections.append(.zoom)
+            if (availability.videoModel ?? model.videoZoom).profileSettings != nil { sections.append(.ambientMode) }
+            if model.circadian != nil { sections.append(.circadian) }
+        }
         if availability.versions { sections.append(.versions) }
         if model.upscaling.isAvailable { sections.append(.upscaling) }
         if model.felConversion.isAvailable { sections.append(.fel) }
@@ -285,6 +291,18 @@ public enum PlayerMoreMenu {
                 actions.request(.zoom)
             }
             entries[.zoom] = UIMenu(title: localized(PlayerMenuSection.zoom.title), options: .singleSelection, children: zoom.children)
+            if let profile = (availability.videoModel ?? model.videoZoom).profileSettings {
+                entries[.ambientMode] = UIAction(title: localized(PlayerMenuSection.ambientMode.title),
+                                                  state: profile.settings.ambientMode ? .on : .off) { _ in
+                    guard actions.isCurrent() else { return }
+                    profile.settings.ambientMode.toggle()
+                }
+            }
+            if let profile = model.circadian {
+                entries[.circadian] = circadianMenu(profile, locale: locale, localized: localized, isCurrent: {
+                    actions.isCurrent() && model.circadian === profile
+                })
+            }
         }
         if let quality = availability.quality {
             let support = availability.qualitySupport
@@ -320,7 +338,102 @@ public enum PlayerMoreMenu {
         var items = settingsOnly ? [] : sections.filter { $0.kind != nil }.compactMap { entries[$0] }
         let secondary = sections.filter { $0.kind == nil }.compactMap { entries[$0] }
         if !secondary.isEmpty { items.append(UIMenu(options: .displayInline, children: secondary)) }
-        return UIMenu(children: items)
+        return UIMenu(identifier: .init("player.more"), children: items)
+    }
+
+    private static func circadianMenu(
+        _ profile: NightShiftSettingsModel, locale: Locale, localized: (LocalizedStringResource) -> String,
+        isCurrent: @escaping () -> Bool
+    ) -> UIMenu {
+        let states = [true, false].map { enabled in
+            UIAction(title: localized(enabled ? "On" : "Off"), attributes: .keepsMenuPresented,
+                     state: profile.settings.isEnabled == enabled ? .on : .off) { _ in
+                guard isCurrent() else { return }
+                profile.settings.isEnabled = enabled
+            }
+        }
+        func choices<Value: Equatable>(
+            _ title: LocalizedStringResource, id: UIMenu.Identifier, _ key: WritableKeyPath<NightShiftSettings, Value>,
+            _ values: [Value], _ name: KeyPath<Value, LocalizedStringResource>
+        ) -> UIMenu {
+            let selected = profile.settings[keyPath: key]
+            let menu = UIMenu(title: localized(title), identifier: id, options: .singleSelection, children: values.map { value in
+                UIAction(title: localized(value[keyPath: name]), attributes: .keepsMenuPresented,
+                         state: value == selected ? .on : .off) { _ in
+                    guard isCurrent(), profile.settings.isEnabled else { return }
+                    profile.settings[keyPath: key] = value
+                }
+            })
+            menu.subtitle = localized(selected[keyPath: name])
+            return menu
+        }
+        var items = [UIMenu(options: [.displayInline, .singleSelection], children: states)]
+        if profile.settings.isEnabled {
+            items.append(UIMenu(options: .displayInline, children: [
+                circadianSchedule(profile, locale: locale, localized: localized, isCurrent: {
+                    isCurrent() && profile.settings.isEnabled
+                }),
+                choices("Warmth", id: .init("circadian.warmth"), \.warmth, NightShiftWarmth.allCases, \.displayName),
+                choices("Dimness", id: .init("circadian.dimness"), \.dimness, NightShiftDimness.allCases, \.displayName)
+            ]))
+        }
+        return UIMenu(title: localized(PlayerMenuSection.circadian.title), identifier: .init("player.circadian"), children: items)
+    }
+
+    private static func circadianSchedule(
+        _ profile: NightShiftSettingsModel, locale: Locale, localized: (LocalizedStringResource) -> String,
+        isCurrent: @escaping () -> Bool
+    ) -> UIMenu {
+        let mode = profile.settings.scheduleMode
+        let modes = NightShiftScheduleMode.allCases.map { choice in
+            UIAction(title: localized(choice.displayName), attributes: .keepsMenuPresented,
+                     state: mode == choice ? .on : .off) { _ in
+                guard isCurrent() else { return }
+                profile.settings.scheduleMode = choice
+            }
+        }
+        var rows: [UIMenuElement] = [UIMenu(options: [.displayInline, .displayAsPalette, .singleSelection], children: modes)]
+        switch mode {
+        case .alwaysOn: break
+        case .solar:
+            let cities = NightShiftRegion.sortedCatalog.map { city in
+                UIAction(title: city.name, state: city == profile.region ? .on : .off) { _ in
+                    guard isCurrent(), profile.settings.scheduleMode == .solar else { return }
+                    profile.settings.regionID = city.id
+                }
+            }
+            let location = UIMenu(title: localized("Location"), identifier: .init("circadian.location"),
+                                  options: .singleSelection, children: cities)
+            location.subtitle = profile.region.name
+            rows.append(location)
+        case .manual:
+            func clock(_ title: LocalizedStringResource, id: String, key: WritableKeyPath<NightShiftSettings, Int>) -> UIMenu {
+                let time = profile.clockLabel(minutes: profile.settings[keyPath: key], locale: locale)
+                let steps = [60, 15, 1].map { increment in
+                    let actions = [-increment, increment].map { delta in
+                        let minutes = Measurement(value: Double(delta), unit: UnitDuration.minutes)
+                        let step = increment == 60 ? minutes.converted(to: .hours) : minutes
+                        let label = step.formatted(.measurement(
+                            width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.sign(strategy: .always())
+                        ).locale(locale))
+                        return UIAction(title: label, attributes: .keepsMenuPresented) { _ in
+                            guard isCurrent(), profile.settings.scheduleMode == .manual else { return }
+                            let minutes = profile.settings[keyPath: key]
+                            profile.settings[keyPath: key] = (minutes + delta + 1440) % 1440
+                        }
+                    }
+                    return UIMenu(options: [.displayInline, .displayAsPalette], children: actions)
+                }
+                let menu = UIMenu(title: localized(title), identifier: .init(id), children: steps)
+                menu.subtitle = time
+                return menu
+            }
+            rows.append(clock("Turns on", id: "circadian.start", key: \.manualOnMinutes))
+            rows.append(clock("Turns off", id: "circadian.end", key: \.manualOffMinutes))
+        }
+        let menu = UIMenu(title: localized("Schedule"), identifier: .init("circadian.schedule"), children: rows)
+        menu.subtitle = localized(profile.scheduleMenuLabel(locale: locale))
+        return menu
     }
 }
 
@@ -363,6 +476,7 @@ public struct PlayerMoreMenuButton: View {
             }
             .onChange(of: layout) { presentation.reset() }
             .onChange(of: sections) { presentation.reset() }
+            .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.reset() }
             .onChange(of: availability.quality) { presentation.reset() }
             .onChange(of: availability.qualitySupport) { presentation.reset() }
     }
@@ -443,6 +557,7 @@ private struct PlayerNativeSectionMenu: View {
             onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner) }
         )
         .anchorOverflow(at: overflowOrigin)
+        .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)
         .fixedSize(horizontal: section == .speed, vertical: false)
         .frame(minWidth: 44, maxWidth: section == .speed ? nil : 44)
         .frame(height: 44)

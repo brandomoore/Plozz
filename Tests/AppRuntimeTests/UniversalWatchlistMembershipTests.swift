@@ -957,6 +957,28 @@ final class UniversalWatchlistConnectionTests: XCTestCase {
         }
     }
 
+    func testRevisitPicksUpAnExternallyAddedMovieWithoutLocalIntent() async throws {
+        let (host, destination, _) = try await makeReadyHost()
+        await host.refreshWatchlistOnRevisit()
+        let title = "Added outside Plozz"
+        let imdb = WatchlistExternalID(namespace: .imdb, value: "tt1234567")!
+        await destination.setEntries([WatchlistDestinationEntry(
+            kind: .movie, externalIDs: [imdb],
+            binding: WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: imdb.value)!,
+            presentation: MediaAliasPresentation(title: title)
+        )!])
+        host.activeProfileAwaitsUnlock = true
+        await host.refreshWatchlistOnRevisit()
+        let readsWhileLocked = await destination.fetchCount()
+        XCTAssertEqual(readsWhileLocked, 1)
+        XCTAssertTrue(host.resolvedUniversalWatchlistItems(candidates: []).isEmpty)
+
+        host.activeProfileAwaitsUnlock = false
+        await host.refreshWatchlistOnRevisit()
+        XCTAssertEqual(host.resolvedUniversalWatchlistItems(candidates: []).map(\.title), [title])
+        XCTAssertTrue(host.universalWatchlist.activeSnapshot.intentsByAliasID.isEmpty)
+    }
+
     func testReadyConnectionChangeResumesMutationsAndRefreshesNativeCache() async throws {
         let (host, destination, store) = try await makeReadyHost()
 
@@ -1081,6 +1103,7 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
     var universalWatchlistNativeViewLoaded = false
     var universalWatchlistDestinationIDs: Set<WatchlistDestinationID> = []
     var universalWatchlistRefreshGeneration: UInt64 = 0
+    var nativeWatchlistRefreshInFlight: WatchlistReconciler?
     var universalWatchlistProfileID: String?
     var plexWatchlistIdentityGeneration = 0
     var universalWatchlistRetryScheduler: WatchlistRetryScheduler?

@@ -675,6 +675,7 @@ struct PlozziOSPlayerView: View {
         // The other callbacks above already hoist `model` for this reason.
         let settings = appModel.settings
         viewModel.controls.videoZoom.bindAutoCropFraming(to: settings.playback, platform: .current)
+        viewModel.controls.circadian = settings.nightShift
         viewModel.onSubtitleStyleChanged = { style in
             settings.subtitleStyle.style = style
         }

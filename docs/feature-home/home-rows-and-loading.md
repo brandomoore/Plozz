@@ -985,6 +985,11 @@ If library visibility changes while a load is in flight, the model replaces the
 obsolete load even when Home's view-owned task is absent. Discarding stale
 results must never strand a row on loading placeholders.
 
+Opening Watchlist or returning to Plozz refreshes the active profile's native
+watchlists, including additions made in Plex. The page can show cached titles
+while that read runs; overlapping visits do not start a second read for the
+same reconciler.
+
 Adding an owned library title to Watchlist retains its verified source and full
 presentation in memory, even when Search is the only place that loaded it.
 Opening that entry does not depend on a native-watchlist refresh or a warm

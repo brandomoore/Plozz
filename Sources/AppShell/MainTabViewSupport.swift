@@ -764,6 +764,7 @@ extension View {
         behavior: SubtitleBehavior,
         style: SubtitleStyle,
         playbackSettingsModel: PlaybackSettingsModel,
+        circadian: NightShiftSettingsModel,
         playbackPreferences: PlaybackPreferencesStore,
         spoilerSettings: SpoilerSettings,
         subtitlePolicy: SubtitlePolicy,
@@ -829,6 +830,7 @@ extension View {
                         versionPreferences: versionPreferences
                     )
                     model.controls.videoZoom.bindAutoCropFraming(to: playbackSettingsModel, platform: .current)
+                    model.controls.circadian = circadian
                     // Set here rather than inside the factory: leaving the film
                     // is a navigation concern, and navigation lives with the
                     // shell that presented the player, not with the code that

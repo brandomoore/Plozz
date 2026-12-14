@@ -115,6 +115,14 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         record.recordType == recordType && contains(record.recordID)
     }
 
+    /// Older builds still own their cloud copy. Ignoring it, rather than
+    /// synthesizing a deletion, preserves those devices' saved preferences.
+    func isRetiredProfileSetting(_ name: String) -> Bool {
+        guard kindDerivation == .syncRecordKey, name.hasPrefix("setting:"),
+              let key = SyncRecordKey.parse(name) else { return false }
+        return key.subkey == NightShiftSettingsStore.storageKey
+    }
+
     public func kind(forRecordName name: String) -> String {
         switch kindDerivation {
         case .syncRecordKey:

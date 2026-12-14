@@ -292,6 +292,12 @@ public actor CloudConfigSyncService {
             && CloudTraktRefreshTransport.manages(recordName: name)
     }
 
+    private nonisolated static func excludesFromLedger(
+        _ name: String, schema: CloudSyncSchemaDescriptor
+    ) -> Bool {
+        schema.isRetiredProfileSetting(name) || isDirectTrackerRecord(name, schema: schema)
+    }
+
     /// Built lazily so merely CONSTRUCTING the service can't touch CloudKit.
     /// `CKContainer(identifier:)` traps (SIGTRAP) in any process whose entitlements
     /// don't carry that container — which is every unit-test host. It used to be
@@ -1018,7 +1024,7 @@ public actor CloudConfigSyncService {
             return false
         }
         let plan = channel.ledger.reconcileLocal(
-            desired: desired.filter { !Self.isDirectTrackerRecord($0.key, schema: channel.schema) },
+            desired: desired.filter { !Self.excludesFromLedger($0.key, schema: channel.schema) },
             now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
             participates: { selection?.permitsLiveTVRecord($0) ?? true })
         if !plan.refusedDeletions.isEmpty {
@@ -1731,7 +1737,7 @@ public actor CloudConfigSyncService {
                     guard revision == channel.ledger.remoteRevision,
                           selection == channel.selectiveSync?.selection() else { continue }
                     _ = channel.ledger.reconcileLocal(
-                        desired: desired.filter { !Self.isDirectTrackerRecord($0.key, schema: channel.schema) },
+                        desired: desired.filter { !Self.excludesFromLedger($0.key, schema: channel.schema) },
                         now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
                         participates: { selection?.permitsLiveTVRecord($0) ?? true })
                     staged = true
@@ -1783,13 +1789,13 @@ public actor CloudConfigSyncService {
                 }
                 return (Self.loadLedger(from: channel.stateFileURL) ?? SyncLedger(), authority)
             }
-            channels[0].ledger = primary?.ledger ?? SyncLedger()
             engineState = needsFullFetch ? nil : primary?.engineState
-            for (channel, restored) in zip(channels.dropFirst(), additional) {
+            let restoredChannels = [(ledger: primary?.ledger ?? SyncLedger(), authority: channels[0].ledgerAuthority)] + additional
+            for (channel, restored) in zip(channels, restoredChannels) {
                 channel.ledger = SyncLedger(
                     checkpoint: restored.ledger.checkpoint,
                     entries: restored.ledger.entries.filter {
-                        !Self.isDirectTrackerRecord($0.key, schema: channel.schema)
+                        !Self.excludesFromLedger($0.key, schema: channel.schema)
                     }
                 )
                 channel.ledgerAuthority = restored.authority
@@ -1976,7 +1982,7 @@ public actor CloudConfigSyncService {
                 guard isCurrent() else { return false }
                 for (id, result) in batch.modificationResultsByID {
                     _ = try result.get()
-                    if !Self.isDirectTrackerRecord(id.recordName, schema: channel.schema) {
+                    if !Self.excludesFromLedger(id.recordName, schema: channel.schema) {
                         serverNames.insert(id.recordName)
                     }
                 }
@@ -2001,7 +2007,7 @@ public actor CloudConfigSyncService {
                 + "missingLocally=\(missingLocally.count) localOnly=\(onlyLocal.count)"
         )
         let candidates = channel.ledger.inventoryDeletionCandidates(serverNames: serverNames)
-            .filter { !Self.isDirectTrackerRecord($0.key, schema: channel.schema) }
+            .filter { !Self.excludesFromLedger($0.key, schema: channel.schema) }
         let recovered = await fetchRecords(Array(missingLocally), schema: channel.schema)
         guard isCurrent() else { return false }
         let verdict = await verifyDeletionCandidates(Array(candidates.keys), schema: channel.schema)
@@ -2256,17 +2262,17 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             syncEngine.state.remove(pendingRecordZoneChanges: obsolete)
         }
         let schemas = channels.map(\.schema)
-        let directChanges = syncEngine.state.pendingRecordZoneChanges.filter { change in
+        let excludedChanges = syncEngine.state.pendingRecordZoneChanges.filter { change in
             switch change {
             case .saveRecord(let id), .deleteRecord(let id):
                 return schemas.contains {
-                    $0.contains(id) && Self.isDirectTrackerRecord(id.recordName, schema: $0)
+                    $0.contains(id) && Self.excludesFromLedger(id.recordName, schema: $0)
                 }
             @unknown default: return false
             }
         }
         // Includes pending legacy LWW writes restored from an older app build.
-        syncEngine.state.remove(pendingRecordZoneChanges: directChanges)
+        syncEngine.state.remove(pendingRecordZoneChanges: excludedChanges)
         let scope = context.options.scope
         let changes = syncEngine.state.pendingRecordZoneChanges.filter { change in
             guard scope.contains(change) else { return false }
@@ -2346,6 +2352,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             var incoming: [SyncRemoteRecord] = []
             var directHints: SyncLocalChanges = [:]
             for mod in event.modifications where mod.record.recordID.zoneID.zoneName == channel.schema.zoneName {
+                guard !channel.schema.isRetiredProfileSetting(mod.record.recordID.recordName) else { continue }
                 if Self.isDirectTrackerRecord(mod.record.recordID.recordName, schema: channel.schema) {
                     // Opaque hints only: the direct owner reads the authoritative
                     // server record. Never persist credentials in the LWW ledger.
@@ -2363,6 +2370,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             var deletedNames: [SyncRecordID] = []
             for del in event.deletions where del.recordID.zoneID.zoneName == channel.schema.zoneName {
                 failures.resolveRecord(del.recordID)
+                guard !channel.schema.isRetiredProfileSetting(del.recordID.recordName) else { continue }
                 if Self.isDirectTrackerRecord(del.recordID.recordName, schema: channel.schema) {
                     directHints.updateValue(nil, forKey: del.recordID.recordName)
                     continue
@@ -2427,7 +2435,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
                 }
             }
             for saved in event.savedRecords where schema.matches(saved) {
-                guard !Self.isDirectTrackerRecord(saved.recordID.recordName, schema: schema) else { continue }
+                guard !Self.excludesFromLedger(saved.recordID.recordName, schema: schema) else { continue }
                 guard let record = SyncRemoteRecord(ckRecord: saved, schema: schema) else {
                     setDiagnostic("Save acknowledgement contained an invalid payload in \(schema.zoneName); keeping the pending local value.")
                     continue
@@ -2442,7 +2450,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
                 failures.record(nil, for: .saveRecord(saved.recordID))
             }
             for id in event.deletedRecordIDs where schema.contains(id) {
-                guard !Self.isDirectTrackerRecord(id.recordName, schema: schema) else { continue }
+                guard !Self.excludesFromLedger(id.recordName, schema: schema) else { continue }
                 if let selection, !selection.permitsLiveTVRecord(id.recordName) {
                     _ = channel.ledger.applyFetched(saved: [], deleted: [id.recordName], now: nowMillis())
                 } else {
@@ -2459,7 +2467,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
                 let record = failure.record
                 guard schema.matches(record) else { continue }
                 let name = record.recordID.recordName
-                guard !Self.isDirectTrackerRecord(name, schema: schema) else { continue }
+                guard !Self.excludesFromLedger(name, schema: schema) else { continue }
                 failures.record(failure.error, for: .saveRecord(record.recordID))
                 switch failure.error.code {
                 case .serverRecordChanged:
@@ -2499,6 +2507,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             }
 
             for (id, error) in event.failedRecordDeletes where schema.contains(id) {
+                guard !schema.isRetiredProfileSetting(id.recordName) else { continue }
                 if error.code == .unknownItem {
                     channel.ledger.applyDeleteSuccess(id.recordName)
                     failures.resolveRecord(id)

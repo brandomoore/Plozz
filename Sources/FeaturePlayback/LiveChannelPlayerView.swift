@@ -439,7 +439,11 @@ public struct LiveChannelPlayerView: View {
                         trailingReflectionWidth: showsReflection ? previewTrailingReflectionWidth : 0,
                         previewCornerRadius: hasInlineControls ? PlozzTheme.Metrics.Radius.content : 0,
                         reflectionIsActive: sourceMatches && model.hasPresentedFrame
-                            && model.interruption == nil && model.networkBlock == nil
+                            && model.interruption == nil && model.networkBlock == nil,
+                        ambientMode: isExpanded && !isMultiview && !isCornerPreview && sourceMatches
+                            && isActive && isAuthorized && !showsRadio && !model.continuesExternally
+                            && model.interruption == nil && networkBlock == nil && model.networkBlock == nil
+                            && model.hasPresentedFrame && model.videoZoom.profileSettings?.settings.ambientMode == true
                     )
                     #if os(tvOS)
                     .preference(key: LiveTVPreviewVideoKey.self, value:

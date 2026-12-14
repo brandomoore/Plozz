@@ -225,6 +225,15 @@ file-share coverage. Fresh Silo credentials must outlive the bounded run; an
 unexpected rotation fails rather than changing the broker-owned login.
 The broker owns temporary logins and must close and revoke them after the run.
 
+For the ordinary Home **View All** route, set `TEST_RUNNER_PLOZZ_LIVE_VIEW_ALL_BROKER`
+to the same kind of private broker. The four `LiveHomeContentTests/testLive*ViewAll`
+cases exercise a TV library's Recently Added row and a server Home row on Jellyfin,
+Emby, Plex and native Silo. They check opening order, complete shelf membership,
+both Name directions, restored source order and zero requests for warm sort changes.
+`testLiveMixedViewAllKeepsBothProviderInventories` checks a combined Jellyfin/Plex
+row against both accounts' native TV inventories with other libraries hidden.
+Read counts are per browser operation; discovery and reference reads are separate.
+
 The separate `PLOZZ_LIVE_DISCOVER_BROKER` opt-in exercises Search and Discover
 on the four video servers, individually and combined. Use the same private
 broker safeguards and per-provider routes; `/catalog` supplies a TMDb read

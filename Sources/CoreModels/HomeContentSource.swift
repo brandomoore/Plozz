@@ -103,9 +103,18 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     }
 
     package func expandsForSavedQuery(in accounts: [ResolvedAccount]) -> Bool {
-        home == .recentlyAdded || (recentLibrary != nil && accounts.contains {
-            matches($0) && $0.provider is any HomeLibraryRecentInventoryProviding
-        })
+        home == .recentlyAdded || accounts.contains { matches($0) && recentInventoryLoader(for: $0.provider) != nil }
+    }
+
+    package func recentInventoryLoader(for provider: any MediaProvider) -> (@Sendable () async throws -> HomeRowInventory)? {
+        if let library = recentLibrary, let native = provider as? any HomeLibraryRecentInventoryProviding {
+            return { try await native.libraryRecentInventory(in: library.id, kind: library.kind) }
+        }
+        if case .server = feed, let libraryID,
+           let load = (provider as? any HomeGroupedRecentShelfProviding)?.completeRecentShelf(in: libraryID, feed: feed) {
+            return { try await HomeRowInventory(load()) }
+        }
+        return nil
     }
 
     public var isAccountWideHistory: Bool {

@@ -52,6 +52,36 @@ final class ProfileSettingsTransferTests: XCTestCase {
         XCTAssertNil(target.data(forKey: "com.plozz.appTheme"))
     }
 
+    func testCircadianStaysLocalEvenWhenAnOlderDeviceSendsItsSettings() throws {
+        let phone = makeDefaults()
+        let tv = makeDefaults()
+        let key = NightShiftSettingsStore.storageKey
+        var phoneSettings = NightShiftSettings.default
+        phoneSettings.isEnabled = true
+        phoneSettings.scheduleMode = .manual
+        phoneSettings.warmth = .onFire
+        let legacyBlob = try PropertyListSerialization.data(
+            fromPropertyList: [JSONEncoder().encode(phoneSettings)], format: .binary, options: 0
+        )
+
+        for namespace: String? in [nil, "viewer"] {
+            NightShiftSettingsStore(defaults: phone, namespace: namespace).save(phoneSettings)
+            XCTAssertNil(ProfileSettingsTransfer.capture(namespace: namespace, defaults: phone)[key])
+
+            let receiver = NightShiftSettingsStore(defaults: tv, namespace: namespace)
+            ProfileSettingsTransfer.apply([key: legacyBlob], namespace: namespace, defaults: tv)
+            XCTAssertEqual(receiver.load(), .default, "Setup must not seed a new device from an older one")
+
+            var tvSettings = NightShiftSettings.default
+            tvSettings.dimness = .strong
+            receiver.save(tvSettings)
+            ProfileSettingsTransfer.applyOne(baseKey: key, blob: legacyBlob, namespace: namespace, defaults: tv)
+            XCTAssertEqual(receiver.load(), tvSettings)
+            ProfileSettingsTransfer.removeOne(baseKey: key, namespace: namespace, defaults: tv)
+            XCTAssertEqual(receiver.load(), tvSettings)
+        }
+    }
+
     func testSnapshotSurvivesJSONRoundTrip() throws {
         let snap = ProfileSettingsSnapshot(profileID: "p1", entries: ["com.plozz.cardStyle": Data([7, 7])])
         let data = try JSONEncoder().encode(snap)

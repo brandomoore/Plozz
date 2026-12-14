@@ -226,9 +226,9 @@ struct PlayerControls: View {
     }
 
     enum PlaybackScreen: Equatable {
-        case options, zoom, upscaling, version
+        case options, zoom, circadian, circadianLocation, upscaling, version
 
-        var parent: Self { .options }
+        var parent: Self { self == .circadianLocation ? .circadian : .options }
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

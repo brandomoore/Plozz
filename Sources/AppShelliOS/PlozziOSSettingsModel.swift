@@ -5,6 +5,7 @@ import Foundation
 
 @MainActor
 final class PlozziOSSettingsModel {
+    private let namespace: String?
     let theme: ThemeSettingsModel
     let contentRatings: ContentRatingSettingsModel
     let transparency: TransparencyPreferenceModel
@@ -30,9 +31,11 @@ final class PlozziOSSettingsModel {
 
     init(
         namespace: String? = nil,
+        retainingLocalSettingsFrom previous: PlozziOSSettingsModel? = nil,
         allowsDiscovery: @escaping @MainActor () -> Bool = { true },
         isSeerrConfigured: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.namespace = namespace
         theme = ThemeSettingsModel(
             store: ThemeSettingsStore(namespace: namespace)
         )
@@ -84,9 +87,11 @@ final class PlozziOSSettingsModel {
         spoilers = SpoilerSettingsModel(
             store: SpoilerSettingsStore(namespace: namespace)
         )
-        nightShift = NightShiftSettingsModel(
-            store: NightShiftSettingsStore(namespace: namespace)
-        )
+        if let previous, previous.namespace == namespace {
+            nightShift = previous.nightShift
+        } else {
+            nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(namespace: namespace))
+        }
         hero = HeroSettingsModel(
             store: HeroSettingsStore(namespace: namespace)
         )

@@ -192,6 +192,14 @@ final class VideoPresentationView: UIView {
     private var pictureTask: Task<Void, Never>?
     private var pictureToken = UUID()
     private var pictureSuspended = false
+    private(set) var ambientLighting: PlayerAmbientLighting?
+    private var ambientFrameAvailable = false
+    var ambientMode = false {
+        didSet {
+            guard ambientMode != oldValue else { return }
+            refreshAmbientMode()
+        }
+    }
     private var pictureObservers: [NSObjectProtocol] = []
     private final class PictureOwner {
         weak var view: VideoPresentationView?
@@ -225,6 +233,7 @@ final class VideoPresentationView: UIView {
                 MainActor.assumeIsolated {
                     self?.pictureSuspended = true
                     self?.stopPictureSampling()
+                    self?.updateAmbientLighting()
                 }
             },
             NotificationCenter.default.addObserver(
@@ -233,7 +242,13 @@ final class VideoPresentationView: UIView {
                 MainActor.assumeIsolated {
                     self?.pictureSuspended = false
                     self?.updatePictureSampling()
+                    self?.updateAmbientLighting()
                 }
+            },
+            NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshAmbientMode() }
             }
         ]
         #if os(iOS)
@@ -371,6 +386,7 @@ final class VideoPresentationView: UIView {
         self.fitsInsideSafeArea = fitsInsideSafeArea
         self.needsPictureSubtitles = needsPictureSubtitles
         updatePictureSampling()
+        if ambientMode, ambientFrameAvailable != canLightCurrentFrame { updateAmbientLighting() }
         guard needsUpdate || fitBounds != resolvedFitBounds else { return }
         setNeedsLayout()
         layoutIfNeeded()
@@ -389,6 +405,7 @@ final class VideoPresentationView: UIView {
             attachOutput(engine.makeVideoOutputView())
         }
         updatePictureSampling()
+        updateAmbientLighting()
         #if os(iOS)
         updateColorSampling()
         #endif
@@ -398,7 +415,8 @@ final class VideoPresentationView: UIView {
 
     private var shouldSamplePicture: Bool {
         guard window != nil, !pictureSuspended, let engine, engine.supportsActivePictureAnalysis,
-              surface?.superview === surfaceHost, needsPictureSubtitles || zoom.mode == .picture
+              surface?.superview === surfaceHost,
+              needsPictureSubtitles || zoom.mode == .picture || permitsAmbientMode
         else { return false }
         #if os(iOS)
         if (engine as? any PictureInPicturePresentingEngine)?.continuesPlaybackInBackground == true { return false }
@@ -421,6 +439,38 @@ final class VideoPresentationView: UIView {
                 catch { return }
             }
         }
+    }
+
+    private var permitsAmbientMode: Bool {
+        guard ambientMode, !pictureSuspended, window?.windowScene?.activationState == .foregroundActive,
+              !UIAccessibility.isReduceTransparencyEnabled, let engine, surface?.superview === surfaceHost,
+              engine.nowPlayingPlayer?.isExternalPlaybackActive != true else { return false }
+        #if os(iOS)
+        if (engine as? any PictureInPicturePresentingEngine)?.continuesPlaybackInBackground == true { return false }
+        #endif
+        return true
+    }
+
+    private var canLightCurrentFrame: Bool { permitsAmbientMode && engine?.hasPresentedVideoFrame == true }
+
+    private func refreshAmbientMode() {
+        updatePictureSampling()
+        updateAmbientLighting()
+    }
+
+    private func updateAmbientLighting() {
+        guard ambientMode || ambientLighting != nil else { return }
+        ambientFrameAvailable = canLightCurrentFrame
+        guard ambientFrameAvailable, let engine,
+              let rect = activePictureRect, !rect.isEmpty,
+              rect.width < bounds.width - 1 || rect.height < bounds.height - 1 else {
+            ambientLighting?.stop()
+            ambientLighting = nil
+            return
+        }
+        let lighting = ambientLighting ?? PlayerAmbientLighting()
+        ambientLighting = lighting
+        lighting.update(in: layer, picture: rect, engine: engine)
     }
 
     private func samplePicture(token: UUID) async -> Bool {
@@ -532,6 +582,7 @@ final class VideoPresentationView: UIView {
                           aspectRatio: engine?.isPlaybackPositionReady == true ? engine?.videoAspectRatio : nil)
         aspectRatio = picture.displayAspectRatio ?? engine?.videoAspectRatio
         fitBounds = resolvedFitBounds
+        updateAmbientLighting()
         #if os(iOS)
         reflection.videoSize = bounds.size
         reflection.picture = (videoRect ?? bounds).intersection(bounds)
@@ -621,6 +672,7 @@ final class VideoPresentationView: UIView {
             source.clipsToBounds = true
             addSubview(topReplicas)
             layer.insertSublayer(glow, at: 0)
+            glow.opacity = 0
             glow.startPoint = CGPoint(x: 0, y: 0.5)
             glow.endPoint = CGPoint(x: 1, y: 0.5)
             topReplicas.addSubview(replicas)
@@ -650,54 +702,11 @@ final class VideoPresentationView: UIView {
 
         func updateDarkReflection(isActive: Bool, animated: Bool = true) {
             let target: Float = isActive || lightAppearance ? 1 : 0
-            let animates = animated && !UIAccessibility.isReduceMotionEnabled
-            guard surroundingVisibility.opacity != target else {
-                if !animates { surroundingVisibility.removeAllAnimations() }
-                return
-            }
-            let current = surroundingVisibility.presentation()?.opacity ?? surroundingVisibility.opacity
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            surroundingVisibility.opacity = target
-            CATransaction.commit()
-            guard animates else {
-                surroundingVisibility.removeAllAnimations()
-                return
-            }
-            let transition = CABasicAnimation(keyPath: "opacity")
-            transition.fromValue = current
-            transition.toValue = target
-            transition.duration = 0.6
-            surroundingVisibility.add(transition, forKey: "visibility")
+            surroundingVisibility.setVideoGlowOpacity(target, animated: animated && !UIAccessibility.isReduceMotionEnabled)
         }
 
         func updateColors(_ samples: [SIMD4<Float>], animated: Bool = true) {
-            let colors = samples.map {
-                UIColor(red: CGFloat($0.x), green: CGFloat($0.y),
-                        blue: CGFloat($0.z), alpha: CGFloat($0.w)).cgColor
-            }
-            let previous = glow.colors as? [CGColor] ?? []
-            let oldColors = previous.isEmpty ? [] : (glow.presentation()?.colors as? [CGColor] ?? previous)
-            let animates = animated && !UIAccessibility.isReduceMotionEnabled
-            let target = colors.isEmpty && animates
-                ? previous.map { UIColor(cgColor: $0).withAlphaComponent(0).cgColor }
-                : colors
-            if animates, previous == target { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            glow.colors = target.isEmpty ? nil : target
-            CATransaction.commit()
-            guard !target.isEmpty, animates else {
-                glow.removeAllAnimations()
-                return
-            }
-            let transition = CABasicAnimation(keyPath: "colors")
-            transition.fromValue = oldColors.isEmpty ? target.map {
-                UIColor(cgColor: $0).withAlphaComponent(0).cgColor
-            } : oldColors
-            transition.toValue = target
-            transition.duration = 0.6
-            glow.add(transition, forKey: "colors")
+            glow.updateVideoColors(samples, animated: animated)
         }
 
         override func layoutSubviews() {

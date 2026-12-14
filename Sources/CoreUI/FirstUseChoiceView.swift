@@ -95,7 +95,7 @@ private struct FirstUseChoiceHeading: View {
             HStack(spacing: 12) {
                 Text(title)
                     #if os(tvOS)
-                    .font(.system(size: titleSize, weight: .bold, design: .rounded))
+                    .font(PlozzTypography.font(size: titleSize, weight: .bold))
                     #else
                     .font(.title.bold())
                     #endif

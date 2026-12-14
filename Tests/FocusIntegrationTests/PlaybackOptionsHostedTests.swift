@@ -148,6 +148,82 @@ final class PlaybackOptionsHostedTests: XCTestCase {
         }
     }
 
+    func testCircadianSubmenuAdjustsTheProfileAndRestoresFocusToItsEntry() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
+        let profile = NightShiftSettingsModel(store: store)
+        profile.settings.warmth = .light
+        profile.settings.manualOnMinutes = 23 * 60 + 58
+        try await withPanel { probe, host, window in
+            @MainActor func pressRight() throws {
+                let input = try XCTUnwrap(self.inputController(in: host))
+                input.beginPress(.right)
+                input.stopRepeating()
+            }
+            probe.model.circadian = profile
+            probe.request(.row(PlaybackOptionsPane.circadianSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianSlot) }
+            try pressRight()
+            try await self.waitUntil {
+                probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianOffSlot)
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Off", in: window)
+            self.attach(window, name: "Circadian Off selections")
+            @MainActor func rows() -> [PlayerOptionsRowSpec] {
+                PlaybackOptionsPane.rows(model: probe.model, zoom: probe.model.videoZoom, actions: .init(),
+                                         screen: .circadian, openScreen: { _ in })
+            }
+            let offRows = rows()
+            XCTAssertEqual(offRows.map(\.slot), [PlaybackOptionsPane.circadianOnSlot, PlaybackOptionsPane.circadianOffSlot])
+            XCTAssertEqual(offRows.filter(\.isSelected).map(\.slot), [PlaybackOptionsPane.circadianOffSlot])
+            let on = try XCTUnwrap(offRows.first)
+            guard case let .action(selectOn) = on.kind else { return XCTFail("Expected On selection") }
+            probe.request(.row(on.slot))
+            try await self.waitUntil { probe.focus == .row(on.slot) }
+            selectOn()
+            try await self.waitUntil { store.load().isEnabled }
+            XCTAssertEqual(rows().filter(\.isSelected).map(\.slot), [PlaybackOptionsPane.circadianOnSlot])
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("On", in: window)
+            self.attach(window, name: "Circadian On with settings")
+            probe.request(.row(PlaybackOptionsPane.circadianLocationSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
+            try pressRight()
+            let regionIndex = try XCTUnwrap(NightShiftRegion.sortedCatalog.firstIndex(of: profile.region))
+            try await self.waitUntil { probe.screen == .circadianLocation && probe.focus == .row(regionIndex) }
+            probe.backRequest += 1
+            try await self.waitUntil { probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Location", in: window)
+            probe.request(.row(PlaybackOptionsPane.circadianScheduleSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianScheduleSlot) }
+            try pressRight()
+            try await self.waitUntil { store.load().scheduleMode == .manual }
+            XCTAssertEqual(store.load().manualOnMinutes, 23 * 60 + 58)
+            probe.request(.row(4))
+            try await self.waitUntil { probe.focus == .row(4) }
+            try pressRight()
+            try await self.waitUntil { store.load().manualOnMinutes == 15 }
+            probe.request(.row(1))
+            try await self.waitUntil { probe.focus == .row(1) }
+            try pressRight()
+            try await self.waitUntil { store.load().warmth == .warm }
+            profile.settings.isEnabled = false
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianOffSlot) }
+            XCTAssertEqual(rows().map(\.slot), offRows.map(\.slot))
+            XCTAssertEqual(store.load().manualOnMinutes, 15)
+            probe.backRequest += 1
+            try await self.waitUntil {
+                probe.screen == .options && probe.focus == .row(PlaybackOptionsPane.circadianSlot)
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Circadian Mode", in: window)
+        }
+    }
+
     @MainActor @Observable
     final class Probe {
         let model = PlayerControlsModel()

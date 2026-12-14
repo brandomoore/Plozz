@@ -418,6 +418,7 @@ struct MainTabView: View {
     let homeRuntime: HomeTabRuntime
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
     var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var refreshWatchlist: @MainActor () async -> Void = {}
     let isAccountIncludedInActiveProfile: (String) -> Bool
     let onSetAccountIncluded: (String, Bool) -> Void
     let onSaveProfile: (ProfileDraft) -> Void
@@ -1291,6 +1292,7 @@ struct MainTabView: View {
                 accounts: accounts,
                 upcomingAccounts: upcomingAccounts,
                 upcomingWatchlist: upcomingWatchlist,
+                refreshWatchlist: refreshWatchlist,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
                 configuredServerCount: displayAccounts.count,
                 libraryPreferencesNamespace: liveTVPreferencesNamespace,
@@ -2032,6 +2034,7 @@ struct MainTabView: View {
             behavior: subtitleBehaviorModel.settings,
             style: subtitleStyleModel.style,
             playbackSettingsModel: playbackModel,
+            circadian: nightShiftModel,
             playbackPreferences: PlaybackPreferencesStore(namespace: liveTVPreferencesNamespace),
             spoilerSettings: spoilerModel.settings,
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
@@ -2105,7 +2108,7 @@ struct MainTabView: View {
         .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, dismiss in
             BorrowedTrailerPlayer(
                 player: player, surface: surface, title: title,
-                settings: playbackModel.settings, palette: resolvedPalette, onDismiss: dismiss
+                playbackSettings: playbackModel, circadian: nightShiftModel, palette: resolvedPalette, onDismiss: dismiss
             )
         })
         .onChange(of: isLiveTVProfileAuthorized(), initial: true) { _, authorized in

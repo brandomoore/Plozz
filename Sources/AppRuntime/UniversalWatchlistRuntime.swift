@@ -252,6 +252,7 @@ public protocol UniversalWatchlistHost: AnyObject {
         Set<WatchlistDestinationID> { get set }
     /// Invalidates an older same-profile refresh when a newer one starts.
     var universalWatchlistRefreshGeneration: UInt64 { get set }
+    var nativeWatchlistRefreshInFlight: WatchlistReconciler? { get set }
     /// Identity of the built reconciler: profile + Plex identity generation, so a
     /// "watching as" change rebuilds its destinations. Not just a profile id
     /// despite the name.
@@ -362,6 +363,12 @@ public extension UniversalWatchlistHost {
             return true
         }
         return false
+    }
+
+    func refreshWatchlistOnRevisit() async {
+        guard isUniversalWatchlistReconciliationReady, mayReadUniversalWatchlist(),
+              nativeWatchlistRefreshInFlight !== universalWatchlistReconciler else { return }
+        await refreshNativeWatchlistView()
     }
 
     func prepareUniversalWatchlist() async {
@@ -1141,6 +1148,12 @@ public extension UniversalWatchlistHost {
         )
         universalWatchlistRefreshGeneration &+= 1
         let refreshGeneration = universalWatchlistRefreshGeneration
+        nativeWatchlistRefreshInFlight = reconciler
+        defer {
+            if universalWatchlistRefreshGeneration == refreshGeneration {
+                nativeWatchlistRefreshInFlight = nil
+            }
+        }
         func refreshIsCurrent() -> Bool {
             profiles.activeProfileID == profileID
                 && universalWatchlistReconciler === reconciler

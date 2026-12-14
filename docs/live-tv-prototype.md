@@ -2351,9 +2351,9 @@ so its returning preview cannot resize or reposition a picture during promotion.
 Holding Select does not also activate or promote the picture; cancellation leaves
 its position unchanged. A short Select or Make main video remains an explicit
 promotion action. The video with sound has a broad, soft, live-color glow that
-waits one second before appearing on a newly audible video, then fades in over
-three seconds and out over 1.5 seconds. Rapid focus moves cancel pending glows without delaying
-audio. The glow remains visible when focus moves to the toolbar.
+starts fading in as soon as the video becomes audible. The fade takes three
+seconds; moving audio to another video immediately reverses the old glow into
+its 1.5-second fade-out. The glow remains visible when focus moves to the toolbar.
 An unfocused audible picture also has a 44%-opacity border, two physical pixels
 plus one point wide, using a brighter tint of the live palette and the same activation fade. A fine dark edge
 separates it from bright or saturated footage without strengthening the broad glow.

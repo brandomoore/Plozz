@@ -159,8 +159,7 @@ private struct ExpiryCountdown: View {
                     .stroke(tint, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(Int(remaining.rounded(.up)), format: .number)
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+                    .font(PlozzTypography.countdown(size: 34))
                     .foregroundStyle(tint)
                     .contentTransition(.numericText())
             }

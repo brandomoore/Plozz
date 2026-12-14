@@ -359,7 +359,10 @@ to Recent Activity; native icon-only toolbars and titles inside menus remain int
 wraps independently, preserving the avatar, native focus treatment, and trailing
 selection indicator without squeezing the name alongside badges.
 
-`PlozzTypography` owns semantic text metrics, including additional line spacing,
+`PlozzTypography.font(size:weight:)` supplies the standard system face for
+custom-sized interface text. `PlozzTypography.countdown(size:)` uses the same
+face with fixed-width digits so the timer does not jitter.
+`PlozzTypography` also owns semantic text metrics, including additional line spacing,
 and composes local adjustments with `plozzHeroBaseTextScale` once at a surface boundary.
 On tvOS that baseline includes the native metadata text scale and `plozzAppTextScale`.
 SwiftUI text and the UIKit Home foreground resolve the same styles; badge children

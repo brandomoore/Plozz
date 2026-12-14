@@ -1514,6 +1514,28 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         #endif
     }
 
+    func testHomeRowBrowserKeepsVisibleCardOrderWhenFirstPageArrives() async throws {
+        let alpha = MediaItem(id: "a", title: "Alpha", kind: .movie)
+        let bravo = MediaItem(id: "b", title: "Bravo", kind: .movie)
+        let charlie = MediaItem(id: "c", title: "Charlie", kind: .movie)
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Shelf", snapshot: [bravo, alpha],
+                                       loaders: [{ _, _ in try await gate.page() }])
+        try await withWindow {
+            HomeRowBrowseView(model: model, columns: [GridItem(.flexible())]) { item in
+                Text(verbatim: item.title).frame(maxWidth: .infinity, minHeight: 65)
+            }
+        } inspect: { window in
+            let opening = try await self.capture(window, name: "Home row order at entry")
+            XCTAssertGreaterThan(try self.y("Bravo", in: opening), try self.y("Alpha", in: opening))
+            gate.finish(.success(.init(items: [charlie, alpha, bravo], nextOffset: nil)))
+            let loaded = try await self.capture(window, name: "Expanded Home row order")
+            XCTAssertGreaterThan(try self.y("Bravo", in: loaded), try self.y("Alpha", in: loaded))
+            XCTAssertGreaterThan(try self.y("Alpha", in: loaded), try self.y("Charlie", in: loaded))
+        }
+    }
+
     func testHomeRowBrowserShowsSourceTitleAndFullFixedShelf() async throws {
         let items = (0..<35).map {
             MediaItem(id: "\($0)", title: String(format: "Shelf title %02d", $0), kind: .movie)

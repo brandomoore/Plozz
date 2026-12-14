@@ -3,6 +3,141 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testCircadianPictureChangesWhileWarmthAndDimnessChoicesStayOpen() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--player-layout-fixture", "--playback-menu", "--white-video",
+                               "--circadian-schedule", "--circadian-always-on",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let more = app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
+        app.buttons["Circadian Mode"].tap()
+        let picture = CGRect(x: 8, y: app.frame.midY, width: 6, height: 6)
+        func pictureLevel() throws -> Double {
+            try brightness(XCUIScreen.main.screenshot().image, in: picture, screen: app.frame)
+        }
+        for (title, first, second) in [("Warmth", "Toasty", "Roasting"), ("Dimness", "Low", "Dark")] {
+            let submenu = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            submenu.tap()
+            let lighter = app.buttons[first]
+            let darker = app.buttons[second]
+            lighter.tap()
+            XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            let before = try pictureLevel()
+            darker.tap()
+            XCTAssertTrue(darker.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertFalse(lighter.isSelected)
+            let after = try pictureLevel()
+            XCTAssertLessThan(after, before - 0.01, "\(title) must affect the picture while its choices are open")
+            lighter.tap()
+            XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertFalse(darker.isSelected)
+            XCTAssertGreaterThan(try pictureLevel(), after + 0.01)
+            submenu.tap()
+        }
+    }
+
+    func testCircadianSelectionShowsSettingsOnlyWhenOnAndPreservesTheSchedule() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--video",
+                               "--capture-player-landscape", "--circadian-schedule",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func captureSchedule(_ name: String) {
+            capture(app, name: name)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "\(name) hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        func row(_ title: String) -> XCUIElement {
+            app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        }
+        func openCircadian() {
+            let more = app.buttons["player-settings"]
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+            more.tap()
+            let circadian = row("Circadian Mode")
+            XCTAssertTrue(circadian.waitForExistence(timeout: 5))
+            circadian.tap()
+        }
+        openCircadian()
+        let on = row("On")
+        let off = row("Off")
+        let schedule = row("Schedule")
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        XCTAssertLessThan(on.frame.midY, off.frame.midY)
+        XCTAssertFalse(schedule.exists)
+        XCTAssertFalse(row("Warmth").exists)
+        XCTAssertFalse(row("Dimness").exists)
+        captureSchedule("Circadian Off selections")
+        on.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(schedule.frame.midY, off.frame.midY)
+        captureSchedule("Circadian On with settings")
+        let dimness = row("Dimness")
+        if !dimness.isHittable {
+            let origin = off.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.75))
+            origin.press(forDuration: 0.05, thenDragTo: origin.withOffset(.init(dx: 0, dy: -app.frame.height * 0.42)))
+        }
+        XCTAssertTrue(dimness.isHittable)
+        captureSchedule("Circadian settings list")
+        if !schedule.isHittable {
+            let origin = dimness.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            origin.press(forDuration: 0.05, thenDragTo: origin.withOffset(.init(dx: 0, dy: app.frame.height * 0.3)))
+        }
+        XCTAssertTrue(schedule.label.contains("Auto"), schedule.label)
+        schedule.tap()
+        XCTAssertTrue(row("Location").waitForExistence(timeout: 5), app.debugDescription)
+        captureSchedule("Automatic schedule in the player menu")
+        row("Manual").tap()
+        let start = row("Turns on")
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(row("Turns off").isHittable)
+        XCTAssertFalse(app.navigationBars["Schedule"].exists)
+        captureSchedule("Manual schedule in the player menu")
+        start.tap()
+        let quarterHour = app.buttons["+15 min"].firstMatch
+        XCTAssertTrue(quarterHour.waitForExistence(timeout: 5), app.debugDescription)
+        quarterHour.tap()
+        quarterHour.tap()
+        XCTAssertTrue(start.label.contains("8:30"), start.label)
+        captureSchedule("Adjusting the start time in the player menu")
+        start.tap()
+        let end = row("Turns off")
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
+        app.buttons["+1 min"].firstMatch.tap()
+        XCTAssertTrue(end.label.contains("6:01"), end.label)
+        captureSchedule("Adjusting the end time in the player menu")
+        end.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(start.isHittable)
+        XCTAssertTrue(end.isHittable)
+        XCTAssertTrue(start.label.contains("8:30"), start.label)
+        XCTAssertTrue(end.label.contains("6:01"), end.label)
+        XCTAssertFalse(app.navigationBars["Schedule"].exists)
+        captureSchedule("Updated manual schedule over video")
+        app.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.5)).tap()
+        openCircadian()
+        off.tap()
+        XCTAssertTrue(schedule.waitForNonExistence(timeout: 5))
+        on.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(schedule.label.contains("Manual"), schedule.label)
+        XCTAssertTrue(schedule.label.contains("8:30"), schedule.label)
+        XCTAssertTrue(schedule.label.contains("6:01"), schedule.label)
+        captureSchedule("Saved manual schedule after re-enabling Circadian")
+    }
+
     func testContinueWatchingArtworkAndPaddingSelectTheCard() {
         assertContinueWatchingCardTaps(options: [])
     }

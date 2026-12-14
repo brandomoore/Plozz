@@ -1841,16 +1841,56 @@ public struct PlexClient: Sendable {
     }
 
     func watchlist() async throws -> [PlexMetadata] {
+        let items: [PlexMetadata]
         do {
-            return try await readWatchlist(sort: Self.watchlistSort)
+            items = try await readWatchlist(sort: Self.watchlistSort)
         } catch WatchlistPageError.unsupportedSort {
             // Restart from zero because an offset only has meaning within one
             // ordering. A mixed sorted/unsorted read can repeat and omit titles.
             PlozzLog.networking.error(
                 "Plex refused the watchlist sort; re-reading in the service's own order"
             )
-            return try await readWatchlist(sort: nil)
+            items = try await readWatchlist(sort: nil)
         }
+        return try await fillingWatchlistDates(in: items)
+    }
+
+    /// Discover sorts its list by watchlistedAt but can omit the field even
+    /// when requested. Its account-scoped userState resource accepts multiple
+    /// Discover keys and returns the actual add times, not library/import dates.
+    private func fillingWatchlistDates(in items: [PlexMetadata]) async throws -> [PlexMetadata] {
+        var result = items
+        let missing: [(index: Int, key: String)] = items.enumerated().compactMap { index, item in
+            guard item.watchlistedAt == nil,
+                  let key = item.ratingKey ?? Self.watchlistMetadataID(fromGuid: item.guid),
+                  !key.isEmpty, key.count <= 64, key.allSatisfy(\.isHexDigit) else { return nil }
+            return (index, key)
+        }
+        for start in stride(from: 0, to: missing.count, by: 50) {
+            try Task.checkCancellation()
+            let batch = missing[start..<min(start + 50, missing.count)]
+            let keys = batch.map(\.key).joined(separator: ",")
+            let endpoint = Endpoint(path: "/library/metadata/\(keys)/userState", headers: plexTVHeaders)
+            do {
+                let (data, _) = try await http.send(endpoint, baseURL: Self.watchlistBase)
+                let response = try JSONDecoder().decode(PlexWatchlistUserStateResponse.self, from: data)
+                var dates: [String: Int] = [:]
+                for state in response.MediaContainer.UserState {
+                    if let date = state.watchlistedAt, date > 0 { dates[state.ratingKey] = date }
+                }
+                for item in batch { result[item.index].watchlistedAt = dates[item.key] }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled
+                    || (error as? AppError)?.deniesLibraryAccess == true
+                    || (error as? AppError) == .cancelled { throw error }
+                // Membership was already read successfully. Keep the entries
+                // and stop optional requests, including when Plex rate-limits.
+                PlozzLog.networking.error("Plex watchlist add dates unavailable; retaining list order for undated titles")
+                break
+            }
+        }
+        return result
     }
 
     private func readWatchlist(sort: String?) async throws -> [PlexMetadata] {

@@ -65,6 +65,9 @@ docs/ tools/
   they fit.
 - Do not use `UIScreen.main.bounds` or add new hard-coded font sizes, padding, or
   stack spacing. Use the shared theme and metrics.
+- Keep interface text and digits in the standard system face. Use native
+  semantic text styles or `PlozzTypography` rather than choosing a typeface
+  in a view. Subtitles and their picker samples use the viewer's chosen face.
 - Prefer dedicated `View` structs for complex or reusable subviews. Small,
   single-use private computed fragments are acceptable.
 - Avoid new `AnyView` unless a documented type-erasure/module boundary requires

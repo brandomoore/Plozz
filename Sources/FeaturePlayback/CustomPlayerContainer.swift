@@ -156,8 +156,10 @@ struct VideoSurfaceContainer: UIViewRepresentable {
     var trailingReflectionWidth: CGFloat = 0
     var previewCornerRadius: CGFloat = 0
     var reflectionIsActive = true
+    var ambientMode = false
 
     private func updateReflection(_ view: VideoPresentationView) {
+        view.ambientMode = ambientMode
         view.updateReflection(
             height: reflectionHeight, topHeight: topReflectionHeight,
             leftWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -552,6 +554,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func updateSubtitleVideoRect() {
+        videoPresentation.ambientMode = model.videoZoom.profileSettings?.settings.ambientMode == true
         videoPresentation.update(
             zoom: model.videoZoom.settings, fitsInsideSafeArea: fitsInsideSafeArea,
             needsPictureSubtitles: subtitleModel.map { $0.hasContent && $0.style.positionReference == .picture } ?? false

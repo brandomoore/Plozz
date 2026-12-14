@@ -115,12 +115,124 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual((disabled.children.first as? UIAction)?.state, .off)
     }
 
+    func testAmbientModeTogglePersistsForOnlyTheCurrentProfileAndRejectsStaleActions() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults)
+        let profile = PlaybackSettingsModel(store: store)
+        let model = controls()
+        model.videoZoom.bindAutoCropFraming(to: profile, platform: .phone)
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func toggle() throws -> UIAction {
+            let menu = PlayerMoreMenu.make(model: model, availability: .init(), section: .ambientMode, actions: actions)
+            return try XCTUnwrap(menu.children.first as? UIAction)
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.ambientMode))
+        XCTAssertEqual(try toggle().state, .off)
+        perform(try toggle())
+        XCTAssertEqual(try toggle().state, .on)
+        XCTAssertTrue(store.load().ambientMode)
+        XCTAssertFalse(PlaybackSettingsStore(defaults: defaults, namespace: "guest").load().ambientMode)
+        current = false
+        perform(try toggle())
+        XCTAssertTrue(store.load().ambientMode)
+    }
+
     func testLayoutFollowsTheActualPlayerViewport() {
         XCTAssertEqual(PlayerMenuLayout(size: .zero), .consolidated)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 390, height: 844)), .consolidated)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 844, height: 390)), .separate)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 1024, height: 768)), .separate)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 507, height: 768)), .consolidated)
+    }
+
+    func testCircadianMenuEditsAppearanceWithoutReplacingTheScheduleOrCrossingProfiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
+        let profile = NightShiftSettingsModel(store: store)
+        var expected = profile.settings
+        expected.scheduleMode = .manual
+        expected.manualOnMinutes = 21 * 60
+        expected.fadeMinutes = 35
+        profile.settings = expected
+        let model = controls()
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func menu() throws -> UIMenu {
+            try submenu("Circadian Mode", in: PlayerMoreMenu.make(model: model, availability: .init(), actions: actions))
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init()).contains(.circadian))
+        model.circadian = profile
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
+        let off = try menu()
+        XCTAssertNil(off.subtitle)
+        XCTAssertEqual(visible(off).map(\.title), ["On", "Off"])
+        let selection = try XCTUnwrap(off.children.first as? UIMenu)
+        XCTAssertTrue(selection.options.contains(.singleSelection))
+        let offActions = selection.children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(offActions.filter { $0.state == .on }.map(\.title), ["Off"])
+        let turnOn = try XCTUnwrap(offActions.first { $0.title == "On" })
+        perform(turnOn)
+        expected.isEnabled = true
+        let enabled = try menu()
+        XCTAssertEqual(enabled.children.count, 2)
+        XCTAssertEqual(visible(enabled).map(\.title), ["On", "Off", "Schedule", "Warmth", "Dimness"])
+        let schedule = try submenu("Schedule", in: enabled)
+        XCTAssertTrue(try XCTUnwrap(schedule.subtitle).contains(profile.clockLabel(minutes: expected.manualOnMinutes)))
+        let start = try submenu("Turns on", in: schedule)
+        let later = try XCTUnwrap(visible(start).compactMap { $0 as? UIAction }.last)
+        XCTAssertTrue(later.attributes.contains(.keepsMenuPresented))
+        perform(later)
+        expected.manualOnMinutes += 1
+        let automatic = try XCTUnwrap(visible(schedule).first { $0.title == "Auto" } as? UIAction)
+        perform(automatic)
+        expected.scheduleMode = .solar
+        perform(later) // A stale manual control cannot change the saved clock in Auto.
+        let location = try submenu("Location", in: submenu("Schedule", in: menu()))
+        let london = try XCTUnwrap(location.children.first { $0.title == "London" } as? UIAction)
+        perform(london)
+        expected.regionID = "Europe/London"
+        XCTAssertEqual(store.load(), expected)
+        profile.settings.warmth = .light // Changed from Appearance while the player is present.
+        let on = try menu()
+        let onActions = visible(on).compactMap { $0 as? UIAction }
+        XCTAssertEqual(onActions.filter { $0.state == .on }.map(\.title), ["On"])
+        let turnOff = try XCTUnwrap(onActions.first { $0.title == "Off" })
+        let warmth = try submenu("Warmth", in: on).children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(warmth.filter { $0.state == .on }.map(\.title), ["Kinda Warm"])
+        let warm = try XCTUnwrap(warmth.first { $0.title == "Warm" })
+        perform(warm)
+        let dark = try XCTUnwrap(submenu("Dimness", in: on).children.first { $0.title == "Dark" } as? UIAction)
+        perform(dark)
+        expected.warmth = .warm
+        expected.dimness = .strong
+        XCTAssertEqual(store.load(), expected)
+        perform(turnOff)
+        expected.isEnabled = false
+        let manual = try XCTUnwrap(visible(schedule).first { $0.title == "Manual" } as? UIAction)
+        perform(manual) // A saved schedule action cannot edit hidden settings.
+        perform(warm)
+        XCTAssertEqual(try visible(menu()).map(\.title), ["On", "Off"])
+        XCTAssertEqual(store.load(), expected)
+        current = false
+        perform(turnOn)
+        XCTAssertEqual(store.load(), expected)
+
+        current = true
+        let otherStore = NightShiftSettingsStore(defaults: defaults, namespace: "guest")
+        model.circadian = NightShiftSettingsModel(store: otherStore)
+        let guest = otherStore.load()
+        perform(london)
+        perform(turnOn)
+        perform(dark)
+        XCTAssertEqual(store.load(), expected)
+        XCTAssertEqual(otherStore.load(), guest)
     }
 
     func testCommandRowsHaveNeitherIconsNorSelectionAndCustomSpeedIsOutsidePresets() throws {

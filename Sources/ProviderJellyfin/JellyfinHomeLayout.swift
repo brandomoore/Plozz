@@ -26,7 +26,21 @@ struct EmbyHomeQueryDto: Decodable {
     let IsResumable: Bool?
 }
 
-extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInventoryProviding {
+extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInventoryProviding, HomeGroupedRecentShelfProviding {
+    package func completeRecentShelf(in libraryID: String, feed: HomeContentSource.Feed)
+        -> (@Sendable () async throws -> [MediaItem])? {
+        switch feed {
+        case let .recommendation(id, kind) where id == LibraryHomeRowKind.recentlyAdded.rawValue
+            && (kind == .movie || kind == .series):
+            return { try await latestShelf(parent: libraryID, videoOnly: true) }
+        case let .server(section) where section.kind == .recentlyAdded && section.libraryID == libraryID
+            && section.id.hasPrefix("web:"):
+            return { try await latestShelf(parent: libraryID, videoOnly: true, isWebSection: true) }
+        default:
+            return nil
+        }
+    }
+
     package func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory {
         HomeRowInventory(try await latestShelf(parent: libraryID, videoOnly: true))
     }
@@ -56,7 +70,7 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
         return shelves.flatMap { $0.filter { seen.insert($0.id).inserted } }
     }
 
-    private func latestShelf(parent: String?, videoOnly: Bool = false) async throws -> [MediaItem] {
+    private func latestShelf(parent: String?, videoOnly: Bool = false, isWebSection: Bool = false) async throws -> [MediaItem] {
         let maxLimit = Int(Int32.max) / 5 // Jellyfin 10.10/10.11 fetch up to five raw records per requested group.
         try Task.checkCancellation()
         guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
@@ -71,7 +85,10 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
             guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
             guard latest.count <= limit else { throw AppError.invalidResponse }
             if latest.count < limit {
-                return latest.map { map(item: $0).taggingLibrary(parent) }
+                return latest.compactMap { item in
+                    guard !isWebSection || Self.isHomeVideo(item) else { return nil }
+                    return map(item: item).taggingLibrary(parent)
+                }
             }
             // A wider native prefix can regroup a lone episode into its series.
             // Keep only the terminal response, never slices from different widths.

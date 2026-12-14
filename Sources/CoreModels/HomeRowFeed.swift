@@ -5,6 +5,12 @@ package protocol HomeLatestSnapshotProviding: MediaProvider {
     func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
 }
 
+/// A complete read of the same grouped Recent shelf, not the library catalog.
+package protocol HomeGroupedRecentShelfProviding: MediaProvider {
+    func completeRecentShelf(in libraryID: String, feed: HomeContentSource.Feed)
+        -> (@Sendable () async throws -> [MediaItem])?
+}
+
 /// Complete native library shelf for an explicit sort/filter, never a bounded preview.
 package protocol HomeLibraryRecentInventoryProviding: MediaProvider {
     func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory

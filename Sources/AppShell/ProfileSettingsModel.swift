@@ -22,6 +22,7 @@ import CoreModels
 @MainActor
 @Observable
 public final class ProfileSettingsModel {
+    @ObservationIgnored private var namespace: String?
     /// Subtitle behaviour + appearance split out of the retired `CaptionSettings`.
     /// Behaviour (mode / language / auto-download) is the policy base input;
     /// appearance (`SubtitleStyle`) is the persisted look. Rebuilt on profile switch.
@@ -151,6 +152,7 @@ public final class ProfileSettingsModel {
             || transparencyModel != nil || heroSettingsModel != nil
             || nightShiftModel != nil
         self.usesInjectedModels = injected
+        self.namespace = ns
         self.allowsDiscovery = allowsDiscovery
         self.isSeerrConfigured = isSeerrConfigured
 
@@ -211,9 +213,9 @@ public final class ProfileSettingsModel {
     /// No-op when settings models were injected (tests).
     public func rebuild(namespace ns: String?) {
         guard !usesInjectedModels else { return }
-        // Build a fresh set (no injected models) via the shared builder, so this
-        // path stays byte-identical to `init`'s non-injected construction.
-        let models = Self.makeModels(namespace: ns)
+        // A same-profile sync must not disconnect an open player's device-local tint.
+        let models = Self.makeModels(namespace: ns, nightShiftModel: namespace == ns ? nightShiftModel : nil)
+        namespace = ns
         subtitleBehaviorModel = models.subtitleBehaviorModel
         subtitleStyleModel = models.subtitleStyleModel
         spoilerModel = models.spoilerModel

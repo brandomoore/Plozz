@@ -668,7 +668,7 @@ public struct PINDialPad: View {
     private static let rows = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]
 
     private var digitFont: Font {
-        .system(size: PINMetrics.keyDiameter * 0.34, weight: .semibold, design: .rounded)
+        PlozzTypography.font(size: PINMetrics.keyDiameter * 0.34, weight: .semibold)
     }
 
     @ViewBuilder

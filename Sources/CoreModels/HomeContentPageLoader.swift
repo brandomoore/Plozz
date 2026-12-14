@@ -163,9 +163,8 @@ public enum HomeContentPageLoader {
         private func inventoryLoader(for source: HomeContentSource, provider: any MediaProvider)
             -> (@Sendable () async throws -> HomeRowInventory)? {
             if provider.trackerWatchHistory?.enabled == true, source.isHistoryFeed { return nil }
-            if expandsRecentlyAdded, let library = source.recentLibrary,
-               let native = provider as? any HomeLibraryRecentInventoryProviding {
-                return { try await native.libraryRecentInventory(in: library.id, kind: library.kind) }
+            if expandsRecentlyAdded, let load = source.recentInventoryLoader(for: provider) {
+                return load
             }
             return (provider as? any HomeRowInventoryProviding)?.homeRowInventoryLoader(for: source)
         }
