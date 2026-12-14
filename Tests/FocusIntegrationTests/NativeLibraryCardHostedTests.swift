@@ -501,8 +501,18 @@ final class NativeLibraryCardHostedTests: XCTestCase {
     }
 
     func testNativePortraitMotionEffectOffsetsHaveCleanCorners() async throws {
-        for width: CGFloat in [200, 240, 280, 320] {
+        for width: CGFloat in [200, 240, 280, 320, 400] {
             try await checkDirectionalPortrait(width: width, checksSheen: false)
+        }
+    }
+
+    func testNativePortraitMotionEffectOffsetsAfterRefocus() async throws {
+        try await checkDirectionalPortrait(width: 320, checksSheen: false, refocuses: true)
+    }
+
+    func testNativeLandscapeAndSquareMotionEffectOffsetsHaveCleanCorners() async throws {
+        for aspect: CGFloat in [ContinueWatchingCardShape.aspectRatio, 16 / 9, 1] {
+            try await checkDirectionalPortrait(width: 440, checksSheen: false, aspect: aspect)
         }
     }
 
@@ -564,7 +574,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
 
     private func checkDirectionalPortrait(
         width: CGFloat, checksSheen: Bool, count: Int? = nil, displayScale: CGFloat = 1,
-        replacesFocusedArtwork: Bool = false, aspect: CGFloat = 2 / 3
+        replacesFocusedArtwork: Bool = false, refocuses: Bool = false, aspect: CGFloat = 2 / 3
     ) async throws {
         // Fixed interpolation offsets cover motion effects, not the remote's
         // continuous touch input or UIFocusMovementHint interaction transform.
@@ -595,6 +605,11 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let container = try XCTUnwrap(host.view)
         container.backgroundColor = .clear
         container.frame = CGRect(origin: CGPoint(x: 700, y: 300), size: size)
+        let other = UIButton(type: .custom)
+        if refocuses {
+            other.frame = CGRect(x: 100, y: 300, width: 150, height: 90)
+            controller.view.addSubview(other)
+        }
         window.rootViewController = controller
         window.makeKeyAndVisible()
         defer {
@@ -610,6 +625,25 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         system.updateFocusIfNeeded()
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertTrue(poster.isFocused)
+        if refocuses {
+            let loaded = try XCTUnwrap(poster.image)
+            XCTAssertEqual(loaded.size, poster.artworkView.bounds.size)
+            controller.target = other
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while poster.artworkView.adjustsImageWhenAncestorFocused, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(other.isFocused)
+            XCTAssertFalse(poster.artworkView.adjustsImageWhenAncestorFocused)
+            controller.target = poster
+            system.requestFocusUpdate(to: controller)
+            system.updateFocusIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(poster.isFocused)
+            XCTAssertTrue(poster.image === loaded)
+        }
         if replacesFocusedArtwork {
             let before = poster.image
             let replacement = try XCTUnwrap(UIImage(data: XCTUnwrap(source.pngData())))
@@ -651,6 +685,10 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             ("right", UIOffset(horizontal: 0.5, vertical: 0)),
             ("bottom-left", UIOffset(horizontal: -0.9, vertical: 0.9)),
             ("bottom-right", UIOffset(horizontal: 0.9, vertical: 0.9)),
+            ("lower-left-limit", UIOffset(horizontal: -1, vertical: 1)),
+            ("lower-right-limit", UIOffset(horizontal: 1, vertical: 1)),
+            ("bottom", UIOffset(horizontal: 0, vertical: 1)),
+            ("upper-left", UIOffset(horizontal: -0.75, vertical: -0.65)),
             ("top-left", UIOffset(horizontal: -0.9, vertical: -0.9)),
             ("top-right", UIOffset(horizontal: 0.9, vertical: -0.9))
         ] {
@@ -735,22 +773,10 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                                 pixels[((y + dy) * bitmap.width + x + dx) * 4] > 200
                             }
                         }
-                        if nearArtwork { continue }
-                        // The reviewed tvOS 26 sheen extends about 6px at the lower corners in deep tilt.
-                        if LegacyTVFocusShape.needsExplicitCorners, name.hasPrefix("bottom-"),
-                           CGFloat(y) > frame.maxY - 32,
-                           (CGFloat(x) < frame.minX + 32 || CGFloat(x) > frame.maxX - 32),
-                           (-6...6).contains(where: { dy in
-                               let row = y + dy
-                               return (0..<bitmap.height).contains(row) && (-6...6).contains { dx in
-                                   let col = x + dx
-                                   return (0..<bitmap.width).contains(col) && pixels[(row * bitmap.width + col) * 4] > 200
-                               }
-                           }) { continue }
-                        outside += 1
+                        if !nearArtwork { outside += 1 }
                     }
                 }
-                XCTAssertEqual(outside, 0, "The native highlight must not form a second edge at \(name).")
+                XCTAssertEqual(outside, 0, "The native highlight must not form a second edge at \(name) for \(size).")
             }
             let attachment = XCTAttachment(image: rendered)
             attachment.name = "native-poster-\(Int(width))-\(aspect)-\(count != nil ? "count" : checksSheen ? "gray" : "white")-\(name)"

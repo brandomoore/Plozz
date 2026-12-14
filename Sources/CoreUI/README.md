@@ -1663,9 +1663,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   `NativePosterImageView`. By default UIKit shapes the opaque artwork; the small
   native internal crop (about 1-2% in hosted measurements) is intentional.
   On A8/A10X hardware running tvOS 26, UIKit leaves focused corners nearly
-  square. Compose rounded pixels once and let UIKit focus the image's alpha:
-  the corners travel with the tilt and the native reflection stays visible,
-  even though it can extend slightly past the lower corners at deep tilt.
+  square. Compose rounded pixels once and let UIKit focus the image's alpha.
+  For backed artwork, `NativePosterImageView` also supplies a small cached
+  silhouette when arming focus or replacing focused pixels. Its tighter lower
+  corners keep the moving reflection inside the tilted artwork without adding
+  a second visible surface. Intentionally transparent artwork keeps its own alpha.
   Home library covers use the same treatment. Transparent server
   reflections fade onto its opaque backing rather than into the page; the source
   artwork and the separate caption remain unchanged.

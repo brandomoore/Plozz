@@ -319,10 +319,37 @@ enum LegacyTVFocusShape {
         if #available(tvOS 26, *) { return HardwarePerformanceTier.resolve(override: nil).isLegacy }
         return false
     }()
+
+    @MainActor private static var silhouettes: [CGSize: UIImage] = [:]
+
+    @MainActor static func silhouette(for size: CGSize) -> UIImage {
+        if let image = silhouettes[size] { return image }
+        // The reflection travels farther at the bottom. Compensate on its alpha
+        // surface only, not the artwork or the attached badge.
+        let upper = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 4
+        let lower = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 14
+        let scale = min(0.25, 160 / max(size.width, size.height))
+        let bounds = CGRect(x: 0, y: 0, width: ceil(size.width * scale), height: ceil(size.height * scale))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            UIColor.darkGray.setFill()
+            UIBezierPath(
+                roundedRect: bounds, byRoundingCorners: [.bottomLeft, .bottomRight],
+                cornerRadii: CGSize(width: lower * scale, height: lower * scale)
+            ).addClip()
+            UIBezierPath(roundedRect: bounds, cornerRadius: upper * scale).fill()
+        }
+        if silhouettes.count >= 8 { silhouettes.removeAll(keepingCapacity: true) }
+        silhouettes[size] = image
+        return image
+    }
 }
 
 final class NativePosterImageView: UIImageView {
     let indicatorView = UIImageView()
+    var preservesArtworkTransparency = false
     private var indicatorPlacement: NativePosterOverlayPlacement?
     private var indicatorLayoutDirection = LayoutDirection.leftToRight
     private var focusTransition: UInt64 = 0
@@ -332,7 +359,13 @@ final class NativePosterImageView: UIImageView {
             // including opaque portrait cards in a lazy rail.
             if artworkFocused {
                 clipsToBounds = false
-                adjustsImageWhenAncestorFocused = true
+                if !adjustsImageWhenAncestorFocused, let artwork = image, let focusSilhouette {
+                    image = focusSilhouette
+                    adjustsImageWhenAncestorFocused = true
+                    image = artwork
+                } else {
+                    adjustsImageWhenAncestorFocused = true
+                }
             }
         }
     }
@@ -350,6 +383,23 @@ final class NativePosterImageView: UIImageView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // tvOS 26 samples the first alpha supplied when arming or refreshing
+    // native focus. Supply the shape and final pixels synchronously, without
+    // committing an intermediate frame or restarting the focus animation.
+    private var focusSilhouette: UIImage? {
+        guard LegacyTVFocusShape.needsExplicitCorners, masksFocusEffectToContents,
+              !preservesArtworkTransparency, !bounds.isEmpty else { return nil }
+        return LegacyTVFocusShape.silhouette(for: bounds.size)
+    }
+
+    func setArtwork(_ artwork: UIImage) {
+        guard image !== artwork else { return }
+        if adjustsImageWhenAncestorFocused, let focusSilhouette {
+            image = focusSilhouette
+        }
+        image = artwork
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -442,7 +492,7 @@ final class NativePosterButton: UIButton {
     override var intrinsicContentSize: CGSize { contentSize }
 
     func updateImage(_ image: UIImage) {
-        if artworkView.image !== image { artworkView.image = image }
+        artworkView.setArtwork(image)
     }
 
     override func didMoveToWindow() {
@@ -1142,6 +1192,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
 
     private func configureArtwork(_ view: NativePosterButton, context: Context) {
         let environment = context.environment
+        view.artworkView.preservesArtworkTransparency = preservesArtworkTransparency
         if view.revealSubject != revealSubject {
             if view.revealSubject != nil { view.artworkView.layer.removeAnimation(forKey: PosterArtworkReveal.animationKey) }
             view.revealSubject = revealSubject

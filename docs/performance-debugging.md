@@ -939,9 +939,16 @@ artwork/highlight silhouettes; transparent sources now receive a dark
 backing before composition. The native focused corners are nearly square on
 a first-generation Apple TV 4K running tvOS 26.6.1. On legacy hardware running
 tvOS 26 only, round the final artwork bitmap and enable the native content-alpha
-focus effect. At strong diagonal tilt the moving reflection can extend roughly
-6 pixels past a lower corner in the 1080p capture; keeping that reflection is
-preferable to suppressing it. Do not mask the image view
+focus effect. Using only the artwork alpha let the reflection extend roughly
+6 pixels past a lower corner in a 1080p capture. On this renderer UIKit takes
+the focus alpha from the first image supplied in a synchronous update. For
+backed artwork, supply a tighter silhouette and restore the actual artwork
+before returning, both when arming focus and when focused artwork changes.
+Do not depend on a previous focus cycle's mask surviving defocus. This sampling
+order is observed, not a UIKit guarantee; if UIKit resamples the final image,
+the rounded artwork and native reflection remain but the overhang can return.
+Cache only the shape (up to eight sizes, at most 160 pixels per side), not
+per-poster copies. Do not mask the image view
 at `focusedFrameGuide`: on that hardware the artwork tilts past the stationary
 mask, which cuts a second, hard edge into its shadow. Compare diagonal tilt
 over a gray background, not just centered focus on black.
@@ -958,7 +965,7 @@ snapped UIKit's native unfocus animation. Waiting for its completion preserved
 motion but caused the reported late number jump; that delay was deliberately
 introduced by the completion callback, not evidence of slow rendering.
 
-The current path never changes the artwork image for focus. Count backgrounds
+The displayed artwork bitmap stays the same throughout focus. Count backgrounds
 and corner flags stay baked, while count digits and floating badges at every aspect use
 a separate cached foreground on the public `UIImageView.overlayContentView`.
 Only that foreground's geometry is normalized against the public artwork viewport
@@ -1004,14 +1011,16 @@ settled destination at that sample, with no later repositioning. Rapid reversals
 force layout and verify both image identities remain stable and resting padding
 stays balanced.
 
-`testNativePortraitHighlightHasCleanCornersAtDirectionalExtremes` drives the
-fixture's original public `UIMotionEffect` interpolation at center, horizontal
-offsets and all four diagonal offsets (+/-0.9), restores the original effects,
-and retains rendered images. It rejects a second bright edge outside the artwork.
-`testNativePortraitCountStaysInsideTileAtDirectionalExtremes` uses that same
+`testNativePortraitMotionEffectOffsetsHaveCleanCorners` drives the fixture's
+original public `UIMotionEffect` interpolation at center, horizontal offsets,
+all four diagonals and the bottom limits, restores the original effects and
+retains rendered images. It rejects a second bright edge beyond the same
+two-pixel neighborhood on both OS versions. Repeat after refocus and focused
+artwork replacement, and on square, landscape and Continue Watching artwork.
+`testNativePortraitCountStaysInsideTileWithMotionEffectOffsets` uses that same
 native motion with split count rendering, checking the complete digit bounds and
 a surrounding band of tile background at every offset.
-`testNativePortraitHighlightMovesAcrossTheArtwork` separately requires the
+`testNativePortraitMotionEffectOffsetsMoveTheHighlight` separately requires the
 highlight's spatial brightness to move left/right on gray artwork: differing
 screenshots alone would also pass when only the card moves, as the trial did.
 Shared aspect-ratio checks retain a 1-point landmark tolerance and explicitly
