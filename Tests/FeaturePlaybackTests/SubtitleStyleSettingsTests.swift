@@ -77,8 +77,9 @@ final class SubtitleStyleSettingsTests: XCTestCase {
             style: Binding(get: { profile.style }, set: { writes += 1; profile.style = $0 }),
             secondaryPreview: .constant(false), systemCaptionStyle: system
         )
+        let expectedScale = SystemCaptionAppearance.fontScale(forRelativeSize: 0.73)
         XCTAssertTrue(context.effectiveStyle.followsSystemStyle)
-        XCTAssertEqual(context.effectiveStyle.fontScale, 0.73)
+        XCTAssertEqual(context.effectiveStyle.fontScale, expectedScale)
         XCTAssertEqual(context.effectiveStyle.textColor, appearance.textColor)
         XCTAssertEqual(context.effectiveStyle.background.cornerRadius, 3.75)
         XCTAssertEqual(context.effectiveStyle.glyphBackground, appearance.background)
@@ -86,12 +87,12 @@ final class SubtitleStyleSettingsTests: XCTestCase {
         XCTAssertTrue(fontName.contains("Courier"))
         XCTAssertEqual(context.effectiveStyle.fontDisplayName, Text(verbatim: fontName))
         XCTAssertEqual(writes, 0)
-        context.editSubtitleStyle { $0.fontScale = 0.73 }
+        context.editSubtitleStyle { $0.fontScale = expectedScale }
         XCTAssertEqual(writes, 0)
-        context.editSubtitleStyle { $0.fontScale = 0.74 }
+        context.editSubtitleStyle { $0.fontScale = expectedScale + 0.01 }
         XCTAssertEqual(writes, 1)
         XCTAssertFalse(profile.style.followsSystemStyle)
-        XCTAssertEqual(store.load().base.fontScale, 0.74)
+        XCTAssertEqual(store.load().base.fontScale, expectedScale + 0.01)
         XCTAssertEqual(store.load().base.textColor, appearance.textColor)
         XCTAssertEqual(store.load().base.fontDescriptor, context.effectiveStyle.fontDescriptor)
         XCTAssertEqual(store.load().liveTV, .profileDefault)
@@ -101,7 +102,7 @@ final class SubtitleStyleSettingsTests: XCTestCase {
         XCTAssertEqual(profile.style.glyphBackground, appearance.background)
         context.editSubtitleStyle { $0.followsSystemStyle = true }
         XCTAssertTrue(profile.style.followsSystemStyle)
-        XCTAssertEqual(context.effectiveStyle.fontScale, 0.73)
+        XCTAssertEqual(context.effectiveStyle.fontScale, expectedScale)
         context.applySubtitleStyle(.default)
         XCTAssertEqual(store.load().base, .default)
         XCTAssertFalse(store.load().base.followsSystemStyle)

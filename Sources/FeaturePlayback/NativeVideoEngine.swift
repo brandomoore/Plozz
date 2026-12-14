@@ -883,6 +883,8 @@ public final class NativeVideoEngine: VideoEngine {
             } else {
                 try session.setCategory(.playback, mode: .moviePlayback, options: [])
             }
+            #elseif os(tvOS)
+            try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormAudio, options: [])
             #else
             try session.setCategory(.playback, mode: .moviePlayback, options: [])
             #endif

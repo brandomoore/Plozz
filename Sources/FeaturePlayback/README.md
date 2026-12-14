@@ -463,8 +463,9 @@ Movie/episode loads explicitly select non-mixing `.playback` / `.moviePlayback`
 audio on tvOS and iOS/iPadOS, including when an engine instance is reused.
 Browsing trailers and theme music retain their non-interrupting mixing policy,
 but that process-wide setting must not carry into primary video playback.
+Both engines restore `.longFormAudio` for tvOS video after a mixing preview.
 Plozzigen declares the category off-main before loading, preserves an existing
-playback route-sharing policy, and leaves activation to the engine. Muted or
+playback route-sharing policy on iOS/iPadOS, and leaves activation to the engine. Muted or
 shared-session channel players do not claim this policy; live multiview keeps
 its existing ownership.
 
@@ -2103,7 +2104,9 @@ MediaAccessibility and applies it to Plozz's text overlay, including Plozzigen
 playback. The actual system typeface is retained even when it is not in Plozz's
 font picker, including descriptor features such as small capitals. Text-line
 backgrounds and the enclosing window keep separate colors/opacities; the window
-also retains its corner radius. System appearance changes and foreground return
+retains its corner radius, including square corners. Plozz maps device text sizes
+to its overlay scale and derives window padding from the resulting point size.
+System appearance changes and foreground return
 refresh the overlay. All appearance controls remain visible and show effective
 system values. The first real edit freezes that complete appearance into the
 profile, applies the edit, and switches matching off; a no-op edit does not.

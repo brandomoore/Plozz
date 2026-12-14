@@ -374,7 +374,9 @@ final class SubtitleLineRenderingTests: XCTestCase {
                 color: .white, cornerRadius: 0, horizontalPadding: 14, verticalPadding: 6
             )
             let boxed = try render(c)
-            XCTAssertEqual(boxed.size.height, plain.size.height + 12, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(boxed.size.height, plain.size.height + 11)
+            XCTAssertLessThanOrEqual(boxed.size.height, plain.size.height + 20)
+            XCTAssertLessThanOrEqual(boxed.ink.minY, 1)
             XCTAssertEqual(boxed.ink.maxY, boxed.size.height, accuracy: 1)
 
             c.background = nil
