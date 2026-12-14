@@ -27,7 +27,7 @@ public struct DiscoverFilterMenu: View {
         if filters.notInLibrary {
             var title = MediaLibraryMark.notInLibrary.accessibilityLabel
             title.locale = locale
-            labels.append(String(localized: title))
+            labels.append(String(localized: title)) // l10n:content - Foundation list requires strings resolved with the current environment locale.
         }
         if filters.hideWatched { labels.append(String(localized: "Hide watched", locale: locale)) } // l10n:content - localized accessibility String boundary
         return labels.formatted(.list(type: .and).locale(locale))
