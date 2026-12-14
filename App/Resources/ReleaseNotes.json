@@ -2,6 +2,40 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079",
+      "version": "2026.12.14",
+      "marketingVersion": "2026.12.14",
+      "build": 79,
+      "releasedAt": "2026-12-14",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Filter Discover to show only titles that aren’t in your library.", "platforms": ["tvOS"]},
+            {"text": "Use connected trackers instead of media servers for video watch history, Continue Watching, and Up Next. This option is experimental.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Discover rankings now give more weight to recent activity, your region, and your language.", "platforms": ["tvOS"]},
+            {"text": "More consistent fonts across the app.", "platforms": ["tvOS"]},
+            {"text": "Subtitle size and spacing better match your system caption settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Continue Watching could show the wrong episode or bring back a title you removed when several servers had it.", "platforms": ["tvOS"]},
+            {"text": "Watchlist additions from other apps could be missing, and Plex titles could appear in the wrong order.", "platforms": ["tvOS"]},
+            {"text": "Discover posters could disappear near the edges of the screen while scrolling.", "platforms": ["tvOS"]},
+            {"text": "Focused posters and buttons could have sharp corners on older Apple TVs running tvOS 26.", "platforms": ["tvOS"]},
+            {"text": "HomePod audio could lag behind video when pausing or resuming after a preview.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/078.2",
       "version": "2026.12.14",
       "marketingVersion": "2026.12.13",
