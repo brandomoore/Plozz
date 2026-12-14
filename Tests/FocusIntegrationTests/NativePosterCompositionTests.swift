@@ -114,7 +114,8 @@ final class NativePosterCompositionTests: XCTestCase {
         try await waitUntil { current != nil }
         XCTAssertEqual(staleCompletions, 0)
         let expected = try XCTUnwrap(NativePosterArtworkBitmap.image(
-            source: second, size: size, scale: 1, backgroundColor: .darkGray, clipsToArtwork: false
+            source: second, size: size, scale: 1, backgroundColor: .darkGray,
+            clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners
         ))
         XCTAssertEqual(current?.pngData(), expected.pngData())
         _ = coordinator?.presentationImage(

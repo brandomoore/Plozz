@@ -892,9 +892,9 @@ source-image identity, target size, and scale. The evictable cache has targets
 of 32 entries and 24 MB; weak source references avoid pinning decoded artwork,
 and an identity check rejects recycled object identifiers. Recreated lazy cards
 can reuse completed pixels instead of rendering the reflection again.
-On tvOS these are concrete, unrounded pixels. Adaptive logo dimming and the
-resume/progress scrim are composited with the opaque picture before UIKit applies
-its native outer shape, not hosted on UIKit's nearer overlay plane. That avoids the
+On tvOS these are concrete pixels. Adaptive logo dimming and the
+resume/progress scrim are composited with the picture before the outer corners
+are shaped, not hosted on UIKit's nearer overlay plane. That avoids the
 focused dark outline without rerendering the reflection when legibility changes.
 The logo and resume controls stay live, and Continue Watching has no top watch
 mark. Hosted coverage compares pixels just outside all four artwork edges with
@@ -903,7 +903,7 @@ and without the live overlay, and checks the unchanged logo and resume positions
 Focus-only caption movement changes transforms and colors, not intrinsic row
 geometry. Native focus presentation and artwork clipping are separate:
 `TVCardView` still needs clips around artwork nested above captions, while
-shared native posters use opaque normalized artwork and UIKit-owned corners.
+shared native posters shape the normalized artwork for the device's focus renderer.
 The hosted framed/landscape return
 regression checks the actual painted artwork bounds.
 
@@ -929,7 +929,7 @@ configuration did not preserve both the no-crop composition and clean highlight.
 The `TVCardView` trial removed the desired moving sheen and was rejected.
 Do not modify private UIKit layers or compensate with per-frame transforms.
 
-Portrait, landscape, square, Continue Watching and native Browse cards retain the native image effect with its rectangular
+Portrait, landscape, square, Continue Watching and native Browse cards normally retain the native image effect with its rectangular
 focus mask and the explicitly accepted small internal crop. Hosted measurements
 at 200-320pt widths show about 1-2% extra enlargement inside the visible frame.
 Their source bitmaps and placeholders are fully opaque rectangles, as required
@@ -937,14 +937,18 @@ by UIKit's non-content-masked mode. UIKit owns the only outer corner shape.
 Retaining baked rounded-alpha corners underneath that surface left competing
 artwork/highlight silhouettes; transparent sources now receive a dark
 backing before composition. The native focused corners are nearly square on
-a first-generation Apple TV 4K running tvOS 26.6.1. Do not mask the image view
+a first-generation Apple TV 4K running tvOS 26.6.1. On legacy hardware running
+tvOS 26 only, round the final artwork bitmap and enable the native content-alpha
+focus effect. At strong diagonal tilt the moving reflection can extend roughly
+6 pixels past a lower corner in the 1080p capture; keeping that reflection is
+preferable to suppressing it. Do not mask the image view
 at `focusedFrameGuide`: on that hardware the artwork tilts past the stationary
 mask, which cuts a second, hard edge into its shadow. Compare diagonal tilt
 over a gray background, not just centered focus on black.
 Rows and Browse share `NativePosterImageView`; the existing
 UIButton or collection cell remains the sole focus owner. There is no card
 ancestor or custom animation.
-Home library covers use the same rectangular focus surface. Server artwork with
+Home library covers use the same device-specific focus surface. Server artwork with
 transparent reflections is flattened onto the shared opaque backing for native TV
 presentation only; cached source pixels and mobile/custom focus styles are unchanged.
 Count-tile backgrounds stay flush. The original 2pt trailing/aspect-scaled top
@@ -977,8 +981,8 @@ mode/sort controls on the retained lower rows when returning. Native layout also
 synchronizes the header with the actual collection viewport. A full-screen
 cover/return regression exercises both system and custom-focus grids.
 
-`testPortraitArtworkLeavesCornerClippingToUIKit` checks opaque source corners and
-native rendered rounding at rest, focus and defocus on indigo artwork. The
+`testPortraitArtworkKeepsRoundedCornersAtRestFocusAndDefocus` checks the prepared corner
+alpha and rendered rounding at rest, focus and defocus on indigo artwork. The
 motion-effect-offset tests cover interpolation only: they do not inject remote
 touch or validate `UIFocusMovementHint` deformation. Keep their evidence separate
 from the user's continuous-touch acceptance check.

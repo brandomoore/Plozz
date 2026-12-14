@@ -1,8 +1,5 @@
 #if canImport(SwiftUI)
 import SwiftUI
-#if os(tvOS)
-import CoreModels
-#endif
 #if os(iOS)
 import UIKit
 #endif
@@ -107,13 +104,6 @@ private struct InlineActionLabelStyle: LabelStyle {
 }
 
 private struct NativeActionButtonModifier: ViewModifier {
-    #if os(tvOS)
-    private static let needsExplicitCapsule: Bool = {
-        if #available(tvOS 27, *) { return false }
-        if #available(tvOS 26, *) { return HardwarePerformanceTier.resolve(override: nil).isLegacy }
-        return false
-    }()
-    #endif
     let prominence: ActionButtonProminence
     var usesPageActionAppearance = false
     @Environment(\.themePalette) private var palette
@@ -122,7 +112,7 @@ private struct NativeActionButtonModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         #if os(tvOS)
-        if Self.needsExplicitCapsule {
+        if LegacyTVFocusShape.needsExplicitCorners {
             styled(content).buttonBorderShape(.capsule)
         } else {
             styled(content)

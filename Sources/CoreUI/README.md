@@ -1660,11 +1660,13 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   `NativePosterButton`, not `TVPosterView` or a `TVCardView` ancestor. Its
   `UIImageView` retains native enlargement, remote motion and the moving
   specular highlight. Portrait, landscape, square, Continue Watching and native Browse cards share
-  `NativePosterImageView` and UIKit's rectangular focus mask:
-  the small native internal crop (about 1-2% in hosted measurements) is an
-  intentional tradeoff for retaining that native surface.
-  The alpha-derived highlight mask produced an offset crescent at extreme tilt.
-  Home library covers use that same rectangular surface. Transparent server
+  `NativePosterImageView`. By default UIKit shapes the opaque artwork; the small
+  native internal crop (about 1-2% in hosted measurements) is intentional.
+  On A8/A10X hardware running tvOS 26, UIKit leaves focused corners nearly
+  square. Compose rounded pixels once and let UIKit focus the image's alpha:
+  the corners travel with the tilt and the native reflection stays visible,
+  even though it can extend slightly past the lower corners at deep tilt.
+  Home library covers use the same treatment. Transparent server
   reflections fade onto its opaque backing rather than into the page; the source
   artwork and the separate caption remain unchanged.
   Images arm native enlargement only on actual focus and release it after the
@@ -1677,11 +1679,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   `focusedFrameGuide` stays put as the image tilts and cuts a hard edge into
   the shadow. Legacy tvOS 26 action buttons request a native capsule;
   explicit icon circles and card shapes stay distinct.
-  Ordinary native poster artwork and placeholders are opaque rectangles. While artwork
-  loads, the image view stretches one shared dark-gray pixel to the card bounds
-  instead of rasterizing a placeholder at each layout size. Pre-rounded alpha
-  pixels beneath the focused native mask create
-  a second corner silhouette that can separate from the highlight. Transparent
+  While ordinary artwork loads, the image view stretches one shared dark-gray
+  pixel to the card bounds instead of rasterizing a placeholder at each layout size. Transparent
   sources receive the same dark backing as missing artwork.
   Native loading cards bake their neutral fill into that same artwork plane.
   Only the spinner belongs on the nearer overlay plane; a full rounded fill
@@ -1785,7 +1784,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   placeholder's center glyph and wash over loaded posters. Missing artwork keeps
   its placeholder; watch badges, episode counts and progress remain independent.
   The collection cell remains the focus and selection owner,
-  with the same opaque artwork, native ancestor-focus adjustment, and immediate
+  with the same artwork shape, native ancestor-focus adjustment, and immediate
   foreground alignment as row posters. Reuse clears both image layers.
   Collections, playlists and folders have no watch/progress indicators. A series
   or season with zero known unwatched episodes never falls back to an unwatched
@@ -1803,7 +1802,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   poster regressions compare painted landmarks with native enlargement for
   portrait, landscape, square and Continue Watching artwork, alongside live
   overlays, focus requests, captions and transparent library covers. Portrait
-  coverage bounds the approved crop, verifies UIKit rounds opaque portrait pixels
+  coverage bounds the approved crop, verifies rendered portrait corners
   at rest/focus/defocus, and samples fixed motion-effect offsets with moving
   highlights on gray artwork. Those offsets do not simulate continuous remote
   touch or its focus-movement-hint transform; actual corner tilt needs a user check.

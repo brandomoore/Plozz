@@ -815,7 +815,7 @@ final class NativeFocusRequestHostedTests: XCTestCase {
                         XCTAssertEqual(controls.filter(\.isEnabled).count, 1, label)
                         if cardStyle == .borderless {
                             let poster = try XCTUnwrap(control as? NativePosterButton, label)
-                            XCTAssertFalse(poster.artworkView.masksFocusEffectToContents, label)
+                            XCTAssertEqual(poster.artworkView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners, label)
                             let aspect: CGFloat = style == .poster ? 2 / 3
                                 : seriesArtwork ? ContinueWatchingCardShape.aspectRatio : 16 / 9
                             XCTAssertEqual(poster.artworkView.bounds.width / poster.artworkView.bounds.height,

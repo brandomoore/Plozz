@@ -215,7 +215,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                 nativeArtwork.configuration = TVMediaItemContentConfiguration.wideCell()
             }
             if compositedArtwork == nil {
-                compositedArtwork = NativePosterImageView(masksFocusEffectToContents: false)
+                compositedArtwork = NativePosterImageView(masksFocusEffectToContents: LegacyTVFocusShape.needsExplicitCorners)
             }
             if let compositedArtwork, compositedArtwork.superview !== self {
                 insertSubview(compositedArtwork, belowSubview: caption)
