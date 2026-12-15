@@ -54,15 +54,26 @@ struct PlozziOSLivePresentationControls: View {
         .onChange(of: context.hasSelectedSubtitle) { _, selected in
             pictureInPicture.usesNativeSubtitles = selected
         }
+        .onChange(of: automaticStartEligible) { _, _ in
+            updateCallbacks()
+        }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .inactive, context.permitsExternalPresentation,
-                  context.intendsPlayback, pictureInPicture.isAvailable,
+            guard phase == .inactive, automaticStartEligible, pictureInPicture.isAvailable,
                   !pictureInPicture.continuesPlayback else { return }
             pictureInPicture.toggle()
         }
         .onDisappear {
+            pictureInPicture.allowsAutomaticStart = false
             pictureInPicture.detach(preservingActivePresentation: true)
         }
+    }
+
+    /// Leaving the app moves live video into a Picture in Picture window only
+    /// while it is playing inline, with the setting on. A radio channel has no
+    /// picture to show, and a paused or multiview player has nothing to carry on.
+    private var automaticStartEligible: Bool {
+        context.automaticPictureInPictureEnabled && context.permitsExternalPresentation && context.intendsPlayback
+            && !context.isAudioOnly
     }
 
     private var nativePlayerAvailable: Bool {
@@ -78,7 +89,7 @@ struct PlozziOSLivePresentationControls: View {
     }
 
     private func updateCallbacks() {
-        pictureInPicture.allowsAutomaticStart = context.permitsExternalPresentation
+        pictureInPicture.allowsAutomaticStart = automaticStartEligible
         pictureInPicture.permitsExternalPresentation = context.permitsExternalPresentation
         pictureInPicture.usesNativeSubtitles = context.hasSelectedSubtitle
         pictureInPicture.onContinuationChanged = context.continuationChanged

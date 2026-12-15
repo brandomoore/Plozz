@@ -620499,6 +620499,9 @@
         }
       }
     },
+    "Keep a playing video going in a small window when you leave Plozz. iOS Settings > General > Picture in Picture must also allow it." : {
+
+    },
     "Keep both devices on the same Wi-Fi." : {
       "localizations" : {
         "ar" : {
@@ -854727,6 +854730,9 @@
           }
         }
       }
+    },
+    "pip floating window small video leave app home swipe background" : {
+
     },
     "Place Plozz in the top row of the Home Screen to see the selected Plozz profile’s titles. This setting applies to the current Apple TV user." : {
       "extractionState" : "stale",
@@ -1217966,6 +1217972,9 @@
           }
         }
       }
+    },
+    "Start Picture in Picture automatically" : {
+
     },
     "Start sync" : {
       "localizations" : {

@@ -585,6 +585,9 @@ public struct LiveChannelPlayerView: View {
                         isVisible: isActive && scenePhase == .active,
                         showsControls: controlsVisible && isExpanded && !touchScrubbing,
                         intendsPlayback: model.intendsPlayback,
+                        isAudioOnly: model.isPlayingAudioOnly,
+                        automaticPictureInPictureEnabled: playbackSettingsModel?.settings.automaticPictureInPicture
+                            ?? displayTransitionSettings().automaticPictureInPicture,
                         hasSelectedSubtitle: model.selectedSubtitleID != nil,
                         continuationChanged: { [weak model] in model?.setExternalContinuation($0) },
                         restoreUI: onRestoreUI,

@@ -6,6 +6,7 @@ import FeaturePlayback
 import AVKit
 import SwiftUI
 import CoreUI
+import UIKit
 
 private enum PlozziOSPlayerSheet: String, Identifiable {
     case speed
@@ -253,6 +254,15 @@ struct PlozziOSPlayerControlsOverlay: View {
         .onAppear { scheduleAutoHide() }
         .onAppear { configureScrubPreview() }
         .onAppear { attachPictureInPicture() }
+        .onAppear { updateAutomaticPictureInPicture() }
+        .onChange(of: automaticPictureInPictureEligible) { updateAutomaticPictureInPicture() }
+        // The player pauses when the scene goes inactive, which is the first
+        // step of a swipe to the Home Screen. It has to know when AVKit is about
+        // to carry the video into a PiP window instead, or the pause comes first
+        // and no window opens.
+        .onChange(of: pictureInPicture.automaticStartArmed, initial: true) { _, armed in
+            viewModel.automaticPictureInPictureArmed = armed
+        }
         // The presenting layer does not exist until the native path has loaded,
         // and an engine hand-off can replace it mid-session, so re-read it
         // whenever playback becomes ready rather than once at appear.
@@ -269,7 +279,11 @@ struct PlozziOSPlayerControlsOverlay: View {
         // reject a DV/HDR master on an SDR receiver. A media playlist carries no
         // EXT-X-MEDIA tags, so there is no legible track to select and the call
         // changes nothing. Tracked upstream as AetherEngine#227.
-        .onDisappear { pictureInPicture.detach() }
+        .onDisappear {
+            pictureInPicture.allowsAutomaticStart = false
+            pictureInPicture.detach()
+            viewModel.automaticPictureInPictureArmed = false
+        }
         .onDisappear {
             menuPresentation.reset()
             keyboardActions.clear()
@@ -616,9 +630,32 @@ struct PlozziOSPlayerControlsOverlay: View {
         pictureInPicture.isActive || viewModel.externalPlaybackRouteName != nil
     }
 
+    /// Leaving the app moves the video into a PiP window only while it is
+    /// actually playing inline: not paused, not on a disc menu, and only when the
+    /// user has not switched it off. Audio-only playback never reaches this
+    /// player, and a software-decoded source has no PiP controller to start.
+    private var automaticPictureInPictureEligible: Bool {
+        let enabled = playbackSettings?.settings.automaticPictureInPicture
+            ?? PlaybackSettings.default.automaticPictureInPicture
+        return enabled && viewModel.phase == .ready && !viewModel.controls.intendsPause
+            && !viewModel.isDiscMenuPlayback
+    }
+
+    private func updateAutomaticPictureInPicture() {
+        pictureInPicture.allowsAutomaticStart = automaticPictureInPictureEligible
+    }
+
     private func attachPictureInPicture() {
         guard let engine = viewModel.pictureInPictureEngine else { return }
         pictureInPicture.attach(engine: engine)
+        // A window that fails, times out or is closed after the app has left
+        // must not leave the video playing behind the Home Screen.
+        pictureInPicture.onContinuationChanged = { [viewModel] continuing in
+            guard !continuing else { return }
+            viewModel.externalPresentationEnded(
+                whileAppInBackground: UIApplication.shared.applicationState == .background
+            )
+        }
         pictureInPicture.onRestoreUI = { @MainActor in
             // Nothing to rebuild today: the player stays mounted behind the PiP
             // window. The handler still has to run so AVKit completes the

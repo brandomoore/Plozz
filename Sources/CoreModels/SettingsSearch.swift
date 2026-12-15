@@ -480,6 +480,8 @@ public enum SettingsSearchCatalog {
               keywords: "rotate rotation landscape lock portrait screen orientation", platform: .phone),
         .init("volume-brightness", page: .playback, title: "Volume and brightness gestures",
               keywords: "swipe sound louder quieter dim bright screen gestures gesture control", platform: .mobile),
+        .init("automatic-pip", page: .playback, title: "Start Picture in Picture automatically",
+              keywords: "pip floating window small video leave app home swipe background", platform: .mobile),
         .init("display-fades", page: .playback, title: "Fade on display changes",
               keywords: "black screen HDR dynamic range frame rate transition", platform: .television),
         .init("subtitle-default", page: .subtitles, title: "Show subtitles",

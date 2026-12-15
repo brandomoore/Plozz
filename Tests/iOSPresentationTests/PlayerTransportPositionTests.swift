@@ -332,7 +332,8 @@ final class PlayerTransportPositionTests: XCTestCase {
             let context = LiveChannelPresentationContext(
                 engine: engine, sessionID: UUID(),
                 permitsExternalPresentation: permitsExternalPresentation,
-                isVisible: true, showsControls: true, intendsPlayback: false,
+                isVisible: true, showsControls: true, intendsPlayback: false, isAudioOnly: false,
+                automaticPictureInPictureEnabled: true,
                 hasSelectedSubtitle: false,
                 continuationChanged: { _ in }, restoreUI: { true },
                 registerInvalidation: { invalidate = $0 },

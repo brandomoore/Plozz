@@ -19,7 +19,14 @@ import SwiftUI
 /// fail when pressed.
 @MainActor
 final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
-    @Published private(set) var isAvailable = false
+    @Published private(set) var isAvailable = false {
+        didSet { updateAutomaticStartArmed() }
+    }
+    /// Whether leaving the app right now would open a PiP window by itself:
+    /// automatic start is on for a controller the system says can present.
+    /// The host mirrors it into the player so the scene going inactive does not
+    /// pause the video AVKit is about to carry into the window.
+    @Published private(set) var automaticStartArmed = false
     @Published private(set) var isAirPlayActive = false
     @Published private var lifecycle = LivePictureInPictureLifecycle()
 
@@ -31,11 +38,16 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     var usesNativeSubtitles = true {
         didSet { updateNativeSubtitles() }
     }
-    var allowsAutomaticStart = true {
-        didSet {
-            controller?.canStartPictureInPictureAutomaticallyFromInline =
-                permitsExternalPresentation && allowsAutomaticStart
-        }
+    /// Whether leaving the app should move the video into a PiP window by itself.
+    ///
+    /// Off until the host says otherwise, and the host turns it on only while a
+    /// video is actually playing inline. AVKit takes the flag as a standing
+    /// instruction, so leaving it on for a paused player, a radio channel or a
+    /// disc menu would open a PiP window with nothing worth showing in it. The
+    /// system's own Settings > General > Picture in Picture switch still decides
+    /// on top of this.
+    var allowsAutomaticStart = false {
+        didSet { applyAutomaticStart() }
     }
     var permitsExternalPresentation = true {
         didSet {
@@ -125,6 +137,7 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         startTimeout = nil
         completeRestore(false)
         engine?.onPresentationLayerChanged = nil
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.delegate = nil
         if controller?.isPictureInPictureActive == true {
             controller?.stopPictureInPicture()
@@ -190,6 +203,7 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
             replaceContentSourceWhenReady(layer, controller: existing)
             return
         }
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.delegate = nil
         controller?.stopPictureInPicture()
         finishPresentation()
@@ -197,9 +211,12 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         built?.delegate = self
         // The system decides when an inline player is eligible; asking for it
         // means backgrounding the app continues playback in a window instead of
-        // stopping, which is the behaviour people expect from a video app.
-        built?.canStartPictureInPictureAutomaticallyFromInline = permitsExternalPresentation && allowsAutomaticStart
+        // stopping, which is the behaviour people expect from a video app. The
+        // controller exists from the moment the layer does, well before the app
+        // resigns active, so `isPictureInPicturePossible` is already settled
+        // when the user swipes away.
         controller = built
+        applyAutomaticStart()
         observations.removeAll()
         isAirPlayActive = layer.player?.isExternalPlaybackActive == true
         reportContinuation()
@@ -211,6 +228,18 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
                 self.isAvailable = self.permitsExternalPresentation && possible
             }
             .store(in: &observations)
+    }
+
+    private func applyAutomaticStart() {
+        controller?.canStartPictureInPictureAutomaticallyFromInline =
+            permitsExternalPresentation && allowsAutomaticStart
+        updateAutomaticStartArmed()
+    }
+
+    private func updateAutomaticStartArmed() {
+        let armed = isAvailable
+            && controller?.canStartPictureInPictureAutomaticallyFromInline == true
+        if armed != automaticStartArmed { automaticStartArmed = armed }
     }
 
     private func replaceContentSourceWhenReady(

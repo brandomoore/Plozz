@@ -2804,16 +2804,80 @@ public final class PlayerViewModel {
         progressReporter.checkpointNow()
     }
 
+    /// What the scene going inactive does to playback.
+    enum SceneInactivityAction: Equatable {
+        /// Checkpoint and keep playing; `didEnterBackground` decides if the app
+        /// really leaves.
+        case hold
+        /// Checkpoint and pause now (`suspendForBackground`).
+        case suspend
+    }
+
+    /// tvOS: Control Center and Siri make the scene inactive without the viewer
+    /// pausing or leaving, so it holds.
+    ///
+    /// iOS pauses at once, except while automatic Picture in Picture is armed.
+    /// Swiping to the Home Screen makes the scene inactive first, and AVKit opens
+    /// the window only for a player still playing as the app leaves the
+    /// foreground; pausing here left it nothing to carry. Holding is safe because
+    /// the background step still pauses unless a window (or AirPlay) took over.
+    ///
+    /// The iPad app on a Mac never holds: its window goes inactive whenever
+    /// another app is in front and reaches the background only when hidden, so
+    /// a hold there would keep playing behind other apps with no background step
+    /// to stop it.
+    nonisolated static func sceneInactivityAction(
+        isTV: Bool, automaticPictureInPictureArmed: Bool, isiOSAppOnMac: Bool
+    ) -> SceneInactivityAction {
+        if isTV { return .hold }
+        return automaticPictureInPictureArmed && !isiOSAppOnMac ? .hold : .suspend
+    }
+
     public func didBecomeInactive() {
         #if os(tvOS)
-        // Control Center and Siri do not mean the viewer paused or left playback.
-        // An explicit pause also disarms the engine's audio-interruption resume.
-        progressReporter.emitCheckpoint(includingPaused: true)
-        foregroundReload.captureBeforeInactivity()
+        let isTV = true
         #else
-        suspendForBackground()
+        let isTV = false
         #endif
+        switch Self.sceneInactivityAction(
+            isTV: isTV, automaticPictureInPictureArmed: automaticPictureInPictureArmed,
+            isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac
+        ) {
+        case .hold:
+            if !isTV, intendsPlayback {
+                HandoffDiagnostics.emit("session SUSPEND_DEFERRED vm=\(instanceID) reason=automatic-pip")
+            }
+            // No pause, so the engine's audio-interruption resume stays armed.
+            progressReporter.emitCheckpoint(includingPaused: true)
+            // The clock-reset snapshot is a tvOS engine-teardown recovery; on iOS
+            // an inactive-only round trip must not be mistaken for one.
+            if isTV { foregroundReload.captureBeforeInactivity() }
+        case .suspend:
+            suspendForBackground()
+        }
     }
+
+    #if os(iOS)
+    /// The iOS host reports that its Picture in Picture window (or AirPlay)
+    /// stopped carrying this video. When that happens while the app is in the
+    /// background (the window failed to start, timed out, or was closed), the
+    /// background decision is due again: nothing else re-runs it, so without
+    /// this the video would keep playing behind the Home Screen with background
+    /// audio off. Returning to the app also ends the window, which is why the
+    /// host passes whether the app is really still in the background.
+    public func externalPresentationEnded(whileAppInBackground: Bool) {
+        guard whileAppInBackground, isInBackground,
+              pictureInPictureEngine?.continuesPlaybackInBackground != true else { return }
+        HandoffDiagnostics.emit("session EXTERNAL_ENDED_IN_BACKGROUND vm=\(instanceID)")
+        suspendForBackground()
+    }
+    #endif
+
+    /// True while leaving the app would move this video into a Picture in
+    /// Picture window by itself: the iOS host's PiP controller has automatic
+    /// start on and the system says PiP is possible. Set by the host, which owns
+    /// that controller; see `sceneInactivityAction`.
+    @ObservationIgnored public var automaticPictureInPictureArmed = false
 
     /// Handles the app leaving the foreground (TV Home button, sleep, or app
     /// switcher) — a path that never fires the view's `onDisappear`/`stop()`. It

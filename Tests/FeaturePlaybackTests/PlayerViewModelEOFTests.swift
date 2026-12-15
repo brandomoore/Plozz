@@ -1,4 +1,5 @@
 #if canImport(AVFoundation)
+import AVFoundation
 import XCTest
 import CoreModels
 import CoreUI
@@ -2418,6 +2419,172 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await viewModel.stop()
     }
 
+    func testSceneInactivityHoldsOnlyOnTVOrWithAutomaticPictureInPictureArmed() {
+        func action(tv: Bool, armed: Bool, mac: Bool = false) -> PlayerViewModel.SceneInactivityAction {
+            PlayerViewModel.sceneInactivityAction(isTV: tv, automaticPictureInPictureArmed: armed, isiOSAppOnMac: mac)
+        }
+        XCTAssertEqual(action(tv: false, armed: false), .suspend)
+        XCTAssertEqual(
+            action(tv: false, armed: true), .hold,
+            "Swiping Home with auto-PiP armed must leave the player playing for AVKit to carry"
+        )
+        XCTAssertEqual(
+            action(tv: false, armed: true, mac: true), .suspend,
+            "On a Mac an unfocused window is inactive with no background step to pause it"
+        )
+        XCTAssertEqual(action(tv: false, armed: false, mac: true), .suspend)
+        XCTAssertEqual(action(tv: true, armed: false), .hold)
+        XCTAssertEqual(action(tv: true, armed: true), .hold)
+    }
+
+    #if os(iOS)
+    func testArmedAutomaticPictureInPictureKeepsPlayingIntoTheWindow() async {
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        viewModel.automaticPictureInPictureArmed = true
+
+        viewModel.didBecomeInactive()
+        XCTAssertFalse(engine.isPaused, "Pausing on inactive leaves AVKit nothing to start PiP with")
+        XCTAssertFalse(viewModel.controls.intendsPause)
+
+        // AVKit's will-start arrives before the scene reaches the background.
+        engine.setPictureInPictureActive(true)
+        viewModel.didEnterBackground()
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertFalse(viewModel.controls.intendsPause)
+
+        engine.setPictureInPictureActive(false)
+        await viewModel.resumeAfterBackground()
+        XCTAssertFalse(engine.isPaused, "Returning from the window keeps playing")
+        XCTAssertFalse(viewModel.controls.intendsPause)
+        await viewModel.stop()
+    }
+
+    func testArmedAutomaticPictureInPictureThatNeverOpensStillPausesInBackground() async {
+        // E.g. the system's own Start Automatically switch is off.
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        viewModel.automaticPictureInPictureArmed = true
+
+        viewModel.didBecomeInactive()
+        XCTAssertFalse(engine.isPaused)
+        viewModel.didEnterBackground()
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertTrue(viewModel.controls.intendsPause)
+        await viewModel.stop()
+    }
+
+    func testArmedInactivityWithoutBackgroundKeepsPlayingAndSavesPosition() async {
+        // Control Center or Notification Center: inactive, then active again.
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120)
+        let provider = RecordingPlaybackProvider(
+            request: PlaybackRequest(item: item, streamURL: URL(string: "https://example.test/movie.m3u8")!)
+        )
+        let engine = SpyVideoEngine()
+        let checkpoints = PlaybackStoppedRecorder()
+        let viewModel = PlayerViewModel(
+            provider: provider,
+            itemID: item.id,
+            engineFactory: EngineFactory(makeNative: { _ in engine }),
+            onPlaybackCheckpoint: { position, percent in
+                checkpoints.record(position: position, percent: percent)
+            }
+        )
+        await viewModel.load()
+        engine.duration = 120
+        engine.currentTime = 30
+        engine.furthestObservedPosition = 30
+        viewModel.automaticPictureInPictureArmed = true
+
+        viewModel.didBecomeInactive()
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertEqual(checkpoints.onlyCall?.position, 30, "The position is saved even though playback holds")
+
+        await viewModel.resumeAfterBackground()
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertFalse(viewModel.controls.intendsPause)
+        XCTAssertEqual(engine.reloadAfterForegroundCount, 0)
+        for _ in 0..<10 { await Task.yield() }
+        let reports = await provider.reports
+        XCTAssertEqual(reports.map(\.event.rawValue), ["start"])
+        await viewModel.stop()
+    }
+
+    #if os(iOS)
+    func testArmedInactivityRoundTripIsNotTreatedAsAClockReset() async {
+        // Control Center, then the Now Playing scrubber is moved back to the
+        // start before it closes: the inactive-only round trip must not pause
+        // the player or reload it to the saved position.
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        engine.duration = 120
+        engine.currentTime = 30
+        viewModel.automaticPictureInPictureArmed = true
+
+        viewModel.didBecomeInactive()
+        engine.currentTime = 0
+        await viewModel.resumeAfterBackground()
+
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertFalse(viewModel.controls.intendsPause)
+        XCTAssertEqual(engine.reloadAfterForegroundCount, 0)
+        await viewModel.stop()
+    }
+    #endif
+
+    func testPictureInPictureEndingInTheBackgroundPausesWithoutBackgroundAudio() async {
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        viewModel.automaticPictureInPictureArmed = true
+        viewModel.didBecomeInactive()
+        engine.setPictureInPictureActive(true)
+        viewModel.didEnterBackground()
+        XCTAssertFalse(engine.isPaused)
+
+        // The window failed to start, timed out or was closed.
+        engine.setPictureInPictureActive(false)
+        viewModel.externalPresentationEnded(whileAppInBackground: true)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertTrue(viewModel.controls.intendsPause)
+        await viewModel.stop()
+    }
+
+    func testPictureInPictureEndingOnReturnOrWithBackgroundAudioKeepsPlaying() async {
+        let (returning, returningEngine, _) = makeViewModel()
+        await returning.load()
+        returningEngine.setPictureInPictureActive(true)
+        returning.didEnterBackground()
+        returningEngine.setPictureInPictureActive(false)
+        returning.externalPresentationEnded(whileAppInBackground: false)
+        XCTAssertFalse(returningEngine.isPaused, "Restoring from the window brings the app back first")
+        await returning.stop()
+
+        let (audio, audioEngine, _) = makeViewModel(playbackSettings: .init(backgroundAudio: true))
+        await audio.load()
+        audioEngine.setPictureInPictureActive(true)
+        audio.didEnterBackground()
+        audioEngine.setPictureInPictureActive(false)
+        audio.externalPresentationEnded(whileAppInBackground: true)
+        XCTAssertFalse(audioEngine.isPaused, "Background audio on keeps the sound going")
+        await audio.stop()
+    }
+
+    func testUserPauseIsKeptWhenAutomaticPictureInPictureFlagIsStale() async {
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        viewModel.setPaused(true)
+        viewModel.automaticPictureInPictureArmed = true
+
+        viewModel.didBecomeInactive()
+        viewModel.didEnterBackground()
+        await viewModel.resumeAfterBackground()
+
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertTrue(viewModel.controls.intendsPause)
+        await viewModel.stop()
+    }
+    #endif
+
     #if os(tvOS)
     func testCoalescedBackgroundAfterInactivityRestoresPositionAndStaysPaused() async {
         let (viewModel, engine, _) = makeViewModel()
@@ -3999,7 +4166,25 @@ private final class SpyVideoEngine: VideoEngine {
     #if canImport(UIKit)
     func makeVideoOutputView() -> UIView { UIView() }
     #endif
+
+    #if os(iOS)
+    /// Stands in for the host's PiP delegate marking a window as started.
+    var pictureInPictureActive = false
+    var onPresentationLayerChanged: (() -> Void)?
+    #endif
 }
+
+#if os(iOS)
+// Neutral for the other tests here: nothing continues in the background and no
+// AirPlay route is named until a test sets `pictureInPictureActive`.
+extension SpyVideoEngine: PictureInPicturePresentingEngine {
+    func pictureInPicturePlayerLayer() -> AVPlayerLayer? { nil }
+    func setPictureInPictureActive(_ active: Bool) { pictureInPictureActive = active }
+    var continuesPlaybackInBackground: Bool { pictureInPictureActive }
+    var externalPlaybackRouteName: String? { nil }
+    func setNativeSubtitlesActive(_ active: Bool) {}
+}
+#endif
 
 private final class PlaybackStoppedRecorder: @unchecked Sendable {
     struct Call {

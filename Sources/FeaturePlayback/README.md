@@ -456,8 +456,42 @@ a player pause, cancel a live seek, or reload the stream. Playback and explicit
 pause intent survive the overlay; genuine system audio interruptions remain
 engine/OS-owned. Actual background entry (Home, sleep, or switching apps) still
 checkpoints and suspends VOD and tears down live playback. Foreground recovery
-keeps its existing play/pause policy. iOS/iPadOS inactivity, PiP, AirPlay, and
-background-audio behavior are unchanged.
+keeps its existing play/pause policy.
+
+On iOS/iPadOS, scene inactivity pauses VOD at once, except while automatic
+Picture in Picture is armed (`PlayerViewModel.automaticPictureInPictureArmed`,
+mirrored by the iOS host from its PiP controller: automatic start on and PiP
+possible). A swipe to the Home Screen makes the scene inactive before it
+backgrounds, and AVKit opens the window only for a player that is still
+playing, so pausing at the inactive step stopped automatic PiP from ever
+starting. With it armed, inactivity only checkpoints; background entry then
+keeps playing if a PiP window or AirPlay took over and pauses otherwise (for
+example when the system's own automatic-start switch is off). If the window
+then fails, times out or is closed while the app is still in the background,
+the iOS host calls `externalPresentationEnded(whileAppInBackground:)` and the
+background decision runs again, so the video pauses unless background audio is
+on.
+
+What armed means in practice:
+
+- Control Center, Notification Center, system alerts and permission prompts,
+  Face ID / Apple Pay / StoreKit sheets, the app-switcher peek, and iPad Split
+  View or Slide Over transitions make the scene inactive without
+  backgrounding it, so none of them pauses VOD while armed. This matches the
+  system players.
+- No explicit pause runs at the inactive step, so an engine that resumes after
+  an audio interruption (AetherEngine does; `NativeVideoEngine` has no
+  interruption observer) is no longer disarmed by the pause. A call still
+  interrupts the audio; on such an engine a declined or finished call that the
+  system ends with `shouldResume` can now resume playback, where before it
+  stayed paused.
+- Arming cannot see the iOS Settings > General > Picture in Picture > Start
+  PiP Automatically switch (there is no public API for it). With that switch
+  off the player still arms: inactive-only transitions no longer pause, no
+  window opens on leaving, and the background step pauses.
+- The iPad app on a Mac never arms (`ProcessInfo.isiOSAppOnMac`). Its window
+  goes inactive whenever another app is in front and backgrounds only when
+  hidden, so it keeps the immediate pause.
 
 Movie/episode loads explicitly select non-mixing `.playback` / `.moviePlayback`
 audio on tvOS and iOS/iPadOS, including when an engine instance is reused.
