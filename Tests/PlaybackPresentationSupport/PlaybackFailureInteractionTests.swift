@@ -31,11 +31,7 @@ final class PlaybackFailureInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'http_status'")).firstMatch.exists)
         capture("summary")
         activate(app.buttons["playback-failure-details"])
-        let report = app.descendants(matching: .any).matching(identifier: "playback-diagnostic-report").firstMatch
-        XCTAssertTrue(report.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(report.label.contains("http_status=410"), report.label)
-        XCTAssertTrue(report.label.contains("engine_failure=sourceRefused"))
-        XCTAssertFalse(report.label.contains("expired"))
+        assertDetails("The server reported that the playback stream is no longer available.")
         capture("details")
         #if os(tvOS)
         XCUIRemote.shared.press(.menu)
@@ -69,10 +65,16 @@ final class PlaybackFailureInteractionTests: XCTestCase {
         launch(["--failure-live", "--failure-reduced"])
         capture("live")
         activate(app.buttons["playback-failure-details"])
-        let report = app.descendants(matching: .any).matching(identifier: "playback-diagnostic-report").firstMatch
-        XCTAssertTrue(report.waitForExistence(timeout: 5))
-        XCTAssertTrue(report.label.contains("failure=startupTimedOut"))
+        assertDetails("The player did not present channel video before the startup time limit.")
         capture("live-details")
+    }
+
+    private func assertDetails(_ expected: String) {
+        let message = app.staticTexts["diagnostic-error-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(message.label, expected)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'format=plozz-'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["Share details"].exists)
     }
 
     #if os(iOS)
@@ -80,7 +82,7 @@ final class PlaybackFailureInteractionTests: XCTestCase {
         launch(["--failure-long", "--failure-large", "--failure-rtl"])
         capture("accessibility-rtl-top")
         activate(app.buttons["playback-failure-details"])
-        XCTAssertTrue(app.staticTexts["playback-diagnostic-report"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["diagnostic-error-message"].waitForExistence(timeout: 5))
         activate(app.buttons["playback-diagnostics-close"])
         activate(app.buttons["player-failed-back"])
         XCTAssertTrue(app.staticTexts["failure-fixture-closed"].waitForExistence(timeout: 5))

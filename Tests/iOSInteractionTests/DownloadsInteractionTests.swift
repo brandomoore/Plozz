@@ -179,10 +179,10 @@ final class DownloadsInteractionTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         details.tap()
-        let report = app.staticTexts["playback-diagnostic-report"]
-        XCTAssertTrue(report.waitForExistence(timeout: 5))
-        XCTAssertTrue(report.label.contains("reason=accessDenied"))
-        XCTAssertTrue(report.label.contains("http_status=403"))
+        let message = app.staticTexts["diagnostic-error-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertEqual(message.label, "Seerr denied access to the episode list. Check the Seerr connection in Settings.")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'http_status='")).firstMatch.exists)
     }
 
     private func assertNoSeasonRequestControl(file: StaticString = #filePath, line: UInt = #line) {

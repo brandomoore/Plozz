@@ -2646,7 +2646,7 @@ interruptions use CoreUI's shared `PlaybackFailureView`: a short factual summary
 Details, Retry and Back/Close actions. Quality and version controls remain in the
 regular player, not on the error screen; no recovery action promises success.
 Failure reports are captured before engine teardown and cleared for a new attempt.
-Details retains the provider, actual failure stage, engine, typed engine reason,
+The private diagnostic attachment retains the provider, actual failure stage, engine, typed engine reason,
 bounded underlying error chain, HTTP status and known provider rejection codes.
 Readiness timeouts are not network timeouts, and HTTP 410 alone is not proof of
 idle-session expiry. Unknown causes stay unknown. Raw descriptions, URLs and

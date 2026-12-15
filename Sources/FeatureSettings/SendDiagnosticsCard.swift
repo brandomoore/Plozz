@@ -111,6 +111,7 @@ public struct MobileDiagnosticsSubmissionSection: View {
             if !isConfigured { Text(SettingsCopy.diagnosticSharingUnavailable) }
             else if !sharingEnabled { Text(SettingsCopy.diagnosticSharingRequired) }
             else if note == nil && !message.isEmpty { Text(SettingsCopy.diagnosticsDescriptionRequired) }
+            else if status == nil { Text(SettingsCopy.diagnosticsReportingSteps) }
         }
         .onChange(of: sharingEnabled) { status = nil }
     }
@@ -156,6 +157,9 @@ struct SendDiagnosticsCard: View {
         let note = CrashDiagnostics.normalizedNote(message)
         SettingsPanel(title: "Send Diagnostics") {
             VStack(alignment: .leading, spacing: 18) {
+                if isConfigured && status == nil {
+                    Text(SettingsCopy.diagnosticsReportingSteps).settingsHelperText()
+                }
                 #if os(iOS)
                 TextField(text: $message, axis: .vertical) { Text(SettingsCopy.diagnosticsMessage) }
                     .lineLimit(2...4)

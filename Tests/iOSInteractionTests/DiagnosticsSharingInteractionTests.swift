@@ -70,7 +70,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         app.descendants(matching: .any)["Create bug report on GitHub"].firstMatch.tap()
         XCTAssertTrue(openedDraft.waitForExistence(timeout: 5))
         let query = URLComponents(string: openedDraft.label)?.queryItems
-        XCTAssertEqual(query?.first { $0.name == "logs" }?.value, "Diagnostic reference: \(code.label)")
+        XCTAssertEqual(query?.first { $0.name == "report-code" }?.value, code.label)
+        XCTAssertNil(query?.first { $0.name == "logs" })
     }
 
     func testFailedSubmissionKeepsDraftForRetry() {
@@ -119,6 +120,12 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         app.buttons["content-failure-details"].tap()
         let field = messageField
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Continue Watching"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'file a bug report with the report code'"
+        )).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'format=plozz-'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["Share details"].exists)
         app.buttons["diagnostics-enable-sharing"].tap()
         app.buttons["Share Diagnostics"].tap()
         let send = app.buttons["diagnostics-submit"]
