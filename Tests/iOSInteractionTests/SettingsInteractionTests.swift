@@ -2537,6 +2537,14 @@ final class SettingsInteractionTests: XCTestCase {
         let player = app.cells.containing(.button, identifier: "default-video-zoom").firstMatch
         XCTAssertTrue(player.sliders["custom-video-zoom"].waitForExistence(timeout: 5))
         XCTAssertTrue(player.staticTexts["Auto-hide controls"].exists)
+        let delay = player.steppers["auto-hide-delay"]
+        XCTAssertTrue(delay.exists)
+        let increment = delay.buttons["auto-hide-delay-Increment"]
+        XCTAssertTrue(increment.label.contains("4 seconds"))
+        increment.tap()
+        XCTAssertTrue(increment.label.contains("4.25 seconds"))
+        delay.buttons["auto-hide-delay-Decrement"].tap()
+        XCTAssertTrue(increment.label.contains("4 seconds"))
         XCTAssertTrue(player.switches["playback-volume-brightness-gestures"].exists)
         XCTAssertEqual(player.buttons["playback-orientation"].exists, UIDevice.current.userInterfaceIdiom == .phone)
 
@@ -2549,11 +2557,11 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertTrue(app.switches[title].isHittable, title)
         }
         capturePlaybackScreen("Playback-player-tabs")
-        child.buttons.firstMatch.tap()
+        let back = app.buttons["BackButton"]
+        (back.exists ? back : child.buttons.firstMatch).tap()
         XCTAssertTrue(tabs.wait(for: \.isHittable, toEqual: true, timeout: 5))
 
-        let background = app.switches["Background Audio"].firstMatch
-        reveal(background, fullyVisible: true)
+        reveal(app.switches["lossless-surround-toggle"].firstMatch, fullyVisible: true)
         let audio = app.cells.containing(.switch, identifier: "Background Audio").firstMatch
         XCTAssertTrue(audio.switches["Remember audio per series"].exists)
         XCTAssertTrue(audio.switches["lossless-surround-toggle"].exists)

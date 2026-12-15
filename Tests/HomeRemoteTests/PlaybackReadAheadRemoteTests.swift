@@ -2,6 +2,25 @@ import XCTest
 
 @MainActor
 final class PlaybackReadAheadRemoteTests: XCTestCase {
+    func testControlsDelayAdjustsByQuarterSecondsAndRetainsFocus() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--zoom-settings-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        let row = app.buttons["Auto-hide controls after"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        for _ in 0..<4 {
+            if hasFocus(row) { break }
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(hasFocus(row))
+        XCTAssertEqual(row.value as? String, "4 seconds")
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "4.25 seconds" })
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == "4 seconds" })
+    }
+
     func testSDHPreferenceIsAvailableWithoutSubtitleDownloads() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--read-ahead-settings-fixture", "--subtitle-settings-workspace"]

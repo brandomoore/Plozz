@@ -2879,10 +2879,11 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-On resume, the normal transport starts fading two seconds after Play, or one
-second after playback is confirmed moving, whichever is later. Other control
-interactions keep their four-second idle timer; Info and Episodes retain
-their longer reading times.
+The normal transport uses the device's **Auto-hide controls after** delay,
+including on resume and in single-channel Live TV. Zero hides immediately
+when eligible. On Apple TV, a nonzero delay allows up to one second of grace
+after a load starts presenting. Info and Episodes keep their reading time.
+Multiview uses its own timer.
 
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
