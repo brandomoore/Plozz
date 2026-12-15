@@ -1,10 +1,153 @@
 @testable import AppShell
+import CoreModels
 @testable import CoreUI
+@testable import FeatureHome
+import FeatureHomeCore
+import FeatureSearch
+import SwiftUI
 import UIKit
 import XCTest
 
 @MainActor
 final class PinnedReturnInputHostedTests: XCTestCase {
+    func testDiscoverSwipeOnlyOpensPinnedNavigationFromFirstPoster() async throws {
+        let suite = "PinnedDiscover.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = DiscoverBrowseModel(store: .init(defaults: defaults), isCurrent: { true }) { feed, _ in
+            guard feed == .trending else { return .init(items: [], nextPage: nil) }
+            return .init(items: (1...12).map { index in
+                let name = "\(feed.rawValue) \(index)"
+                return MediaItem(id: name, title: name, kind: .movie)
+            }, nextPage: nil)
+        }
+        await model.load()
+        let page = NavigationStack {
+            SearchView(viewModel: SearchViewModel(accounts: []), isActive: true, hasBrowse: true) { _ in
+                DiscoverBrowseView(model: model, embeddedInSearch: true) { feed, items, _, _ in
+                    MediaRowView(title: Text(feed.title), items: items, onSelect: { _ in })
+                }
+            } onSelect: { _ in }
+            .modifier(NavigationRailSearchRootInset())
+        }
+        try await checkPosterBoundary(.search, page: page, prefix: DiscoverFeed.trending.rawValue)
+    }
+
+    func testShowcaseSwipeOnlyOpensPinnedNavigationFromFirstPoster() async throws {
+        try await checkShowcaseBoundary(direction: .leftToRight)
+    }
+
+    func testRightToLeftShowcaseOpensPinnedNavigationOnlyFromFirstPoster() async throws {
+        try await checkShowcaseBoundary(direction: .rightToLeft)
+    }
+
+    private func checkShowcaseBoundary(direction: LayoutDirection) async throws {
+        let items = (1...4).map { MediaItem(id: "movie-\($0)", title: "Movie \($0)", kind: .movie) }
+        let row = FocusHeroRow(id: "movies", itemIDs: items.map(\.id), leadItem: items[0], items: items)
+        let page = FocusHeroScrollingRows(rows: [row], model: FocusHeroModel()) { row, reporter in
+            MediaRowView(title: Text("Movies"), items: row.items, onFocusEntered: reporter.entered,
+                         onFocusChange: { if let item = $0 { reporter.focusedItem(item) } },
+                         onCardFocused: reporter.cardFocused, onSelect: { _ in })
+        }
+        try await checkPosterBoundary(.home, page: page, prefix: "Movie", direction: direction)
+    }
+
+    private struct FocusTimeout: Error { let line: UInt }
+
+    private func checkPosterBoundary(
+        _ destination: NavigationRailDestination, page: some View, prefix: String,
+        direction: LayoutDirection = .leftToRight
+    ) async throws {
+        func wait(line: UInt = #line, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(20)
+            while !condition() {
+                guard ContinuousClock.now < deadline else { throw FocusTimeout(line: line) }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await wait { UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive } }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationRailShell(
+            profile: Profile(name: "Viewer"), entries: [], destinations: [.home, .search, .settings],
+            selection: .constant(destination), onOpenProfileSwitcher: {}, chrome: NavigationChromeModel(),
+            content: page, contentDestination: destination
+        ).environment(\.navigationStartupFocusAllowed, false).environment(\.layoutDirection, direction))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        func find(_ index: Int, in view: UIView) -> NativePosterButton? {
+            if let poster = view as? NativePosterButton, poster.accessibilityLabel == "\(prefix) \(index)" { return poster }
+            for child in view.subviews {
+                if let poster = find(index, in: child) { return poster }
+            }
+            return nil
+        }
+        try await wait { find(4, in: window)?.canBecomeFocused == true }
+        let fourth = try XCTUnwrap(find(4, in: window))
+        let owner = try XCTUnwrap(NavigationRailFocusHostController.containing(fourth))
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        let swipe = try XCTUnwrap(window.gestureRecognizers?.compactMap {
+            $0 as? NavigationRailEdgeCatcher.BoundarySwipeRecognizer
+        }.first)
+        let press = try XCTUnwrap(window.gestureRecognizers?.compactMap {
+            $0 as? NavigationRailEdgeCatcher.LeftPressRecognizer
+        }.first)
+        let rtl = direction == .rightToLeft
+        XCTAssertEqual(swipe.isRightToLeft, rtl)
+        func swipeTowardNavigation() {
+            // A short indirect swipe can finish without tvOS advancing focus.
+            let touch = TestTouch()
+            let event = UIEvent()
+            swipe.touchesBegan([touch], with: event)
+            touch.point = CGPoint(x: 300, y: 100)
+            swipe.touchesMoved([touch], with: event)
+            touch.point.x += rtl ? 55 : -55
+            swipe.touchesMoved([touch], with: event)
+            swipe.touchesEnded([touch], with: event)
+        }
+        func assertStaysOn(_ poster: NativePosterButton, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .milliseconds(350)
+            repeat {
+                try await Task.sleep(for: .milliseconds(20))
+                guard system.focusedItem === poster, poster.isFocused, !owner.isNavigationFocused else {
+                    return XCTFail("Focus left \(poster.accessibilityLabel ?? "the poster")", line: line)
+                }
+            } while ContinuousClock.now < deadline
+            XCTAssertTrue(poster.artworkView.adjustsImageWhenAncestorFocused, line: line)
+        }
+        for index in [4, 3, 2, 1] {
+            let poster = try XCTUnwrap(find(index, in: window))
+            try await wait { poster.isFocused || owner.requestFocus(to: poster, using: system) }
+            try await wait { swipe.isEnabled && !swipe.railHasFocus && press.isEnabled && poster.isFocused }
+            if destination == .search, index == 4 {
+                // Park the fourth poster at the leading slot with all its predecessors offscreen.
+                var parent = poster.superview
+                while let current = parent, !(current is UIScrollView) { parent = current.superview }
+                let scroll = try XCTUnwrap(parent as? UIScrollView)
+                let start = scroll.contentOffset
+                let x = poster.convert(poster.bounds, to: scroll).minX - scroll.adjustedContentInset.left
+                scroll.setContentOffset(CGPoint(x: x, y: start.y), animated: false)
+                try await wait { abs(scroll.contentOffset.x - x) < 1 && poster.isFocused }
+                press.pressesBegan([TestPress(.leftArrow)], with: UIPressesEvent())
+                try await assertStaysOn(poster)
+                XCTAssertEqual(scroll.contentOffset.x, x, accuracy: 1)
+                scroll.setContentOffset(start, animated: false)
+                try await wait { abs(scroll.contentOffset.x - start.x) < 1 && poster.isFocused }
+            }
+            swipeTowardNavigation()
+            if index > 1 {
+                try await assertStaysOn(poster)
+                continue
+            }
+            try await wait { owner.isNavigationFocused && swipe.railHasFocus && !poster.isFocused }
+            press.pressesBegan([TestPress(rtl ? .leftArrow : .rightArrow)], with: UIPressesEvent())
+            try await wait { system.focusedItem === poster && poster.isFocused && !owner.isNavigationFocused }
+            try await assertStaysOn(poster)
+        }
+    }
+
     func testConsumedHorizontalInputCannotOpenRail() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }

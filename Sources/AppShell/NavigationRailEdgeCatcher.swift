@@ -21,8 +21,8 @@ import CoreUI
 /// Passive recognizers observe arrow presses and touchpad swipes. Neither consumes
 /// input, so existing Left behaviour is untouched — stepping between hero
 /// buttons, paging the carousel, moving along a row. It then checks whether focus
-/// actually moved. Only when it did NOT — a Left that went nowhere — does the
-/// rail claim focus.
+/// actually moved. A short swipe can leave focus unchanged even in the middle
+/// of a row, so the rail also checks for content toward the leading edge.
 ///
 /// The same is true leaving the rail. Right out of a rail row only reached the
 /// page when something happened to sit level with it — the hero's buttons are far
@@ -33,7 +33,7 @@ import CoreUI
 /// direction can steal a press that had a real use, and a press that dead ends
 /// anywhere in the app still does the obvious thing.
 struct NavigationRailEdgeCatcher: UIViewRepresentable {
-    /// Called when a Left press resolved to nothing, so the rail should take focus.
+    /// Called when leading input resolved to nothing at the page edge.
     var onOpenNavigation: () -> Void
     /// Called when a Right press inside the rail resolved to nothing, so focus
     /// should return to the page.
@@ -263,6 +263,7 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
                 // navigation nor the page needs to intervene.
                 guard NavigationRailEdgeCatcher.focusedItem(in: self.view) === before else { return }
                 guard NavigationRailEdgeCatcher.permitsNavigationFallback(from: before) else { return }
+                guard wasInRail || !self.hasLeadingContent(before) else { return }
                 HeroFocusDiagnostics.emit("sidebar fallback \(wasInRail ? "leave" : "open")")
                 if wasInRail {
                     self.onLeaveNavigation?()
@@ -270,6 +271,42 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
                     self.onOpenNavigation?()
                 }
             }
+        }
+
+        /// Query only the focused scroller, not the sidebar or overlapping page hosts.
+        /// A lazy shelf can have earlier cards that aren't mounted in the viewport.
+        private func hasLeadingContent(_ item: any UIFocusItem) -> Bool {
+            var parent = item.parentFocusEnvironment
+            while let current = parent, !(current is UIScrollView) {
+                parent = current.parentFocusEnvironment
+            }
+            guard let scroll = parent as? UIScrollView,
+                  let frame = NavigationRowFocusRequester.frame(of: item, relativeTo: scroll) else { return false }
+            let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
+            let leadingOffset = isRightToLeft ? scroll.contentSize.width - viewport.maxX : viewport.minX
+            if scroll.contentSize.width > viewport.width, leadingOffset > 0.5 { return true }
+
+            // Only search toward the rail at the focused item's height. SwiftUI
+            // wraps both native and virtual focus items in nested containers.
+            let start = isRightToLeft ? frame.maxX : scroll.bounds.minX
+            let end = isRightToLeft ? scroll.bounds.maxX : frame.minX
+            guard end > start else { return false }
+            let band = CGRect(x: start, y: frame.midY - 1, width: end - start, height: 2)
+            var containers: [any UIFocusItemContainer] = [scroll]
+            var seen = Set<ObjectIdentifier>()
+            while let container = containers.popLast() {
+                guard seen.insert(ObjectIdentifier(container)).inserted else { continue }
+                let query = container.coordinateSpace.convert(band, from: scroll)
+                for candidate in container.focusItems(in: query) {
+                    if let children = candidate.focusItemContainer { containers.append(children) }
+                    if let view = candidate as? UIView { containers.append(view) }
+                    guard candidate !== item,
+                          let other = NavigationContentFocusRequester.eligibleFrame(of: candidate, relativeTo: scroll),
+                          other.intersects(band) else { continue }
+                    if isRightToLeft ? other.midX > frame.maxX : other.midX < frame.minX { return true }
+                }
+            }
+            return false
         }
 
         override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }

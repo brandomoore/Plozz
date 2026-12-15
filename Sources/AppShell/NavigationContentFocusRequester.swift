@@ -439,7 +439,7 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
         return EntrySelection(target: candidates[index].item, isPending: false)
     }
 
-    private static func eligibleFrame(
+    static func eligibleFrame(
         of item: any UIFocusItem, relativeTo marker: UIView
     ) -> CGRect? {
         guard item.canBecomeFocused, (item as? UIControl)?.isEnabled != false,

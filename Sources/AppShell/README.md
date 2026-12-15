@@ -717,7 +717,10 @@ Return-focus capture uses the same content eligibility rules as fresh entry:
 the hero's one-point directional guards are never saved as return destinations.
 Otherwise Hero + Showcase can restore its Left guard and immediately reopen the
 sidebar instead of returning to the hero action row.
-Unchanged focus is not sufficient evidence of unused input. Focus environments
+Unchanged focus alone does not mean a row has ended. A short swipe can leave
+focus on an interior card. Before opening, the observer checks the focused
+scroll view for an earlier focusable item on the same row or content scrolled
+past the leading edge. Back still opens the menu from any card. Focus environments
 conforming to `HorizontalNavigationInputOwning` keep horizontal adjustments,
 and presented screens keep input away from the background rail. The native
 Search controller remains eligible for its keyboard-edge handoff. Press, swipe,
