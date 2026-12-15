@@ -3,6 +3,8 @@ import CoreModels
 @testable import CoreUI
 @testable import FeatureHome
 import FeatureHomeCore
+@testable import FeatureLiveTV
+import FeatureLiveTVCore
 import FeatureSearch
 import SwiftUI
 import UIKit
@@ -37,6 +39,64 @@ final class PinnedReturnInputHostedTests: XCTestCase {
         try await checkShowcaseBoundary(direction: .leftToRight)
     }
 
+    func testPinnedNavigationRespectsEachRowOfAVerticalPosterGrid() async throws {
+        let page = ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(220)), count: 4), spacing: 40) {
+                ForEach(1...8, id: \.self) { index in
+                    let title = index <= 4 ? "Above \(index)" : "Grid \(index - 4)"
+                    PosterCardView(item: MediaItem(id: title, title: title, kind: .movie), action: {})
+                }
+            }
+            .focusSection()
+        }
+        try await checkPosterBoundary(.watchlist, page: page, prefix: "Grid")
+    }
+
+    func testNativeLibraryGridKeepsLeftOnInteriorCells() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let layout = UICollectionViewFlowLayout()
+        layout.itemSize = CGSize(width: 220, height: 430)
+        layout.sectionInset = .zero
+        layout.minimumInteritemSpacing = 40
+        layout.minimumLineSpacing = 20
+        let grid = UICollectionView(frame: CGRect(x: 300, y: 100, width: 1000, height: 880), collectionViewLayout: layout)
+        grid.contentInsetAdjustmentBehavior = .never
+        grid.register(NativeTVLibraryCell.self, forCellWithReuseIdentifier: "poster")
+        let source = UICollectionViewDiffableDataSource<Int, Int>(collectionView: grid) { grid, path, index in
+            let cell = grid.dequeueReusableCell(withReuseIdentifier: "poster", for: path) as? NativeTVLibraryCell
+            cell?.configure(item: MediaItem(id: "\(index)", title: "Movie \(index)", kind: .movie),
+                            spoilerSettings: .default, environment: EnvironmentValues())
+            return cell
+        }
+        var snapshot = NSDiffableDataSourceSnapshot<Int, Int>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(Array(0..<8))
+        fixture.controller.view.addSubview(grid)
+        await source.apply(snapshot, animatingDifferences: false)
+        grid.layoutIfNeeded()
+        try await wait { grid.visibleCells.count == 8 }
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: fixture.window))
+        for index in [7, 4] {
+            let cell = try XCTUnwrap(grid.cellForItem(at: IndexPath(item: index, section: 0)))
+            fixture.controller.target = cell
+            system.requestFocusUpdate(to: fixture.controller)
+            system.updateFocusIfNeeded()
+            try await wait { cell.isFocused }
+            fixture.controller.target = nil
+            fixture.observer.pressesBegan([TestPress(.leftArrow)], with: UIPressesEvent())
+            if index == 4 {
+                try await wait { fixture.controller.navigationButton.isFocused }
+                XCTAssertEqual(fixture.openCount, 1)
+            } else {
+                try await Task.sleep(for: .milliseconds(350))
+                XCTAssertTrue(cell.isFocused)
+                XCTAssertEqual(fixture.openCount, 0)
+            }
+        }
+        withExtendedLifetime(source) {}
+    }
+
     func testRightToLeftShowcaseOpensPinnedNavigationOnlyFromFirstPoster() async throws {
         try await checkShowcaseBoundary(direction: .rightToLeft)
     }
@@ -52,30 +112,103 @@ final class PinnedReturnInputHostedTests: XCTestCase {
         try await checkPosterBoundary(.home, page: page, prefix: "Movie", direction: direction)
     }
 
-    private struct FocusTimeout: Error { let line: UInt }
+    func testPinnedNavigationCannotSkipLiveTVToolbarControls() async throws {
+        let toolbar = PrototypeBrowseToolbar(
+            model: LiveTVPrototypeModel(channels: []), active: .constant(true),
+            focusRequest: 0, compact: false, search: {}, filters: {}, multiviews: {}
+        )
+        try await checkControlBoundary(.liveTV, page: toolbar, count: 3)
+    }
 
-    private func checkPosterBoundary(
-        _ destination: NavigationRailDestination, page: some View, prefix: String,
-        direction: LayoutDirection = .leftToRight
-    ) async throws {
-        func wait(line: UInt = #line, _ condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(20)
-            while !condition() {
-                guard ContinuousClock.now < deadline else { throw FocusTimeout(line: line) }
-                try await Task.sleep(for: .milliseconds(20))
+    func testPinnedNavigationCannotSkipNestedLibraryHeaderControls() async throws {
+        let header = NativeLibraryScrollingHeader(
+            scrollTarget: NativeLibraryScrollTarget(),
+            content: HStack {
+                Button("Unavailable") {}.disabled(true)
+                Button("Titles") {}
+                WatchlistBrowseControls(preferences: .constant(.default))
+            }.focusSection()
+        )
+        try await checkControlBoundary(.allLibraries, page: header, count: 3)
+    }
+
+    func testPinnedNavigationCannotSkipShorterLeadingControl() async throws {
+        let row = ScrollView(.horizontal) {
+            HStack(alignment: .top) {
+                Button("Short") {}
+                Button {} label: { Text("Tall").frame(height: 280) }
             }
         }
+        try await checkControlBoundary(.music, page: row, count: 2)
+    }
+
+    private func checkControlBoundary(
+        _ destination: NavigationRailDestination, page: some View, count: Int
+    ) async throws {
+        let (window, previous) = try await mount(destination, page: page, direction: .leftToRight)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        try await wait { system.focusedItem != nil }
+        let press = try XCTUnwrap(window.gestureRecognizers?.compactMap {
+            $0 as? NavigationRailEdgeCatcher.LeftPressRecognizer
+        }.first)
+        let controls = try DetailTintFocusProbe.nativeFocusItems(in: window).map { item in
+            (item: item, x: try DetailTintFocusProbe.nativeFocusFrame(item, in: window).midX)
+        }.sorted { $0.x < $1.x }
+        XCTAssertEqual(controls.count, count)
+        let first = try XCTUnwrap(controls.first?.item)
+        let host = try XCTUnwrap(NativeFocusRegion.owningController(of: first)?.viewIfLoaded)
+        let owner = try XCTUnwrap(NavigationRailFocusHostController.containing(host))
+        for (index, control) in controls.enumerated().reversed() {
+            let item = control.item
+            try await wait { system.focusedItem === item || owner.requestFocus(to: item, using: system) }
+            XCTAssertTrue(press.isEnabled && !press.railHasFocus)
+            press.pressesBegan([TestPress(.leftArrow)], with: UIPressesEvent())
+            if index == 0 {
+                try await wait { owner.isNavigationFocused && press.railHasFocus }
+            } else {
+                try await Task.sleep(for: .milliseconds(350))
+                guard system.focusedItem === item && !owner.isNavigationFocused else {
+                    return XCTFail("Focus left control \(index), sidebar open: \(owner.isNavigationFocused)")
+                }
+            }
+        }
+    }
+
+    private struct FocusTimeout: Error { let line: UInt }
+
+    private func wait(line: UInt = #line, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw FocusTimeout(line: line) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func mount(
+        _ destination: NavigationRailDestination, page: some View, direction: LayoutDirection
+    ) async throws -> (UIWindow, UIWindow?) {
         try await wait { UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive } }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
+        let entries = [NavigationRailLibraryEntry(key: NavigationLibraryLayout.allLibrariesKey, library: nil)]
         window.rootViewController = UIHostingController(rootView: NavigationRailShell(
-            profile: Profile(name: "Viewer"), entries: [], destinations: [.home, .search, .settings],
+            profile: Profile(name: "Viewer"), entries: entries,
+            destinations: [.home, .allLibraries, .watchlist, .liveTV, .music, .search, .settings],
             selection: .constant(destination), onOpenProfileSwitcher: {}, chrome: NavigationChromeModel(),
             content: page, contentDestination: destination
         ).environment(\.navigationStartupFocusAllowed, false).environment(\.layoutDirection, direction))
         window.makeKeyAndVisible()
+        return (window, previous)
+    }
+
+    private func checkPosterBoundary(
+        _ destination: NavigationRailDestination, page: some View, prefix: String,
+        direction: LayoutDirection = .leftToRight
+    ) async throws {
+        let (window, previous) = try await mount(destination, page: page, direction: direction)
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         func find(_ index: Int, in view: UIView) -> NativePosterButton? {
             if let poster = view as? NativePosterButton, poster.accessibilityLabel == "\(prefix) \(index)" { return poster }
@@ -412,7 +545,7 @@ final class PinnedReturnInputHostedTests: XCTestCase {
             observer.onOpenNavigation = { [weak self] in
                 guard let self else { return }
                 openCount += 1
-                controller.prefersNavigation = true
+                controller.navigationButton.isEnabled = true
                 let system = UIFocusSystem.focusSystem(for: window)
                 system?.requestFocusUpdate(to: controller)
                 system?.updateFocusIfNeeded()
@@ -432,10 +565,10 @@ final class PinnedReturnInputHostedTests: XCTestCase {
     private final class Controller: UIViewController, HorizontalNavigationInputOwning {
         let contentButton = UIButton(type: .system)
         let navigationButton = UIButton(type: .system)
-        var prefersNavigation = false
+        weak var target: UIView?
         var ownsHorizontalNavigationInput = false
         override var preferredFocusEnvironments: [any UIFocusEnvironment] {
-            [prefersNavigation ? navigationButton : contentButton]
+            [target ?? (navigationButton.isEnabled ? navigationButton : contentButton)]
         }
 
         override func viewDidLoad() {
@@ -444,6 +577,8 @@ final class PinnedReturnInputHostedTests: XCTestCase {
             contentButton.setTitle("Selected content", for: .normal)
             contentButton.frame = CGRect(x: 800, y: 450, width: 360, height: 100)
             navigationButton.setTitle("Navigation", for: .normal)
+            // Match the collapsed rail: its buttons only become eligible on explicit entry.
+            navigationButton.isEnabled = false
             navigationButton.frame = CGRect(x: 80, y: 450, width: 320, height: 100)
             view.addSubview(contentButton)
             view.addSubview(navigationButton)

@@ -273,36 +273,39 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
             }
         }
 
-        /// Query only the focused scroller, not the sidebar or overlapping page hosts.
-        /// A lazy shelf can have earlier cards that aren't mounted in the viewport.
+        /// Fixed toolbars and separately hosted headers have no enclosing scroll view.
+        /// Keep their search inside the native host, not the entire window.
         private func hasLeadingContent(_ item: any UIFocusItem) -> Bool {
             var parent = item.parentFocusEnvironment
             while let current = parent, !(current is UIScrollView) {
                 parent = current.parentFocusEnvironment
             }
-            guard let scroll = parent as? UIScrollView,
-                  let frame = NavigationRowFocusRequester.frame(of: item, relativeTo: scroll) else { return false }
-            let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
-            let leadingOffset = isRightToLeft ? scroll.contentSize.width - viewport.maxX : viewport.minX
-            if scroll.contentSize.width > viewport.width, leadingOffset > 0.5 { return true }
+            let scroll = parent as? UIScrollView
+            if let scroll {
+                // Earlier lazy items may no longer be mounted.
+                let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
+                let leadingOffset = isRightToLeft ? scroll.contentSize.width - viewport.maxX : viewport.minX
+                if scroll.contentSize.width > viewport.width, leadingOffset > 0.5 { return true }
+            }
+            guard let root = scroll ?? NativeFocusRegion.owningController(of: item)?.viewIfLoaded,
+                  let frame = NavigationRowFocusRequester.frame(of: item, relativeTo: root) else { return false }
 
-            // Only search toward the rail at the focused item's height. SwiftUI
-            // wraps both native and virtual focus items in nested containers.
-            let start = isRightToLeft ? frame.maxX : scroll.bounds.minX
-            let end = isRightToLeft ? scroll.bounds.maxX : frame.minX
+            // A top-aligned shorter neighbor can end above the focused item's midpoint.
+            let start = isRightToLeft ? frame.maxX : root.bounds.minX
+            let end = isRightToLeft ? root.bounds.maxX : frame.minX
             guard end > start else { return false }
-            let band = CGRect(x: start, y: frame.midY - 1, width: end - start, height: 2)
-            var containers: [any UIFocusItemContainer] = [scroll]
+            let band = CGRect(x: start, y: frame.minY, width: end - start, height: frame.height)
+            var containers: [any UIFocusItemContainer] = [root]
             var seen = Set<ObjectIdentifier>()
             while let container = containers.popLast() {
                 guard seen.insert(ObjectIdentifier(container)).inserted else { continue }
-                let query = container.coordinateSpace.convert(band, from: scroll)
+                let query = container.coordinateSpace.convert(band, from: root)
                 for candidate in container.focusItems(in: query) {
                     if let children = candidate.focusItemContainer { containers.append(children) }
                     if let view = candidate as? UIView { containers.append(view) }
                     guard candidate !== item,
-                          let other = NavigationContentFocusRequester.eligibleFrame(of: candidate, relativeTo: scroll),
-                          other.intersects(band) else { continue }
+                          let other = NavigationContentFocusRequester.eligibleFrame(of: candidate, relativeTo: root),
+                          other.intersection(band).height >= min(frame.height, other.height) / 2 else { continue }
                     if isRightToLeft ? other.midX > frame.maxX : other.midX < frame.minX { return true }
                 }
             }
