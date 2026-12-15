@@ -1257,6 +1257,36 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             ),
         ]
     }
+
+    func testNextProgramFindsFollowingProgramAfterCurrentOrGap() throws {
+        let base = Date(timeIntervalSince1970: 1_700_002_800)
+        let channel = LiveTVPrototypeChannel(
+            id: "ch1", number: 1, name: "News One", category: "News",
+            symbol: "tv", accent: 0, source: .iptv, tagline: ""
+        )
+        let current = LiveTVPrototypeProgram(
+            id: "p1", channelID: "ch1", title: "Current Show", subtitle: "",
+            start: base, end: base.addingTimeInterval(1800)
+        )
+        let next = LiveTVPrototypeProgram(
+            id: "p2", channelID: "ch1", title: "Next Show", subtitle: "",
+            start: base.addingTimeInterval(1800), end: base.addingTimeInterval(3600)
+        )
+        let later = LiveTVPrototypeProgram(
+            id: "p3", channelID: "ch1", title: "Later Show", subtitle: "",
+            start: base.addingTimeInterval(3600), end: base.addingTimeInterval(5400)
+        )
+        let model = LiveTVPrototypeModel(now: base.addingTimeInterval(600), scenario: .noGuide, channels: [])
+        try model.replaceCatalog(channels: [channel], programs: [later, next, current])
+
+        XCTAssertEqual(model.currentProgram(for: "ch1")?.id, "p1")
+        XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p2")
+
+        // When in a gap before the first upcoming show, nextProgram returns the earliest upcoming program.
+        model.synchronizeClock(to: base.addingTimeInterval(-300))
+        XCTAssertNil(model.currentProgram(for: "ch1"))
+        XCTAssertEqual(model.nextProgram(for: "ch1")?.id, "p1")
+    }
 }
 
 private final class HiddenChannelsFixtureStore: LiveTVPreferencesStoring, @unchecked Sendable {

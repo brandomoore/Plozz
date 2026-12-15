@@ -107,12 +107,14 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         return row
     }
 
-    func configurePlayback(_ row: CPListItem, elapsed: Double = 0, duration: Double = 0) {
+    func configurePlayback(_ row: CPListItem, elapsed: Double = 0, duration: Double = 0, showsPlayIcon: Bool = true) {
         guard #available(iOS 26.4, *) else { return }
         func time(_ seconds: Double) -> CMTime {
             seconds.isFinite && seconds > 0 ? CMTime(seconds: seconds, preferredTimescale: 600) : .zero
         }
-        row.playbackConfiguration = .init(preferredPresentation: .video, playbackAction: .play,
+        let presentation: CPPlaybackConfiguration.Presentation = scene?.supportsVideoPlayback == true ? .video : .audio
+        let action: CPPlaybackConfiguration.Action = showsPlayIcon ? .play : .none
+        row.playbackConfiguration = .init(preferredPresentation: presentation, playbackAction: action,
                                           elapsedTime: time(elapsed), duration: time(duration))
     }
 
