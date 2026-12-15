@@ -11,6 +11,24 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testFullScreenShortcutIsMacOnlyAndIndependentOfSeeking() throws {
+        let controller = PlozziOSPlayerKeyboardControls.KeyboardViewController()
+        controller.loadViewIfNeeded()
+        let commands = controller.keyCommands ?? []
+        let fullScreen = commands.first { $0.input == "f" }
+        XCTAssertEqual(fullScreen != nil, ProcessInfo.processInfo.isiOSAppOnMac)
+        controller.isEnabled = true
+        controller.canSeek = false
+        let arrow = try XCTUnwrap(commands.first { $0.input == UIKeyCommand.inputRightArrow })
+        XCTAssertFalse(controller.canPerformAction(try XCTUnwrap(arrow.action), withSender: arrow))
+        if let fullScreen {
+            XCTAssertEqual(fullScreen.modifierFlags, [])
+            XCTAssertTrue(controller.canPerformAction(try XCTUnwrap(fullScreen.action), withSender: fullScreen))
+            controller.isEnabled = false
+            XCTAssertFalse(controller.canPerformAction(try XCTUnwrap(fullScreen.action), withSender: fullScreen))
+        }
+    }
+
     func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
         func wait(for condition: () -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)

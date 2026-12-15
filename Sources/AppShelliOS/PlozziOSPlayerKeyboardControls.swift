@@ -51,7 +51,9 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            for input in [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow] {
+            var inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow]
+            if MacPlayback.available { inputs.append("f") }
+            for input in inputs {
                 let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(handleKey(_:)))
                 command.wantsPriorityOverSystemBehavior = true
                 addKeyCommand(command)
@@ -73,7 +75,7 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             if action == #selector(handleKey(_:)), let command = sender as? UIKeyCommand {
-                return isEnabled && (command.input == " " || canSeek)
+                return isEnabled && (command.input == " " || command.input == "f" || canSeek)
             }
             return super.canPerformAction(action, withSender: sender)
         }
@@ -82,6 +84,7 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
             guard isEnabled else { return }
             switch command.input {
             case " ": onPlayPause?()
+            case "f": MacPlayback.toggleFullScreen()
             case UIKeyCommand.inputLeftArrow where canSeek: onSkip?(.backward)
             case UIKeyCommand.inputRightArrow where canSeek: onSkip?(.forward)
             default: break
