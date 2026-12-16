@@ -3,6 +3,7 @@ import AppRuntime
 import CoreModels
 import CoreUI
 @testable import EnginePlozzigen
+@testable import EngineTransport
 import FeaturePlayback
 import Foundation
 import ProviderJellyfin
@@ -24,7 +25,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         for headers in [[:], ["X-Fixture-Identity": "other"]] {
             let state = PlaybackDeliveryFailure.register(loopbackURL: root)
             defer { PlaybackDeliveryFailure.unregister(loopbackURL: root) }
-            let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
+            let probe = EngineTransport.PlozzigenLiveSourceProbe(requestBytes: { session, request in
                 let result = try await session.bytes(for: request)
                 state.rememberLivePlaylist(Data(playlist.utf8), facts: IPTVPlaybackProxy.playlistEvidence(playlist),
                                            for: .seconds(5))

@@ -78,6 +78,97 @@ final class MacLibrary {
     let artwork = MacArtworkCache()
     var libraries: [MediaLibrary] = []
     var liveTV: ServerLiveTVAvailability?
+    private(set) var liveTVHidden = false
+    private(set) var liveTVDiscoveryFailed = false
+    private(set) var liveTVRevision = UUID()
+    var liveTVChoices: [MacLibrary] {
+        ([self] + additional).filter { $0.active && ($0.liveTVHidden || $0.liveTV?.supportsPlayback == true) }
+    }
+    var liveTVAccounts: [MacLibrary] {
+        liveTVChoices.filter { !$0.liveTVHidden }
+    }
+
+    func showLiveTV(_ enabled: Bool, on owner: MacLibrary) throws {
+        guard source(owner.account.id) === owner, owner.authorized, owner.provider is any ServerLiveTVProviding
+        else { throw AppError.accessRestricted }
+        var configuration = try viewer.liveTVSources.load()
+        if let index = configuration.servers.firstIndex(where: { $0.accountID == owner.account.id }) {
+            configuration.servers[index].isEnabled = enabled
+        } else {
+            configuration.servers.append(.init(name: owner.account.server.name, accountID: owner.account.id, isEnabled: enabled))
+        }
+        do {
+            try viewer.liveTVSources.save(configuration)
+        } catch {
+            // A failed write can still have committed the more restrictive suppression marker.
+            owner.liveTV = nil
+            liveTVRevision = UUID()
+            throw error
+        }
+        owner.liveTVHidden = !enabled
+        owner.liveTV = nil
+        liveTVRevision = UUID()
+    }
+
+    func liveTVProvider() throws -> any ServerLiveTVProviding {
+        guard authorized, !liveTVHidden, let source = provider as? any ServerLiveTVProviding,
+              try !viewer.hiddenLiveTVAccounts().contains(account.id) else {
+            throw AppError.accessRestricted
+        }
+        return source
+    }
+
+    func discoverLiveTV() async {
+        let candidates = ([self] + additional).filter { $0.active && $0.provider is any ServerLiveTVProviding }
+        guard !candidates.isEmpty, !Task.isCancelled else { return }
+        let revision = liveTVRevision
+        liveTVDiscoveryFailed = false
+        do {
+            let hidden = try viewer.hiddenLiveTVAccounts()
+            for owner in candidates {
+                owner.liveTVHidden = hidden.contains(owner.account.id)
+                if owner.liveTVHidden || !owner.authorized { owner.liveTV = nil }
+            }
+        } catch {
+            for owner in candidates { owner.liveTV = nil }
+            liveTVDiscoveryFailed = true
+            PlozzLog.playback.error("Couldn’t load Live TV source preferences.")
+            return
+        }
+        let sources = candidates.filter { !$0.liveTVHidden && $0.liveTV == nil && $0.authorized }
+        guard !sources.isEmpty else { return }
+        let owners = Dictionary(uniqueKeysWithValues: sources.map { ($0.account.id, $0) })
+        let result = await Fanout.run(sources: sources.map(\.account.id), fetch: { id -> Result<(String, ServerLiveTVAvailability), AppError> in
+            guard !Task.isCancelled, let owner = owners[id] else { return .failure(.unauthorized) }
+            do {
+                let source = try await owner.liveTVProvider()
+                return .success((id, try await source.liveTVAvailability()))
+            } catch {
+                if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
+                return .failure((error as? AppError) ?? .invalidResponse)
+            }
+        }, merge: { Dictionary(uniqueKeysWithValues: $0) }, onProgress: { result in
+            await MainActor.run {
+                guard !Task.isCancelled, self.active, revision == self.liveTVRevision else { return }
+                for (id, availability) in result.value {
+                    guard let owner = owners[id], owner.liveTV == nil, self.source(id) === owner else { continue }
+                    do {
+                        _ = try owner.liveTVProvider()
+                        owner.liveTV = availability
+                    } catch {
+                        self.liveTVDiscoveryFailed = true
+                        PlozzLog.playback.error("Live TV access changed during discovery.")
+                    }
+                }
+            }
+        })
+        guard !Task.isCancelled, active, revision == liveTVRevision else { return }
+        if !result.failures.isEmpty { liveTVDiscoveryFailed = true }
+    }
+
+    func retryLiveTVDiscovery() {
+        liveTVRevision = UUID()
+    }
     var recent: [MediaItem] = []
     var continuing: [MediaItem] = []
     var failure: LocalizedStringResource?
@@ -93,10 +184,12 @@ final class MacLibrary {
     private(set) var additional: [MacLibrary] = []
     private var unavailableSource = false
 
-    func include(_ accounts: ArraySlice<Account>, store: AccountStore, profileID: String, localState: DurableLocalStateStore?) {
+    func include(_ accounts: ArraySlice<Account>, store: AccountStore, profileID: String, localState: DurableLocalStateStore?,
+                 playlistDirectory: URL? = nil) {
         for account in accounts where source(account.id) == nil {
             do {
-                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState, viewer: viewer, shares: shares))
+                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState,
+                                                 playlistDirectory: playlistDirectory, viewer: viewer, shares: shares))
             } catch { unavailableSource = true }
         }
     }
@@ -536,15 +629,24 @@ public final class MacSession {
     private(set) var queueIndex = 0
     var repeatQueue = false
     @ObservationIgnored private var volume: Double = 1
+    private let playlistDirectory: URL?
+    private let liveTVStorage: (any SecureStoring)?
+    var liveBuffer: LivePlaybackBuffer {
+        didSet { LivePlaybackBufferStore(defaults: defaults).save(liveBuffer) }
+    }
     @ObservationIgnored private var episode: MediaItem?
     @ObservationIgnored private var episodeQuality: StreamingQuality = .original
     var busy = false
 
     public convenience init() { self.init(defaults: .standard) }
 
-    init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil) {
+    init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
+         playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil) {
         self.defaults = defaults
+        self.liveTVStorage = liveTVStorage
+        liveBuffer = LivePlaybackBufferStore(defaults: defaults).load()
         self.localState = localState
+        self.playlistDirectory = playlistDirectory
         volume = initialVolume
         profiles = ProfileStore(defaults: defaults)
         checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
@@ -652,11 +754,15 @@ public final class MacSession {
         if accountID == nil, let index = members.firstIndex(where: { store.token(for: $0.id) != nil }), index != 0 {
             members.insert(members.remove(at: index), at: 0)
         }
-        let viewer = MacViewer(profileID: id, defaults: defaults)
+        let viewer = MacViewer(profileID: id, defaults: defaults, liveTVStorage: liveTVStorage)
         let shareIDs = Set(members.filter { $0.server.provider == .mediaShare }.map(\.id))
         if !shareIDs.isEmpty, shares == nil { shares = MacShares(store: store) }
-        let next = try members.first.map { try MacLibrary(account: $0, store: store, profileID: id, localState: localState, viewer: viewer, shares: shares) }
-        next?.include(members.dropFirst(), store: store, profileID: id, localState: localState)
+        let next = try members.first.map {
+            try MacLibrary(account: $0, store: store, profileID: id, localState: localState,
+                           playlistDirectory: playlistDirectory, viewer: viewer, shares: shares)
+        }
+        next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
+                      playlistDirectory: playlistDirectory)
         if let localState {
             do { try next?.enableDownloads(profileID: id, store: localState) }
             catch { failure = "Couldn’t open downloads for this profile." }
@@ -970,10 +1076,21 @@ public final class MacSession {
         }
     }
 
-    func tune(_ channel: ServerLiveTVChannel) {
+    func tune(_ channel: ServerLiveTVChannel, on owner: MacLibrary) {
+        guard library?.source(owner.account.id) === owner, owner.liveTV?.supportsPlayback == true else {
+            failure = AppError.accessRestricted.userMessage
+            return
+        }
+        do { _ = try owner.liveTVProvider() }
+        catch {
+            owner.liveTV = nil
+            failure = (error as? AppError)?.userMessage ?? "Couldn’t load Live TV sources."
+            return
+        }
         if player?.isMusic == true { closePlayer() }
-        prepare(title: channel.name) { library in
-            guard let source = library.provider as? any ServerLiveTVProviding else { throw AppError.invalidResponse }
+        prepare(title: channel.name, accountID: owner.account.id) { library in
+            guard library === owner else { throw AppError.accessRestricted }
+            let source = try owner.liveTVProvider()
             return .live(try await source.openLiveTVChannel(id: channel.id))
         }
     }
@@ -1028,6 +1145,7 @@ public final class MacSession {
                 let request = try await negotiate(library)
                 pending = request
                 try Task.checkCancellation()
+                if case .live = request { _ = try library.liveTVProvider() }
                 if case .networkFile(let locator) = request.playbackSource {
                     guard self.library?.source(library.account.id) === library, library.authorized,
                           library.provider.kind == .mediaShare, let shares = library.shares,
@@ -1049,13 +1167,15 @@ public final class MacSession {
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
+                if case .live = request { _ = try library.liveTVProvider() }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
-                                           settings: library.playback.settings, subtitles: library.subtitles) { [weak library] locator in
-                    guard let library, library.authorized else { throw AppError.unauthorized }
-                    let url = try await library.resolver.resolve(locator)
-                    guard library.authorized else { throw AppError.unauthorized }
+                                           settings: library.playback.settings, subtitles: library.subtitles) { [weak owner = library] locator in
+                    guard let owner, owner.authorized else { throw AppError.unauthorized }
+                    let url = try await owner.resolver.resolve(locator)
+                    guard owner.authorized else { throw AppError.unauthorized }
                     return url
                 }
+                if player.isLive { player.liveBuffer = liveBuffer }
                 present(player, selectedItem: selectedItem)
             } catch {
                 if let pending { await pending.release(on: library.provider) }
@@ -1089,7 +1209,7 @@ public final class MacSession {
         let stopped = player.stop()
         closing = stopped
         self.player = nil
-        if let library, let stopped, !player.isMusic {
+        if let library, let stopped, !player.isMusic, !player.isLive {
             Task {
                 await stopped.value
                 if self.library === library { library.revision = UUID() }
@@ -1328,11 +1448,32 @@ public struct MacPlaybackSettings: View {
             case .home:
                 if let library = session.library { MacHomeSettings(library: library) }
             case .libraries:
-                if let library = session.library { Form { MacLibraryChoices(library: library) } }
+                if let library = session.library {
+                    Form {
+                        MacLibraryChoices(library: library)
+                        if !library.liveTVChoices.isEmpty || library.liveTVDiscoveryFailed {
+                            Section("Live TV") {
+                                ForEach(library.liveTVChoices, id: \.account.id) { owner in
+                                    Toggle(isOn: Binding(get: { !owner.liveTVHidden }, set: { enabled in
+                                        do { try library.showLiveTV(enabled, on: owner) }
+                                        catch { session.failure = "Couldn’t save Live TV sources." }
+                                    })) {
+                                        Text("\(owner.account.server.name) · \(owner.account.userName)")
+                                    }.disabled(session.player?.isLive == true || session.busy)
+                                }
+                                if library.liveTVDiscoveryFailed {
+                                    LabeledContent("Couldn’t check all sources.") {
+                                        Button("Retry", action: library.retryLiveTVDiscovery)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             case .playback: playbackForm
             case .subtitles:
                 if let viewer = session.viewer {
-                    MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTV?.supportsPlayback == true)
+                    MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false)
                         .id(ObjectIdentifier(viewer))
                 }
             }
@@ -1366,6 +1507,12 @@ public struct MacPlaybackSettings: View {
                     if session.library != nil {
                         Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
                             ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    }
+                    if session.library?.liveTVAccounts.isEmpty == false {
+                        @Bindable var session = session
+                        Picker("Live TV buffer", selection: $session.liveBuffer) {
+                            ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                     }
                 }

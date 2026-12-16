@@ -34,7 +34,7 @@ private struct MacTitleRoute: Hashable {
 
 struct MacBrowser: View {
     enum Destination: Hashable {
-        case home, search, watchlist, live, downloads, library(String, String)
+        case home, search, watchlist, live(String), downloads, library(String, String)
     }
 
     let library: MacLibrary
@@ -51,9 +51,8 @@ struct MacBrowser: View {
     @State private var pinAction: PINAction?
     @State private var profileName = ""
     @State private var signingOut = false
-    private var liveTV: ServerLiveTVAvailability? { library.liveTV }
-
     var body: some View {
+        let liveAccounts = library.liveTVAccounts
         NavigationSplitView {
             List(selection: $selection) {
                 if library.provider.kind != .subsonic || !library.additional.isEmpty {
@@ -65,8 +64,16 @@ struct MacBrowser: View {
                     if library.hasWatchlist {
                         Label("Watchlist", systemImage: "bookmark").tag(Destination.watchlist)
                     }
-                    if liveTV?.supportsPlayback == true {
-                        Label("Live TV", systemImage: "antenna.radiowaves.left.and.right").tag(Destination.live)
+                    if liveAccounts.count == 1, let owner = liveAccounts.first {
+                        Label("Live TV", systemImage: "antenna.radiowaves.left.and.right").tag(Destination.live(owner.account.id))
+                    } else if !liveAccounts.isEmpty {
+                        Section("Live TV") {
+                            ForEach(liveAccounts, id: \.account.id) { owner in
+                                Label("\(owner.account.server.name) · \(owner.account.userName)",
+                                      systemImage: "antenna.radiowaves.left.and.right")
+                                    .tag(Destination.live(owner.account.id))
+                            }
+                        }
                     }
                 }
                 ForEach([library] + library.additional, id: \.account.id) { owner in
@@ -94,16 +101,9 @@ struct MacBrowser: View {
             .controlSize(.large)
             .environment(\.defaultMinListRowHeight, 34)
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
-            .task {
-                guard library.liveTV == nil, let source = library.provider as? any ServerLiveTVProviding else { return }
-                do {
-                    let result = try await source.liveTVAvailability()
-                    guard !Task.isCancelled, library.authorized else { return }
-                    library.liveTV = result
-                }
-                catch {
-                    if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
-                }
+            .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
+            .onChange(of: liveAccounts.map(\.account.id)) { _, ids in
+                if case .live(let id) = selection, !ids.contains(id) { selection = .home }
             }
             .onChange(of: library.visibleLibraries(of: library), initial: true) { _, sections in
                 if library.provider.kind == .subsonic, library.additional.isEmpty, let first = sections.first {
@@ -194,9 +194,12 @@ struct MacBrowser: View {
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
                         if let downloads = library.downloads { MacDownloadsView(downloads: downloads) }
-                    case .live:
-                        if let source = library.provider as? any ServerLiveTVProviding, let liveTV {
-                            MacLiveTV(source: source, guide: liveTV.supportsGuide)
+                    case .live(let accountID):
+                        if let owner = library.source(accountID), let source = owner.provider as? any ServerLiveTVProviding,
+                           owner.liveTV?.supportsPlayback == true {
+                            MacLiveTV(owner: owner, pageSize: source.usesPerChannelLiveTVGuide ? 8 : 30)
+                        } else {
+                            ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
                         }
                     case .library(let accountID, let id):
                         if let owner = library.source(accountID), let section = library.visibleLibraries(of: owner).first(where: { $0.id == id }) {
@@ -235,81 +238,154 @@ struct MacBrowser: View {
 }
 
 private struct MacLiveTV: View {
-    let source: any ServerLiveTVProviding
-    let guide: Bool
+    let owner: MacLibrary
+    let pageSize: Int
     @Environment(MacSession.self) private var session
     @State private var channels: [ServerLiveTVChannel]?
     @State private var listings: [String: [ServerLiveTVProgramme]] = [:]
     @State private var query = ""
     @State private var failure: LocalizedStringResource?
     @State private var page = 0
-    @State private var reload = UUID()
+    @State private var reload: UUID?
+    @State private var refreshing = false
+    @State private var guideFailure = false
+    @State private var generation = UUID()
+
+    private struct GuideRequest: Equatable {
+        let generation: UUID
+        let ids: [String]
+    }
 
     var body: some View {
         let matches = (channels ?? []).filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.number?.hasPrefix(query) == true
         }
-        let size = source.usesPerChannelLiveTVGuide ? 8 : 30
-        let visible = Array(matches.dropFirst(page * size).prefix(size))
+        let visible = Array(matches.dropFirst(page * pageSize).prefix(pageSize))
+        let request = GuideRequest(generation: generation, ids: visible.map(\.id))
         List {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Live TV").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("\(owner.account.server.name) · \(owner.account.userName)").foregroundStyle(.secondary)
+                }
+                Spacer()
+                if refreshing { ProgressView().controlSize(.small).accessibilityLabel("Loading channels") }
+            }.padding(.vertical, 12)
             if let failure { Text(failure) }
-            if channels == nil && failure == nil { ProgressView() }
-            if channels != nil && matches.isEmpty { Text("No channels found") }
+            if guideFailure { Text("Couldn’t load the guide.") }
+            if channels != nil && matches.isEmpty && failure == nil { Text("No channels found") }
             ForEach(visible) { channel in
-                Button { session.tune(channel) } label: {
+                Button { session.tune(channel, on: owner) } label: {
                     HStack(spacing: 16) {
                         MacArtwork(url: channel.imageURL, maxPixels: 160) { image in
                             if let image { image.resizable().scaledToFit() }
-                            else { Image(systemName: channel.isRadio ? "radio" : "tv") }
-                        }.frame(width: 64, height: 46)
+                            else { Image(systemName: channel.isRadio ? "radio" : "tv").font(.title2) }
+                        }.frame(width: 64, height: 46).accessibilityHidden(true)
                         VStack(alignment: .leading) {
                             Text([channel.number, channel.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
-                            ForEach((listings[channel.id] ?? [channel.currentProgramme].compactMap { $0 }).prefix(2)) { show in
-                                HStack {
-                                    Text(show.startDate, style: .time).monospacedDigit()
-                                    Text(show.title).lineLimit(1)
-                                }.foregroundStyle(.secondary)
+                                .lineLimit(1).help(channel.name)
+                            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+                                ForEach((listings[channel.id] ?? [channel.currentProgramme].compactMap { $0 }).prefix(2)) { show in
+                                    GridRow {
+                                        Text(show.startDate, style: .time).monospacedDigit().foregroundStyle(.secondary)
+                                        Text(show.title).lineLimit(1).help(show.title)
+                                    }
+                                }
                             }
                         }
                         Spacer()
-                        Image(systemName: "play.fill")
+                        Image(systemName: "play.fill").accessibilityHidden(true)
                     }.padding(.vertical, 6).contentShape(.rect)
                 }.buttonStyle(.plain)
+                    .accessibilityHint("Watch this channel")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background { MacPageBackground() }
         .searchable(text: $query, prompt: "Find a channel")
         .onChange(of: query) { page = 0 }
         .toolbar {
-            Button("Previous", systemImage: "chevron.left") { page -= 1 }.disabled(page == 0)
-            Button("Next", systemImage: "chevron.right") { page += 1 }.disabled((page + 1) * size >= matches.count)
-            Button("Refresh", systemImage: "arrow.clockwise") { channels = nil; page = 0; reload = UUID() }
+            if matches.count > pageSize {
+                Button("Previous", systemImage: "chevron.left") { page -= 1 }.disabled(page == 0).help("Previous")
+                Button("Next", systemImage: "chevron.right") { page += 1 }.disabled((page + 1) * pageSize >= matches.count).help("Next")
+            }
+            Button("Refresh", systemImage: "arrow.clockwise") { reload = UUID() }
+                .keyboardShortcut("r").disabled(refreshing).help("Refresh")
         }
         .task(id: reload) {
             failure = nil
+            refreshing = true
+            defer { if !Task.isCancelled { refreshing = false } }
             do {
-                let result = try await source.liveTVChannels()
+                let provider = try owner.liveTVProvider()
+                let availability = reload == nil ? owner.liveTV : try await provider.refreshLiveTVAvailability()
                 try Task.checkCancellation()
+                _ = try owner.liveTVProvider()
+                guard availability?.supportsPlayback == true else {
+                    channels = []
+                    if availability?.status == .permissionDenied || availability?.status == .subscriptionRequired {
+                        owner.liveTV = availability
+                    }
+                    if availability?.status != .noChannels { failure = "Couldn’t load channels." }
+                    return
+                }
+                let result = try await provider.liveTVChannels()
+                try Task.checkCancellation()
+                _ = try owner.liveTVProvider()
+                owner.liveTV = availability
+                page = 0
                 channels = result
-            } catch { if !Task.isCancelled { failure = "Couldn’t load channels." } }
+                generation = UUID()
+            } catch {
+                guard !Task.isCancelled else { return }
+                discardIfUnauthorized(error)
+                failure = "Couldn’t load channels."
+            }
         }
-        .task(id: visible.map(\.id)) {
+        .task(id: request) {
             listings = [:]
-            guard guide, !visible.isEmpty else { return }
+            guideFailure = false
+            guard owner.liveTV?.supportsGuide == true, !visible.isEmpty else { return }
             while !Task.isCancelled {
                 let now = Date()
                 do {
-                    let shows = try await source.liveTVGuide(channelIDs: visible.map(\.id), from: now, to: now.addingTimeInterval(7200))
+                    let provider = try owner.liveTVProvider()
+                    let shows: [ServerLiveTVProgramme]
+                    let partial: Bool
+                    do {
+                        shows = try await provider.liveTVGuide(channelIDs: request.ids, from: now, to: now.addingTimeInterval(7200))
+                        partial = false
+                    } catch let error as ServerLiveTVPartialGuideError {
+                        shows = error.programmes
+                        partial = true
+                    }
                     try Task.checkCancellation()
+                    _ = try owner.liveTVProvider()
                     listings = Dictionary(grouping: shows.filter { $0.endDate > now }.sorted { $0.startDate < $1.startDate },
                                           by: \.channelID)
-                    failure = nil
+                    guideFailure = partial
                     try await Task.sleep(for: .seconds(60))
                 } catch {
-                    if !Task.isCancelled { failure = "Couldn’t load the guide." }
+                    guard !Task.isCancelled else { return }
+                    discardIfUnauthorized(error)
+                    guideFailure = true
                     return
                 }
             }
         }
+    }
+
+    private func discardIfUnauthorized(_ error: Error) {
+        switch error {
+        case AppError.accessRestricted, AppError.unauthorized, ServerLiveTVError.permissionDenied,
+             ServerLiveTVError.subscriptionRequired: break
+        default:
+            do { _ = try owner.liveTVProvider(); return }
+            catch { PlozzLog.playback.error("Lost access to Live TV during guide refresh.") }
+        }
+        listings = [:]
+        channels = nil
+        owner.liveTV = nil
     }
 }
 

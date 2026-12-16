@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import CoreSecureStore
 import SharedRendering
 import SwiftUI
 
@@ -264,7 +265,9 @@ struct MacLibraryChoices: View {
 
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
-            if !library.additional.isEmpty { Text(owner.account.server.name).font(.headline) }
+            if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
+                Text(owner.account.server.name).font(.headline)
+            }
             ForEach(owner.accountLibraries) { entry in
                 let section = entry.library
                 Toggle(isOn: Binding(get: { library.home.isEnabled(entry.key) }, set: {
@@ -296,8 +299,10 @@ final class MacViewer {
     let hero: HeroSettingsModel
     let spoilers: SpoilerSettingsModel
     let detailPage: DetailPageSettingsModel
+    let liveTVSuppression: LiveTVServerEnrollmentSuppressionStore
+    let liveTVSources: LiveTVApprovalAwareSourcesStore
 
-    init(profileID: String, defaults: UserDefaults = .standard) {
+    init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil) {
         self.profileID = profileID
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
@@ -307,6 +312,17 @@ final class MacViewer {
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
+        liveTVSuppression = LiveTVServerEnrollmentSuppressionStore(defaults: defaults, profileID: profileID)
+        liveTVSources = LiveTVApprovalAwareSourcesStore(
+            underlying: liveTVStorage.map { LiveTVSourcesStore(secureStore: $0, namespace: namespace) }
+                ?? LiveTVSourceStorage.store(namespace: namespace),
+            approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID)
+        )
+    }
+
+    func hiddenLiveTVAccounts() throws -> Set<String> {
+        let disabled = try liveTVSources.load().servers.filter { !$0.isEnabled }.map(\.accountID)
+        return try liveTVSuppression.suppressedAccountIDs().union(disabled)
     }
 }
 

@@ -157,6 +157,7 @@ package final class MacPlayer {
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
     }
+    package var liveBuffer: LivePlaybackBuffer = .default
 
     package convenience init(
         url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
@@ -270,7 +271,23 @@ package final class MacPlayer {
         do {
             try Task.checkCancellation()
             guard !stopped else { return }
-            var options = LoadOptions(isLive: isLive, audioOnly: isMusic)
+            var options: LoadOptions
+            if isLive, case .url(let url) = input {
+                let format: PlozzigenLiveSourceProbe.Format
+                if PlozzigenLiveSourceProbe.isRequired(for: url) {
+                    let probe = PlozzigenLiveSourceProbe()
+                    defer { probe.cancel() }
+                    format = try await probe.format(url: url, headers: [:])
+                    try Task.checkCancellation()
+                    guard !stopped else { return }
+                } else {
+                    format = .inferred(from: url)
+                }
+                options = format.liveOptions(headers: [:], buffer: liveBuffer,
+                                             losslessAudio: LosslessAudioSettingsStore().load())
+            } else {
+                options = LoadOptions(audioOnly: isMusic)
+            }
             options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
             switch input {
@@ -712,9 +729,8 @@ private struct MacTimeline: NSViewRepresentable {
             guard let slider, let player else { return }
             let seconds = duration.isFinite ? max(0, duration) : 0
             slider.maxValue = max(1, seconds)
-            slider.isEnabled = seconds > 0 && !player.isLive
-            slider.total.stringValue = player.isLive ? String(localized: "Live")
-                : Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+            slider.isEnabled = seconds > 0
+            slider.total.stringValue = Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
             if !player.scrubbing { slider.display(player.pendingPosition ?? player.engine.currentTime) }
         }.store(in: &slider.subscriptions)
         player.seekPosition.combineLatest(player.engine.clock.$currentTime).sink { [weak slider, weak player] target, time in
@@ -734,11 +750,16 @@ private struct MacTransport: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
+            if !player.isLive {
+                MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 20) {
                 Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
                     .help(player.playing ? "Pause" : "Play")
-                if !player.isLive {
+                if player.isLive {
+                    Label("Live", systemImage: "antenna.radiowaves.left.and.right")
+                        .labelStyle(.titleAndIcon).font(.headline)
+                } else {
                     Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
                         .help("Skip Back \(player.backward.title)")
                     Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
@@ -1023,7 +1044,7 @@ struct PlayerWindow: NSViewRepresentable {
                       let player else { return event }
                 switch event.specialKey {
                 case .leftArrow, .rightArrow:
-                    if window.firstResponder is NSSlider { return event }
+                    if player.isLive || window.firstResponder is NSSlider { return event }
                     if event.specialKey == .leftArrow { player.skipBackward() }
                     else { player.skipForward() }
                 default:

@@ -6,6 +6,7 @@ import CoreModels
 import FeatureAuthCore
 import FeatureDiscoveryCore
 import MediaDownloads
+import ProviderIPTV
 import ProviderPlex
 import ProviderSilo
 import SharedRendering
@@ -800,6 +801,349 @@ final class MacSetupPresentationTests: XCTestCase {
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.contains("IsFavorite") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("Limit=18") && $0.target.contains("ParentId=") })
+    }
+
+    func testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func fixture(_ name: String, _ ext: String) throws -> Data {
+            try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext)))
+        }
+        let media = try fixture("iptv", "ts")
+        let initialization = try fixture("iptv-init", "mp4")
+        let segment = try fixture("iptv-segment-0", "m4s")
+        let now = Date()
+        let guide = """
+        {"Items":[{"Id":"a","ChannelId":"123","Name":"At the shoreline",
+        "StartDate":"\(now.addingTimeInterval(-600).ISO8601Format())","EndDate":"\(now.addingTimeInterval(1200).ISO8601Format())"},
+        {"Id":"b","ChannelId":"123","Name":"Life under the ice",
+        "StartDate":"\(now.addingTimeInterval(1200).ISO8601Format())","EndDate":"\(now.addingTimeInterval(3000).ISO8601Format())"}]}
+        """
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            let family = request.target.contains("UserId=family")
+            switch path {
+            case "/LiveTv/Info": return .json(#"{"IsEnabled":true}"#)
+            case "/LiveTv/Channels":
+                let channel = family ? "Nature" : "Cinema"
+                return .json(#"{"Items":[{"Id":"123","Name":"\#(channel)","ChannelNumber":"7"},{"Id":"456","Name":"Radio","ChannelType":"Radio","ChannelNumber":"12"}]}"#)
+            case "/LiveTv/Programs": return .json(family ? guide : #"{"Items":[]}"#)
+            case "/Items/123/PlaybackInfo" where family:
+                return .json(#"{"PlaySessionId":"watch","MediaSources":[{"Id":"station","LiveStreamId":"family-live","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/Videos/123/stream.ts" where request.target.contains("LiveStreamId=family-live"), "/playlist.ts":
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(12))
+            case "/coast.m3u8", "/opaque":
+                let playlist = """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:12
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-MAP:URI="init.mp4"
+                #EXTINF:12,
+                coast.m4s
+                #EXT-X-ENDLIST
+
+                """
+                return .init(headers: ["Content-Type": "application/vnd.apple.mpegurl"], body: Data(playlist.utf8))
+            case "/init.mp4", "/coast.m4s":
+                return MacPlaybackTests.mediaResponse(request, media: path == "/init.mp4" ? initialization : segment,
+                                                      type: "video/mp4", etag: "\"\(path)\"")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                 "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let file = directory.appendingPathComponent("local.m3u")
+        let lineup = """
+        #EXTM3U
+        #EXTINF:-1,Coastline
+        \(address.appendingPathComponent("playlist.ts").absoluteString)
+        #EXTINF:-1,Harbour
+        \(address.appendingPathComponent("coast.m3u8").absoluteString)
+        #EXTINF:-1,Island
+        \(address.appendingPathComponent("opaque").absoluteString)
+
+        """
+        try Data(lineup.utf8).write(to: file)
+        let credential = try IPTVCredential(mode: .file, address: XCTUnwrap(URL(string: "https://imported-playlist.invalid")))
+        let login = try await IPTVProvider.importFile(file, credential: credential, name: "Local channels",
+                                                      deviceID: "test", cacheDirectory: directory)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, playlistDirectory: directory,
+                                 liveTVStorage: InMemorySecureStore())
+        session.restore { store }
+        session.choosingServer = true
+        try session.connect(login)
+        for id in ["family", "cinema"] {
+            let server = MediaServer(id: id, name: id.capitalized, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: server, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { session.closePlayer(); root.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        root.home.setGlobalRowEnabled(false, for: .watchlist)
+        root.loaded = true
+        let family = try XCTUnwrap(root.additional.first { $0.account.userID == "family" })
+        let playlist = try XCTUnwrap(root.additional.first { $0.provider.kind == .iptv })
+        try viewer.liveTVSuppression.setSuppressed(true, accountID: family.account.id)
+        await root.discoverLiveTV()
+        XCTAssertEqual(root.liveTVAccounts.map(\.account.id), [root.account.id, playlist.account.id])
+        XCTAssertFalse(try viewer.liveTVSources.load().servers.contains { $0.accountID == family.account.id })
+        try root.showLiveTV(true, on: family)
+        let homeRevision = root.revision
+        for (owner, name, scheme, size) in [
+            (family, "Nature", ColorScheme.light, CGSize(width: 760, height: 480)),
+            (playlist, "Coastline", ColorScheme.dark, CGSize(width: 1240, height: 800)),
+            (playlist, "Harbour", ColorScheme.dark, CGSize(width: 760, height: 480)),
+            (playlist, "Island", ColorScheme.light, CGSize(width: 1240, height: 800))
+        ] {
+            let label = "\(scheme == .light ? "light" : "dark")-\(Int(size.width))"
+            viewer.appearance.theme = scheme == .light ? .light : .dark
+            let host = NSHostingView(rootView: MacBrowser(library: root).environment(session).macAppearance(viewer.appearance))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            try await waitFor("Live TV discovery did not publish all three sources") { root.liveTVAccounts.count == 3 }
+            host.layoutSubtreeIfNeeded()
+            let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
+            try await waitFor("Missing Live TV accounts in the sidebar") { sidebar.numberOfRows >= 7 }
+            let index = try XCTUnwrap(root.liveTVAccounts.firstIndex { $0 === owner })
+            let row = sidebar.numberOfRows - root.liveTVAccounts.count + index
+            let before = await listener.requests.count
+            func channelTable(in view: NSView) -> NSTableView? {
+                if let table = view as? NSTableView, table !== sidebar { return table }
+                for child in view.subviews {
+                    if let table = channelTable(in: child) { return table }
+                }
+                return nil
+            }
+            if owner === family {
+                sidebar.selectRowIndexes(IndexSet(integer: row - 1), byExtendingSelection: false)
+                try await waitFor("Primary channels did not load") { channelTable(in: host)?.numberOfRows == 3 }
+            }
+            sidebar.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            try await waitFor("The selected lineup did not load") {
+                host.layoutSubtreeIfNeeded()
+                return channelTable(in: host)?.numberOfRows == (owner === family ? 3 : 4)
+            }
+            if owner === family {
+                let deadline = ContinuousClock.now + .seconds(5)
+                while await !listener.requests.contains(where: { $0.target.hasPrefix("/LiveTv/Programs?") && $0.target.contains("UserId=family") }) {
+                    guard ContinuousClock.now < deadline else { return XCTFail("Missing guide request") }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                try await waitFor("The guide did not render both programmes") {
+                    host.layoutSubtreeIfNeeded()
+                    guard let table = channelTable(in: host), table.numberOfRows == 3 else { return false }
+                    return table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
+                }
+                let initial = await listener.requests.count
+                let refresh = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
+                XCTAssertTrue(window.performKeyEquivalent(with: refresh))
+                let refreshed = ContinuousClock.now + .seconds(5)
+                while await !listener.requests.dropFirst(initial).contains(where: {
+                    $0.target.hasPrefix("/LiveTv/Programs?") && $0.target.contains("UserId=family")
+                }) {
+                    guard ContinuousClock.now < refreshed else { return XCTFail("Same-ID refresh missed guide update") }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let refreshedRequests = await listener.requests.dropFirst(initial)
+                XCTAssertTrue(refreshedRequests.contains { $0.target == "/LiveTv/Info" })
+                try await waitFor("Refresh lost listings") {
+                    host.layoutSubtreeIfNeeded()
+                    guard let table = channelTable(in: host), table.numberOfRows == 3 else { return false }
+                    return table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
+                }
+            } else if name != "Coastline" {
+                let frame = try XCTUnwrap(host.superview)
+                try await waitFor("Missing channel search") { firstView(NSSearchField.self, in: frame) != nil }
+                let field = try XCTUnwrap(firstView(NSSearchField.self, in: frame))
+                XCTAssertTrue(window.makeFirstResponder(field))
+                let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+                editor.insertText(name.lowercased(), replacementRange: editor.selectedRange())
+                try await waitFor("Channel search did not isolate a match") { channelTable(in: host)?.numberOfRows == 2 }
+            }
+            let browsing = await listener.requests.dropFirst(before)
+            XCTAssertFalse(browsing.contains {
+                $0.target.contains("PlaybackInfo") || $0.target.contains(".ts") || $0.target.contains(".m3u8") || $0.target.hasPrefix("/opaque")
+            })
+            window.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try attach(bitmap, name: "LiveGuide-\(label)")
+            let table = try XCTUnwrap(channelTable(in: host))
+            let channel = table.rect(ofRow: 1)
+            try click(window, at: table.convert(CGPoint(x: channel.midX, y: channel.midY), to: nil))
+            try await waitFor("Clicking a live row did not open the player") { session.player != nil || session.failure != nil }
+            let player = try XCTUnwrap(session.player)
+            XCTAssertTrue(player.isLive)
+            XCTAssertEqual(player.title, name)
+            XCTAssertEqual(player.engine.volume, 0)
+            XCTAssertTrue(session.library === root)
+            guard case .authenticatedHTTP(let locator) = player.request?.playbackSource else { return XCTFail("Missing live locator") }
+            XCTAssertEqual(locator.accountID, owner.account.id)
+            XCTAssertEqual(locator.credentialRevision, owner.account.credentialRevision)
+            try await render("LivePlayer-\(label)", size: size, scheme: scheme, beforeCapture: {
+                try await self.waitFor("Live stream did not present a frame") {
+                    player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+                }
+                let first = player.engine.currentTime
+                try await self.waitFor("Live stream did not advance beyond its initial timestamp") {
+                    player.engine.playbackPhase == .playing && player.engine.currentTime >= first + 1
+                }
+                XCTAssertNil(player.seek(3))
+                let view = try XCTUnwrap(self.previewWindow.contentView)
+                @MainActor func hasTimeline(_ view: NSView) -> Bool {
+                    view.accessibilityIdentifier() == "playback-position" || view.subviews.contains(where: hasTimeline)
+                }
+                XCTAssertFalse(hasTimeline(view))
+            }) { MacPlayerView(player: player, close: session.closePlayer) }
+            session.closePlayer()
+            await player.stop()?.value
+            let requests = await listener.requests.dropFirst(before).map(\.target)
+            if owner === family {
+                XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
+                XCTAssertEqual(requests.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("family-live") }.count, 1)
+                XCTAssertEqual(requests.filter { $0.hasPrefix("/Sessions/Playing/Stopped") }.count, 1)
+            } else {
+                if name == "Coastline" {
+                    XCTAssertTrue(requests.contains { $0.hasPrefix("/playlist.ts") })
+                } else {
+                    for path in [name == "Island" ? "/opaque" : "/coast.m3u8", "/init.mp4", "/coast.m4s"] {
+                        XCTAssertTrue(requests.contains { $0.hasPrefix(path) }, "Missing \(path)")
+                    }
+                }
+                XCTAssertFalse(requests.contains { $0.contains("PlaybackInfo") })
+            }
+        }
+        XCTAssertEqual(root.revision, homeRevision, "Live sessions do not change ordinary watch history")
+        try root.showLiveTV(false, on: family)
+        XCTAssertFalse(root.liveTVAccounts.contains { $0 === family })
+        XCTAssertTrue(try viewer.hiddenLiveTVAccounts().contains(family.account.id))
+        viewer.appearance.theme = .light
+        try await render("LiveSources-light-560", size: CGSize(width: 560, height: 580), scheme: .light) {
+            MacPlaybackSettings(session: session, page: .libraries)
+        }
+        try root.showLiveTV(true, on: family)
+        await root.discoverLiveTV()
+        XCTAssertTrue(root.liveTVAccounts.contains { $0 === family })
+        viewer.appearance.theme = .dark
+        try await render("LiveBuffer-dark-560", size: CGSize(width: 560, height: 580), scheme: .dark) {
+            MacPlaybackSettings(session: session, page: .playback)
+        }
+        try store.remove(id: family.account.id)
+        session.tune(.init(id: "123", name: "Nature"), on: family)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(session.failure)
+        XCTAssertFalse(session.busy)
+        await (playlist.provider as? any ProviderTeardown)?.teardown()
+    }
+
+    func testLiveSourceDisabledDuringOpenReleasesTunerAndDoesNotRetryOnRestore() async throws {
+        try await checkLateLiveOpen(.disable)
+    }
+
+    func testCancelledLiveOpenReleasesLateTunerWithoutStartingPlayback() async throws {
+        try await checkLateLiveOpen(.cancel)
+    }
+
+    func testRemovedAccountCannotPublishLateLivePlayer() async throws {
+        try await checkLateLiveOpen(.removeAccount)
+    }
+
+    private enum LiveInterruption { case disable, cancel, removeAccount }
+
+    private func checkLateLiveOpen(_ interruption: LiveInterruption) async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = InMemorySecureStore()
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let opening = expectation(description: "Server received the tuner request")
+        let released = expectation(description: "Encoding lease released")
+        let listener = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/LiveTv/Info": return .json(#"{"IsEnabled":true}"#)
+            case "/LiveTv/Channels": return .json(#"{"Items":[{"Id":"123","Name":"Nature"}]}"#)
+            case "/Items/123/PlaybackInfo":
+                opening.fulfill()
+                for await _ in gate.stream { break }
+                return .json(#"{"PlaySessionId":"watch","MediaSources":[{"Id":"station","LiveStreamId":"late","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/LiveStreams/Close": return .init(status: 204)
+            case "/Videos/ActiveEncodings":
+                released.fulfill()
+                return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { gate.continuation.finish(); await listener.stop() }
+        let server = MediaServer(id: "tv", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        session.restore { store }
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        defer { session.closePlayer(); root.deactivate() }
+        let config = LiveTVSourcesStore(secureStore: storage)
+        let id = root.account.id
+        try config.save(.init(servers: [.init(name: "Cinema", accountID: id, isEnabled: false)]))
+        await root.discoverLiveTV()
+        XCTAssertTrue(root.liveTVAccounts.isEmpty)
+        let initial = await listener.requests
+        XCTAssertTrue(initial.isEmpty, "A disabled server must not be probed, even without a removal marker")
+        try root.showLiveTV(true, on: root)
+        await root.discoverLiveTV()
+        XCTAssertEqual(root.liveTVAccounts.count, 1)
+        session.tune(.init(id: "123", name: "Nature"), on: root)
+        await fulfillment(of: [opening], timeout: 5)
+        switch interruption {
+        case .disable: try root.showLiveTV(false, on: root)
+        case .cancel: session.cancelPreparation()
+        case .removeAccount: try store.remove(id: id)
+        }
+        gate.continuation.finish()
+        await fulfillment(of: [released], timeout: 5)
+        try await waitFor("Tuner release did not finish") { !session.busy }
+        XCTAssertNil(session.player)
+        XCTAssertEqual(session.failure == nil, interruption == .cancel)
+        let requests = await listener.requests.map(\.target)
+        XCTAssertEqual(requests.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("late") }.count, 1)
+        XCTAssertEqual(requests.filter { $0.hasPrefix("/Videos/ActiveEncodings") }.count, 1)
+        XCTAssertFalse(requests.contains { $0.hasPrefix("/Videos/123/") || $0.hasPrefix("/Sessions/Playing") })
+        guard interruption == .disable else { return }
+        let other = MacViewer(profileID: "other", defaults: defaults, liveTVStorage: storage)
+        XCTAssertFalse(try other.hiddenLiveTVAccounts().contains(id))
+        session.liveBuffer = .twentySeconds
+        let restored = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        restored.restore { store }
+        XCTAssertEqual(restored.liveBuffer, .twentySeconds)
+        let restoredRoot = try XCTUnwrap(restored.library)
+        defer { restoredRoot.deactivate() }
+        await restoredRoot.discoverLiveTV()
+        XCTAssertTrue(restoredRoot.liveTVHidden)
+        XCTAssertTrue(restoredRoot.liveTVAccounts.isEmpty)
+        try storage.setString("invalid", for: LiveTVSourcesStore.baseKey)
+        await restoredRoot.discoverLiveTV()
+        XCTAssertTrue(restoredRoot.liveTVDiscoveryFailed)
+        XCTAssertThrowsError(try restoredRoot.showLiveTV(true, on: restoredRoot))
+        XCTAssertEqual(try storage.readString(for: LiveTVSourcesStore.baseKey), "invalid")
+        let after = await listener.requests.count
+        XCTAssertEqual(after, requests.count)
     }
 
     func testMissingCoversShareOneBoundedCollagePerAuthorizedLibrary() async throws {

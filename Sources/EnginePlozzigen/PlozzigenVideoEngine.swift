@@ -1499,33 +1499,18 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         videoUpscaling: VideoUpscaling = .default, outputPolicy: LiveChannelOutputPolicy = .init()
     ) -> LoadOptions {
-        let suffix = url?.pathExtension.lowercased() ?? ""
-        let format = sourceFormat ?? (["ts", "m2ts", "mts"].contains(suffix)
-            ? .transportStream : suffix == "m3u8" ? .hls : .other)
+        let format = sourceFormat ?? .inferred(from: url)
         let usesRewindIngest = ingestHLS && (localRewind || preparesRewind)
         // A bypass does not spool. Keep the duration in its options so an engine-initiated
         // reroute onto ingest still honors the watched pane's policy.
         // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
         // relays locally so only the engine's receiver-facing media playlist travels.
         let receiverNeedsRelay = usesSystemLiveVideoPresentation && url.flatMap { PlaybackDeliveryFailure.state(for: $0) } != nil
-        let fastRelayJoin = receiverNeedsRelay && buffer == .automatic && outputPolicy.allowsFastJoin
-        var options = LoadOptions(
-            httpHeaders: httpHeaders,
-            audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
-            isLive: true,
-            dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
-            // Raw live sources have no existing HLS window to fill the initial
-            // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream || usesRewindIngest || fastRelayJoin ? .fastZap : .standard,
-            liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !usesRewindIngest,
-            nativeRemoteHLSIngestFallback: true
+        var options = format.liveOptions(
+            headers: httpHeaders, buffer: buffer, losslessAudio: losslessAudioEnabled,
+            localRewind: localRewind, ingestHLS: usesRewindIngest,
+            receiverNeedsRelay: receiverNeedsRelay, allowsFastJoin: outputPolicy.allowsFastJoin
         )
-        options.progressiveSegmentDelivery = false
-        options.foldsDolbyVisionFEL = false
-        options.readsContainerAttachmentsAtOpen = true
-        options.dolbyVisionHandling = .profile7MELOnly
-        options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic
         #if os(tvOS)
         if options.liveFastJoin && format == .transportStream {
             options.prefersDirectLiveH264 = true

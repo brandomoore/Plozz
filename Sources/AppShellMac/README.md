@@ -42,9 +42,16 @@ playback preparation.
 | Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Search and Watchlist identify the source account when multiple accounts are connected. |
 | Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
-| Live TV | Selected server's channel list and guide where available. Opening the guide does not tune a channel. |
+| Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
+
+Settings > Libraries controls Live TV sources per profile. Settings > Playback
+sets the live buffer for this Mac. Opening a guide does not tune a channel.
+The Mac and mobile players share stream detection and routing, including
+MPEG-TS and native HLS. Hosted tests stream local fixtures, including fragmented
+MP4 with and without an HLS extension, and check tuner cleanup on cancellation
+and loss of access. These tests do not exercise a physical tuner.
 
 **Add Share** is available during setup and in the server picker. Enter an SMB,
 NFS, WebDAV, SFTP or FTP address, choose a folder and select its content type.

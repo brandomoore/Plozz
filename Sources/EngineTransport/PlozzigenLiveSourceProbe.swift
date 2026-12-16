@@ -1,28 +1,66 @@
 import CoreNetworking
 import CoreModels
-import FeaturePlayback
+import AetherEngine
 import Foundation
 import os
 
 /// Opaque IPTV addresses describe a resource, not its container. Inspect a small
 /// prefix before choosing AVPlayer's HLS bypass or the engine's demuxer.
-final class PlozzigenLiveSourceProbe: Sendable {
-    enum Format: Equatable, Sendable {
+package final class PlozzigenLiveSourceProbe: Sendable {
+    package enum Format: Equatable, Sendable {
         case hls, transportStream, other
+
+        package static func inferred(from url: URL?) -> Self {
+            switch url?.pathExtension.lowercased() {
+            case "m3u8": .hls
+            case "ts", "m2ts", "mts": .transportStream
+            default: .other
+            }
+        }
+
+        package func liveOptions(
+            headers: [String: String], buffer: LivePlaybackBuffer, losslessAudio: Bool,
+            localRewind: Bool = false, ingestHLS: Bool = false, receiverNeedsRelay: Bool = false,
+            allowsFastJoin: Bool = true
+        ) -> LoadOptions {
+            let fastRelayJoin = receiverNeedsRelay && buffer == .automatic && allowsFastJoin
+            var options = LoadOptions(
+                httpHeaders: headers,
+                audioBridgeMode: losslessAudio ? .lossless : .surroundCompat,
+                isLive: true,
+                dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
+                liveJoinProfile: self == .transportStream || ingestHLS || fastRelayJoin ? .fastZap : .standard,
+                liveEdgeCushionSeconds: buffer.seconds,
+                nativeRemoteHLS: self == .hls && !receiverNeedsRelay && !ingestHLS,
+                nativeRemoteHLSIngestFallback: true
+            )
+            options.progressiveSegmentDelivery = false
+            options.foldsDolbyVisionFEL = false
+            options.readsContainerAttachmentsAtOpen = true
+            options.dolbyVisionHandling = .profile7MELOnly
+            options.liveFastJoin = allowsFastJoin && buffer == .automatic
+            return options
+        }
     }
 
-    enum PlaylistRoute: Equatable, Sendable {
+    package enum PlaylistRoute: Equatable, Sendable {
         case native, local, variant(URL, advertisesVideo: Bool)
     }
 
-    struct Inspection: Sendable {
-        let format: Format
-        var localHLS = false
-        var advertisesVideo = false
+    package struct Inspection: Sendable {
+        package let format: Format
+        package let localHLS: Bool
+        package let advertisesVideo: Bool
+
+        package init(format: Format, localHLS: Bool = false, advertisesVideo: Bool = false) {
+            self.format = format
+            self.localHLS = localHLS
+            self.advertisesVideo = advertisesVideo
+        }
     }
 
     private let session: URLSession
-    typealias RequestBytes = @Sendable (URLSession, URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse)
+    package typealias RequestBytes = @Sendable (URLSession, URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse)
     private typealias RequestTask = Task<(URLSession.AsyncBytes, URLResponse), Error>
     private struct Lifecycle {
         var closed = false
@@ -30,9 +68,9 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
     private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
     private let requestBytes: RequestBytes
-    static let maximumBytes = 1_024
+    package static let maximumBytes = 1_024
 
-    init(configuration: URLSessionConfiguration = .ephemeral, requestBytes: RequestBytes? = nil) {
+    package init(configuration: URLSessionConfiguration = .ephemeral, requestBytes: RequestBytes? = nil) {
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -47,7 +85,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
 
     deinit { session.invalidateAndCancel() }
-    func cancel() {
+    package func cancel() {
         let shutdown = lifecycle.withLock { state -> (tasks: [RequestTask], invalidate: Bool) in
             guard !state.closed else { return ([], false) }
             state.closed = true
@@ -90,18 +128,18 @@ final class PlozzigenLiveSourceProbe: Sendable {
         return result
     }
 
-    static func isRequired(for url: URL) -> Bool {
+    package static func isRequired(for url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-            && !["m3u8", "ts", "m2ts", "mts"].contains(url.pathExtension.lowercased())
+            && Format.inferred(from: url) == .other
     }
 
-    func format(url: URL, headers: [String: String]) async throws -> Format {
+    package func format(url: URL, headers: [String: String]) async throws -> Format {
         try await inspect(url: url, headers: headers, forLocalRewind: false).format
     }
 
     /// A short file can fit inside the decoder's entire opening range. A small
     /// request distinguishes a real range from a server sending the whole file.
-    func requiresSequentialArchive(url: URL, headers: [String: String]) async throws -> Bool {
+    package func requiresSequentialArchive(url: URL, headers: [String: String]) async throws -> Bool {
         guard LiveTVPlaylistSource.isSupportedURL(url), url.pathExtension.lowercased() != "m3u8" else { return false }
         try IPTVCredential.validate(headers: headers)
         var request = URLRequest(url: url, timeoutInterval: 4)
@@ -130,7 +168,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
         } onCancel: { cancel() }
     }
 
-    func inspect(url: URL, headers: [String: String], forLocalRewind: Bool,
+    package func inspect(url: URL, headers: [String: String], forLocalRewind: Bool,
                  cachedRoute: PlaylistRoute? = nil) async throws -> Inspection {
         let format: Format
         let route: PlaylistRoute
@@ -160,7 +198,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
         return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
     }
 
-    @concurrent static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) async -> PlaylistRoute? {
+    @concurrent package static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) async -> PlaylistRoute? {
         guard let root = PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist else { return nil }
         guard forLocalRewind, !root.nativeOnly, let text = String(data: root.data, encoding: .utf8)
         else { return .native }
@@ -238,7 +276,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
 
     /// Preserve a provider that already covers the requested history; the UI scrubber's
     /// minimum is independent. Unknown carriage and protected media stay with AVPlayer.
-    static func playlistRoute(_ text: String, base: URL) -> PlaylistRoute {
+    package static func playlistRoute(_ text: String, base: URL) -> PlaylistRoute {
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard lines.first?.trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}")) == "#EXTM3U",
               !lines.contains(where: {
@@ -255,17 +293,17 @@ final class PlozzigenLiveSourceProbe: Sendable {
         var pendingDuration: TimeInterval?
         var bandwidth: Int?
         for line in lines {
-            if line.hasPrefix("#EXT-X-MEDIA:"), LiveHLSScrubThumbnails.attribute("TYPE", in: line) == "AUDIO",
-               LiveHLSScrubThumbnails.attribute("URI", in: line) != nil {
+            if line.hasPrefix("#EXT-X-MEDIA:"), attribute("TYPE", in: line) == "AUDIO",
+               attribute("URI", in: line) != nil {
                 // The companion playlist can require native delivery even when video is TS.
                 return .native
             } else if line.hasPrefix("#EXT-X-STREAM-INF:") {
-                guard let value = LiveHLSScrubThumbnails.attribute("BANDWIDTH", in: line).flatMap(Int.init)
+                guard let value = attribute("BANDWIDTH", in: line).flatMap(Int.init)
                 else { return .native }
                 bandwidth = value
-                let codecs = LiveHLSScrubThumbnails.attribute("CODECS", in: line) ?? ""
+                let codecs = attribute("CODECS", in: line) ?? ""
                 advertisesVideo = advertisesVideo || ["RESOLUTION", "VIDEO", "FRAME-RATE"].contains {
-                    LiveHLSScrubThumbnails.attribute($0, in: line) != nil
+                    attribute($0, in: line) != nil
                 } || codecs.lowercased().split(separator: ",").contains { codec in
                     ["avc1", "avc3", "hvc1", "hev1", "dvh1", "dvhe", "dvav", "dva1", "av01", "vp09", "mp4v"]
                         .contains(String(codec.trimmingCharacters(in: .whitespaces).prefix(4)))
@@ -273,13 +311,13 @@ final class PlozzigenLiveSourceProbe: Sendable {
             } else if line.hasPrefix("#EXT-X-TARGETDURATION:") {
                 target = Double(line.dropFirst("#EXT-X-TARGETDURATION:".count))
             } else if line.hasPrefix("#EXT-X-SERVER-CONTROL:"),
-                      let raw = LiveHLSScrubThumbnails.attribute("HOLD-BACK", in: line) {
+                      let raw = attribute("HOLD-BACK", in: line) {
                 guard let value = Double(raw), value.isFinite, value >= 0 else { return .native }
                 holdback = value
             } else if line.hasPrefix("#EXTINF:") {
                 pendingDuration = line.dropFirst(8).split(separator: ",").first.flatMap { Double($0) }
             } else if line.hasPrefix("#EXT-X-KEY:") {
-                guard LiveHLSScrubThumbnails.attribute("METHOD", in: line) == "NONE" else { return .native }
+                guard attribute("METHOD", in: line) == "NONE" else { return .native }
             } else if !line.hasPrefix("#") {
                 guard let url = URL(string: line, relativeTo: base)?.absoluteURL,
                       LiveTVPlaylistSource.isSupportedURL(url),
@@ -304,7 +342,32 @@ final class PlozzigenLiveSourceProbe: Sendable {
         return rewindableHistory < LiveChannelRewindPolicy.maximumLocalSeconds ? .local : .native
     }
 
-    static func recognizedFormat(_ prefix: Data) -> Format? {
+    /// A tag attribute, quoted or not (`URI="…"`, `METHOD=AES-128`).
+    package static func attribute(_ name: String, in line: String) -> String? {
+        guard let colon = line.firstIndex(of: ":") else { return nil }
+        var rest = line[line.index(after: colon)...]
+        while !rest.isEmpty {
+            guard let equals = rest.firstIndex(of: "=") else { return nil }
+            let key = rest[..<equals].trimmingCharacters(in: .whitespaces)
+            rest = rest[rest.index(after: equals)...]
+            let value: Substring
+            if rest.first == "\"" {
+                rest = rest.dropFirst()
+                let end = rest.firstIndex(of: "\"") ?? rest.endIndex
+                value = rest[..<end]
+                rest = end < rest.endIndex ? rest[rest.index(after: end)...] : rest[end...]
+                if rest.first == "," { rest = rest.dropFirst() }
+            } else {
+                let end = rest.firstIndex(of: ",") ?? rest.endIndex
+                value = rest[..<end]
+                rest = end < rest.endIndex ? rest[rest.index(after: end)...] : rest[end...]
+            }
+            if key == name { return String(value) }
+        }
+        return nil
+    }
+
+    package static func recognizedFormat(_ prefix: Data) -> Format? {
         let text = String(decoding: prefix.prefix(256), as: UTF8.self)
             .drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" })
         if text.utf8.starts(with: "#EXTM3U".utf8),
@@ -348,7 +411,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
         }
     }
 
-    static func redirect(_ request: URLRequest, previous: URL?, original: URL?) -> URLRequest? {
+    package static func redirect(_ request: URLRequest, previous: URL?, original: URL?) -> URLRequest? {
         guard let next = request.url, let previous, let original,
               LiveTVPlaylistSource.isSupportedURL(next) else { return nil }
         if IPTVCredential.sameOrigin(previous, next), IPTVCredential.sameOrigin(original, next) {
