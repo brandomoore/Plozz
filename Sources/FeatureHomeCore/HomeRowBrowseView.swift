@@ -5,6 +5,30 @@ import SwiftUI
 /// Both shells supply their normal cards and navigation; membership and controls
 /// are shared so a Home shelf means the same thing on either platform.
 public struct HomeRowBrowseView<Card: View>: View {
+    private let initialModel: HomeRowBrowseModel
+    @State private var refreshed: HomeRowBrowseModel?
+    private let columns: [GridItem]
+    private let card: (MediaItem) -> Card
+
+    public init(model: HomeRowBrowseModel, columns: [GridItem], @ViewBuilder card: @escaping (MediaItem) -> Card) {
+        initialModel = model
+        self.columns = columns
+        self.card = card
+    }
+
+    public var body: some View {
+        let model = refreshed ?? initialModel
+        HomeRowBrowseContent(model: model, columns: columns, card: card)
+            .id(model.id)
+            .onChange(of: model.scopeIsCurrent, initial: true) { _, current in
+                guard !current else { return }
+                if let fresh = model.refreshedForHistoryChange() { refreshed = fresh }
+                model.invalidate()
+            }
+    }
+}
+
+private struct HomeRowBrowseContent<Card: View>: View {
     @Bindable private var model: HomeRowBrowseModel
     private let columns: [GridItem]
     private let card: (MediaItem) -> Card
@@ -25,7 +49,7 @@ public struct HomeRowBrowseView<Card: View>: View {
         let snapshot: [MediaItem]?
     }
 
-    public init(
+    init(
         model: HomeRowBrowseModel, columns: [GridItem],
         @ViewBuilder card: @escaping (MediaItem) -> Card
     ) {
@@ -34,7 +58,7 @@ public struct HomeRowBrowseView<Card: View>: View {
         self.card = card
     }
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 #if os(tvOS)
@@ -83,7 +107,6 @@ public struct HomeRowBrowseView<Card: View>: View {
                 if let mutation = MediaItemMutation.from(notification) { await model.applyMutation(mutation) }
             }
         }
-        .onChange(of: model.scopeIsCurrent) { _, current in if !current { model.invalidate() } }
         #if os(tvOS)
         .focusScope(entryFocusScope)
         .background {

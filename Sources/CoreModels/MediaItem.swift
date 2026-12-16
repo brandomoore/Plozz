@@ -302,6 +302,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     public var runtime: TimeInterval?
     /// Saved resume position in seconds.
     public var resumePosition: TimeInterval?
+    /// The server returned this card in its Continue Watching or Next Up feed.
+    /// A catalog item's progress alone is not evidence of feed membership.
+    public var isServerWatchHistoryMember = false
+    /// Only the physical source at the top of this merged Home card supplies its history.
+    /// Recomputed from the active viewer's playback origin, not persisted in the launch snapshot.
+    public var usesPlaybackOriginForHistory = false
     /// Fractional watched progress in `0...1`, if the backend reports it.
     public var playedPercentage: Double?
     /// Provider/library-reported unfinished episodes for a series or season.
@@ -748,6 +754,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         case librarySortValues
         case familyGuidance
         case seriesID, seasonID, runtime, resumePosition, playedPercentage, unwatchedEpisodeCount, isPlayed, hasBeenPlayed
+        case isServerWatchHistoryMember
         case posterURL, primaryImageAspectRatio, seriesPosterURL, backdropURL, heroBackdropURL
         case fallbackArtworkURL, logoURL, ratings, providerIDs, metadataProvenance
         case usesProviderRatings
@@ -811,6 +818,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         seasonID = try container.decodeIfPresent(String.self, forKey: .seasonID)
         runtime = try container.decodeIfPresent(TimeInterval.self, forKey: .runtime)
         resumePosition = try container.decodeIfPresent(TimeInterval.self, forKey: .resumePosition)
+        isServerWatchHistoryMember = try container.decodeIfPresent(Bool.self, forKey: .isServerWatchHistoryMember) ?? false
         playedPercentage = try container.decodeIfPresent(Double.self, forKey: .playedPercentage)
         unwatchedEpisodeCount = try container.decodeIfPresent(Int.self, forKey: .unwatchedEpisodeCount)
         isPlayed = try container.decodeIfPresent(Bool.self, forKey: .isPlayed) ?? false
@@ -1116,6 +1124,10 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// aggregator to stamp merged rows with their owning account.
     public func taggingSource(_ accountID: String) -> MediaItem {
         var copy = self
+        if let sourceAccountID, sourceAccountID != accountID {
+            copy.isServerWatchHistoryMember = false
+            copy.usesPlaybackOriginForHistory = false
+        }
         copy.sourceAccountID = accountID
         copy.recordArtworkSource(
             accountID: accountID,
@@ -1296,6 +1308,10 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         }
         var copy = self
         let sameItem = source.accountID == sourceAccountID && source.itemID == id
+        if !sameItem {
+            copy.isServerWatchHistoryMember = false
+            copy.usesPlaybackOriginForHistory = false
+        }
         copy.libraryID = sameItem ? (libraryID ?? source.libraryID) : source.libraryID
         copy.id = source.itemID
         copy.sourceAccountID = source.accountID
@@ -1368,7 +1384,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         versionID: String?,
         explicit: Bool = false
     ) -> MediaItem {
-        let routed = routedForPlayback(item: item, sources: sources, activeAccountID: activeAccountID, versionID: versionID, explicit: explicit)
+        var routed = routedForPlayback(item: item, sources: sources, activeAccountID: activeAccountID, versionID: versionID, explicit: explicit)
+        if item.usesPlaybackOriginForHistory {
+            // Routing chooses the stream, not a different resume point from the one on Home.
+            routed.resumePosition = item.resumePosition
+            return routed
+        }
         // Resume reconciliation: whichever server backs the chosen stream, seek to
         // the cross-server FURTHEST progress so best-source routing can't rewind
         // playback to 0 when the merged card shows progress made on another server.

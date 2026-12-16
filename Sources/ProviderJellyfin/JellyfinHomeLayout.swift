@@ -249,9 +249,13 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
                 throw AppError.invalidResponse
             }
             for dto in items where Self.isHomeVideo(dto) && dismissals.admits(dto) {
-                let item = map(item: dto).taggingLibrary(parent)
+                var item = map(item: dto).taggingLibrary(parent)
+                if section.kind.isWatchHistory {
+                    item.isServerWatchHistoryMember = true
+                    guard ContinueWatchingPolicy.admits(item) else { continue }
+                }
                 guard seen.insert(dto.Id).inserted else { continue }
-                result.append(section.kind == .nextUp ? ContinueWatchingPolicy.presentingNextUp(item) : item)
+                result.append(item)
             }
         }
         return Array(result.prefix(boundedLimit))

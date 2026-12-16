@@ -17,10 +17,16 @@ final class PlaybackAudioSessionTests: XCTestCase {
 
         for mode: AVAudioSession.Mode in [.moviePlayback, .default, .moviePlayback] {
             try session.setCategory(.playback, mode: mode, options: [.mixWithOthers])
+            #if !os(tvOS)
             let policy = session.routeSharingPolicy
+            #endif
             await engine.load(request: requestWithoutSource, startPosition: 0)
             assertNonMixingVideo(session)
+            #if os(tvOS)
+            XCTAssertEqual(session.routeSharingPolicy, .longFormAudio)
+            #else
             XCTAssertEqual(session.routeSharingPolicy, policy)
+            #endif
             assertMissingSourceFailure(engine)
         }
     }
@@ -36,6 +42,9 @@ final class PlaybackAudioSessionTests: XCTestCase {
             try session.setCategory(.playback, mode: mode, options: [.mixWithOthers])
             await engine.load(request: requestWithoutSource, startPosition: 0)
             assertNonMixingVideo(session)
+            #if os(tvOS)
+            XCTAssertEqual(session.routeSharingPolicy, .longFormAudio)
+            #endif
             assertMissingSourceFailure(engine)
         }
     }

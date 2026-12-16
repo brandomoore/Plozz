@@ -354867,6 +354867,238 @@
         }
       }
     },
+    "continue watching up next resume watched progress media servers" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "متابعة المشاهدة التالي استئناف تمت المشاهدة تقدّم خوادم الوسائط"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "продължете да гледате следващо продължи възобновяване гледано напредък медийни сървъри"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "দেখা চালিয়ে যান এরপর চালিয়ে যান দেখা হয়েছে অগ্রগতি মিডিয়া সার্ভার"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "continua mirant a continuació reprèn vist progrés servidors multimèdia"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pokračovat ve sledování následuje další na řadě pokračovat v přehrávání zhlédnuto průběh mediální servery"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "se videre det næste genoptag fortsæt set afspilningsposition fremskridt medieservere"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "weiterschauen als nächstes fortsetzen gesehen fortschritt medienserver"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "συνέχεια παρακολούθησης επόμενο συνέχιση παρακολουθήθηκε πρόοδος διακομιστές πολυμέσων"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seguir viendo a continuación reanudar visto progreso servidores multimedia"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ادامهٔ تماشا بعدی ازسرگیری تماشا شده پیشرفت سرورهای رسانه‌ای"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "jatka katsomista seuraavaksi jatka toistoa katsottu edistyminen mediapalvelimet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "continuer à regarder à suivre reprendre la lecture vu progression serveurs multimédias"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "המשך צפייה בהמשך הבא בתור המשך ניגון נצפה התקדמות שרתי מדיה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "देखना जारी रखें आगे अगला वहीं से चलाएँ फिर शुरू करें देखा गया प्रगति मीडिया सर्वर"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nastavi gledati slijedi sljedeće na redu nastavi reprodukciju gledano pogledano napredak medijski poslužitelji"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "megtekintés folytatása következő lejátszás folytatása megnézve megtekintett haladás lejátszási pozíció médiaszerverek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lanjutkan menonton berikutnya lanjutkan pemutaran sudah ditonton progres server media"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "continua a guardare in coda riprendi già visto avanzamento server multimediali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "続きを観る 視聴を続ける 次に再生 次に観る 再開 視聴済み 視聴の進捗 再生位置 メディアサーバー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "시청 중인 콘텐츠 계속 시청 다음에 재생 이어 재생 이어보기 시청함 시청 완료 시청 진행률 진행 상황 미디어 서버"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "teruskan menonton seterusnya sambung semula ditonton kemajuan pelayan media"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "se videre fortsett å se neste gjenoppta sett fremdrift avspillingsfremdrift medieservere"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "verder kijken volgende hierna hervatten bekeken voortgang kijkvoortgang mediaservers"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oglądaj dalej kontynuuj oglądanie następne wznów obejrzane postęp serwery multimediów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "continuar assistindo a seguir retomar assistido progresso servidores de mídia"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "continuă vizionarea următorul urmează reia vizionat progres servere media"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "продолжить просмотр далее возобновить просмотрено прогресс медиасерверы"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pokračovať v sledovaní pokračovať v pozeraní nasleduje obnoviť prehrávanie pozreté priebeh mediálne servery"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nadaljuj z gledanjem nadaljuj ogled sledi na vrsti nadaljuj predvajanje ogledano napredek predstavnostni strežniki"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nastavi gledanje sledeće nastavi reprodukciju odgledano napredak medijski serveri"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fortsätt titta härnäst återuppta sedd förlopp medieservrar"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ดูต่อ รายการถัดไป เล่นต่อ ดูแล้ว ความคืบหน้า เซิร์ฟเวอร์สื่อ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "izlemeye devam et sıradaki kaldığı yerden devam et izlendi ilerleme medya sunucuları"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "продовжити перегляд далі відновити переглянуто прогрес медіасервери"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دیکھنا جاری رکھیں اگلا جہاں چھوڑا تھا وہیں سے چلائیں دیکھا گیا پیش رفت میڈیا سرورز"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tiếp tục xem tiếp theo phát tiếp đã xem tiến độ máy chủ đa phương tiện"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "继续观看 接下来播放 继续播放 已观看 播放进度 媒体服务器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "繼續觀看 接下來 繼續播放 已看 已觀看 播放進度 媒體伺服器"
+          }
+        }
+      }
+    },
     "Continues" : {
       "comment" : "Short badge on a Related poster marking a sequel, prequel, or side story that continues the current title’s story.",
       "localizations" : {
@@ -624454,6 +624686,7 @@
       }
     },
     "Keep watched status and playback progress in sync." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1023634,6 +1023867,238 @@
         }
       }
     },
+    "Retry loading tracker history" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إعادة محاولة تحميل سجلّ المشاهدة من خدمات التتبّع"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Нов опит за зареждане на историята от услугите за следене"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্র্যাকিং পরিষেবা থেকে দেখার ইতিহাস আবার লোড করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Torna a provar de carregar l’historial dels serveis de seguiment"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zkusit znovu načíst historii ze služeb pro evidenci sledování"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prøv at indlæse historikken fra sporingstjenester igen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verlauf der Tracking-Dienste erneut laden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Επανάληψη φόρτωσης ιστορικού από υπηρεσίες καταγραφής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reintentar cargar el historial de los servicios de seguimiento"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تلاش دوباره برای بارگیری سابقه از سرویس‌های پیگیری تماشا"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yritä ladata seurantapalvelujen historia uudelleen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réessayer de charger l’historique des services de suivi"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ניסיון נוסף לטעינת היסטוריית הצפייה משירות המעקב"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ट्रैकर से देखने का इतिहास फिर से लोड करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokušaj ponovno učitati povijest gledanja sa servisa za praćenje"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Előzmények újratöltése a követőszolgáltatásból"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Coba muat ulang riwayat tontonan dari pelacak"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riprova a caricare la cronologia dai servizi di tracciamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "トラッカーの視聴履歴を再読み込み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "트래커 시청 기록 다시 불러오기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuba muatkan semula sejarah tontonan penjejak"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prøv å laste inn seerhistorikk fra sporingstjenester på nytt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kijkgeschiedenis van trackingdiensten opnieuw laden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ponów wczytywanie historii oglądania z serwisów śledzących"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tentar carregar novamente o histórico dos serviços de acompanhamento"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reîncearcă încărcarea istoricului din serviciile de urmărire"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Повторить загрузку истории просмотров из сервисов отслеживания"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Znova načítať históriu pozerania zo sledovacích služieb"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Znova naloži zgodovino ogledov iz storitev za sledenje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ponovo učitaj istoriju gledanja iz servisa za praćenje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Försök läsa in historiken från spårningstjänsten igen"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ลองโหลดประวัติจากบริการติดตามอีกครั้ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Takip hizmeti geçmişini yüklemeyi yeniden dene"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Повторити завантаження історії з трекера"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹریکنگ سروس کی ہسٹری دوبارہ لوڈ کرنے کی کوشش کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thử tải lại lịch sử từ dịch vụ theo dõi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "重新加载追踪服务的观看记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "重新載入追蹤服務的觀看記錄"
+          }
+        }
+      }
+    },
     "Retry loading users" : {
       "comment" : "Button that retries fetching the Seerr user list after a failure.",
       "extractionState" : "stale",
@@ -1250184,6 +1250649,238 @@
         }
       }
     },
+    "Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زامن حالة المشاهدة وتقدّم التشغيل بين جميع خوادمك. عند وضع علامة «تمت المشاهدة» على فيلم في Plozz، تُوضَع العلامة عليه في كل خادم يتوفّر فيه."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизирайте състоянието „гледано“ и напредъка на възпроизвеждането между всичките си сървъри. Ако отбележите филм като гледан в Plozz, той ще бъде отбелязан като гледан на всеки сървър, на който е наличен."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সব সার্ভারে দেখার অবস্থা ও প্লেব্যাকের অগ্রগতি সিঙ্ক করুন। Plozz-এ কোনো সিনেমা দেখা হয়েছে বলে চিহ্নিত করলে, যে যে সার্ভারে সিনেমাটি আছে, সেগুলোতেও দেখা হয়েছে বলে চিহ্নিত হবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronitza l’estat de visualització i el progrés de reproducció entre tots els teus servidors. Si marques una pel·lícula com a vista a Plozz, quedarà marcada com a vista a tots els servidors que la tinguin."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizujte stav zhlédnutí a průběh přehrávání mezi všemi svými servery. Když v Plozz označíte film jako zhlédnutý, označí se tak na každém serveru, na kterém je dostupný."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkroniser visningsstatus og afspilningsposition på tværs af alle dine servere. Hvis du markerer en film som set i Plozz, markeres den som set på alle servere, der har den."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisiere Gesehen-Status und Wiedergabefortschritt zwischen all deinen Servern. Markierst du einen Film in Plozz als gesehen, wird er auf jedem Server, auf dem er vorhanden ist, ebenfalls als gesehen markiert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Συγχρονίστε την κατάσταση παρακολούθησης και την πρόοδο αναπαραγωγής σε όλους τους διακομιστές σας. Αν επισημάνετε μια ταινία ως προβεβλημένη στο Plozz, θα επισημανθεί ως προβεβλημένη σε κάθε διακομιστή που τη διαθέτει."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincroniza el estado de visualización y el progreso de reproducción entre todos tus servidores. Si marcas una película como vista en Plozz, también se marcará como vista en todos los servidores que la tengan."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "وضعیت تماشاشدن و پیشرفت پخش را بین همهٔ سرورهایتان همگام کنید. اگر فیلمی را در Plozz به‌عنوان تماشاشده علامت بزنید، در همهٔ سرورهایی که آن فیلم را دارند نیز تماشاشده علامت می‌خورد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronoi katselumerkinnät ja toiston edistyminen kaikkien palvelintesi välillä. Kun merkitset elokuvan katsotuksi Plozzissa, se merkitään katsotuksi kaikilla palvelimilla, joilla se on."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisez le statut de visionnage et la progression de lecture entre tous vos serveurs. Marquez un film comme vu dans Plozz : il sera aussi marqué comme vu sur tous les serveurs où il est disponible."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סנכרון מצב הצפייה וההתקדמות בניגון בין כל השרתים שלך. סימון סרט כנצפה ב-Plozz יסמן אותו כנצפה בכל שרת שבו הוא זמין."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आपने क्या देखा है और कहाँ तक देखा है, इसे अपने सभी सर्वर पर सिंक करें। Plozz में किसी फ़िल्म को “देखी गई” के रूप में चिह्नित करें और वह हर उस सर्वर पर भी “देखी गई” के रूप में चिह्नित हो जाएगी जहाँ वह उपलब्ध है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkroniziraj status gledanja i napredak reprodukcije na svim svojim poslužiteljima. Označi film kao pogledan u aplikaciji Plozz i bit će označen kao pogledan na svakom poslužitelju na kojem je dostupan."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Szinkronizálja a megtekintési állapotot és a lejátszási pozíciót az összes szervere között. Ha egy filmet megtekintettnek jelöl a Plozz alkalmazásban, ugyanez a film minden olyan szerveren megtekintettként lesz megjelölve, amelyen megtalálható."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkronkan status ditonton dan progres pemutaran di semua server Anda. Tandai film sebagai sudah ditonton di Plozz, dan film tersebut akan ditandai sebagai sudah ditonton di setiap server yang menyediakannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronizza lo stato di visione e l’avanzamento della riproduzione su tutti i tuoi server. Segna un film come visto in Plozz e verrà segnato come visto su ogni server in cui è disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "すべてのサーバー間で視聴状況と再生位置を同期します。Plozzで映画を視聴済みにすると、その映画があるすべてのサーバーでも視聴済みになります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "모든 서버에서 시청 여부와 재생 진행 상황을 동기화합니다. Plozz에서 영화를 시청 완료로 표시하면 해당 영화가 있는 모든 서버에서도 시청 완료로 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Segerakkan status ditonton dan kemajuan main balik merentas semua pelayan anda. Tandakan filem sebagai telah ditonton dalam Plozz dan filem itu akan ditandakan sebagai telah ditonton pada setiap pelayan yang memilikinya."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkroniser sett-status og avspillingsfremdrift på tvers av alle serverne dine. Når du markerer en film som sett i Plozz, blir den markert som sett på alle servere som har den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchroniseer kijkstatus en afspeelvoortgang op al je servers. Als je een film in Plozz als bekeken markeert, wordt die als bekeken gemarkeerd op elke server waarop de film staat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizuj stan obejrzenia i postęp odtwarzania na wszystkich swoich serwerach. Gdy oznaczysz film jako obejrzany w Plozz, zostanie on oznaczony jako obejrzany na każdym serwerze, na którym jest dostępny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronize o status de assistido e o progresso de reprodução entre todos os seus servidores. Marque um filme como assistido no Plozz, e ele será marcado como assistido em todos os servidores em que estiver disponível."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronizează starea de vizionare și progresul redării între toate serverele tale. Marchează un film ca vizionat în Plozz, iar acesta va fi marcat ca vizionat pe fiecare server care îl are."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизируйте статус просмотра и прогресс воспроизведения между всеми вашими серверами. Отметьте фильм как просмотренный в Plozz, и он будет отмечен как просмотренный на каждом сервере, где он есть."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizujte stav pozretia a priebeh prehrávania medzi všetkými svojimi servermi. Označte film v Plozz ako pozretý a označí sa tak na každom serveri, na ktorom je dostupný."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizirajte stanje ogleda in napredek predvajanja med vsemi svojimi strežniki. Film v Plozz označite kot ogledan in tako bo označen na vseh strežnikih, ki ga imajo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizujte status gledanja i napredak reprodukcije na svim svojim serverima. Označite film kao odgledan u aplikaciji Plozz i biće označen kao odgledan na svakom serveru koji ga ima."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronisera visningsstatus och uppspelningsförlopp mellan alla dina servrar. Om du markerar en film som sedd i Plozz markeras den som sedd på alla servrar där den finns."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซิงค์สถานะการรับชมและความคืบหน้าการเล่นระหว่างเซิร์ฟเวอร์ทั้งหมดของคุณ เมื่อทำเครื่องหมายว่าดูภาพยนตร์แล้วใน Plozz ภาพยนตร์เรื่องนั้นจะถูกทำเครื่องหมายว่าดูแล้วบนทุกเซิร์ฟเวอร์ที่มีภาพยนตร์เรื่องนั้นด้วย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "İzlenme durumunu ve oynatma ilerlemesini tüm sunucularınız arasında eşitleyin. Plozz’da bir filmi izlendi olarak işaretlediğinizde, film bulunduğu tüm sunucularda izlendi olarak işaretlenir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронізуйте статус перегляду й прогрес відтворення між усіма своїми серверами. Позначте фільм як переглянутий у Plozz, і його буде позначено як переглянутий на кожному сервері, де він є."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دیکھے جانے کی حیثیت اور پلے بیک کی پیش رفت اپنے تمام سرورز پر ہم آہنگ کریں۔ Plozz میں کسی فلم پر دیکھ لینے کا نشان لگائیں، تو ہر اس سرور پر بھی یہی نشان لگ جائے گا جہاں وہ موجود ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đồng bộ trạng thái đã xem và tiến độ phát trên tất cả máy chủ của bạn. Khi bạn đánh dấu một phim là đã xem trong Plozz, phim đó cũng được đánh dấu là đã xem trên mọi máy chủ có phim đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在所有服务器之间同步已观看状态和播放进度。在 Plozz 中将电影标记为已观看，所有包含该电影的服务器也会将其标记为已观看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在所有伺服器之間同步已觀看狀態和播放進度。在 Plozz 中將電影標示為已觀看，所有包含該電影的伺服器也會將其標示為已觀看。"
+          }
+        }
+      }
+    },
     "Sync With iCloud" : {
       "localizations" : {
         "ar" : {
@@ -1379714,6 +1380411,238 @@
         }
       }
     },
+    "Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "توفّر خدمات تتبّع المشاهدة مثل Simkl وTrakt سجلّ مشاهدتك. لن يقرأ Plozz سجلّ المشاهدة من خوادم الوسائط مثل Plex أو Jellyfin أو Emby أو Silo، ولن يرسل إليها تقدّم التشغيل."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Услуги за следене като Simkl и Trakt предоставят историята ви на гледане. Plozz няма да чете историята от медийни сървъри като Plex, Jellyfin, Emby или Silo, нито да им изпраща напредъка на възпроизвеждането."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Simkl ও Trakt-এর মতো ট্র্যাকিং পরিষেবা থেকে আপনার দেখার ইতিহাস পাওয়া যায়। Plozz অ্যাপ Plex, Jellyfin, Emby বা Silo-এর মতো মিডিয়া সার্ভার থেকে দেখার ইতিহাস পড়বে না বা সেগুলোতে প্লেব্যাকের অগ্রগতি পাঠাবে না।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Els serveis de seguiment com Simkl i Trakt proporcionen el teu historial de visualització. Plozz no llegirà l’historial dels servidors multimèdia com Plex, Jellyfin, Emby o Silo ni els enviarà el progrés de reproducció."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Služby pro evidenci sledování, například Simkl a Trakt, poskytují vaši historii sledování. Plozz nebude číst historii z mediálních serverů, jako jsou Plex, Jellyfin, Emby nebo Silo, ani jim odesílat průběh přehrávání."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sporingstjenester som Simkl og Trakt leverer din visningshistorik. Plozz læser ikke historik fra medieservere som Plex, Jellyfin, Emby eller Silo og sender heller ikke afspilningsposition til dem."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dein Wiedergabeverlauf stammt von Tracking-Diensten wie Simkl und Trakt. Plozz liest keinen Verlauf von Medienservern wie Plex, Jellyfin, Emby oder Silo und sendet ihnen keinen Wiedergabefortschritt."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Υπηρεσίες όπως το Simkl και το Trakt παρέχουν το ιστορικό παρακολούθησής σας. Το Plozz δεν διαβάζει ιστορικό από διακομιστές πολυμέσων όπως το Plex, το Jellyfin, το Emby ή το Silo, ούτε τους στέλνει την πρόοδο αναπαραγωγής."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los servicios de seguimiento como Simkl y Trakt proporcionan tu historial de visualización. Plozz no leerá el historial de servidores multimedia como Plex, Jellyfin, Emby o Silo ni les enviará el progreso de reproducción."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سرویس‌های پیگیری تماشا مانند Simkl و Trakt سابقهٔ تماشای شما را فراهم می‌کنند. Plozz سابقهٔ تماشا را از سرورهای رسانه‌ای مانند Plex، Jellyfin، Emby یا Silo نمی‌خواند و پیشرفت پخش را هم به آن‌ها ارسال نمی‌کند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seurantapalvelut, kuten Simkl ja Trakt, tarjoavat katseluhistoriasi. Plozz ei lue katseluhistoriaa esimerkiksi Plex-, Jellyfin-, Emby- tai Silo-mediapalvelimilta eikä lähetä niille toiston edistymistä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les services de suivi comme Simkl et Trakt fournissent votre historique de visionnage. Plozz ne lit pas l’historique des serveurs multimédias comme Plex, Jellyfin, Emby ou Silo et ne leur envoie pas votre progression de lecture."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שירותי מעקב כמו Simkl ו-Trakt מספקים את היסטוריית הצפייה שלך. Plozz לא יקרא היסטוריית צפייה משרתי מדיה כמו Plex, Jellyfin, Emby או Silo, ולא ישלח אליהם התקדמות בניגון."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Simkl और Trakt जैसे ट्रैकर आपके देखने का इतिहास उपलब्ध कराते हैं। Plozz न तो Plex, Jellyfin, Emby या Silo जैसे मीडिया सर्वर से देखने का इतिहास पढ़ेगा, न ही उन्हें यह जानकारी भेजेगा कि आपने कहाँ तक देखा है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servisi za praćenje gledanja kao što su Simkl i Trakt pružaju tvoju povijest gledanja. Plozz neće čitati povijest gledanja s medijskih poslužitelja kao što su Plex, Jellyfin, Emby ili Silo niti im slati napredak reprodukcije."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A megtekintési előzményeket olyan követőszolgáltatások biztosítják, mint a Simkl és a Trakt. A Plozz nem olvas be előzményeket olyan médiaszerverekről, mint a Plex, a Jellyfin, az Emby vagy a Silo, és nem küld nekik lejátszási pozíciót."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Layanan pelacak seperti Simkl dan Trakt menyediakan riwayat tontonan Anda. Plozz tidak akan membaca riwayat tontonan dari server media seperti Plex, Jellyfin, Emby, atau Silo maupun mengirim progres pemutaran ke server tersebut."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I servizi di tracciamento come Simkl e Trakt forniscono la tua cronologia di visione. Plozz non leggerà la cronologia dai server multimediali come Plex, Jellyfin, Emby o Silo, né invierà loro l’avanzamento della riproduzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "SimklやTraktなどのトラッカーから視聴履歴を取得します。Plozzは、Plex、Jellyfin、Emby、Siloなどのメディアサーバーから履歴を読み込んだり、これらのサーバーに再生位置を送信したりしません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Simkl, Trakt 같은 트래커에서 시청 기록을 가져옵니다. Plozz는 Plex, Jellyfin, Emby, Silo 같은 미디어 서버에서 시청 기록을 읽거나 해당 서버로 재생 진행 상황을 전송하지 않습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penjejak seperti Simkl dan Trakt menyediakan sejarah tontonan anda. Plozz tidak akan membaca sejarah tontonan daripada pelayan media seperti Plex, Jellyfin, Emby atau Silo, atau menghantar kemajuan main balik ke pelayan tersebut."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sporingstjenester som Simkl og Trakt leverer seerhistorikken din. Plozz henter ikke historikk fra medieservere som Plex, Jellyfin, Emby eller Silo, og sender heller ikke avspillingsfremdrift til dem."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trackingdiensten zoals Simkl en Trakt leveren je kijkgeschiedenis. Plozz leest geen kijkgeschiedenis van mediaservers zoals Plex, Jellyfin, Emby of Silo en stuurt er geen afspeelvoortgang naartoe."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serwisy śledzące oglądanie, takie jak Simkl i Trakt, dostarczają historię oglądania. Plozz nie odczytuje historii z serwerów multimediów, takich jak Plex, Jellyfin, Emby czy Silo, ani nie wysyła do nich postępu odtwarzania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serviços de acompanhamento como Simkl e Trakt fornecem seu histórico de exibição. O Plozz não lerá o histórico de servidores de mídia como Plex, Jellyfin, Emby ou Silo nem enviará o progresso de reprodução a eles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servicii de urmărire precum Simkl și Trakt îți furnizează istoricul de vizionare. Plozz nu va citi istoricul de pe servere media precum Plex, Jellyfin, Emby sau Silo și nu le va trimite progresul redării."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Историю просмотров предоставляют сервисы отслеживания, такие как Simkl и Trakt. Plozz не будет ни читать историю с медиасерверов, таких как Plex, Jellyfin, Emby или Silo, ни отправлять на них прогресс воспроизведения."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Históriu pozerania poskytujú sledovacie služby ako Simkl a Trakt. Plozz nebude čítať históriu z mediálnych serverov ako Plex, Jellyfin, Emby alebo Silo ani na ne odosielať priebeh prehrávania."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zgodovino ogledov zagotavljajo storitve za sledenje, kot sta Simkl in Trakt. Plozz ne bo bral zgodovine s predstavnostnih strežnikov, kot so Plex, Jellyfin, Emby ali Silo, niti jim pošiljal napredka predvajanja."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servisi za praćenje kao što su Simkl i Trakt pružaju vašu istoriju gledanja. Plozz neće čitati istoriju sa medijskih servera kao što su Plex, Jellyfin, Emby ili Silo niti im slati napredak reprodukcije."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spårningstjänster som Simkl och Trakt tillhandahåller din visningshistorik. Plozz läser inte historik från och skickar inte uppspelningsförlopp till medieservrar som Plex, Jellyfin, Emby eller Silo."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "บริการติดตามอย่าง Simkl และ Trakt เป็นแหล่งประวัติการรับชมของคุณ โดย Plozz จะไม่อ่านประวัติจากเซิร์ฟเวอร์สื่อ เช่น Plex, Jellyfin, Emby หรือ Silo และจะไม่ส่งความคืบหน้าการเล่นไปยังเซิร์ฟเวอร์เหล่านั้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Simkl ve Trakt gibi takip hizmetleri izleme geçmişinizi sağlar. Plozz, Plex, Jellyfin, Emby veya Silo gibi medya sunucularından geçmiş okumaz ve bu sunuculara oynatma ilerlemesi göndermez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Трекери на кшталт Simkl і Trakt надають вашу історію переглядів. Plozz не читатиме історію з медіасерверів на кшталт Plex, Jellyfin, Emby чи Silo й не надсилатиме їм прогрес відтворення."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Simkl اور Trakt جیسی ٹریکنگ سروسز آپ کی دیکھنے کی ہسٹری فراہم کرتی ہیں۔ Plozz نہ تو Plex، Jellyfin، Emby یا Silo جیسے میڈیا سرورز سے ہسٹری پڑھے گا اور نہ ہی انہیں پلے بیک کی پیش رفت بھیجے گا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Các dịch vụ theo dõi như Simkl và Trakt cung cấp lịch sử xem của bạn. Plozz sẽ không đọc lịch sử từ các máy chủ đa phương tiện như Plex, Jellyfin, Emby hoặc Silo, cũng không gửi tiến độ phát đến các máy chủ này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的观看记录由 Simkl、Trakt 等追踪服务提供。Plozz 不会从 Plex、Jellyfin、Emby 或 Silo 等媒体服务器读取观看记录，也不会向这些服务器发送播放进度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的觀看記錄由 Simkl、Trakt 等追蹤服務提供。Plozz 不會從 Plex、Jellyfin、Emby 或 Silo 等媒體伺服器讀取觀看記錄，也不會向這些伺服器傳送播放進度。"
+          }
+        }
+      }
+    },
     "Tracks" : {
       "localizations" : {
         "ar" : {
@@ -1435077,6 +1436006,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "僅使用 SDH 字幕。若無可用的 SDH 字幕，則關閉字幕。"
+          }
+        }
+      }
+    },
+    "Use only trackers for watch history" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استخدام خدمات التتبّع فقط لسجلّ المشاهدة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "История на гледане само от услуги за следене"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "দেখার ইতিহাসের জন্য শুধু ট্র্যাকিং পরিষেবা ব্যবহার করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fes servir només serveis de seguiment per a l’historial de visualització"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pro historii používat jen služby pro evidenci sledování"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brug kun sporingstjenester til visningshistorik"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nur Tracking-Dienste für den Wiedergabeverlauf verwenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ιστορικό παρακολούθησης μόνο από υπηρεσίες καταγραφής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar solo servicios de seguimiento para el historial de visualización"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استفاده فقط از سرویس‌های پیگیری برای سابقهٔ تماشا"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käytä katseluhistoriaan vain seurantapalveluja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser uniquement les services de suivi pour l’historique de visionnage"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שימוש בשירותי מעקב בלבד להיסטוריית הצפייה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "देखने के इतिहास के लिए सिर्फ़ ट्रैकर इस्तेमाल करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za povijest gledanja koristi samo servise za praćenje"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Csak követőszolgáltatások használata a megtekintési előzményekhez"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan hanya pelacak untuk riwayat tontonan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa solo i servizi di tracciamento per la cronologia di visione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "視聴履歴にはトラッカーのみを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "시청 기록에 트래커만 사용"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan penjejak sahaja untuk sejarah tontonan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bruk bare sporingstjenester for seerhistorikk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alleen trackingdiensten gebruiken voor kijkgeschiedenis"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Historia oglądania tylko z serwisów śledzących"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar apenas serviços de acompanhamento para o histórico de exibição"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Folosește doar serviciile de urmărire pentru istoricul de vizionare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Использовать только сервисы отслеживания для истории просмотров"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na históriu pozerania používať iba sledovacie služby"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za zgodovino ogledov uporabi samo storitve za sledenje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za istoriju gledanja koristi samo servise za praćenje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Använd endast spårningstjänster för visningshistorik"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เฉพาะบริการติดตามสำหรับประวัติการรับชม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "İzleme geçmişi için yalnızca takip hizmetlerini kullan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Використовувати лише трекери для історії переглядів"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دیکھنے کی ہسٹری کے لیے صرف ٹریکنگ سروسز استعمال کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chỉ dùng dịch vụ theo dõi cho lịch sử xem"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "仅使用追踪服务的观看记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "僅使用追蹤服務的觀看記錄"
           }
         }
       }

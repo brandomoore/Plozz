@@ -665,10 +665,11 @@ server addresses, credentials, media IDs/titles or response bodies.
   Native content requests batch by account and library so several Plex rows
   reuse one promoted-hub response. Sharing lasts only for that refresh; it never
   leaves Next Up stale behind a cross-refresh item cache.
-  Continue Watching admits ordinary resume positions at 5% of duration, bounded
-  between 5 and 60 seconds (60 seconds when duration is unknown). Saving resume
-  progress is independent of this visibility threshold. Detail and card progress
-  indicators use the same minimum, so brief plays still look unstarted. A
+  Plex, Jellyfin, Emby and Silo decide membership in their own Continue Watching
+  and Next Up feeds. Plozz keeps the reported position, even after a few seconds.
+  A local or unconfirmed resume earns a card at 5% of duration, bounded between
+  5 and 60 seconds (60 seconds when duration is unknown). Detail and card progress
+  indicators use that minimum independently, so brief plays still look unstarted. A
   percentage-only item uses its runtime when available; without either a position
   or duration, its reported progress is retained. Unstarted Next Up episodes
   remain eligible; trailers never enter the row or propagate watch state to their
@@ -946,9 +947,10 @@ stays outside the artwork layout slot. Poster caption travel reserves at least
 reflowing the row or changing animation timing. Native library grids use the
 same resting gap and focus travel; playback-panel and circular-tile captions
 retain their own geometry.
-Native TV library covers use the same opaque rectangular artwork surface as media
-cards, including UIKit's moving edge highlight, enlargement, tilt, and small internal
-crop. Transparent server reflections fade onto the shared dark card backing rather
+Native TV library covers use the same artwork surface as media cards, including
+UIKit's moving highlight, enlargement and tilt. On legacy tvOS 26 hardware,
+rounded pixels keep the cover corners visible during tilt. Transparent server
+reflections fade onto the shared dark card backing rather
 than into the page. Cached source artwork retains its alpha for mobile and custom
 focus styles; only the native TV presentation is flattened.
 Transport marks stack the complete drive symbol above their label with balanced
@@ -961,7 +963,7 @@ remain asynchronous and off the main thread.
 Keys include the Home profile scope, account, effective server user, library and
 credential revision. No authenticated artwork URLs are persisted by this cache.
 Focus changes do not reload or compose artwork. Native TV posters prepare their
-opaque presentation from the same cached source bitmap used by mobile/custom cards.
+presentation from the same cached source bitmap used by mobile/custom cards.
 Captions and provider marks remain outside the focused artwork.
 
 Home gives inventory, each global feed, and per-library rows independent queues

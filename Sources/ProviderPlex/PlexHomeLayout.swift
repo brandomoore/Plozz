@@ -209,7 +209,8 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
                 return $0.librarySectionID.map { !excludingLibraryIDs.contains(String($0)) }
                     ?? excludingLibraryIDs.isEmpty
             }
-            return try await historyItems(Array(visible.prefix(limit)), forHome: true, enrichAll: false)
+            let items = try await historyItems(Array(visible.prefix(limit)), enrichAll: false)
+            return items.filter(ContinueWatchingPolicy.admits)
         }
         guard section.libraryID != nil else { throw AppError.invalidResponse }
         let results = await serverHomeItems(

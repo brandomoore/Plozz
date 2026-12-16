@@ -16,9 +16,12 @@ public final class SearchViewModel {
     public var query: String = ""
     private var titleState: LoadState<[SearchSection]> = .idle
     private var loadedLibraryKeys = Set<String>()
+    private let trackerWatchHistory: TrackerWatchHistory?
+    private var loadedHistoryRevision: UInt64?
+    public var watchHistoryRevision: UInt64? { trackerWatchHistory?.revision }
     public var state: LoadState<[SearchSection]> {
         if case .loaded = titleState {
-            guard libraryIsCurrent(), loadedLibraryKeys == disabledLibraryKeys(),
+            guard libraryIsCurrent(), loadedLibraryKeys == disabledLibraryKeys(), loadedHistoryRevision == watchHistoryRevision,
                   let loadedQuery, SearchPolicy.isCurrent(requestedQuery: loadedQuery, liveQuery: query)
             else { return .loading }
         }
@@ -76,6 +79,7 @@ public final class SearchViewModel {
         searchDiagnostics: SearchDiagnosticJournal = .shared
     ) {
         self.accounts = accounts
+        self.trackerWatchHistory = accounts.lazy.compactMap(\.provider.trackerWatchHistory).first
         self.limit = limit
         self.debounce = .milliseconds(debounceMilliseconds)
         self.identitySources = identitySources
@@ -106,8 +110,10 @@ public final class SearchViewModel {
         let keys = disabledLibraryKeys()
         let indexedTitles = titleIndex?.titleLookup()
         let requested = searchQuery.text
+        let historyRevision = watchHistoryRevision
         let isCurrent: @MainActor @Sendable () -> Bool = { [self] in
             !Task.isCancelled && generation == currentGeneration && libraryIsCurrent() && keys == disabledLibraryKeys()
+                && watchHistoryRevision == historyRevision
                 && SearchPolicy.isCurrent(requestedQuery: requested, liveQuery: query)
         }
 
@@ -190,10 +196,14 @@ public final class SearchViewModel {
         let visibleSources = scope.scopedIndex(identitySources)
         let denied = libraryHits.deniedAccounts
         let serverInfo = accounts.sourceServerInfo()
-        let dedupedLibrary = SearchDeduplicator.deduplicate(libraryItems, identitySources: { item in
+        var dedupedLibrary = SearchDeduplicator.deduplicate(libraryItems, identitySources: { item in
             let sources = visibleSources(item)
             return denied.isEmpty ? sources : sources.filter { !denied.contains($0.accountID) }
         }, serverInfo: { serverInfo[$0] })
+        if let trackerWatchHistory, trackerWatchHistory.enabled {
+            dedupedLibrary = dedupedLibrary.map(trackerWatchHistory.project)
+            discoveryItems = discoveryItems.map(trackerWatchHistory.project)
+        }
         let sections = SearchSection.rankedSections(
             library: dedupedLibrary, discovery: discoveryItems, query: searchQuery, limit: limit,
             totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people, knownForIDs: literalDiscovery?.knownForIDs ?? []
@@ -204,6 +214,7 @@ public final class SearchViewModel {
         if !sections.isEmpty {
             loadedQuery = requested
             loadedLibraryKeys = keys
+            loadedHistoryRevision = historyRevision
             titleState = .loaded(sections)
             scheduleAvailabilityCueEnrichment(
                 requestedQuery: requested,
@@ -223,6 +234,7 @@ public final class SearchViewModel {
     /// so affected cards just flip their watched badge, keeping the grid and the
     /// user's focus stable (no re-search).
     public func applyWatchedState(_ mutation: MediaItemMutation) {
+        guard let mutation = mutation.allowed(by: trackerWatchHistory) else { return }
         guard case let .loaded(sections) = titleState else { return }
         titleState = .loaded(sections.map { section in
             SearchSection(kind: section.kind, items: section.items.map { item in

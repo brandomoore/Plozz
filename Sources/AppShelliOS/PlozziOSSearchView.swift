@@ -232,7 +232,7 @@ private struct PlozziOSSearchPage: View {
             if isActive { isSearchFocused = true }
         }
         .onChange(of: SearchPolicy.normalized(viewModel.query)) { _, _ in selection = .topResults }
-        .task(id: SearchRequest(query: viewModel.query, revision: revision, isActive: isActive)) {
+        .task(id: SearchRequest(query: viewModel.query, revision: revision, historyRevision: viewModel.watchHistoryRevision, isActive: isActive)) {
             guard isActive else { return }
             await viewModel.search()
         }
@@ -258,6 +258,7 @@ private struct PlozziOSSearchPage: View {
     private struct SearchRequest: Equatable {
         let query: String
         let revision: Int
+        let historyRevision: UInt64?
         let isActive: Bool
     }
 

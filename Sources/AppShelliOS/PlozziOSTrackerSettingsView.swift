@@ -22,15 +22,18 @@ struct PlozziOSTrackerSettingsView: View {
         @Bindable var playback = appModel.settings.playback
         List {
             SettingsSectionGroup {
-                SettingsDescribedControl {
-                    Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
-                        .accessibilityIdentifier("cross-server-watch-sync")
-                        .settingsSearchAnchor("cross-server-watch-sync")
-                } description: {
-                    Text("Keep watched status and playback progress in sync.")
+                TrackerOnlyWatchHistoryControl(playback: playback)
+                if !playback.settings.trackerOnlyWatchHistory {
+                    SettingsDescribedControl {
+                        Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
+                            .accessibilityIdentifier("cross-server-watch-sync")
+                            .settingsSearchAnchor("cross-server-watch-sync")
+                    } description: {
+                        Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
+                    }
                 }
             }
-            .settingsSearchGroup(["cross-server-watch-sync"])
+            .settingsSearchGroup(["tracker-only-watch-history", "cross-server-watch-sync"])
 
             SettingsSectionGroup {
                 ForEach(pages, id: \.self) { page in
@@ -43,7 +46,9 @@ struct PlozziOSTrackerSettingsView: View {
                     }
                 }
             } footer: {
-                Text("Connect a tracker to report what you watch in this profile. Syncing history to media shares is optional.")
+                if !playback.settings.trackerOnlyWatchHistory {
+                    Text("Connect a tracker to report what you watch in this profile. Syncing history to media shares is optional.")
+                }
             }
         }
         .settingsPageSurface()

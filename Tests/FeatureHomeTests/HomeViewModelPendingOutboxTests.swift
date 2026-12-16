@@ -217,6 +217,18 @@ final class HomeViewModelPendingOutboxTests: XCTestCase {
 
     // MARK: - Drain-time inflation clamp (h2-cw-clamp)
 
+    func testPeerWriteCannotChangeOrRemovePlaybackOriginsHistory() {
+        var card = cwItem(id: "a", account: "origin", lastPlayedAt: t0, resume: 90)
+        card.usesPlaybackOriginForHistory = true
+        card.sources.append(MediaSourceRef(accountID: "peer", itemID: "b", resumePosition: 300))
+        for update in [mutation(account: "peer", itemID: "b", capturedAt: t2, resume: 300),
+                       mutation(account: "peer", itemID: "b", capturedAt: t2, clearResume: true)] {
+            XCTAssertEqual(HomeViewModel.reconcileContinueWatching([card], pending: [update]), [card])
+        }
+        let removal = mutation(account: "origin", itemID: "a", capturedAt: t2, clearResume: true)
+        XCTAssertTrue(HomeViewModel.reconcileContinueWatching([card], pending: [removal]).isEmpty)
+    }
+
     /// A fresh applied-resume record clamps a Plex source's inflated (drain-time)
     /// `lastPlayedAt` back down to the real play time, so a stale title that a late
     /// offline drain re-floated drops back below a genuinely-newer one. Pending is

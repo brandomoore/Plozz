@@ -661,14 +661,16 @@ public final class SeerService {
     // MARK: - Discovery
 
     public func discover(
-        _ feed: DiscoverFeed, page: Int = 1, language: String = "en"
+        _ feed: DiscoverFeed, page: Int = 1, language: String = "en",
+        region: String? = Locale.current.region?.identifier, now: Date = Date()
     ) async throws -> DiscoverPage {
         guard Self.hasUsableEndpoint(config) else { throw AppError.unauthorized }
         guard (1...500).contains(page) else { throw AppError.invalidResponse }
         let revision = connectionRevision
         let activeClient = client
         try Task.checkCancellation()
-        let result = try await activeClient.discover(feed, page: page, language: language)
+        let chart = DiscoverChartPolicy(feed: feed, language: language, region: region, now: now)
+        let result = try await activeClient.discover(chart, page: page, language: language)
         try Task.checkCancellation()
         guard revision == connectionRevision else { throw CancellationError() }
         guard result.page == page, result.totalPages >= 0, result.totalResults >= 0,
@@ -676,12 +678,23 @@ public final class SeerService {
             throw AppError.invalidResponse
         }
         var seen = Set<String>()
-        let items = result.results.filter { $0.adult != true }.compactMap(SeerMapper.mediaItem).filter {
+        let candidates: [SeerDiscoverResult]
+        if let dates = chart.dates, feed == .upcomingMovies || feed == .upcomingSeries {
+            candidates = result.results.filter {
+                guard let day = feed == .upcomingMovies ? $0.releaseDate : $0.firstAirDate else { return false }
+                return dates.contains(day)
+            }
+        } else {
+            candidates = result.results
+        }
+        let ranked = chart.ranked(candidates, genres: \.genreIds, countries: \.originCountry,
+                                  language: \.originalLanguage, votes: \.voteCount, poster: \.posterPath)
+        let items = ranked.filter { $0.adult != true }.compactMap(SeerMapper.mediaItem).filter {
             (feed.kind == nil || $0.kind == feed.kind) && seen.insert($0.id).inserted
         }
         return DiscoverPage(
             items: items,
-            nextPage: !result.results.isEmpty && page < min(result.totalPages, 500) ? page + 1 : nil
+            nextPage: !ranked.isEmpty && page < min(result.totalPages, 500) ? page + 1 : nil
         )
     }
 

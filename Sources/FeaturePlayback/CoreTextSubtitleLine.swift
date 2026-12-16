@@ -476,12 +476,14 @@ final class SubtitleLineView: UIView {
                       outsideGlyphsPath: outside)
     }
 
-    /// Reference letters for a line's full height: ascenders and descenders
-    /// every Latin caption can contain.
-    private static let referenceGlyphText = "bdfhklHgjpqy" as NSString
+    /// Reference letters for a line's full height: ascenders, descenders, and
+    /// punctuation every Latin caption can contain.
+    private static let referenceGlyphText = "bdfhklHgjpqy,;()" as NSString
 
     /// Vertical extent, in frame coordinates, that the reference letters would
-    /// cover from the first line's top to the last line's bottom.
+    /// cover from the first line's top to the last line's bottom, with half the
+    /// descender depth above cap height so the box sits optically centered both
+    /// with and without descenders and never bounces when a descender arrives.
     static func referenceBand(frame: CTFrame, font: CTFont) -> ClosedRange<CGFloat>? {
         let lines = CTFrameGetLines(frame) as? [CTLine] ?? []
         guard !lines.isEmpty else { return nil }
@@ -494,7 +496,9 @@ final class SubtitleLineView: UIView {
         guard !glyphs.isEmpty else { return nil }
         let bounds = CTFontGetBoundingRectsForGlyphs(font, .default, &glyphs, nil, glyphs.count)
         guard !bounds.isNull, bounds.height > 0 else { return nil }
-        let top = origins.map(\.y).max()! + bounds.maxY
+        let descenderDepth = max(0, -bounds.minY)
+        let topExtent = max(bounds.maxY, CTFontGetCapHeight(font) + descenderDepth * 0.5)
+        let top = origins.map(\.y).max()! + topExtent
         let bottom = origins.map(\.y).min()! + bounds.minY
         return bottom...top
     }

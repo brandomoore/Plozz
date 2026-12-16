@@ -7,6 +7,19 @@ import XCTest
 final class HomeHeroPersistenceTests: XCTestCase {
     private let settings = HeroSettings.default
 
+    func testTrackerOnlyHomeDoesNotAdmitServerLaunchOrHeroSnapshotWhileAccountsResolve() {
+        let history = TrackerWatchHistory(enabled: true)
+        let old = item("server-only")
+        let store = InMemoryHomeContentStore(.init(continueWatching: [old]))
+        store.saveHero([old], for: HeroConfigurationKey(settings: settings))
+        let home = HomeViewModel(accounts: [], trackerWatchHistory: history, layoutStore: InMemoryHomeLayoutStore(),
+                                 contentStore: store, accountsAreResolved: false)
+        XCTAssertFalse(home.hasPersistedSnapshot)
+        XCTAssertNil(home.cachedHeroItems(for: settings))
+        XCTAssertTrue(home.continueWatchingForDetail.isEmpty)
+        XCTAssertTrue(home.loadingPresentationContent.continueWatching.isEmpty)
+    }
+
     func testKidsLaunchFiltersAttributedTitlesEvenInAMatchingStoredSnapshot() {
         let settings = HeroSettings.default.applyingDiscoveryPolicy(allowed: false)
         let store = InMemoryHomeContentStore()

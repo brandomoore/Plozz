@@ -2,7 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-extension SiloProvider: StreamingSessionReleasing, ExternalPlaybackProviding {
+extension SiloProvider: StreamingSessionReleasing, ExternalPlaybackProviding, VideoPlaybackSessionReleasing {
     public var streamingQualitySupport: StreamingQualitySupport { .silo }
 
     public func externalPlaybackInfo(
@@ -48,13 +48,17 @@ extension SiloProvider: StreamingSessionReleasing, ExternalPlaybackProviding {
     }
 
     public func releaseStreamingSession(_ request: PlaybackRequest) async {
-        guard let id = request.streamingSessionID, id == request.playSessionID,
-              let context = await playback.releaseContext(id: id, itemID: request.item.id) else { return }
+        guard let id = request.streamingSessionID, id == request.playSessionID else { return }
         do {
-            try await stopStreamingSession(id: id, installationID: context.installationID, stopID: context.stopID)
+            try await releaseVideoPlaybackSession(itemID: request.item.id, sessionID: id)
         } catch {
             PlozzLog.playback.error("Unable to release the previous Silo playback session.")
         }
+    }
+
+    public func releaseVideoPlaybackSession(itemID: String, sessionID: String) async throws {
+        guard let context = await playback.releaseContext(id: sessionID, itemID: itemID) else { return }
+        try await stopStreamingSession(id: sessionID, installationID: context.installationID, stopID: context.stopID)
     }
 
     public func releaseStreamingSession(id: String) async {

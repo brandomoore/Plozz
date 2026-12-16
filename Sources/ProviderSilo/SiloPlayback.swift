@@ -274,7 +274,8 @@ extension SiloProvider: ProviderHTTPResourceResolving {
             installation_id: installationID, file_id: selected.file_id, profile_id: credential.profileID,
             capabilities: capabilitiesSnapshot, forceTranscode: forceTranscode,
             fixedSourceSupported: fixedSourceSupported, streaming: streamingSelection,
-            libraryChannel: libraryChannel != nil, externalPlayer: externalPlayer)
+            libraryChannel: libraryChannel != nil,
+            clientOwnsProgress: externalPlayer || trackerWatchHistory?.enabled == true)
         HandoffDiagnostics.emit(
             "silo playback request quality=\(body.quality_preference) "
                 + "encoding=\(streamingSelection?.requiresEncoding ?? forceTranscode) "
@@ -404,6 +405,10 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                                             downloadedTracks: downloadedTracks), id: sessionID)
             item.selectedVersionID = selected.file_id
             item.mediaInfo = metadata(selected)
+            if let trackerWatchHistory, trackerWatchHistory.enabled {
+                item.runtime = selected.duration
+                item = trackerWatchHistory.project(item)
+            }
             if let libraryChannel {
                 item.runtime = selected.duration
                 item.resumePosition = nil
@@ -560,8 +565,7 @@ struct SiloPlaybackStart: Encodable {
 
     init(installation_id: String, file_id: String, profile_id: String, capabilities: MediaCapabilities,
          forceTranscode: Bool, fixedSourceSupported: Bool = true,
-         streaming: SiloStreamingSelection? = nil, libraryChannel: Bool = false,
-         externalPlayer: Bool = false) {
+         streaming: SiloStreamingSelection? = nil, libraryChannel: Bool = false, clientOwnsProgress: Bool = false) {
         self.installation_id = installation_id
         self.file_id = file_id
         self.profile_id = profile_id
@@ -570,7 +574,7 @@ struct SiloPlaybackStart: Encodable {
             + (fixedSourceSupported ? ["fixed_media_file_v1"] : [])
         quality_preference = streaming?.qualityPreference ?? (forceTranscode ? "1080p" : "original")
         start_position = streaming?.options.startPosition ?? 0
-        progress_persistence = libraryChannel || externalPlayer ? "client" : nil
+        progress_persistence = libraryChannel || clientOwnsProgress ? "client" : nil
         bandwidth_cap_kbps = streaming?.videoBudgetKbps
         audio_track_index = streaming.flatMap { $0.options.selectedAudio(in: $0.source.playbackAudioTracks)?.id }
         subtitle_track_index = streaming.flatMap {

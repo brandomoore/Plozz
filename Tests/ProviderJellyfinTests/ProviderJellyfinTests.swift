@@ -479,19 +479,29 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(items.first?.resumePosition, 1800, "Dedup must keep the Resume copy that carries resume position")
     }
 
-    func testBriefResumeRequiresIndependentNextUpEvidence() async throws {
+    func testServerResumeAndNextUpKeepBriefProgressAcrossHistoryReads() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let stub = StubHTTPClient()
-            let next = #"{"Id":"next","Name":"Next","Type":"Episode","UserData":{"PlaybackPositionTicks":20000000}}"#
-            let other = next.replacingOccurrences(of: "next", with: "first")
-            stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[\#(other),\#(next)],"TotalRecordCount":2}"#)
-            stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[\#(next)],"TotalRecordCount":1}"#)
+            let first = #"{"Id":"first","Type":"Movie","UserData":{"PlaybackPositionTicks":20000000}}"#
+            let both = #"{"Id":"both","Type":"Episode","UserData":{"PlaybackPositionTicks":50000000,"PlayedPercentage":0.5}}"#
+            let next = #"{"Id":"next","Type":"Episode","UserData":{"PlaybackPositionTicks":150000000}}"#
+            stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[\#(first),\#(both)],"TotalRecordCount":2}"#)
+            stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[{"Id":"both","Type":"Episode"},\#(next)],"TotalRecordCount":2}"#)
             let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
-            let items = try await provider.homeContinueWatching(limit: 1, inLibraries: nil, separateNextUp: false)
-            XCTAssertEqual(items.map(\.id), ["next"])
-            XCTAssertNil(items.first?.resumePosition)
-            let history = try await provider.continueWatching(limit: .max, includeSeriesRecency: false)
-            XCTAssertEqual(history.first { $0.id == "next" }?.resumePosition, 2)
+            let raw = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
+            let combined = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: false)
+            let scoped = try await provider.homeContinueWatching(limit: 10, inLibraries: ["shows"], separateNextUp: false)
+            for items in [raw, combined, scoped] {
+                let curated = ContinueWatchingPolicy.default.curated(items)
+                XCTAssertEqual(curated.map(\.id), ["first", "both", "next"])
+                XCTAssertEqual(curated.map(\.resumePosition), [2, 5, 15])
+                XCTAssertEqual(curated.first { $0.id == "both" }?.playedPercentage, 0.005)
+            }
+            let resume = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: true)
+            let nextUp = try await provider.homeNextUp(libraryID: "shows", limit: 10)
+            XCTAssertEqual(ContinueWatchingPolicy.default.curated(resume).map(\.resumePosition), [2, 5])
+            XCTAssertEqual(ContinueWatchingPolicy.default.curated(nextUp).map(\.id), ["both", "next"])
+            XCTAssertEqual(nextUp.last?.resumePosition, 15)
         }
     }
 
@@ -1447,6 +1457,27 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertFalse(item.ratings.contains { $0.source == .critic })
     }
 
+    func testTrackerRosterReadsOnlyTheAuthenticatedSeriesAndPreservesVirtualEvidence() async throws {
+        for kind: ProviderKind in [.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/u1/Items", requiring: [
+                .init(name: "ParentId", value: "show"), .init(name: "Recursive", value: "true"),
+                .init(name: "IncludeItemTypes", value: "Episode"), .init(name: "StartIndex", value: "200"),
+                .init(name: "Limit", value: "50"),
+            ], json: """
+            {"Items":[{"Id":"past","Name":"Past","Type":"Episode","SeriesId":"show","LocationType":"FileSystem"},
+                      {"Id":"missing","Name":"Missing","Type":"Episode","SeriesId":"show","LocationType":"Virtual"}],
+             "TotalRecordCount":202}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+            let page = try await provider.trackerEpisodes(seriesID: "show", page: .init(startIndex: 200, limit: 50))
+            XCTAssertEqual(page.items.map(\.seriesID), ["show", "show"])
+            XCTAssertEqual(page.items.map(\.locallyValidatedPlayableSource), [true, false])
+            XCTAssertEqual(page.totalCount, 202)
+            XCTAssertFalse(page.hasMore)
+        }
+    }
+
     func testSeasonChildrenOmitFiveVirtualEpisodesButKeepAllFiveLibraryIDs() async throws {
         let missing = (6...10).map { number in
             """
@@ -1533,6 +1564,34 @@ final class JellyfinProviderMappingTests: XCTestCase {
         let item = try await provider.item(id: "i2")
         XCTAssertTrue(item.ratings.isEmpty)
         XCTAssertTrue(item.providerIDs.isEmpty)
+    }
+
+    func testTrackerHistoryHidesMediaBrowserBadgesAndNegotiatedResume() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            let detail = """
+            {"Id":"i1","Name":"Movie","Type":"Movie","RunTimeTicks":6000000000,
+             "ProviderIds":{"Tmdb":"123"},"UserData":{"PlaybackPositionTicks":900000000,"Played":true,
+             "PlayedPercentage":15,"PlayCount":2,"IsFavorite":true}}
+            """
+            stub.stubPresentation("i1", kind: kind, json: detail)
+            stub.stub(pathSuffix: "/Users/u1/Items/i1", json: detail)
+            stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: """
+            {"MediaSources":[{"Id":"src1","Container":"mp4","SupportsDirectPlay":true,"RunTimeTicks":6000000000,
+              "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"}]}],"PlaySessionId":"ps1"}
+            """)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), trackerWatchHistory: .init(enabled: true), http: stub)
+            let item = try await provider.item(id: "i1")
+            XCTAssertTrue(item.isFavorite)
+            XCTAssertNil(item.resumePosition)
+            XCTAssertFalse(item.hasBeenPlayed)
+            XCTAssertNil(item.playedPercentage)
+            let request = try await provider.playbackInfo(for: "i1")
+            XCTAssertEqual(request.startPosition, 0)
+            XCTAssertFalse(request.item.isPlayed)
+            XCTAssertEqual(request.item.librarySortValues?.playCount, 0)
+            XCTAssertEqual(request.playSessionID, "ps1")
+        }
     }
 
     func testPlaybackInfoReturnsCredentialFreeDirectStreamLocator() async throws {

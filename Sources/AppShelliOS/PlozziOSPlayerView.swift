@@ -51,8 +51,11 @@ extension PlozziOSAppModel {
                         itemID: item.id, mutation: nil, serverScope: session.serverScope)
                 }
             },
-            onPlaybackStarted: { [weak self] in
-                Task { @MainActor in self?.beginPlayback(for: item, session: session) }
+            onPlaybackStarted: { [weak self] resolved in
+                Task { @MainActor in
+                    let origin = item.sourceAccountID.map { resolved.taggingSource($0) } ?? resolved
+                    self?.beginPlayback(for: origin, session: session)
+                }
             },
             onPlaybackCheckpoint: { [weak self] position, watchedPercent in
                 Task { @MainActor in

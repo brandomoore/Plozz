@@ -129,7 +129,9 @@ documented in the [upstream Home handlers](https://github.com/Silo-Server/silo-s
 Only video cards are displayed. Disabled Plozz libraries require exact membership
 in an enabled library; title matches alone never establish membership. Continue
 Watching and Next Up resolve the server-selected playable episode and retain
-resume state and verified parent artwork. Shared Home composition still owns
+resume state and verified parent artwork, including short offsets. A `/progress`
+entry alone does not establish Home membership: it can outlive dismissal.
+Shared Home composition still owns
 multi-server merging and explicit Plozz profile customizations.
 
 Within one batch refresh, enabled-library discovery, exact membership results

@@ -24,6 +24,7 @@ public struct SettingsSwitchToggleStyle: ToggleStyle {
         Toggle(configuration)
             .toggleStyle(.switch)
             .tint(nil)
+            .padding(.vertical, MobileSettingsMetrics.switchContentInset)
         #else
         Toggle(configuration)
             .toggleStyle(.automatic)

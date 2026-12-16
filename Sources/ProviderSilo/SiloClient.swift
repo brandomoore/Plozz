@@ -299,6 +299,7 @@ actor SiloClient {
     ) async throws -> (Data, HTTPURLResponse) {
         try checkBrowseCooldown(path)
         try await admitBackgroundRead(method: endpoint.method)
+        if endpoint.method != .get { try await WatchMutationDeliveryAuthorization.check() }
         try Task.checkCancellation()
         _ = try currentCredential()
         try checkBrowseCooldown(path)

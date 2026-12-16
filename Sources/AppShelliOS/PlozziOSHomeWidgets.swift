@@ -36,7 +36,8 @@ extension PlozziOSAppModel {
             String(spoilers.isEnabled), spoilers.mode.rawValue,
             visibility.upcomingCategories(for: .global(.upcoming)).map(\.rawValue).sorted().joined(separator: ",")
         ]
-        let fields = [identity, requestScope] + policy + visibility.disabledKeys.sorted()
+        var fields = [identity, requestScope] + policy + visibility.disabledKeys.sorted()
+        if let scope = settings.playback.trackerWatchHistory.exportScope { fields.append("tracker:\(scope)") }
         return SHA256.hash(data: Data(fields.map { "\($0.utf8.count):\($0)" }.joined().utf8))
             .map { String(format: "%02x", $0) }.joined()
     }

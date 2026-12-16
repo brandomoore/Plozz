@@ -83,7 +83,7 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
     /// Dedicated browse feeds do not apply Home's recent-release cutoff.
     public func browse(
         _ feed: DiscoverFeed, page: Int = 1, language: String = "en",
-        now: Date = Date()
+        region: String? = Locale.current.region?.identifier, now: Date = Date()
     ) async throws -> DiscoverPage {
         guard isEnabled else { throw DiscoverFeedError.metadataUnavailable }
         guard (1...500).contains(page) else { throw AppError.invalidResponse }
@@ -94,6 +94,7 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
             URLQueryItem(name: "language", value: language.replacingOccurrences(of: "_", with: "-")),
             URLQueryItem(name: "include_adult", value: "false")
         ]
+        let chart = DiscoverChartPolicy(feed: feed, language: language, region: region, now: now)
         switch feed {
         case .trending:
             path = "3/trending/all/day"
@@ -103,18 +104,34 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
                 URLQueryItem(name: "sort_by", value: "popularity.desc"),
                 URLQueryItem(name: "include_video", value: "false")
             ]
-            if feed == .upcomingMovies {
-                query.append(URLQueryItem(name: "primary_release_date.gte", value: Self.day(now)))
+            if let region = chart.region {
+                query.append(.init(name: "region", value: region))
+                query.append(.init(name: "with_release_type", value: "2|3|4|5"))
+                if let dates = chart.dates {
+                    query.append(.init(name: "release_date.lte", value: dates.upperBound))
+                    if feed == .upcomingMovies {
+                        query.append(.init(name: "release_date.gte", value: dates.lowerBound))
+                    }
+                }
             }
         case .popularSeries, .upcomingSeries:
             path = "3/discover/tv"
-            query.append(URLQueryItem(name: "sort_by", value: "popularity.desc"))
-            if feed == .upcomingSeries {
-                query += [
-                    URLQueryItem(name: "first_air_date.gte", value: Self.day(now)),
-                    URLQueryItem(name: "include_null_first_air_dates", value: "false")
-                ]
+            query += [.init(name: "sort_by", value: "popularity.desc"),
+                      .init(name: "without_genres", value: "10763,10767"),
+                      .init(name: "include_null_first_air_dates", value: "false")]
+            if feed == .popularSeries {
+                query += [.init(name: "air_date.gte", value: Self.day(now.addingTimeInterval(-14 * 86_400))),
+                          .init(name: "air_date.lte", value: Self.day(now))]
             }
+        }
+        if let dates = chart.dates {
+            let key = feed.kind == .movie ? "primary_release_date" : "first_air_date"
+            query += [.init(name: "\(key).gte", value: dates.lowerBound),
+                      .init(name: "\(key).lte", value: dates.upperBound)]
+        }
+        if let votes = chart.minimumVotes, let rating = chart.minimumRating {
+            query += [.init(name: "vote_count.gte", value: String(votes)),
+                      .init(name: "vote_average.gte", value: String(rating))]
         }
         let response = try await http.decode(
             BrowseResponse.self, from: makeRequest(path: path, query: query)
@@ -125,7 +142,9 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
             throw MetadataDiscoveryHTTPError.invalidResponse
         }
         var seen = Set<String>()
-        let items = response.results.compactMap { record -> MediaItem? in
+        let ranked = chart.ranked(response.results, genres: \.genre_ids, countries: \.origin_country,
+                                  language: \.original_language, votes: \.vote_count, poster: \.poster_path)
+        let items = ranked.compactMap { record -> MediaItem? in
             let kind = feed.kind ?? (record.media_type == "movie" ? .movie : .series)
             return record.mediaItem(kind: kind)
         }.filter { seen.insert($0.id).inserted }
@@ -207,13 +226,8 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         return feeds
     }
 
-    private static func day(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
+    private static let dayStyle = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
+    private static func day(_ date: Date) -> String { date.formatted(dayStyle) }
 
     private static func interleaved(_ feeds: [[MediaItem]], limit: Int) -> [MediaItem] {
         var result: [MediaItem] = []
@@ -260,6 +274,10 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         let release_date: String?
         let first_air_date: String?
         let success: Bool?
+        let genre_ids: [Int]?
+        let origin_country: [String]?
+        let original_language: String?
+        let vote_count: Int?
 
         func mediaItem(kind: MediaItemKind) -> MediaItem? {
             guard success != false, let id, id > 0, adult != true,
@@ -303,13 +321,8 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         }
 
         private static func releaseDate(_ raw: String?) -> Date? {
-            guard let raw else { return nil }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.isLenient = false
-            guard let date = formatter.date(from: raw), formatter.string(from: date) == raw else { return nil }
+            guard let raw, raw.utf8.count == 10, let date = MediaItem.calendarDayReleaseDate(from: raw),
+                  TMDbDiscoveryProvider.day(date) == raw else { return nil }
             return date
         }
     }

@@ -15,7 +15,7 @@ public enum PlaybackSourceSelection {
         // parent before choosing another server's series, not through playback.
         if item.kind == .folder || item.kind == .collection || item.kind == .episode || item.kind == .season
             || DetailOpenEnvironment.openingSource(for: item) != nil {
-            return item
+            return projected(item, accounts: accounts)
         }
         return bestPlayItem(item, accounts: accounts, identitySources: identitySources)
     }
@@ -40,6 +40,17 @@ public enum PlaybackSourceSelection {
         _ item: MediaItem,
         accounts: [ResolvedAccount],
         identitySources: (MediaItem) -> [MediaSourceRef]
+    ) -> MediaItem {
+        projected(selectPlayItem(item, accounts: accounts, identitySources: identitySources), accounts: accounts)
+    }
+
+    private static func projected(_ item: MediaItem, accounts: [ResolvedAccount]) -> MediaItem {
+        let history = accounts.lazy.compactMap(\.provider.trackerWatchHistory).first
+        return history?.project(item) ?? item
+    }
+
+    private static func selectPlayItem(
+        _ item: MediaItem, accounts: [ResolvedAccount], identitySources: (MediaItem) -> [MediaSourceRef]
     ) -> MediaItem {
         if !item.discoverySources.isEmpty, !item.locallyValidatedPlayableSource {
             return item.removingDiscoveryOwnership()

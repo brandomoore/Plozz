@@ -27,7 +27,7 @@ public final class DiscoverBrowseModel {
         set {
             let saved = store.load()
             var updated = saved
-            if newValue.availableNow != storedFilters.availableNow { updated.availableNow = newValue.availableNow }
+            if newValue.library != storedFilters.library { updated.library = newValue.library }
             if newValue.hideWatched != storedFilters.hideWatched { updated.hideWatched = newValue.hideWatched }
             storedFilters = updated
             if updated != saved { store.save(updated) }

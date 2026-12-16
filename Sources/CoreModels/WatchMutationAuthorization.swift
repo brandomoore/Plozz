@@ -12,12 +12,15 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
         public let plexHomeUserID: String?
 
         public init(account: Account, profile: Profile) {
+            self.init(account: account, plexHomeUserID: profile.homeUserBinding(forPlexAccount: account.id)?.homeUserID)
+        }
+
+        init(account: Account, plexHomeUserID: String?) {
             accountID = account.id
             providerKind = account.server.provider
             serverID = account.server.id
             userID = account.userID
-            plexHomeUserID = account.server.provider == .plex
-                ? profile.homeUserBinding(forPlexAccount: account.id)?.homeUserID : nil
+            self.plexHomeUserID = account.server.provider == .plex ? plexHomeUserID : nil
         }
 
         public var downloadUserID: String {
@@ -33,6 +36,12 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
         profileID = profile.id
         self.accounts = accounts.map { AccountIdentity(account: $0, profile: profile) }
             .sorted { $0.accountID < $1.accountID }
+    }
+
+    public init(profileID: String, resolvedAccounts: [ResolvedAccount]) {
+        self.init(profileID: profileID, accounts: resolvedAccounts.map {
+            AccountIdentity(account: $0.account, plexHomeUserID: $0.plexHomeUserID)
+        }.sorted { $0.accountID < $1.accountID })
     }
 
     public func selectingAccounts(_ accountIDs: Set<String>) throws -> Self {
@@ -163,7 +172,7 @@ public struct WatchMutationDeliveryAuthorization: Sendable {
     private let sourceRequirement: WatchMutationAuthorization?
     private let validator: @Sendable () async throws -> Void
 
-    init(
+    package init(
         serverScope: WatchMutationServerScope? = nil,
         sourceRequirement: WatchMutationAuthorization? = nil,
         validator: @escaping @Sendable () async throws -> Void

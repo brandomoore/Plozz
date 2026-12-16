@@ -9,6 +9,7 @@ import CoreModels
 /// Every requirement is `async`: the production witness is the actor-isolated
 /// `ShareCatalogStore`, and fakes can answer synchronously.
 public protocol ShareCatalogReading: Sendable {
+    func hasCompletePlayableInventory() async -> Bool
     /// Per-kind indexed counts used to decide which synthetic libraries appear.
     func libraryCounts() async -> (movies: Int, tvSeries: Int, animeSeries: Int)
 
@@ -114,6 +115,7 @@ public protocol ShareCatalogReading: Sendable {
 extension ShareCatalogStore: ShareCatalogReading {}
 
 public extension ShareCatalogReading {
+    func hasCompletePlayableInventory() async -> Bool { false }
     func movieStudios(matching query: String) async throws -> [LibraryStudio] { [] }
     func studioMovies(_ studio: LibraryStudio, page: PageRequest) async throws -> MediaPage {
         MediaPage(items: [], startIndex: page.startIndex, totalCount: 0)

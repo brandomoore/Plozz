@@ -39,6 +39,21 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         Self.canBrowseVideo(in: configuration)
     }
 
+    var supportsVideoPlayback: Bool {
+        guard #available(iOS 26.4, *), let configuration else { return false }
+        return configuration.supportsVideoPlayback
+    }
+
+    var isCarMotionRestricted: Bool {
+        guard let configuration else { return false }
+        return !configuration.limitedUserInterfaces.isEmpty
+    }
+
+    var carDisplayScale: CGFloat {
+        let scale = interface?.carTraitCollection.displayScale ?? 2
+        return scale > 0 ? scale : 2
+    }
+
     static func canBrowseVideo(in configuration: CPSessionConfiguration?) -> Bool {
         guard #available(iOS 26.4, *) else { return false }
         // Playable rows request system video presentation, which can fall back to Now Playing.
@@ -88,12 +103,19 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         model = nil
     }
 
+    public func sessionConfiguration(_ sessionConfiguration: CPSessionConfiguration,
+                                     limitedUserInterfacesChanged limitedUserInterfaces: CPLimitableUserInterface) {
+        guard sessionConfiguration === configuration else { return }
+        videoPlayback.updateVideoAvailabilityPolicy()
+    }
+
     private struct Menu: Equatable {
         let authorization: String?
         let locale: Locale
         let music: Bool
         let video: Bool
         let live: Bool
+        let historyRevision: UInt64?
     }
 
     private func watch(_ id: UUID) {
@@ -113,7 +135,8 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         let scope = authorization
         let music = model?.music?.availability.hasMusic == true && model?.isOfflineMode == false
         let live = model.map { !$0.isOfflineMode && PlozziOSTabShell.configuredDestinations(appModel: $0).contains(.liveTV) } ?? false
-        let menu = Menu(authorization: scope, locale: model?.appLanguage.locale ?? .current, music: music, video: canBrowseVideo, live: live)
+        let menu = Menu(authorization: scope, locale: model?.appLanguage.locale ?? .current, music: music,
+                        video: canBrowseVideo, live: live, historyRevision: model?.accountsProviders.trackerWatchHistory.revision)
         let previous = rendered
         guard menu != previous else { return }
         if scope != previous?.authorization || (previous?.video == true && !menu.video)
@@ -153,7 +176,8 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         }
         let sections = rows.isEmpty ? [] : [CPListSection(items: rows)]
         if let previous, previous.authorization == menu.authorization, previous.locale == menu.locale,
-           previous.video == menu.video, previous.live == menu.live, !previous.music && menu.music,
+           previous.video == menu.video, previous.live == menu.live, previous.historyRevision == menu.historyRevision,
+           !previous.music && menu.music,
            let root = interface.rootTemplate as? CPListTemplate {
             root.updateSections(sections)
             return

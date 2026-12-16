@@ -1,6 +1,7 @@
 @testable import AppShell
 import CoreModels
 @testable import CoreUI
+import FeatureHomeCore
 import FeatureSearch
 import Observation
 import SwiftUI
@@ -9,6 +10,85 @@ import XCTest
 
 @MainActor
 final class PinnedSearchLayoutHostedTests: XCTestCase {
+    func testDiscoverPosterRemainsVisibleThroughBothEdgesOfTheSearchViewport() async throws {
+        try await waitFor { UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive } }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = "DiscoverScroll.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = DiscoverBrowseModel(store: .init(defaults: defaults), isCurrent: { true }) { feed, _ in
+            .init(items: [.init(id: feed.rawValue, title: feed.rawValue, kind: .movie)], nextPage: nil)
+        }
+        // Native search reserves space for its keyboard/header; unclipped rows can
+        // still be on screen well beyond this smaller scroll view's layout bounds.
+        let browse = DiscoverBrowseView(model: model, embeddedInSearch: true) { feed, items, _, _ in
+            MediaRowView(title: Text(feed.title), items: items, onSelect: { _ in })
+        }
+        let host = UIHostingController(rootView: browse.frame(height: 340))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+        func poster(_ feed: DiscoverFeed) -> NativePosterButton? {
+            views(window).compactMap { $0 as? NativePosterButton }.first { $0.accessibilityLabel == feed.rawValue }
+        }
+        try await waitFor { poster(.trending) != nil && model.rows.allSatisfy { !$0.items.isEmpty } }
+        let first = try XCTUnwrap(poster(.trending))
+        let scroll = try XCTUnwrap(views(window).compactMap { $0 as? UIScrollView }.first {
+            $0.contentSize.height > $0.bounds.height + 200 && first.isDescendant(of: $0)
+        })
+        // A middle, unfocused row can cross both edges without scrolling beyond the content.
+        scroll.setContentOffset(CGPoint(x: 0, y: (scroll.contentSize.height - scroll.bounds.height) / 2), animated: false)
+        try await waitFor { poster(.upcomingMovies) != nil }
+        let card = try XCTUnwrap(poster(.upcomingMovies))
+        let frame = card.convert(card.bounds, to: window)
+        let start = scroll.contentOffset.y
+        let marker = CALayer()
+        marker.frame = card.bounds
+        marker.backgroundColor = UIColor.magenta.cgColor
+        marker.zPosition = 100
+        card.layer.addSublayer(marker)
+        let top = start + frame.maxY - 12
+        let bottom = start + frame.minY - window.bounds.maxY + 12
+        for offset in [bottom, start, top, start, bottom] {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(80))
+            let current = try XCTUnwrap(poster(.upcomingMovies), "A partially visible card was culled at offset \(offset)")
+            XCTAssertIdentical(current, card)
+            let actual = current.convert(current.bounds, to: window)
+            XCTAssertEqual(actual.maxY, frame.maxY - (offset - start), accuracy: 2)
+            let visible = actual.intersection(window.bounds)
+            guard !visible.isEmpty else { return XCTFail("Expected part of the card inside the window at \(offset)") }
+            // A mounted UIButton can still be culled by a compositing ancestor.
+            let rgba = try renderedPixel(in: window, at: CGPoint(x: visible.midX, y: visible.midY))
+            XCTAssertTrue(rgba[0] > 180 && rgba[1] < 80 && rgba[2] > 180, "Card not drawn at \(visible), sample \(rgba)")
+        }
+    }
+
+    private func renderedPixel(in window: UIWindow, at point: CGPoint) throws -> [UInt8] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let pixel = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let image = UIGraphicsImageRenderer(bounds: pixel, format: format).image { context in
+            context.cgContext.translateBy(x: -point.x, y: -point.y)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let sample = try XCTUnwrap(image.cgImage)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(sample, in: pixel)
+        }
+        return rgba
+    }
+
     func testDictationBeforeMountIsOneShotAndDoesNotCrossProfiles() throws {
         let inbox = TVSearchIntentInbox()
         inbox.submit("first title")

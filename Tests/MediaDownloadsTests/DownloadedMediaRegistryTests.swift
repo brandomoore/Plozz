@@ -3,6 +3,23 @@ import XCTest
 @testable import MediaDownloads
 
 final class DownloadedMediaRegistryTests: XCTestCase {
+    func testPlaybackWriteStopsWhenOriginPolicyChangesBetweenPinnedVersions() async throws {
+        let store = InMemoryDownloadedMediaStore()
+        let registry = DownloadedMediaRegistry(store: store, permitsSourceHistory: {
+            !store.load().records.values.contains { $0.snapshot.isPlayed == true }
+        })
+        for version in ["first", "second"] {
+            var record = try DownloadTestFactory.record(versionID: version)
+            record.snapshot.sourceAccountID = "origin"
+            record.snapshot.sourceItemID = "film"
+            _ = try await registry.beginDownload(record)
+        }
+        try await registry.updatePlayback(accountID: "origin", itemID: "film", resumePosition: nil, played: true, clearResume: true)
+        XCTAssertEqual(store.load().records.values.filter { $0.snapshot.isPlayed == true }.count, 1)
+        try await registry.updatePlayback(accountID: "origin", itemID: "film", resumePosition: 45, played: nil, clearResume: false)
+        XCTAssertFalse(store.load().records.values.contains { $0.snapshot.resumePosition == 45 })
+    }
+
     func testSubtitleWarningAcknowledgementIsDurableAndCannotConsumeANewerFailure() async throws {
         let store = InMemoryDownloadedMediaStore()
         let registry = DownloadedMediaRegistry(store: store)

@@ -1867,6 +1867,7 @@ struct PlozziOSTabShell: View {
         return HomeViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             profileNamespace: appModel.profiles.activeNamespace,
+            trackerWatchHistory: appModel.accountsProviders.trackerWatchHistory,
             contentStore: appModel.isOfflineMode
                 ? NoOpHomeContentStore()
                 : HomeContentStore(namespace: appModel.profiles.activeNamespace),

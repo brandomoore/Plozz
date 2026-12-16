@@ -1070,7 +1070,7 @@ enum NativePosterBitmapCache {
     }
 }
 
-/// Browse uses the same opaque native surface and aligned indicator foreground as poster rows.
+/// Browse uses the same native artwork shape and aligned indicator foreground as poster rows.
 @MainActor
 enum NativeLibraryPosterBitmap {
     struct Presentation: Equatable {
@@ -1208,7 +1208,8 @@ enum NativeLibraryPosterBitmap {
         guard let overlay = indicatorLayer(source: source, key: key, environment: environment) else { return nil }
         let image = NativePosterArtworkBitmap.compose(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
-            backgroundColor: .darkGray, clipsToArtwork: false, aspectFit: key.presentation.preservesArtwork
+            backgroundColor: .darkGray, clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
+            aspectFit: key.presentation.preservesArtwork
         )
         NativePosterBitmapCache.store(image, source: source, key: key)
         return image
@@ -1226,7 +1227,8 @@ enum NativeLibraryPosterBitmap {
         // Awaited directly rather than detached, so a cell that scrolls away cancels the draw too.
         guard let image = await NativePosterArtworkBitmap.composeOffMain(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
-            backgroundColor: .darkGray, clipsToArtwork: false, aspectFit: key.presentation.preservesArtwork
+            backgroundColor: .darkGray, clipsToArtwork: LegacyTVFocusShape.needsExplicitCorners,
+            aspectFit: key.presentation.preservesArtwork
         ),
               !Task.isCancelled else { return nil }
         if NativePosterBitmapCache.purges == purgesBefore {

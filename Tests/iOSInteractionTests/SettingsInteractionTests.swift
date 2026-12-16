@@ -671,7 +671,9 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(target.frame.minY, page.frame.maxY)
             XCTAssertLessThanOrEqual(target.frame.maxY, app.frame.maxY)
             if id == "cross-server-watch-sync" {
-                let description = app.staticTexts["Keep watched status and playback progress in sync."]
+                let description = app.staticTexts.matching(NSPredicate(format: "label == %@",
+                    "Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it."
+                )).firstMatch
                 XCTAssertTrue(description.exists)
                 XCTAssertGreaterThanOrEqual(description.frame.minY, target.frame.maxY)
                 capture("cross-server-watch-sync")
@@ -1367,6 +1369,29 @@ final class SettingsInteractionTests: XCTestCase {
             }
             XCTAssertGreaterThan(contrasts.max() ?? 0, 5, "Missing divider between \(upper.label) and \(lower.label)")
         }
+    }
+
+    func testTrackerOnlySwitchPreservesTheHiddenCrossServerPreference() {
+        openSettingsPage("Trackers")
+        let trackerOnly = app.switches["tracker-only-watch-history"].firstMatch
+        let crossServer = app.switches["cross-server-watch-sync"].firstMatch
+        XCTAssertTrue(trackerOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(trackerOnly.label.contains("Experimental"), trackerOnly.label)
+        XCTAssertTrue(crossServer.exists)
+        let card = app.cells.containing(.switch, identifier: "tracker-only-watch-history").firstMatch
+        let title = trackerOnly.staticTexts["Use only trackers for watch history"]
+        let helper = card.staticTexts.matching(NSPredicate(format: "label == %@",
+            "Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo."
+        )).firstMatch
+        XCTAssertGreaterThanOrEqual((title.frame.minY - card.frame.minY).rounded(), 12)
+        XCTAssertGreaterThanOrEqual((helper.frame.minY - trackerOnly.frame.maxY).rounded(), 8)
+        capture("tracker-only-experimental")
+        let previous = crossServer.value as? String
+        tapNativeSwitch(trackerOnly)
+        XCTAssertTrue(crossServer.waitForNonExistence(timeout: 5))
+        tapNativeSwitch(trackerOnly)
+        XCTAssertTrue(crossServer.waitForExistence(timeout: 5))
+        XCTAssertEqual(crossServer.value as? String, previous)
     }
 
     func testTrackersOpenNamedAccountPagesAndReturnToOneList() {

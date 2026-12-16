@@ -20,6 +20,24 @@ final class ContinueWatchingPolicyTests: XCTestCase {
         }
     }
 
+    func testHistoryMembershipSurvivesCacheWithoutOverridingTrailerOrInvalidPositionRules() throws {
+        let legacy = Data(#"{"id":"movie","title":"Movie","kind":"movie","resumePosition":5}"#.utf8)
+        let local = try JSONDecoder().decode(MediaItem.self, from: legacy)
+        XCTAssertFalse(ContinueWatchingPolicy.admits(local))
+        let cached = try JSONEncoder().encode(ContinueWatchingPolicy.serverMember(local).taggingSource("a"))
+        var confirmed = try JSONDecoder().decode(MediaItem.self, from: cached)
+        XCTAssertFalse(ContinueWatchingPolicy.admits(confirmed.taggingSource("b")))
+        for position in [0.0, 5, 15] {
+            confirmed.resumePosition = position
+            XCTAssertTrue(ContinueWatchingPolicy.admits(confirmed))
+        }
+        XCTAssertFalse(ContinueWatchingPolicy.admits(confirmed.markingAsTrailer()))
+        for invalid in [-1.0, .nan, .infinity] {
+            confirmed.resumePosition = invalid
+            XCTAssertFalse(ContinueWatchingPolicy.admits(confirmed))
+        }
+    }
+
     func testTrailersStayOutRegardlessOfPositionAndNextUpRemains() {
         for position in [0.0, 30, 120] {
             let trailer = MediaItem(

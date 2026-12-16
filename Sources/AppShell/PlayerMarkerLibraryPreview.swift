@@ -98,7 +98,9 @@ enum MarkerPreviewLibrarySource {
                 try authorize()
                 guard !libraries.isEmpty else { continue }
                 let ids = Set(libraries.map(\.id))
-                let candidates = try await provider.continueWatching(limit: 12, inLibraries: Array(ids))
+                let candidates = try await provider.trackerWatchHistory?.enabled == true
+                    ? TrackerHistoryFeed(provider: provider, accountID: source.account.id).items(.combined, inLibraries: Array(ids), limit: 12)
+                    : provider.continueWatching(limit: 12, inLibraries: Array(ids))
                 try authorize()
                 var episode = candidates.first {
                     $0.kind == .episode && $0.libraryID.map(ids.contains) == true

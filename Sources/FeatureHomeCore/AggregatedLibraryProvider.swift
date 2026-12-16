@@ -62,6 +62,7 @@ public struct AggregatedLibrarySource: Sendable {
 public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, LibraryQueryFailureRecovering, CapabilityReporting, @unchecked Sendable {
     public let kind: ProviderKind
     public let session: UserSession
+    public let trackerWatchHistory: TrackerWatchHistory?
 
     let sources: [AggregatedLibrarySource]
     let inventoryCounts = InventoryCounts()
@@ -134,6 +135,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
     private static let silentAttemptsBeforeSkipping = 2
 
     private actor Cache {
+        private var watchRevision: UInt64?
         var offsets: [String: Int] = [:]
         var totals: [String: Int] = [:]
         var exhausted: Set<String> = []
@@ -216,9 +218,10 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
         /// do nothing, or worse, silently mixes two orderings.
         func prepare(for sort: CoreModels.SortDescriptor, sourceIDs: [String], force: Bool = false,
                      filters: LibraryFilters = .all,
-                     collectionPresentation: LibraryCollectionPresentation = .individualItems) {
+                     collectionPresentation: LibraryCollectionPresentation = .individualItems, watchRevision: UInt64? = nil) {
             guard force || activeSort != sort || activeFilters != filters
-                || activeCollectionPresentation != collectionPresentation else { return }
+                || activeCollectionPresentation != collectionPresentation || self.watchRevision != watchRevision else { return }
+            self.watchRevision = watchRevision
             activeSort = sort
             activeFilters = filters
             activeCollectionPresentation = collectionPresentation
@@ -447,6 +450,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
     ) {
         precondition(!sources.isEmpty, "AggregatedLibraryProvider requires at least one source")
         self.sources = sources
+        self.trackerWatchHistory = sources.lazy.compactMap(\.provider.trackerWatchHistory).first
         self.inventoryServerInfo = serverInfo
         self.inventoryIdentitySources = identitySources
         self.cache = Cache(
@@ -488,8 +492,8 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
             for (index, source) in sources.enumerated() {
                 group.addTask {
                     do {
-                        let items = try await source.provider.homeContinueWatching(
-                            limit: limit, inLibraries: [source.containerID], separateNextUp: false
+                        let items = try await source.provider.viewerContinueWatching(
+                            accountID: source.accountID, limit: limit, inLibraries: [source.containerID], separateNextUp: false
                         )
                         return (index, .success(items.filter { $0.libraryID == source.containerID }.map {
                             $0.taggingSource(source.accountID)
@@ -601,7 +605,8 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        try await loadPage(kind: kind, page: page, content: .titles, cache: cache)
+        if let projected = try await projectedLibraryPage(in: containerID, kind: kind, page: page) { return projected }
+        return try await loadPage(kind: kind, page: page, content: .titles, cache: cache)
     }
 
     public func letterIndex(in containerID: String, kind: MediaItemKind,
@@ -732,7 +737,7 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
         await cache.prepare(
             for: page.sort, sourceIDs: sourceIDs,
             force: content == .collections && page.startIndex == 0, filters: page.filters,
-            collectionPresentation: page.collectionPresentation
+            collectionPresentation: page.collectionPresentation, watchRevision: await projectedWatchRevision
         )
         /// Sources that have used up their in-fill retries and are being emitted
         /// past. Scoped per call so a blip never persists into the next request.
@@ -840,7 +845,8 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
             HandoffDiagnostics.emit("PAGE start=\(page.startIndex) limit=\(page.limit) total=\(totalMs)ms fetch=\(fetchMs)ms merge=\(mergeMs)ms mergedCount=\(mergedCount) sources=\(sourceIDs.count)")
         }
 
-        return MediaPage(items: pageItems, startIndex: page.startIndex, totalCount: totalCount)
+        let items = trackerWatchHistory?.enabled == true ? pageItems.map(projectingWatchHistory) : pageItems
+        return MediaPage(items: items, startIndex: page.startIndex, totalCount: totalCount)
     }
 
     public func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }

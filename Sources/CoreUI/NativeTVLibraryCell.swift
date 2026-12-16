@@ -215,7 +215,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                 nativeArtwork.configuration = TVMediaItemContentConfiguration.wideCell()
             }
             if compositedArtwork == nil {
-                compositedArtwork = NativePosterImageView(masksFocusEffectToContents: false)
+                compositedArtwork = NativePosterImageView(masksFocusEffectToContents: LegacyTVFocusShape.needsExplicitCorners)
             }
             if let compositedArtwork, compositedArtwork.superview !== self {
                 insertSubview(compositedArtwork, belowSubview: caption)
@@ -273,7 +273,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     let itemKey = item?.stablePresentationID
                     if let cached = NativeLibraryPosterBitmap.cachedImage(source: artwork, key: key) {
                         willDisplayArtwork(artwork, in: compositedArtwork)
-                        compositedArtwork.image = cached
+                        compositedArtwork.setArtwork(cached)
                         compositeItem = itemKey
                     } else {
                         // Drawing a full-size poster takes several milliseconds; keep it off the
@@ -284,13 +284,13 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
                             // Only when it already has the poster's shape: the image view scales to fill.
                             willDisplayArtwork(artwork, in: compositedArtwork)
-                            compositedArtwork.image = artwork
+                            compositedArtwork.setArtwork(artwork)
                             compositeItem = itemKey
                         } else if compositedArtwork.image == nil || compositeItem != itemKey {
                             willDisplayArtwork(nil, in: compositedArtwork)
-                            compositedArtwork.image = NativePosterArtworkBitmap.placeholder(
+                            compositedArtwork.setArtwork(NativePosterArtworkBitmap.placeholder(
                                 size: size, scale: scale, clipsToArtwork: false
-                            )
+                            ))
                             compositeItem = itemKey
                         }
                         let pending = artwork, environment = environment
@@ -302,7 +302,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                                   self.compositeKey == key, self.compositeSource === pending else { return }
                             if let view = self.compositedArtwork {
                                 self.willDisplayArtwork(pending, in: view)
-                                view.image = image
+                                view.setArtwork(image)
                             }
                             self.compositeItem = itemKey
                         }

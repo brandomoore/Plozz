@@ -1,0 +1,485 @@
+import Foundation
+
+/// A library's episode inventory and one show's roster are different endpoints
+/// (e.g. Plex section/all vs metadata/allLeaves).
+package protocol TrackerSeriesRosterProviding: MediaProvider {
+    func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage
+}
+
+package protocol TrackerLibraryTitlesProviding: MediaProvider {
+    /// Returns only titles proven to be in this viewer's requested library.
+    func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
+}
+
+/// Only matching hints survive across Home refreshes. Live library permissions,
+/// episode rosters and playable rows are deliberately verified again each time.
+actor TrackerFeedIndexHints {
+    typealias Hints = [MediaItemKind: [String: Set<String>]]
+    private weak var store: IdentityIndexSnapshotStore?
+    private var version: (history: UInt64, index: Int)?
+    private var accounts = Set<String>()
+    private var matches: [String: Hints] = [:]
+
+    func ids(account: String, facts: [TrackerHistoryObservation], historyRevision: UInt64,
+             in store: IdentityIndexSnapshotStore) throws -> Hints? {
+        let revision = store.revision
+        if self.store !== store || version?.history != historyRevision || version?.index != revision {
+            let snapshot = store.current
+            let accounts = snapshot.indexedAccountIDs
+            var matches: [String: Hints] = [:]
+            var lookedUp: [MediaItemKind: Set<[MediaIdentity]>] = [:]
+            for fact in facts {
+                try Task.checkCancellation()
+                let kind: MediaItemKind = fact.kind == .movie ? .movie : .series
+                let identities = fact.kind == .episode ? fact.seriesIdentities : fact.identities
+                guard !identities.isEmpty, lookedUp[kind, default: []].insert(identities).inserted else { continue }
+                for source in snapshot.sources(forIdentities: identities, kind: kind) {
+                    matches[source.accountID, default: [:]][kind, default: [:]][source.libraryID ?? "", default: []]
+                        .insert(source.itemID)
+                }
+            }
+            self.store = store
+            version = (historyRevision, revision)
+            self.accounts = accounts
+            self.matches = matches
+        }
+        return accounts.contains(account) ? matches[account] ?? [:] : nil
+    }
+}
+
+/// One traversal of one authenticated catalog. Cache only verified rows, in memory, for
+/// this viewer and tracker revision. No tracker identifier is ever used as a playback ID.
+public actor TrackerHistoryFeed {
+    public enum Shelf: Sendable { case resume, nextUp, combined }
+
+    private let provider: any MediaProvider
+    private let accountID: String?
+    private let gate = ConcurrencyLimiter(limit: 1)
+    private let history: TrackerWatchHistory?
+    private var revision: UInt64?
+    private var libraries: [MediaLibrary]?
+    private var rows: [String: [MediaItem]] = [:]
+    private var indexedIDs: [MediaItemKind: [String: Set<String>]]?
+    private var preparedIndex = false
+    private enum InventoryLimit: Error { case tooLarge }
+
+    public init(provider: any MediaProvider, accountID: String?) {
+        self.provider = provider
+        self.accountID = accountID
+        history = provider.trackerWatchHistory
+    }
+
+    public func items(
+        _ shelf: Shelf, inLibraries libraryIDs: [String]? = nil,
+        excluding excluded: Set<String> = [], limit: Int = .max
+    ) async throws -> [MediaItem] {
+        try await gate.runUnlessCancelled {
+            try await self.load(shelf, inLibraries: libraryIDs, excluding: excluded, limit: limit)
+        }
+    }
+
+    /// Resolve a detail suggestion for just the opened series. Even an old cached
+    /// detail card has to prove it is still in this viewer's active catalogue.
+    public func seriesEntry(for series: MediaItem) async throws -> MediaItem? {
+        guard series.kind == .series, !series.id.isEmpty,
+              series.sourceAccountID == nil || series.sourceAccountID == accountID else { return nil }
+        if revision == nil { revision = await history?.revision }
+        try await check()
+        guard let history, history.observations.contains(where: { $0.kind != .movie && Self.canContribute($0) })
+        else { return nil }
+        let fresh = try await provider.libraries()
+        try await check()
+        for library in fresh where library.supportsUpcomingReleases && library.kind != .movie
+            && library.synthesizedName != .browseFiles && !library.id.isEmpty
+            && (accountID == nil || library.sourceAccountID == nil || library.sourceAccountID == accountID)
+            && (series.libraryID == nil || series.libraryID == library.id) {
+            var parent: MediaItem?
+            try await exactTitles(.series, ids: [series.id], in: library) { parent = $0 }
+            if let parent {
+                let ids = Set(MediaItemIdentity.identities(for: parent))
+                guard history.observations.contains(where: {
+                    Self.canContribute($0) && ($0.kind == .episode
+                        ? $0.seriesIdentities.isEmpty || !ids.isDisjoint(with: $0.seriesIdentities)
+                        : $0.kind == .series && !ids.isDisjoint(with: $0.identities))
+                }) else { continue }
+                var projected: [MediaItem] = []
+                try await roster(for: parent.id, in: library) { item in
+                    projected.append(Self.enriched(item, parent: parent, history: history))
+                }
+                try await check()
+                return Self.seriesEntry(in: projected)
+            }
+        }
+        return nil
+    }
+
+    private static func canContribute(_ record: TrackerHistoryObservation) -> Bool {
+        switch record.fact {
+        case .watched: record.kind == .episode
+        case .resume, .pausedPercentage, .resumePercentage: record.kind != .series
+        case .animeList(let progress): record.kind == .series && (progress.episodesWatched ?? 0) > 0
+        default: false
+        }
+    }
+
+    private func check() async throws {
+        try Task.checkCancellation()
+        guard let history, history.enabled, await history.revision == revision,
+              provider.trackerWatchHistory === history else { throw CancellationError() }
+    }
+
+    private func load(
+        _ shelf: Shelf, inLibraries libraryIDs: [String]?, excluding excluded: Set<String>, limit: Int
+    ) async throws -> [MediaItem] {
+        if revision == nil { revision = await history?.revision }
+        try await check()
+        guard let history, limit > 0, libraryIDs?.isEmpty != true else { return [] }
+        let facts = history.observations.filter(Self.canContribute)
+        guard !facts.isEmpty else { return [] }
+        if !preparedIndex {
+            if let accountID, let revision, let index = await history.libraryIndex {
+                indexedIDs = try await history.feedIndexHints.ids(account: accountID, facts: facts,
+                                                                  historyRevision: revision, in: index)
+                try await check()
+            }
+            preparedIndex = true
+        }
+        if libraries == nil {
+            let fresh = try await provider.libraries()
+            try await check()
+            libraries = fresh
+        }
+        var result: [MediaItem] = []
+        for library in libraries ?? [] where library.supportsUpcomingReleases
+            && library.synthesizedName != .browseFiles && !library.id.isEmpty
+            && (accountID == nil || library.sourceAccountID == nil || library.sourceAccountID == accountID)
+            && !excluded.contains(library.id) && libraryIDs?.contains(library.id) != false {
+            if rows[library.id] == nil {
+                let items = try await inventory(library, facts: facts, history: history)
+                try await check()
+                rows[library.id] = items
+            }
+            result += (rows[library.id] ?? []).filter {
+                switch shelf {
+                case .combined: true
+                case .resume: ($0.resumePosition ?? 0) > 0
+                case .nextUp: ($0.resumePosition ?? 0) == 0
+                }
+            }
+        }
+        try await check()
+        return Array(result.sorted(by: Self.recentFirst).prefix(limit))
+    }
+
+    private func inventory(
+        _ library: MediaLibrary, facts: [TrackerHistoryObservation], history: TrackerWatchHistory
+    ) async throws -> [MediaItem] {
+        var result: [MediaItem] = []
+        if library.kind != .series, facts.contains(where: { $0.kind == .movie }) {
+            try await titles(.movie, in: library) { item in
+                let projected = history.project(item)
+                if Self.resumes(projected) { result.append(projected) }
+            }
+        }
+        guard library.kind != .movie, facts.contains(where: { $0.kind != .movie }) else { return result }
+        let parentIDs = Set(facts.flatMap { $0.kind == .series ? $0.identities : $0.seriesIdentities })
+        let hasEpisodeOnly = facts.contains { $0.kind == .episode && $0.seriesIdentities.isEmpty }
+        var parents: [String: MediaItem] = [:]
+        if !parentIDs.isEmpty {
+            try await titles(.series, in: library) { series in
+                if !parentIDs.isDisjoint(with: MediaItemIdentity.identities(for: series)) {
+                    parents[series.id] = series
+                }
+            }
+        }
+        var candidates = Set(parents.keys)
+        if hasEpisodeOnly {
+            // An episode-only ID has no indexed series key. A small catalogue discovery
+            // pass may find its actual parent; never rank successors from a partial roster.
+            do {
+                try await walk(.episode, in: library, maxPages: 5) { item in
+                    guard let id = item.seriesID, !id.isEmpty else { return }
+                    let projected = history.project(item)
+                    if Self.resumes(projected) || projected.isPlayed { candidates.insert(id) }
+                }
+            } catch AppError.notFound { /* This catalogue does not expose a library-wide episode inventory. */ }
+        }
+        var episodes: [String: [MediaItem]] = [:]
+        func consider(_ item: MediaItem) {
+            guard let series = item.seriesID, candidates.contains(series) else { return }
+            episodes[series, default: []].append(Self.enriched(item, parent: parents[series], history: history))
+        }
+        var usedBulk = false
+        if candidates.count > 24, provider is any MediaLibraryQueryProviding {
+            // In a small library a few pages replace dozens of show requests. Never
+            // download a large library's complete episode inventory to save requests.
+            do {
+                try await walk(.episode, in: library, maxTotal: 2_000, visit: consider)
+                usedBulk = true
+            } catch InventoryLimit.tooLarge {}
+            catch AppError.notFound {}
+        }
+        if !usedBulk {
+            for id in candidates.sorted() {
+                do { try await roster(for: id, in: library, visit: consider) }
+                catch AppError.notFound {
+                    episodes[id] = nil
+                    continue
+                }
+                if let entry = Self.seriesEntry(in: episodes.removeValue(forKey: id) ?? []) {
+                    result.append(entry)
+                }
+            }
+        }
+        for roster in episodes.values {
+            if let entry = Self.seriesEntry(in: roster) { result.append(entry) }
+        }
+        return result
+    }
+
+    private static func enriched(_ item: MediaItem, parent: MediaItem?, history: TrackerWatchHistory) -> MediaItem {
+        var item = item
+        if let parent {
+            item.providerIDs.mergeSeriesProviderIDs(from: parent.providerIDs)
+            if item.episodeOrdering == nil { item.episodeOrdering = parent.episodeOrdering }
+        }
+        return history.project(item)
+    }
+
+    private func roster(for show: String, in library: MediaLibrary, visit: (MediaItem) -> Void) async throws {
+        if let native = provider as? any TrackerSeriesRosterProviding {
+            return try await walk(.episode, in: library, series: show, using: native, visit: visit)
+        }
+        try await check()
+        let children = try await provider.children(of: show)
+        try await check()
+        let seasons = children.filter { $0.kind == .season && belongs($0, to: library)
+            && ($0.seriesID == nil || $0.seriesID == show) }
+        for child in children where child.kind == .episode && child.seriesID == show && belongs(child, to: library) {
+            visit(child.taggingLibrary(library.id))
+        }
+        for season in seasons {
+            try await check()
+            let children = try await provider.episodes(inSeason: season.id, ofSeries: show)
+            try await check()
+            for child in children where child.kind == .episode && child.seriesID == show
+                && (child.seasonID == nil || child.seasonID == season.id) && belongs(child, to: library) {
+                visit(child.taggingLibrary(library.id))
+            }
+        }
+    }
+
+    private func titles(_ kind: MediaItemKind, in library: MediaLibrary, visit: (MediaItem) -> Void) async throws {
+        // Cold Home is a preview, not a second background indexer. A newly
+        // published identity index triggers a fresh scoped read for later matches.
+        guard let indexedIDs else { return try await walk(kind, in: library, maxPages: 5, visit: visit) }
+        let hints = (indexedIDs[kind]?[library.id] ?? []).union(indexedIDs[kind]?[""] ?? [])
+        try await exactTitles(kind, ids: hints, in: library, visit: visit)
+    }
+
+    private func exactTitles(
+        _ kind: MediaItemKind, ids hints: Set<String>, in library: MediaLibrary, visit: (MediaItem) -> Void
+    ) async throws {
+        guard !hints.isEmpty else { return }
+        var unresolved = hints
+        let scoped = provider as? any TrackerLibraryTitlesProviding
+        let batch = provider as? any LibraryItemBatchProviding
+        if scoped != nil || batch != nil {
+            let ids = hints.sorted()
+            for start in stride(from: 0, to: ids.count, by: 50) {
+                let requested = Set(ids[start..<min(start + 50, ids.count)])
+                try await check()
+                let found: [MediaItem]
+                unresolved.subtract(requested)
+                do {
+                    if let scoped {
+                        found = try await scoped.trackerTitles(ids: requested.sorted(), in: library.id)
+                    } else if let batch {
+                        found = try await batch.libraryItems(ids: requested.sorted())
+                    } else { throw AppError.invalidResponse }
+                }
+                catch AppError.notFound { continue }
+                try await check()
+                guard found.allSatisfy({ requested.contains($0.id) }) else { throw AppError.invalidResponse }
+                for item in found where item.kind == kind && belongs(item, to: library) {
+                    if scoped != nil || item.libraryID == library.id { visit(item.taggingLibrary(library.id)) }
+                    else { unresolved.insert(item.id) }
+                }
+            }
+        }
+        // A nil library in a detail card cannot establish the index hint is still accurate.
+        // Verify against the scoped title listing, not against an account-wide history feed.
+        if !unresolved.isEmpty {
+            try await walk(kind, in: library, until: { unresolved.isEmpty }) { item in
+                if unresolved.remove(item.id) != nil { visit(item) }
+            }
+        }
+    }
+
+    private func belongs(_ item: MediaItem, to library: MediaLibrary) -> Bool {
+        !item.id.isEmpty && item.locallyValidatedPlayableSource && !item.isUpcomingUnaired
+            && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
+            && (accountID == nil || item.sourceAccountID == nil || item.sourceAccountID == accountID)
+            && (item.libraryID == nil || item.libraryID == library.id)
+    }
+
+    private func walk(
+        _ kind: MediaItemKind, in library: MediaLibrary, series: String? = nil,
+        using roster: (any TrackerSeriesRosterProviding)? = nil, maxPages: Int = .max, maxTotal: Int = .max,
+        until done: () -> Bool = { false }, visit: (MediaItem) -> Void
+    ) async throws {
+        var start = 0
+        var seen = Set<String>()
+        var total: Int?
+        var pageCount = 0
+        repeat {
+            try await check()
+            let request = PageRequest(startIndex: start, limit: 200)
+            let page: MediaPage
+            if let roster, let series {
+                page = try await roster.trackerEpisodes(seriesID: series, page: request)
+            } else if let catalog = provider as? any MediaLibraryQueryProviding {
+                page = kind == .episode
+                    ? try await catalog.libraryQueryEpisodeInventory(in: library.id, page: request)
+                    : try await catalog.libraryQueryInventory(in: library.id, kind: kind, page: request)
+            } else {
+                page = try await provider.items(in: library.id, kind: kind, page: request)
+            }
+            try await check()
+            guard page.startIndex == start, page.items.count <= request.limit,
+                  page.totalCount >= 0, total == nil || total == page.totalCount,
+                  page.endIndex <= page.totalCount, !page.hasMore || !page.items.isEmpty
+            else { throw AppError.invalidResponse }
+            total = page.totalCount
+            guard page.totalCount <= maxTotal else { throw InventoryLimit.tooLarge }
+            for item in page.items {
+                guard !item.id.isEmpty, seen.insert(item.id).inserted else { throw AppError.invalidResponse }
+                guard item.kind == kind, belongs(item, to: library), series == nil || item.seriesID == series else { continue }
+                visit(item.taggingLibrary(library.id))
+            }
+            start = page.endIndex
+            pageCount += 1
+            if !page.hasMore || done() || pageCount == maxPages { return }
+        } while true
+    }
+
+    private static func recentFirst(_ a: MediaItem, _ b: MediaItem) -> Bool {
+        let lhs = a.lastPlayedAt ?? .distantPast, rhs = b.lastPlayedAt ?? .distantPast
+        return lhs != rhs ? lhs > rhs : a.id < b.id
+    }
+
+    private static func resumes(_ item: MediaItem) -> Bool {
+        (item.resumePosition ?? 0) > 0 && ContinueWatchingPolicy.admits(item)
+    }
+
+    package static func seriesEntry(in projectedRoster: [MediaItem]) -> MediaItem? {
+        if let resume = projectedRoster.filter(resumes).sorted(by: recentFirst).first { return resume }
+        let order = EpisodeSequence.sorted(projectedRoster.filter {
+            ($0.seasonNumber ?? -1) >= 0 && ($0.episodeNumber ?? 0) > 0
+        })
+        // With no event dates, advance from the furthest watched ordinal. Never wrap
+        // a completed series back to its beginning or suggest another version of it.
+        guard let watched = order.filter(\.isPlayed).max(by: {
+            ($0.lastPlayedAt ?? .distantPast, $0.seasonNumber!, $0.episodeNumber!)
+                < ($1.lastPlayedAt ?? .distantPast, $1.seasonNumber!, $1.episodeNumber!)
+        }), var next = order.first(where: {
+            !$0.isPlayed && ($0.seasonNumber!, $0.episodeNumber!)
+                > (watched.seasonNumber!, watched.episodeNumberEnd ?? watched.episodeNumber!)
+        }) else { return nil }
+        next.lastPlayedAt = watched.lastPlayedAt
+        return next
+    }
+}
+
+public extension MediaProvider {
+    /// Keep server mode's native endpoint. Tracker mode has no history fallback, including
+    /// when signed out of all trackers or the catalog cannot be verified.
+    func viewerContinueWatching(
+        accountID: String?, limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool,
+        excluding excluded: Set<String> = [], traversal: TrackerHistoryFeed? = nil
+    ) async throws -> [MediaItem] {
+        let history = trackerWatchHistory
+        let revision = await history?.revision
+        if history?.enabled == true {
+            let traversal = traversal ?? TrackerHistoryFeed(provider: self, accountID: accountID)
+            let rows = try await traversal.items(separateNextUp ? .resume : .combined, inLibraries: libraryIDs,
+                                                 excluding: excluded, limit: limit)
+            guard await history?.revision == revision else { throw CancellationError() }
+            return rows
+        }
+        let items = try await homeContinueWatching(limit: limit, inLibraries: libraryIDs, separateNextUp: separateNextUp)
+        guard await history?.revision == revision else { throw CancellationError() }
+        return items
+    }
+
+    package func viewerHomeRowPage(
+        _ feed: HomeRowFeed, accountID: String, startIndex: Int, limit: Int,
+        trackerExclusions: Set<String>, traversal: TrackerHistoryFeed
+    ) async throws -> HomeRowPage {
+        let history = trackerWatchHistory
+        let revision = await history?.revision
+        if history?.enabled == true {
+            let shelf: TrackerHistoryFeed.Shelf
+            let library: String?
+            switch feed {
+            case .nextUp(let id): (shelf, library) = (.nextUp, id)
+            case .server(let section, _, _, _) where section.kind.isWatchHistory:
+                (shelf, library) = (section.trackerShelf, section.libraryID)
+            default:
+                return try await homeRowPage(feed, startIndex: startIndex, limit: limit)
+            }
+            guard startIndex >= 0, limit > 0, startIndex < Int.max - limit else { throw AppError.invalidResponse }
+            let items = try await traversal.items(shelf, inLibraries: library.map { [$0] }, excluding: trackerExclusions)
+            return .prefix(items, startIndex: startIndex, limit: limit)
+        }
+        let page = try await homeRowPage(feed, startIndex: startIndex, limit: limit)
+        guard await history?.revision == revision else { throw CancellationError() }
+        return page
+    }
+
+    package func viewerServerHomeContent(
+        sections: [ServerHomeSection], limit: Int, excludingLibraryIDs excluded: Set<String>,
+        trackerExclusions: Set<String>, traversal: TrackerHistoryFeed
+    ) async -> [String: Result<ServerHomeRowContent, AppError>] {
+        let history = trackerWatchHistory
+        let revision = await history?.revision
+        let native = history?.enabled == true ? sections.filter { !$0.kind.isWatchHistory } : sections
+        var result = native.isEmpty ? [:] : await serverHomeContent(
+            sections: native, limit: limit, excludingLibraryIDs: excluded
+        )
+        for section in sections where section.kind.isWatchHistory && history?.enabled == true {
+            do {
+                let items = try await traversal.items(section.trackerShelf, inLibraries: section.libraryID.map { [$0] },
+                                                      excluding: trackerExclusions, limit: limit)
+                result[section.id] = .success(.init(items: items))
+            } catch {
+                result[section.id] = .failure(error is CancellationError ? .cancelled : (error as? AppError ?? .invalidResponse))
+            }
+        }
+        guard await history?.revision == revision else { return result.mapValues { _ in .failure(.cancelled) } }
+        return result
+    }
+}
+
+package extension ServerHomeSection {
+    var trackerShelf: TrackerHistoryFeed.Shelf {
+        kind == .nextUp ? .nextUp : includesNextUp ? .combined : .resume
+    }
+
+}
+
+package extension HomeLibraryVisibility {
+    func trackerContinueWatchingShelf(for account: ResolvedAccount) -> TrackerHistoryFeed.Shelf {
+        if mergesNextUpRows { return .combined }
+        if let native = rowCustomization?.availableServerRows.first(where: {
+            $0.accountID == account.account.id && $0.section.kind == .continueWatching && $0.section.isAccountWideHistory
+        }) { return native.section.trackerShelf }
+        return account.provider.kind == .mediaShare || separatesNextUp
+            || rowCustomization?.resolvedDefaults?.fallbackAccountIDs.contains(account.account.id) == true ? .resume : .combined
+    }
+
+    func excludedLibraryIDs(for accountID: String) -> Set<String> {
+        let prefix = accountID + ":"
+        return Set(disabledKeys.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil })
+    }
+}

@@ -3237,6 +3237,10 @@ extension ShareCatalogStore {
     static let completedDirectoryStateScanKey = "dir_state_complete_scan"
     static let completedPlayableInventoryScanKey = "playable_inventory_complete_scan"
 
+    func hasCompletePlayableInventory() async -> Bool {
+        await withCatalogRead(unavailable: false) { meta(Self.completedPlayableInventoryScanKey).flatMap(Int64.init) != nil }
+    }
+
     func invalidateCompletedDirectoryState() {
         setMeta(Self.completedDirectoryStateScanKey, "")
         setMeta(Self.completedPlayableInventoryScanKey, "")

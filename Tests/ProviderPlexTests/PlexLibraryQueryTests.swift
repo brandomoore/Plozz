@@ -248,11 +248,35 @@ final class PlexLibraryQueryTests: XCTestCase {
         }
     }
 
-    private func provider(_ http: any HTTPClient) -> PlexProvider {
+    private func provider(_ http: any HTTPClient, history: TrackerWatchHistory? = nil) -> PlexProvider {
         PlexProvider(session: UserSession(
             server: MediaServer(id: "plex", name: "Plex", baseURL: URL(string: "https://plex.test")!, provider: .plex),
             userID: "user", userName: "User", deviceID: "device", accessToken: "test"
-        ), http: http)
+        ), trackerWatchHistory: history, http: http)
+    }
+
+    func testTrackerOnlyUnwatchedAndProgressSortNeverUsePlexWatchState() async throws {
+        let stub = StubHTTPClient()
+        let serverWatched = #"{"ratingKey":"1","type":"movie","title":"A","viewCount":2,"viewOffset":80000,"duration":600000,"Guid":[{"id":"tmdb://123"}]}"#
+        let trackerWatched = #"{"ratingKey":"2","type":"movie","title":"B","duration":600000,"Guid":[{"id":"tmdb://456"}]}"#
+        stub.stub(pathSuffix: "/library/sections/1/all", json: """
+        {"MediaContainer":{"totalSize":2,"Metadata":[\(serverWatched),\(trackerWatched)]}}
+        """)
+        stub.stub(pathSuffix: "/library/metadata/1", json: #"{"MediaContainer":{"Metadata":[\#(serverWatched)]}}"#)
+        let history = TrackerWatchHistory(enabled: true)
+        let snapshot = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer", observations: [
+            TrackerHistoryObservation(recordID: "seen", kind: .movie, identities: [.external(source: "tmdb", value: "456")],
+                                      fact: .watched(at: nil))
+        ], expectedCount: 1)
+        await history.replace(snapshots: [snapshot])
+        let source = provider(stub, history: history)
+        let page = try await source.items(in: "1", kind: .movie, page: .init(
+            sort: .init(field: .progress, direction: .descending), filters: .init(filter: .unwatched)
+        ))
+        XCTAssertEqual(page.items.map(\.id), ["1"])
+        XCTAssertFalse(try XCTUnwrap(page.items.first).hasBeenPlayed)
+        let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/all"))
+        XCTAssertFalse(query.contains { $0.name == "unwatched" || $0.value?.contains("viewOffset") == true })
     }
 
     func testNativePredicatesUseProviderGenreIDsAndCacheTheirResolution() async throws {

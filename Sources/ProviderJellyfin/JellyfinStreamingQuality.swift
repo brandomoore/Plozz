@@ -2,7 +2,11 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-extension JellyfinProvider: StreamingSessionReleasing {
+extension JellyfinProvider: StreamingSessionReleasing, VideoPlaybackSessionReleasing {
+    public func releaseVideoPlaybackSession(itemID: String, sessionID: String) async throws {
+        await releaseStreamingEncoding(sessionID)
+    }
+
     public func playbackInfo(
         for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
         streaming: StreamingPlaybackOptions

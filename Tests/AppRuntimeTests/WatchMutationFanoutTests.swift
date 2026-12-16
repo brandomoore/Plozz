@@ -17,6 +17,33 @@ import CoreModels
 /// instead. So this parameter matters for movies and other non-episode kinds.
 /// These tests pin both halves of that contract.
 final class WatchMutationFanoutTests: XCTestCase {
+    @MainActor
+    func testTrackerOnlyActionsRejectSourceOnlyCommandsAndKeepWatchedTrackerIntent() throws {
+        var queued: [WatchMutation] = []
+        let coordinator = MediaItemActionCoordinator(
+            providerResolver: { _ in XCTFail("No source writer should be resolved"); return nil },
+            providerCapabilityResolver: { _ in (true, false, false) },
+            primaryAccountID: { "origin" }, crossServerWatchSyncEnabled: { true },
+            trackerOnlyWatchHistory: { true },
+            scopedHistoryOutbox: { _ in XCTFail("Server history sync must not start"); return nil },
+            enqueueWatchMutation: { queued.append($0) }
+        )
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, resumePosition: 120, sourceAccountID: "origin")
+        let actions = coordinator.actions(for: item, context: .none)
+        XCTAssertTrue(actions.contains(.markWatched))
+        for action in [MediaItemAction.markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching] {
+            XCTAssertFalse(actions.contains(action))
+            coordinator.perform(action, on: item, context: .none)
+        }
+        XCTAssertTrue(queued.isEmpty)
+        XCTAssertNil(coordinator.historyRemovalDestination(namespace: nil))
+        coordinator.perform(.markWatched, on: item, context: .none)
+        let intent = try XCTUnwrap(queued.first)
+        XCTAssertNotNil(intent.trakt)
+        XCTAssertTrue(intent.targets.isEmpty)
+        XCTAssertFalse(intent.expansionPending)
+    }
+
     func testResetActionsRetainObservedServerTimeWithoutChangingTheActionClock() throws {
         let actionTime = Date(timeIntervalSince1970: 1_000)
         let serverTime = actionTime.addingTimeInterval(1)

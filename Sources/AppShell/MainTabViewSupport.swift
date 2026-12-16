@@ -611,12 +611,12 @@ private func makePlayerViewModel(
                 watchBridge.endWithoutProgress(liveAccountID, liveItemID)
             }
         },
-        onPlaybackStarted: {
+        onPlaybackStarted: { resolved in
             // Guard the streaming server while it plays: a mid-play drain can't
             // disturb/zero its now-playing session. Deferred, not dropped.
             if let liveAccountID {
                 Task { @MainActor in
-                    watchBridge.beginLiveSession(liveAccountID, liveItemID)
+                    watchBridge.beginLiveSession(liveAccountID, resolved.taggingSource(liveAccountID))
                 }
             }
         },

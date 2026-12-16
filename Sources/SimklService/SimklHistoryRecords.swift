@@ -11,17 +11,26 @@ enum SimklHistoryKind: String, CaseIterable, Sendable {
 }
 
 struct SimklHistoryActivity: Decodable, Equatable, Sendable {
-    let all: String
-    let tvShows: [String: String]
-    let movies: [String: String]
-    let anime: [String: String]
+    let all: String?
+    private let tvShows: [String: String?]
+    private let movies: [String: String?]
+    private let anime: [String: String?]
 
     enum CodingKeys: String, CodingKey {
         case all, movies, anime
         case tvShows = "tv_shows"
     }
 
-    subscript(kind: SimklHistoryKind) -> [String: String] {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        // Simkl sends explicit nulls for activity that has never occurred; omitted keys aren't evidence.
+        all = try fields.decode(String?.self, forKey: .all)
+        tvShows = try fields.decode([String: String?].self, forKey: .tvShows)
+        movies = try fields.decode([String: String?].self, forKey: .movies)
+        anime = try fields.decode([String: String?].self, forKey: .anime)
+    }
+
+    subscript(kind: SimklHistoryKind) -> [String: String?] {
         var fields = switch kind {
         case .shows: tvShows
         case .movies: movies
@@ -32,11 +41,11 @@ struct SimklHistoryActivity: Decodable, Equatable, Sendable {
     }
 
     func validate() throws {
-        _ = try SimklHistoryDate.parse(all)
+        if let all { _ = try SimklHistoryDate.parse(all) }
         for kind in SimklHistoryKind.allCases {
             for field in kind.listFields + ["all", "playback", "removed_from_list"] {
                 guard let value = self[kind][field] else { throw TrackerHistoryError.incompleteSnapshot }
-                _ = try SimklHistoryDate.parse(value)
+                if let value { _ = try SimklHistoryDate.parse(value) }
             }
         }
     }
@@ -154,6 +163,7 @@ struct SimklHistoryPlayback: Decodable, Sendable {
     struct Episode: Decodable, Sendable {
         let season: Int?
         let number: Int
+        let title: String?
     }
     let id: Int
     let progress: Double
@@ -192,7 +202,8 @@ struct SimklHistoryPlayback: Decodable, Sendable {
             return try .init(
                 recordID: "resume/\(id)", kind: .episode,
                 identities: ids.historyIdentities(prefix: "series-", suffix: ":s\(season)e\(episode.number)"),
-                season: season, episode: episode.number, requiresExactEpisodeIdentity: true, fact: fact
+                sourceTitle: episode.title, season: season, episode: episode.number,
+                requiresExactEpisodeIdentity: true, fact: fact
             )
         }
         return try .init(recordID: "resume/\(id)", kind: .series, identities: ids.historyIdentities(), fact: fact)

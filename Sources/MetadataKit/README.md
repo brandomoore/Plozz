@@ -216,12 +216,45 @@ accuracy or compatibility between different releases of a title.
 ## Discovery sources
 
 The dedicated Discover destination uses `TMDbDiscoveryProvider.browse` when
-Seerr is not configured. Its five paginated feeds are separate from Home's
-recent-release selection: upcoming movies and first series premieres retain
-future dates. Public candidates do not prove local playback access.
+Seerr is not configured. Search → Discover requests one catalog page per row,
+with at most two initial rows loading concurrently and no per-title ranking calls.
+Popular Movies favors releases from the last 180 days; Popular Series covers
+shows that premiered in the last five years. The public series query requires
+an episode in the last two weeks, so returning seasons compete with premieres.
+Seerr's browse API supports the premiere window but not the episode window.
+Both use TMDb popularity within those pools, with at least 70 movie votes or
+50 series votes and a 6/10 average.
+Older returning series can still appear in daily Trending. Upcoming covers the
+next 90 days and does not require votes. News and talk shows stay searchable
+but are omitted from these entertainment charts.
+
+The public movie query uses release dates in the device region. For series,
+one production from the region can enter the first six cards without displacing
+the top five. This is a market relevance signal, not regional viewing data or a
+restriction to the display language. Entries without posters and very low-vote
+daily trends follow established candidates. Within each page, a known original
+language different from the viewer's app language incurs a five-position penalty.
+Japanese-language animation and unknown languages keep their catalog priority.
+This changes Discover order only, not text-search results or audio selection.
+Connected Seerr retains its own catalog settings, localization and request
+status; its upcoming endpoint has no
+upper date filter, so Plozz filters each returned page and stops on a page with
+no eligible candidates rather than scanning ahead. No external charts are
+scraped at runtime. Public candidates do not prove local playback access.
 `AppRuntime.DiscoverRuntime` shares Home's live library-identity verification
-before the page applies Available now or Hide watched. These profile-specific
+before the page applies the mutually exclusive Available now / Not in your
+library filters. Hide watched works with either. These profile-specific
 results are never written to the public metadata cache.
+
+Chart comparisons should use like-for-like categories: [JustWatch](https://www.justwatch.com/us/streaming-charts)
+measures streaming interest in a market, [Netflix](https://www.netflix.com/tudum/top10)
+reports weekly viewing on its own service, and [Rotten Tomatoes](https://www.rottentomatoes.com/browse/movies_at_home/)
+separates at-home movies from theatrical releases. None is a universal quality
+score. To compare changes, launch the tvOS focus host with `--discover-fixture
+--embedded-discover` and `SIMCTL_CHILD_PLOZZ_LIVE_DISCOVER_APP` pointing to a
+local, configured Plozz bundle. The fixture reports the actual first ten titles
+in each row and time to the first visible card; set `-AppleLocale en_US` or
+`en_DE` to compare markets without changing the display language.
 
 Featured defaults to a two-calendar-year release window. Full dates use a rolling
 cutoff; year-only metadata retains the boundary year rather than inventing a

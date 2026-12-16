@@ -758,6 +758,7 @@ public final class LibraryChannelPlaybackSession {
         let percent = coverage.watchedPercent
         let id = UUID()
         let expectedAuthorization = activeAuthorization
+        let trackerOnly = provider.trackerWatchHistory?.enabled == true
         historyTasks[id] = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.historyTasks[id] = nil }
@@ -768,9 +769,13 @@ public final class LibraryChannelPlaybackSession {
                 guard self.historyAuthorization() == token else { return }
                 switch self.historyReporting {
                 case .externalCompletion(let sink):
-                    try await sink(scheduledItem, request.item, token)
+                    try await WatchMutation.$trackerOnlyAtCapture.withValue(trackerOnly) {
+                        try await sink(scheduledItem, request.item, token)
+                    }
                 case .sourceAndTrakt(let scrobbler, let onCompleted):
-                    try await provider.recordLibraryChannelCompletion(itemID: request.item.id)
+                    if !trackerOnly, provider.trackerWatchHistory?.enabled != true {
+                        try await provider.recordLibraryChannelCompletion(itemID: request.item.id)
+                    }
                     try await self.validateAuthority(expectedAuthorization)
                     guard !Task.isCancelled, self.historyAuthorization() == token,
                           self.authorization() == expectedAuthorization else { return }

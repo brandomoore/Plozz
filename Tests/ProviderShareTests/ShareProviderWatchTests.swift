@@ -112,6 +112,27 @@ final class ShareProviderWatchTests: XCTestCase {
         )
     }
 
+    func testTrackerHistoryDoesNotReapplyShareRecordToPlaybackRequest() async throws {
+        let revision = CredentialRevision()
+        let transport = try LocatorFakeSession(revision: revision)
+        let history = TrackerWatchHistory()
+        let provider = ShareProvider(
+            session: makeSession(), trackerWatchHistory: history, durableLocalStateStore: try makeDurableStore(),
+            credentialRevision: revision, sessionFactory: { _ in transport }, catalogStore: try makeCatalog()
+        )
+        let id = "f:Movie.mkv"
+        try await provider.setResumePosition(120, itemID: id, capturedAt: Date())
+        let before = try await provider.playbackInfo(for: id)
+        XCTAssertEqual(before.startPosition, 120)
+        await history.setEnabled(true)
+        let detail = try await provider.item(id: id)
+        let request = try await provider.playbackInfo(for: id)
+        XCTAssertNil(detail.resumePosition)
+        XCTAssertNil(request.item.resumePosition)
+        XCTAssertEqual(request.startPosition, 0)
+        XCTAssertNotNil(request.playbackSource)
+    }
+
     func testPlaybackLocatorIsRelativeToConfiguredSubfolderRoot() async throws {
         let revision = CredentialRevision()
         let session = try LocatorFakeSession(revision: revision)

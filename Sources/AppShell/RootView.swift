@@ -872,6 +872,7 @@ public struct RootView: View {
                                 appState?.allowsHomeAccess(to: key) == true
                             },
                             topShelf: appState.topShelfPublication,
+                            trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,
                             pendingPlay: appState.pendingPlay,
                             screenshotDirector: appState.screenshotDirector,
                             mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,

@@ -154,6 +154,36 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertFalse(home.isRefreshingContinueWatching)
     }
 
+    func testOutageKeepsOnlyFailedAccountsLastFeedUntilRecoveryOrAccessDenial() async {
+        let a = FakeMediaProvider(allItems: [], kind: .emby)
+        let b = FakeMediaProvider(allItems: [], kind: .jellyfin)
+        let first = MediaItem(id: "first", title: "First", kind: .movie)
+        let second = MediaItem(id: "second", title: "Second", kind: .movie)
+        a.continueWatchingItems = [first]
+        b.continueWatchingItems = [second]
+        let home = HomeViewModel(accounts: [resolved(a, accountID: "a"), resolved(b, accountID: "b")],
+                                 profileNamespace: UUID().uuidString, layoutStore: InMemoryHomeLayoutStore())
+        defer { home.invalidate() }
+        await home.load()
+        XCTAssertEqual(Set(home.state.value?.continueWatching.map(\.id) ?? []), [first.id, second.id])
+        a.continueWatchingError = .serverUnreachable
+        b.continueWatchingItems = []
+        await home.load(showLoadingState: false)
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), [first.id])
+        XCTAssertEqual(home.rowFailures[.continueWatching], .serverUnreachable)
+        a.continueWatchingError = .unauthorized
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        a.continueWatchingError = .serverUnreachable
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        a.continueWatchingError = nil
+        a.continueWatchingItems = []
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
+        XCTAssertNil(home.rowFailures[.continueWatching])
+    }
+
     func testForegroundAfterResumePublicationQueuesOneFreshPass() async throws {
         let provider = FakeMediaProvider(allItems: [])
         provider.continueWatchingItems = [MediaItem(id: "old", title: "Old", kind: .movie)]

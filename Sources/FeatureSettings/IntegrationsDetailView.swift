@@ -10,6 +10,27 @@ import AniListService
 import MALService
 import LastFmService
 
+public struct TrackerOnlyWatchHistoryControl: View {
+    @Bindable private var playback: PlaybackSettingsModel
+
+    public init(playback: PlaybackSettingsModel) { self.playback = playback }
+
+    public var body: some View {
+        SettingsDescribedControl {
+            Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
+                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
+            }
+            .accessibilityIdentifier("tracker-only-watch-history")
+            .settingsSearchAnchor("tracker-only-watch-history")
+        } description: {
+            Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
+        }
+        if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
+            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
+        }
+    }
+}
+
 struct IntegrationsDetailView: View {
     let trakt: TraktService
     let simkl: SimklService
@@ -232,12 +253,18 @@ struct IntegrationsDetailView: View {
         let watchStatus: [SettingsSplitRow] = [
             SettingsSplitRow(
                 id: "sync-across-servers",
-                title: "Watch status",
-                description: "Keep watched status and playback progress in sync.",
+                title: "Watch status"
             ) {
-                Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
-                    .disabled(!canSyncAcrossServers)
-                    .settingsSearchAnchor("cross-server-watch-sync")
+                TrackerOnlyWatchHistoryControl(playback: playback)
+                if !playback.settings.trackerOnlyWatchHistory {
+                    SettingsDescribedControl {
+                        Toggle("Sync across servers", isOn: $playback.settings.syncWatchAcrossServers)
+                            .disabled(!canSyncAcrossServers)
+                            .settingsSearchAnchor("cross-server-watch-sync")
+                    } description: {
+                        Text("Sync watched status and playback progress across all your servers. Mark a movie watched in Plozz, and it’s marked watched on every server that has it.")
+                    }
+                }
             }
         ]
 

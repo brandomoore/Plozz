@@ -139,6 +139,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// probing/expansion. Independent of Trakt, which is an account-level
     /// integration and keeps scrobbling either way.
     public var syncWatchAcrossServers: Bool
+    public var trackerOnlyWatchHistory: Bool
 
     /// Whether a horizontal scrub gesture works **while playing** (the default),
     /// or only after you pause. ON (default) keeps today's faster "seek without
@@ -247,6 +248,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         askBeforeResuming: Bool = false,
         discPlayback: DiscPlaybackBehavior = .playVideo,
         syncWatchAcrossServers: Bool = true,
+        trackerOnlyWatchHistory: Bool = false,
         seekWithoutPausing: Bool = true,
         showsControlsOnTap: Bool = true,
         jumpWithoutShowingControls: Bool = true,
@@ -297,6 +299,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.askBeforeResuming = askBeforeResuming
         self.discPlayback = discPlayback
         self.syncWatchAcrossServers = syncWatchAcrossServers
+        self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
         self.seekWithoutPausing = seekWithoutPausing
         self.showsControlsOnTap = showsControlsOnTap
         self.jumpWithoutShowingControls = jumpWithoutShowingControls
@@ -487,6 +490,7 @@ public extension PlaybackSettings {
         case versionSelectionMode
         case rememberVersionPerSeries
         case syncWatchAcrossServers
+        case trackerOnlyWatchHistory
         case seekWithoutPausing
         case showsControlsOnTap
         case jumpWithoutShowingControls
@@ -613,6 +617,8 @@ public extension PlaybackSettings {
         self.syncWatchAcrossServers =
             (try? container.decodeIfPresent(Bool.self, forKey: .syncWatchAcrossServers))
             .flatMap { $0 } ?? defaults.syncWatchAcrossServers
+        self.trackerOnlyWatchHistory = try container.decodeIfPresent(Bool.self, forKey: .trackerOnlyWatchHistory)
+            ?? defaults.trackerOnlyWatchHistory
         self.seekWithoutPausing =
             (try? container.decodeIfPresent(Bool.self, forKey: .seekWithoutPausing))
             .flatMap { $0 } ?? defaults.seekWithoutPausing
@@ -725,6 +731,7 @@ public extension PlaybackSettings {
         try container.encodeIfPresent(versionSelectionMode, forKey: .versionSelectionMode)
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
+        try container.encode(trackerOnlyWatchHistory, forKey: .trackerOnlyWatchHistory)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
         try container.encode(showsControlsOnTap, forKey: .showsControlsOnTap)
         try container.encode(jumpWithoutShowingControls, forKey: .jumpWithoutShowingControls)

@@ -117,6 +117,51 @@ final class NativeSidebarHandoffTests: XCTestCase {
         XCTAssertGreaterThan(filter.frame.minX, heading.frame.maxX)
     }
 
+    func testDiscoverNotInLibraryCanBeSelectedAndClearedWithRemote() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--discover-fixture", "--embedded-discover", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let label = NSPredicate(format: "elementType == %d AND label BEGINSWITH 'Filter:'",
+                                XCUIElement.ElementType.staticText.rawValue)
+        let filter = app.buttons.containing(label).firstMatch
+        let focusedFilter = app.otherElements.containing(label).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        let owned = app.buttons["Title 1"].firstMatch
+        let external = app.buttons["Title 2"].firstMatch
+
+        func selectFilter(_ label: String) {
+            XCTAssertTrue(filter.waitForExistence(timeout: 5), app.debugDescription)
+            if !focusedFilter.exists {
+                let focusedCard = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+                for _ in 0..<6 where focusedCard.exists && focusedCard.frame.maxX < filter.frame.minX {
+                    remote.press(.right)
+                }
+                remote.press(.up)
+            }
+            XCTAssertTrue(focusedFilter.waitForExistence(timeout: 3), app.debugDescription)
+            remote.press(.select)
+            let item = app.cells.containing(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+            for _ in 0..<4 where !hasFocus(item, app: app) { remote.press(.down) }
+            assertFocused(item, app: app, timeout: 3)
+            remote.press(.select)
+            if app.otherElements["Available now"].firstMatch.exists { remote.press(.menu) }
+        }
+
+        XCTAssertTrue(owned.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(external.waitForExistence(timeout: 10), app.debugDescription)
+        selectFilter("Not in your library")
+        XCTAssertTrue(owned.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(external.exists, app.debugDescription)
+        XCTAssertFalse(app.buttons["Title 3"].firstMatch.exists, app.debugDescription)
+        selectFilter("Clear Filters")
+        XCTAssertTrue(owned.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(external.exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Filter: All"].exists, app.debugDescription)
+    }
+
     func testAvailableNowReachesPopularMovieWithoutFocusingPlaceholders() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--discover-fixture", "--embedded-discover", "--sparse-owned-discover",
