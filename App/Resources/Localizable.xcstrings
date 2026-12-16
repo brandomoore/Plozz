@@ -195517,6 +195517,7 @@
       }
     },
     "Also turn on Start PiP Automatically in Settings → General → Picture in Picture." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -204108,6 +204109,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "適用於此影片。變更畫質時，播放會在目前位置短暫重新載入。伺服器可能在所選限制內使用其他編解碼器。數據用量為估計值。"
+          }
+        }
+      }
+    },
+    "Applies when playback starts or resumes. Controls you reopen stay visible for %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تنطبق هذه المدة عند بدء التشغيل أو استئنافه. إذا أظهرت عناصر التحكم مجددًا، فستظل ظاهرة لمدة %@."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Важи, когато възпроизвеждането започне или се възобнови. Ако покажете отново бутоните за управление, те остават видими за %@."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেব্যাক শুরু হলে বা বিরতির পর আবার চলতে শুরু করলে এই সময়সীমা প্রযোজ্য। কন্ট্রোলগুলো আবার খুললে সেগুলো %@ ধরে দেখা যাবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’aplica quan s’inicia o es reprèn la reproducció. Si tornes a mostrar els controls, es mantenen visibles durant %@."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí při spuštění nebo obnovení přehrávání. Po opětovném zobrazení zůstanou ovládací prvky viditelné po dobu %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gælder, når afspilningen starter eller genoptages. Når du åbner betjeningspanelet igen, vises det i %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gilt beim Starten oder Fortsetzen der Wiedergabe. Wenn du die Bedienelemente erneut einblendest, bleiben sie %@ lang sichtbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ισχύει όταν η αναπαραγωγή ξεκινά ή συνεχίζεται. Αν εμφανίσετε ξανά τα χειριστήρια, παραμένουν ορατά για %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplica al iniciar o reanudar la reproducción. Si vuelves a mostrar los controles, seguirán visibles durante %@."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هنگام شروع یا ازسرگیری پخش اعمال می‌شود. اگر کنترل‌های پخش را دوباره نمایش دهید، به‌مدت %@ روی صفحه می‌مانند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koskee toiston aloitusta tai jatkamista. Kun tuot toistosäätimet uudelleen näkyviin, ne pysyvät näkyvissä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’applique au démarrage ou à la reprise de la lecture. Si vous affichez de nouveau les commandes, elles restent visibles pendant %@."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ההגדרה חלה בתחילת ההשמעה או בחידושה. הפקדים נשארים גלויים למשך %@ לאחר פתיחתם מחדש."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेबैक शुरू करने या फिर से चलाने पर लागू होता है। दोबारा खोले गए कंट्रोल %@ तक दिखते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primjenjuje se pri pokretanju ili nastavku reprodukcije. Kontrole koje ponovno otvorite ostaju vidljive još %@."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A lejátszás indításakor vagy folytatásakor érvényes. Az újra megjelenített vezérlők %@ elteltével tűnnek el."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berlaku saat pemutaran dimulai atau dilanjutkan. Kontrol yang Anda buka kembali tetap terlihat selama %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si applica quando avvii o riprendi la riproduzione. Quando riapri i controlli, restano visibili per %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生の開始時や再開時に適用されます。再表示したコントロールは%@の間表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "재생을 시작하거나 재개할 때 적용됩니다. 다시 표시한 컨트롤은 %@ 동안 화면에 남아 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terpakai apabila main balik dimulakan atau disambung semula. Kawalan yang anda buka semula kekal dipaparkan selama %@."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gjelder når avspillingen starter eller gjenopptas. Når du viser kontrollene på nytt, forblir de synlige i %@."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geldt als het afspelen begint of wordt hervat. Als je de bediening opnieuw weergeeft, blijft die %@ zichtbaar."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dotyczy rozpoczęcia lub wznowienia odtwarzania. Czas wyświetlania elementów sterowania po ich ponownym otwarciu: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vale ao iniciar ou retomar a reprodução. Quando você exibe os controles de novo, eles ficam visíveis por %@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplică la pornirea sau reluarea redării. Când afișați din nou comenzile, acestea rămân vizibile timp de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Действует при запуске или возобновлении воспроизведения. Если снова вывести элементы управления на экран, они останутся видимыми ещё %@."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí pri spustení alebo obnovení prehrávania. Ak ovládacie prvky znova zobrazíte, zostanú viditeľné ešte %@."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velja ob začetku ali nadaljevanju predvajanja. Ko znova prikažete kontrolnike, ostanejo vidni še %@."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Važi pri pokretanju ili nastavku reprodukcije. Kada ponovo prikažete kontrole, ostaće vidljive %@."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gäller när uppspelningen startar eller återupptas. Om du visar reglagen igen förblir de synliga i %@."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เมื่อเริ่มเล่นหรือเล่นต่อ เมื่อเปิดตัวควบคุมขึ้นมาอีกครั้ง ตัวควบคุมจะแสดงอยู่เป็นเวลา %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatma başladığında veya kaldığı yerden devam ettiğinde geçerlidir. Yeniden açtığınız denetimler %@ boyunca ekranda kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Діє, коли відтворення починається або відновлюється. Якщо знову показати елементи керування, вони залишаться на екрані (час показу: %@)."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یہ ترتیب پلے بیک شروع ہونے یا دوبارہ جاری ہونے پر لاگو ہوتی ہے۔ کنٹرولز دوبارہ کھولنے پر %@ تک دکھائی دیتے رہیں گے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Áp dụng khi bắt đầu hoặc tiếp tục phát. Khi bạn mở lại, các nút điều khiển sẽ hiển thị trong %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此设置在开始或恢复播放时生效。重新调出的播放控件会持续显示 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "這項設定會在開始或繼續播放時生效。重新叫出的播放控制項會持續顯示 %@。"
+          }
+        }
+      }
+    },
+    "Applies when playback starts, resumes or pauses. Controls you reopen stay visible for %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تنطبق هذه المدة عند بدء التشغيل أو استئنافه أو إيقافه مؤقتًا. إذا أظهرت عناصر التحكم مجددًا، فستظل ظاهرة لمدة %@."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Важи, когато възпроизвеждането започне, бъде възобновено или бъде поставено на пауза. Ако покажете отново бутоните за управление, те остават видими за %@."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেব্যাক শুরু হলে, বিরতির পর আবার চলতে শুরু করলে বা পজ করলে এই সময়সীমা প্রযোজ্য। কন্ট্রোলগুলো আবার খুললে সেগুলো %@ ধরে দেখা যাবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’aplica quan s’inicia, es reprèn o es posa en pausa la reproducció. Si tornes a mostrar els controls, es mantenen visibles durant %@."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí při spuštění, obnovení nebo pozastavení přehrávání. Po opětovném zobrazení zůstanou ovládací prvky viditelné po dobu %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gælder, når afspilningen starter, genoptages eller sættes på pause. Når du åbner betjeningspanelet igen, vises det i %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gilt beim Starten, Fortsetzen oder Pausieren der Wiedergabe. Wenn du die Bedienelemente erneut einblendest, bleiben sie %@ lang sichtbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ισχύει όταν η αναπαραγωγή ξεκινά, συνεχίζεται ή τίθεται σε παύση. Αν εμφανίσετε ξανά τα χειριστήρια, παραμένουν ορατά για %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplica al iniciar, reanudar o pausar la reproducción. Si vuelves a mostrar los controles, seguirán visibles durante %@."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هنگام شروع، ازسرگیری یا مکث در پخش اعمال می‌شود. اگر کنترل‌های پخش را دوباره نمایش دهید، به‌مدت %@ روی صفحه می‌مانند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koskee toiston aloitusta, jatkamista tai keskeyttämistä. Kun tuot toistosäätimet uudelleen näkyviin, ne pysyvät näkyvissä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’applique au démarrage, à la reprise ou à la mise en pause de la lecture. Si vous affichez de nouveau les commandes, elles restent visibles pendant %@."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ההגדרה חלה בתחילת ההשמעה, בחידושה או בהשהייתה. הפקדים נשארים גלויים למשך %@ לאחר פתיחתם מחדש."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेबैक शुरू करने, फिर से चलाने या पॉज़ करने पर लागू होता है। दोबारा खोले गए कंट्रोल %@ तक दिखते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primjenjuje se pri pokretanju, nastavku ili pauziranju reprodukcije. Kontrole koje ponovno otvorite ostaju vidljive još %@."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A lejátszás indításakor, folytatásakor vagy szüneteltetésekor érvényes. Az újra megjelenített vezérlők %@ elteltével tűnnek el."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berlaku saat pemutaran dimulai, dilanjutkan, atau dijeda. Kontrol yang Anda buka kembali tetap terlihat selama %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si applica quando avvii, riprendi o metti in pausa la riproduzione. Quando riapri i controlli, restano visibili per %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生の開始時、再開時、一時停止時に適用されます。再表示したコントロールは%@の間表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "재생을 시작하거나 재개하거나 일시 정지할 때 적용됩니다. 다시 표시한 컨트롤은 %@ 동안 화면에 남아 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terpakai apabila main balik dimulakan, disambung semula atau dijeda. Kawalan yang anda buka semula kekal dipaparkan selama %@."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gjelder når avspillingen starter, gjenopptas eller settes på pause. Når du viser kontrollene på nytt, forblir de synlige i %@."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geldt als het afspelen begint, wordt hervat of wordt gepauzeerd. Als je de bediening opnieuw weergeeft, blijft die %@ zichtbaar."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dotyczy rozpoczęcia, wznowienia lub wstrzymania odtwarzania. Czas wyświetlania elementów sterowania po ich ponownym otwarciu: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vale ao iniciar, retomar ou pausar a reprodução. Quando você exibe os controles de novo, eles ficam visíveis por %@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplică la pornirea, reluarea sau punerea pe pauză a redării. Când afișați din nou comenzile, acestea rămân vizibile timp de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Действует при запуске, возобновлении или приостановке воспроизведения. Если снова вывести элементы управления на экран, они останутся видимыми ещё %@."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí pri spustení, obnovení alebo pozastavení prehrávania. Ak ovládacie prvky znova zobrazíte, zostanú viditeľné ešte %@."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velja ob začetku, nadaljevanju ali začasni ustavitvi predvajanja. Ko znova prikažete kontrolnike, ostanejo vidni še %@."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Važi pri pokretanju, nastavku ili pauziranju reprodukcije. Kada ponovo prikažete kontrole, ostaće vidljive %@."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gäller när uppspelningen startar, återupptas eller pausas. Om du visar reglagen igen förblir de synliga i %@."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เมื่อเริ่มเล่น เล่นต่อ หรือหยุดเล่นชั่วคราว เมื่อเปิดตัวควบคุมขึ้นมาอีกครั้ง ตัวควบคุมจะแสดงอยู่เป็นเวลา %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatma başladığında, kaldığı yerden devam ettiğinde veya duraklatıldığında geçerlidir. Yeniden açtığınız denetimler %@ boyunca ekranda kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Діє, коли відтворення починається, відновлюється або призупиняється. Якщо знову показати елементи керування, вони залишаться на екрані (час показу: %@)."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یہ ترتیب پلے بیک شروع ہونے، دوبارہ جاری ہونے یا عارضی طور پر رکنے پر لاگو ہوتی ہے۔ کنٹرولز دوبارہ کھولنے پر %@ تک دکھائی دیتے رہیں گے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Áp dụng khi bắt đầu, tiếp tục hoặc tạm dừng phát. Khi bạn mở lại, các nút điều khiển sẽ hiển thị trong %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此设置在开始、恢复或暂停播放时生效。重新调出的播放控件会持续显示 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "這項設定會在開始、繼續或暫停播放時生效。重新叫出的播放控制項會持續顯示 %@。"
           }
         }
       }
@@ -221599,6 +222064,7 @@
       }
     },
     "Auto-hide controls after" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -221826,6 +222292,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "播放控制項自動隱藏延遲"
+          }
+        }
+      }
+    },
+    "Auto-hide delay" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مهلة الإخفاء التلقائي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Време до автоматично скриване"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্বয়ংক্রিয়ভাবে লুকানোর আগে অপেক্ষা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Temps fins a l’ocultació automàtica"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prodleva automatického skrytí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tid før automatisk skjulning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zeit bis zum automatischen Ausblenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Καθυστέρηση αυτόματης απόκρυψης"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiempo antes de ocultar los controles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زمان انتظار برای پنهان‌شدن خودکار"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaattisen piilotuksen viive"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Délai avant masquage automatique"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "זמן עד להסתרה אוטומטית"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपने आप छिपने से पहले का समय"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vrijeme do automatskog skrivanja"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatikus elrejtés késleltetése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Waktu sebelum disembunyikan otomatis"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ritardo prima della scomparsa automatica"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動で隠すまでの時間"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자동 숨기기 대기 시간"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Masa sebelum disembunyikan secara automatik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tid før automatisk skjuling"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wachttijd voor automatisch verbergen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Czas do automatycznego ukrycia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tempo para ocultar automaticamente"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Timp până la ascunderea automată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Задержка автоскрытия"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Čas do automatického skrytia"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Čas do samodejnega skrivanja"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vreme do automatskog skrivanja"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dölj automatiskt efter"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เวลารอก่อนซ่อนอัตโนมัติ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otomatik gizleme gecikmesi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Час до автоматичного приховування"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خودکار طور پر چھپنے سے پہلے وقفہ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thời gian chờ tự ẩn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动隐藏延迟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動隱藏延遲"
           }
         }
       }
@@ -222058,6 +222756,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "自動"
+          }
+        }
+      }
+    },
+    "Automatic Picture in Picture" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "صورة داخل صورة تلقائيًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматичен режим „Картина в картината“"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্বয়ংক্রিয় পিকচার-ইন-পিকচার"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imatge sobre imatge automàtica"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatický obraz v obrazu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisk billede i billede"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bild-in-Bild automatisch starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αυτόματη έναρξη της Εικόνας εντός εικόνας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inicio automático de imagen dentro de imagen"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر در تصویر خودکار"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kuva kuvassa automaattisesti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancement automatique d’Image dans l’image"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלה אוטומטית של תמונה-בתוך-תמונה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "पिक्चर इन पिक्चर अपने आप शुरू करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska slika u slici"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kép a képben automatikus indítása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gambar dalam Gambar Otomatis"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avvio automatico di Picture in Picture"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ピクチャインピクチャの自動開始"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 속 화면 자동 시작"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gambar dalam Gambar automatik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisk bilde i bilde"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisch beeld in beeld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatyczny obraz w obrazie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP automático"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mod „imagine în imagine” automat"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автозапуск «Картинки в картинке»"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatický obraz v obraze"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Samodejni način Slika v sliki"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska slika u slici"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisk bild-i-bild"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "หน้าต่างย่อยในหน้าต่างหลักอัตโนมัติ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otomatik Resim İçinde Resim"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматичний запуск режиму «Кадр у кадрі»"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پکچر اِن پکچر کا خودکار آغاز"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tự động bật Hình trong hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动开启画中画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動啟動子母畫面"
           }
         }
       }
@@ -559296,6 +560226,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "院線上映 · 數位版發行：%@"
+          }
+        }
+      }
+    },
+    "In your device’s Settings app, go to General → Picture in Picture and turn on Start PiP Automatically." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "في تطبيق الإعدادات على جهازك، انتقل إلى عام ← صورة داخل صورة، وشغّل «بدء \"صورة داخل صورة\" تلقائيًا»."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "В приложението Настройки на устройството отворете Основни → Картина в картината и включете „Започни Картина в картината автоматично“."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ডিভাইসের সেটিংস অ্যাপে জেনারেল → “পিকচার-ইন-পিকচার” খুলে “স্বয়ংক্রিয়ভাবে PiP শুরু করুন” চালু করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A l’app Configuració del dispositiu, ves a General → Imatge sobre imatge i activa l’opció «Activa automàticament»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na zařízení otevřete Nastavení → Obecné → Obraz v obrazu a zapněte volbu Automatický obraz v obrazu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå til Generelt → Billede i billede i appen Indstillinger på din enhed, og slå »Start billede i billede automatisk« til."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffne auf deinem Gerät „Einstellungen“ → „Allgemein“ → „Bild-in-Bild“ und aktiviere „Bild-in-Bild automatisch starten“."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Στις «Ρυθμίσεις» της συσκευής σας, μεταβείτε στα «Γενικά» → «Εικόνα εντός εικόνας» και ενεργοποιήστε την «Αυτόματη έναρξη PiP»."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En la app Ajustes del dispositivo, ve a General → Imagen dentro de imagen y activa «Iniciar PiP automáticamente»."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در برنامهٔ تنظیمات دستگاه (Settings)، به بخش «General» و سپس «Picture in Picture» بروید و گزینهٔ «Start PiP Automatically» را روشن کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Siirry laitteesi Asetukset-apissa kohtaan Yleiset → Kuva kuvassa ja ota käyttöön ”Aloita Kuva kuvassa automaattisesti”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dans l’app Réglages de votre appareil, accédez à Général → Image dans l’image, puis activez « Lancer l’IDI automatiquement »."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ביישום ״הגדרות״ במכשיר, עוברים אל ״כללי״ ← ״תמונה-בתוך-תמונה״ ומפעילים את ״הפעלה אוטו׳ של תמונה-בתוך-תמונה״."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपने डिवाइस के सेटिंग ऐप में सामान्य → पिक्चर इन पिक्चर पर जाएँ और “PiP ऑटोमैटिकली शुरू करें” चालू करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "U aplikaciji Postavke na uređaju otvorite Općenito → Slika u slici i uključite opciju „Automatska slika u slici”."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az eszköz Beállítások appjában nyissa meg az Általános → Kép a képben menüt, és kapcsolja be a „PiP automatikus elindítása” lehetőséget."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di app Pengaturan perangkat, buka Umum → Gambar dalam Gambar, lalu nyalakan “Mulai GdG Secara Otomatis”."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nell’app Impostazioni del dispositivo, vai in Generali → Picture in Picture e attiva “Avvia PiP automaticamente”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "デバイスの「設定」アプリで「一般」→「ピクチャインピクチャ」と進み、「ピクチャインピクチャを自動的に開始」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "기기의 설정 앱에서 일반 → 화면 속 화면으로 이동한 다음 ‘화면 속 화면 자동 시작’을 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dalam app Seting pada peranti anda, pergi ke Umum → Gambar dalam Gambar dan hidupkan “Mulakan PiP Secara Auto”."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Åpne Innstillinger på enheten, gå til Generelt → Bilde i bilde og slå på «Start Bilde i bilde automatisk»."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Open Instellingen op je apparaat, ga naar Algemeen → Beeld in beeld en zet “Start ‘Beeld in beeld’ automatisch” aan."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na urządzeniu otwórz Ustawienia, przejdź do Ogólne → Obraz w obrazie i włącz opcję Automatyczny „obraz w obrazie”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nos Ajustes do dispositivo, acesse Geral → PIP e ative “Iniciar PiP Automaticamente”."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pe dispozitiv, deschideți Configurări → General → Imagine în imagine și activați opțiunea «Mod „imagine în imagine” automat»."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На устройстве откройте «Настройки» → «Основные» → «Картинка в картинке» и включите параметр Автозапуск «Картинки в картинке»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastaveniach zariadenia prejdite na Všeobecné → Obraz v obraze a zapnite možnosť Automatický obraz v obraze."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavitvah naprave izberite Splošno → Slika v sliki in vklopite možnost »Samodejno zaženi sliko v sliki«."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na uređaju otvorite Settings → General → Picture in Picture i uključite opciju Start PiP Automatically."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öppna Inställningar på enheten, gå till Allmänt → Bild-i-bild och slå på Starta bild-i-bild automatiskt."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดแอปการตั้งค่าบนอุปกรณ์ แล้วไปที่ ทั่วไป → หน้าต่างย่อยในหน้าต่างหลัก จากนั้นเปิดใช้ เริ่มหน้าต่างย่อยโดยอัตโนมัติ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aygıtınızda Ayarlar → Genel → Resim İçinde Resim yolunu izleyin ve “RİR Otomatik Başlasın” seçeneğini açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На пристрої відкрийте «Параметри» → «Загальні» → «Кадр у кадрі» й увімкніть параметр «Вмикати „Кадр у кадрі“ автоматично»."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اپنے آلے کی سیٹنگ ایپ میں “عام”، پھر “پکچر اِن پکچر” کھولیں اور “آٹومیٹک طور پر ‏PiP شروع کریں” کو آن کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trên thiết bị, mở Cài đặt, vào Cài đặt chung → Hình trong hình rồi bật Bắt đầu PiP tự động."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在设备的“设置”App 中，前往“通用” → “画中画”，然后打开“自动开启画中画”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在裝置的「設定」App 中，前往「一般」→「子母畫面」，然後開啟「自動啟動子母畫面」。"
           }
         }
       }
@@ -1094747,6 +1095909,7 @@
       }
     },
     "Start Picture in Picture automatically" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1375310,6 +1376473,238 @@
         }
       }
     },
+    "auto-hide controls after player controls idle delay timeout seconds fade timer play resume pause" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إخفاء تلقائي اختفاء تدريجي عناصر التحكم أزرار المشغل شريط التشغيل عدم النشاط مهلة تأخير ثواني مؤقت تشغيل استئناف إيقاف مؤقت"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматично скриване бутони за управление контроли на плеъра лента за управление неактивност забавяне изчакване секунди избледняване таймер пускане възпроизвеждане продължаване пауза"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অটো হাইড নিজে থেকে লুকানো প্লেয়ার কন্ট্রোল প্লেব্যাক বোতাম নিষ্ক্রিয় অপেক্ষা বিলম্ব টাইমআউট সেকেন্ড ফেড টাইমার চালানো আবার চালু বিরতি পজ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "amagar controls automàticament ocultació automàtica botons del reproductor barra de reproducció inactivitat temps d’espera retard segons esvaïment temporitzador reproduir reprendre pausa"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automaticky skrýt ovládací prvky ovládání přehrávače tlačítka lišta nečinnost prodleva časový limit sekundy časovač mizení přehrát spustit obnovit pokračovat pozastavit pauza"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skjul automatisk betjeningspanel afspilningsknapper afspilningskontroller inaktivitet forsinkelse ventetid timeout sekunder udtoning timer afspil start genoptag fortsæt pause"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bedienelemente automatisch ausblenden Wiedergabesteuerung ausblenden Wartezeit Inaktivität Verzögerung Sekunden Timer sanft ausblenden Wiedergabe starten fortsetzen pausieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αυτόματη απόκρυψη χειριστηρίων απόκρυψη κουμπιών αναπαραγωγής αδράνεια καθυστέρηση χρόνος αναμονής δευτερόλεπτα χρονόμετρο σταδιακή απόκρυψη έναρξη συνέχιση παύση"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ocultar controles automáticamente controles del reproductor inactividad tiempo de espera segundos temporizador desvanecimiento reproducir reanudar pausar"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پنهان‌کردن خودکار کنترل‌های پخش ناپدید شدن دکمه‌های پخش زمان انتظار تأخیر بدون لمس ثانیه زمان‌سنج محو شدن شروع پخش ادامه پخش مکث توقف موقت"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "piilota toistosäätimet automaattisesti säätimet pois näkyvistä käyttämättömyys viive odotusaika sekunnit ajastin häivytys toisto jatka tauko"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "masquer automatiquement les commandes commandes du lecteur inactivité délai attente secondes minuterie fondu lecture reprise pause"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הסתרה אוטומטית להסתיר פקדי נגן כפתורים חוסר פעילות זמן המתנה שניות טיימר עיכוב היעלמות עמעום השמעה ניגון המשך השהיה השהייה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कंट्रोल अपने आप छिपाएँ ऑटो हाइड प्लेयर बटन निष्क्रिय गायब देरी इंतज़ार सेकंड टाइमर टाइमआउट प्लेबैक शुरू फिर से चलाएँ पॉज़"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatsko skrivanje sakrij kontrole reprodukcije tipke reproduktora mirovanje odgoda čekanje sekunde odbrojavanje nestajanje pokretanje nastavak pauza"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatikus elrejtés vezérlők kezelőszervek lejátszó tétlenség késleltetés másodperc időzítő eltűnés elhalványulás indítás folytatás szünet"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sembunyikan otomatis kontrol pemutar tombol tidak aktif jeda waktu tunggu detik timer hitung mundur memudar hilang putar mulai lanjutkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nascondi automaticamente controlli comandi lettore inattività ritardo attesa secondi timer conto alla rovescia scomparsa dissolvenza avvio ripresa pausa riproduzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生コントロール 操作ボタン 自動で隠す 自動非表示 表示時間 待ち時間 無操作 秒 タイムアウト フェード タイマー 再生開始 再開 一時停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자동 숨기기 재생 컨트롤 조작 버튼 플레이어 무조작 대기 시간 지연 초 타이머 타임아웃 페이드 재생 재개 일시 정지"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sembunyi automatik kawalan pemain video butang tidak aktif masa tunggu kelewatan tamat masa saat pemasa pudar main balik sambung semula jeda"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skjul automatisk avspillingskontroller knapper videospiller inaktivitet ventetid forsinkelse tidsavbrudd sekunder ton ut tidsur avspilling gjenoppta pause"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisch verbergen bedieningsknoppen afspeelbediening videospeler inactief wachttijd vertraging time-out seconden timer vervagen afspelen hervatten pauzeren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatyczne ukrywanie elementy sterowania przyciski odtwarzacz bezczynność opóźnienie limit czasu sekundy zanikanie minutnik odtwarzanie wznowienie pauza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ocultar controles automaticamente tempo até sumir tempo de exibição controles do player botões de reprodução atraso tempo limite inatividade segundos temporizador desaparecer iniciar reproduzir retomar pausar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ascundere automată comenzi de redare butoane player timp de afișare inactivitate întârziere secunde temporizator dispariție treptată pornire reluare pauză"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоскрытие панели плеера скрыть кнопки управления время показа задержка бездействие таймер секунды плавное исчезновение воспроизведение продолжить пауза"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automaticky skryť ovládacie prvky prehrávača tlačidlá prehrávania čas do skrytia oneskorenie nečinnosť sekundy časovač postupné zmiznutie spustenie pokračovanie pauza"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "samodejno skrij kontrolnike predvajalnika gumbi za predvajanje čas prikaza nedejavnost zakasnitev sekunde časovnik postopno izginjanje začetek nadaljevanje premor pavza"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatsko skrivanje kontrola plejera dugmad za reprodukciju vreme prikaza neaktivnost odlaganje sekunde tajmer postepeno nestajanje pokretanje nastavak pauza"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dölj reglagen automatiskt uppspelningsreglage spelarkontroller inaktivitet fördröjning väntetid tidsgräns sekunder tona ut försvinna timer spela upp återuppta pausa"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซ่อนตัวควบคุม ซ่อนอัตโนมัติ ตัวควบคุมการเล่น ปุ่มเล่น ไม่ได้ใช้งาน เวลารอ หน่วงเวลา หมดเวลา วินาที ค่อย ๆ จางหาย ตัวจับเวลา เริ่มเล่น เล่นต่อ หยุดชั่วคราว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "denetimleri otomatik gizle oynatma denetimleri oynatıcı kontrolleri kullanılmadığında bekleme süresi gecikme zaman aşımı saniye solma kaybolma zamanlayıcı oynat devam et duraklat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматично приховати елементи керування кнопки програвача бездіяльність затримка час очікування секунди згасання зникнення таймер відтворення відновити продовжити пауза"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کنٹرولز خود بخود چھپائیں پلے بیک کنٹرولز پلیئر کے بٹن استعمال نہ کرنے پر انتظار تاخیر وقت ختم سیکنڈ دھیرے دھیرے غائب ٹائمر چلائیں جاری رکھیں روکیں پاز"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tự động ẩn nút điều khiển điều khiển phát video không thao tác thời gian chờ độ trễ hết giờ giây mờ dần biến mất hẹn giờ phát tiếp tục tạm dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动隐藏 隐藏控件 播放器 播放控件 无操作 空闲 延迟 超时 秒 淡出 计时器 开始播放 恢复播放 暂停"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動隱藏 隱藏控制項 播放器 播放控制項 閒置 未操作 延遲 逾時 秒 淡出 計時器 開始播放 繼續播放 暫停"
+          }
+        }
+      }
+    },
     "automatically start play next episode binge stop after each episode continuous playback" : {
       "localizations" : {
         "ar" : {
@@ -1449044,6 +1450439,7 @@
       }
     },
     "pip floating window small video leave app home swipe background" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1454069,6 +1455465,7 @@
       }
     },
     "player controls idle delay timeout seconds fade timer" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1497346,6 +1498743,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "啟動直播頻道指南 分類 預設畫面"
+          }
+        }
+      }
+    },
+    "start pip automatically floating window small video leave app home swipe background" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP صورة داخل صورة صورة داخل الصورة بدء تلقائي نافذة عائمة فيديو مصغر فيديو صغير مغادرة التطبيق الشاشة الرئيسية السحب لأعلى التشغيل في الخلفية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP картина в картина автоматично стартиране плаващ прозорец малък прозорец миниплейър миниплеър видео излизане от приложението начален екран плъзгане нагоре на заден план"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP পিআইপি পিকচার ইন পিকচার অটো চালু ভাসমান উইন্ডো ভাসমান ভিডিও ছোট ভিডিও ছোট পর্দা অ্যাপ থেকে বের হওয়া হোম স্ক্রিন উপরে সোয়াইপ ব্যাকগ্রাউন্ড"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP imatge sobre imatge imatge dins d’imatge inici automàtic finestra flotant vídeo petit minireproductor sortir de l’app pantalla d’inici lliscar cap amunt segon pla"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP obraz v obrazu automatické spuštění plovoucí okno malé okno malé video minipřehrávač opustit aplikaci plocha přejet nahoru přehrávání na pozadí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PiP billede i billede start automatisk flydende vindue lille video miniafspiller forlad appen hjemmeskærm skub op stryg op baggrund"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bild-in-Bild automatisch starten PiP schwebendes Fenster kleines Video App verlassen Home-Bildschirm Startbildschirm nach oben wischen Hintergrund"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αυτόματη έναρξη PiP εικόνα εντός εικόνας αιωρούμενο παράθυρο μικρό βίντεο έξοδος από την εφαρμογή οθόνη αφετηρίας αρχική οθόνη σάρωση προς τα πάνω παρασκήνιο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iniciar PiP automáticamente imagen dentro de imagen imagen en imagen ventana flotante vídeo pequeño salir de la app pantalla de inicio deslizar hacia arriba segundo plano"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "شروع خودکار PiP تصویر در تصویر پنجرهٔ شناور ویدیوی کوچک خروج از برنامه صفحهٔ اصلی کشیدن به بالا پس‌زمینه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kuva kuvassa automaattisesti aloita PiP kelluva ikkuna pieni video poistu apista vaihda sovellusta kotinäyttö koti-valikko pyyhkäise ylös taustalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lancer l’IDI automatiquement PiP image dans l’image fenêtre flottante petite vidéo quitter l’app écran d’accueil balayer vers le haut arrière-plan"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip פיפ תמונה בתוך תמונה חלון צף חלון קטן וידאו סרטון הפעלה אוטומטית יציאה מהאפליקציה מסך הבית החלקה רקע"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip पीआईपी पिक्चर इन पिक्चर अपने आप ऑटोमैटिक फ्लोटिंग विंडो छोटा वीडियो ऐप से बाहर होम स्क्रीन स्वाइप बैकग्राउंड"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip slika u slici automatsko pokretanje plutajući prozor mali video izlazak iz aplikacije početni zaslon povlačenje prstom pozadina"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip kép a képben automatikus indítás lebegő ablak kis videó kilépés app alkalmazás főképernyő kezdőképernyő legyintés háttér"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip gdg gambar dalam gambar mulai otomatis jendela mengambang video kecil keluar app aplikasi layar utama beranda usap latar belakang"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip picture in picture avvio automatico finestra fluttuante video piccolo esci dall’app schermata home scorri background"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ピクチャインピクチャ ピクチャ・イン・ピクチャ ピクチャーインピクチャー PiP 自動開始 小窓 フローティングウインドウ 小さい動画 ホーム画面 アプリ切り替え 上にスワイプ バックグラウンド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 속 화면 PiP 자동 시작 플로팅 창 작은 동영상 팝업 앱 나가기 홈 화면 위로 쓸어올리기 스와이프 백그라운드"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gambar dalam gambar PiP mula automatik video kecil tetingkap terapung keluar app tukar aplikasi skrin utama leret ke atas latar belakang"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bilde i bilde BiB PiP start automatisk flytende vindu lite videovindu forlat appen bytt app hjemskjerm sveip opp bakgrunn"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "beeld in beeld PiP automatisch starten zwevend venster kleine video app verlaten beginscherm omhoog vegen achtergrond"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz w obrazie PiP automatyczne uruchamianie pływające okno małe okienko wideo wyjście z aplikacji ekran główny przesuń w górę odtwarzanie w tle"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iniciar pip automaticamente picture in picture imagem sobre imagem janela flutuante vídeo em miniatura sair do app tela de início deslizar para cima segundo plano"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagine în imagine pornire automată pip fereastră flotantă videoclip mic ieșire din aplicație ecran principal glisare în sus redare în fundal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "картинка в картинке автозапуск pip плавающее окно маленькое видео поверх приложений выход из приложения экран домой смахнуть вверх фоновое воспроизведение"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz v obraze automatické spustenie pip plávajúce okno malé video opustiť apku prejsť na plochu potiahnuť nahor prehrávanie na pozadí"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika v sliki samodejni zagon pip plavajoče okno majhen video izhod iz aplikacije domači zaslon podrsaj navzgor predvajanje v ozadju"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika u slici picture in picture automatsko pokretanje pip plutajući prozor mali video izlazak iz aplikacije početni ekran prevuci nagore reprodukcija u pozadini"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "starta bild-i-bild automatiskt pip flytande fönster litet videofönster liten video lämna appen hemskärm svep uppåt bakgrunden"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เริ่มหน้าต่างย่อยโดยอัตโนมัติ หน้าต่างย่อยในหน้าต่างหลัก เปิดหน้าต่างลอยอัตโนมัติ เริ่มเล่นหน้าต่างลอย pip ภาพซ้อนภาพ หน้าต่างวิดีโอขนาดเล็ก ย่อวิดีโอ ออกจากแอป หน้าจอโฮม ปัดขึ้น เล่นเบื้องหลัง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "resim içinde resim otomatik başlat rir otomatik başlasın pip kayan pencere küçük video penceresi videoyu küçült uygulamadan çık ana ekran yukarı kaydır arka planda oynat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "кадр у кадрі картинка в картинці pip автоматичний запуск плаваюче вікно маленьке вікно з відео згорнути відео вийти з програми початковий екран головний екран змахнути вгору фоновий режим"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر میں تصویر خودکار آغاز آٹومیٹک پکچر اِن پکچر پکچر ان پکچر pip تیرتی ونڈو چھوٹی ویڈیو ویڈیو چھوٹی کریں ایپ سے نکلیں ہوم اسکرین اوپر سوائپ پس منظر بیک گراؤنڈ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hình trong hình tự động bật pip cửa sổ nổi cửa sổ video nhỏ thu nhỏ video thoát ứng dụng màn hình chính vuốt lên phát trong nền"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画中画 PiP 自动开启 悬浮窗 浮动窗口 小窗播放 视频小窗 离开应用 应用 App 主屏幕 轻扫 滑动 向上轻扫 上滑 后台播放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "子母畫面 畫中畫 PiP 自動啟動 浮動視窗 小視窗播放 影片小視窗 離開 App 主畫面 滑動 向上滑動 上滑 背景播放"
           }
         }
       }
