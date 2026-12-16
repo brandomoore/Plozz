@@ -236,6 +236,7 @@ Thank you to the people helping improve Plozz.
     <td align="center" width="100"><a href="https://github.com/lenisko"><img src="docs/assets/contributors/lenisko.png" width="64" height="64" alt="" /><br /><sub>lenisko</sub></a></td>
   </tr>
   <tr>
+    <td align="center" width="100"><a href="https://github.com/Fletcher-Alderton"><img src="docs/assets/contributors/Fletcher-Alderton.png" width="64" height="64" alt="" /><br /><sub>Fletcher-Alderton</sub></a></td>
     <td align="center" width="100"><a href="https://github.com/gbballpack"><img src="docs/assets/contributors/gbballpack.png" width="64" height="64" alt="" /><br /><sub>gbballpack</sub></a></td>
     <td align="center" width="100"><a href="https://github.com/pkajaba"><img src="docs/assets/contributors/pkajaba.png" width="64" height="64" alt="" /><br /><sub>pkajaba</sub></a></td>
     <td align="center" width="100"><a href="https://github.com/sumps71"><img src="docs/assets/contributors/sumps71.png" width="64" height="64" alt="" /><br /><sub>sumps71</sub></a></td>
