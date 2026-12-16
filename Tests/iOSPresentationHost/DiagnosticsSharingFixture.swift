@@ -14,7 +14,10 @@ struct DiagnosticsSharingFixture: View {
     var body: some View {
         Group {
             if ProcessInfo.processInfo.arguments.contains("--diagnostics-error-details") {
-                ContentFailureActions(report: .homeSection(.failed(.serverUnreachable), provider: .jellyfin)) {}
+                ContentFailureActions(report: .library(.init(
+                    provider: .plex, operation: .homeContinueWatching,
+                    failures: [.init(section: .continueWatching, error: .serverUnreachable)]
+                ))) {}
                     .environment(\.diagnosticSubmissionForm, issueForm)
             } else if showsOnboarding {
                 CrashReportingConsentView { choice in

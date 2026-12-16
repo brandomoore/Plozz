@@ -683,11 +683,13 @@ public struct LiveChannelPlayerView: View {
         #endif
         .task(id: autoHideRevision) {
             let startedAt = ProcessInfo.processInfo.systemUptime
+            let grace = isMultiview ? PlaybackControlsInactivity.defaultGrace : PlaybackControlsDelay.seconds()
             while !Task.isCancelled {
                 guard hasInteractiveControls, controlsVisible, allowsAutoHide else { return }
                 let remaining = hudInactivity.remainingDelay(
                     startedAt: startedAt,
-                    now: ProcessInfo.processInfo.systemUptime
+                    now: ProcessInfo.processInfo.systemUptime,
+                    grace: grace
                 )
                 if remaining == 0 {
                     hideControls()
@@ -1822,7 +1824,8 @@ private struct LiveChannelInterruptionView: View {
     var body: some View {
         PlaybackFailureView(
             title: interruption.title, message: report?.message ?? interruption.message,
-            systemImage: interruption.icon, report: report.map(PlaybackDiagnosticReport.playback)
+            systemImage: interruption.icon, report: report.map(PlaybackDiagnosticReport.playback),
+            onRetry: canRetry ? onRetry : nil
         ) {
             if canRetry {
                 Button("Retry", action: onRetry)

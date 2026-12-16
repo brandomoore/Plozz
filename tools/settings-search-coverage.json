@@ -237,6 +237,7 @@
     "LiveTVGuideDaysPicker",
     "LosslessAudioControl",
     "MobileSubtitleSliderRow",
+    "PlaybackControlsDelayControl",
     "PlaybackReadAheadControl",
     "PlaybackVersionPreferencePicker",
     "PlozziOSSettingsLanguagePicker",
@@ -312,6 +313,14 @@
       "controls": {
         "Sources/FeatureSettings/PlaybackReadAheadControl.swift|LivePlaybackBufferControl|body|SettingsMenuRow|\"Live TV buffer\"": 1,
         "Sources/FeatureSettings/PlaybackReadAheadControl.swift|LivePlaybackBufferControl|picker|Picker|\"Live TV buffer\"": 1
+      }
+    },
+    "PlaybackControlsDelayControl": {
+      "kind": "input",
+      "reason": "The Playback page anchors the device delay on each platform.",
+      "controls": {
+        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|SettingsStepper|\"Auto-hide controls after\"": 1,
+        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|Stepper|<dynamic>": 1
       }
     },
     "PlaybackReadAheadControl": {
@@ -3578,7 +3587,7 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|controlsAutoHideRows|Picker|\"Auto-hide controls\"": {
+    "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|playerControlsRows.rows|Picker|\"Auto-hide controls\"": {
       "count": 1,
       "reason": "The enclosing auto-hide menu is the search destination; the picker provides its choices.",
       "covered_by": [

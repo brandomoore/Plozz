@@ -647,6 +647,11 @@ public final class PlayerViewModel {
     @ObservationIgnored var streamingSessionMaintenance = StreamingSessionMaintenance()
     @ObservationIgnored private var systemResumeTask: Task<Void, Never>?
     @ObservationIgnored private var isInBackground = false
+    #if os(iOS)
+    @ObservationIgnored public var canStartAutomaticPictureInPicture: @MainActor () -> Bool = { false }
+    @ObservationIgnored private var automaticPiPCandidate: UUID?
+    @ObservationIgnored private var pendingBackgroundPause: Task<Void, Never>?
+    #endif
     /// Owns manual + automatic remote-subtitle acquisition (search / download /
     /// post-download poll). Set at the end of `init` (needs `self` as its host).
     private var subtitleAcquisition: RemoteSubtitleAcquisition!
@@ -2810,6 +2815,17 @@ public final class PlayerViewModel {
         // An explicit pause also disarms the engine's audio-interruption resume.
         progressReporter.emitCheckpoint(includingPaused: true)
         foregroundReload.captureBeforeInactivity()
+        #elseif os(iOS)
+        // AVKit needs a playing inline layer to start automatic PiP on the way Home.
+        // Scene deactivation can precede its willStart callback.
+        if phase == .ready, intendsPlayback, automaticPiPCandidate == engineToken || canStartAutomaticPictureInPicture() {
+            automaticPiPCandidate = engineToken
+            endTemporarySpeedBoost()
+            progressReporter.emitCheckpoint(includingPaused: true)
+            foregroundReload.captureBeforeInactivity()
+        } else {
+            suspendForBackground()
+        }
         #else
         suspendForBackground()
         #endif
@@ -2858,10 +2874,45 @@ public final class PlayerViewModel {
     /// `play()` on the empty player shell.
     public func didEnterBackground() {
         isInBackground = true
+        #if os(iOS)
+        handleMobileBackgroundEntry()
+        #else
         suspendForBackground()
+        #endif
         foregroundReload.markEnteredBackground()
         nowPlaying?.refresh()
     }
+
+    #if os(iOS)
+    private func handleMobileBackgroundEntry() {
+        guard phase == .ready, intendsPlayback, !playbackSettings.backgroundAudio,
+              pictureInPictureEngine?.continuesPlaybackInBackground != true,
+              automaticPiPCandidate == engineToken || canStartAutomaticPictureInPicture() else {
+            suspendForBackground()
+            return
+        }
+        // AVKit can report willStart after background entry, or send no callback
+        // at all when automatic PiP is disabled in iOS Settings.
+        endTemporarySpeedBoost()
+        progressReporter.emitCheckpoint(includingPaused: true)
+        guard pendingBackgroundPause == nil else { return }
+        // The deadline belongs to the scene, even if the playing rendition changes.
+        pendingBackgroundPause = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingBackgroundPause = nil
+            guard self.isInBackground, !self.didStop else { return }
+            self.suspendForBackground()
+        }
+    }
+
+    public func externalPlaybackChanged(continuing: Bool) {
+        guard isInBackground, !didStop else { return }
+        pendingBackgroundPause?.cancel()
+        pendingBackgroundPause = nil
+        if !continuing { suspendForBackground() }
+    }
+    #endif
 
     /// Restores an engine after a real background round-trip while preserving the
     /// user's paused state. No provider re-resolve or playback lifecycle report is
@@ -2869,6 +2920,11 @@ public final class PlayerViewModel {
     /// engine seam at their existing position and session URL. Driven by
     /// ``ForegroundReloadCoordinator``.
     public func resumeAfterBackground() async {
+        #if os(iOS)
+        automaticPiPCandidate = nil
+        pendingBackgroundPause?.cancel()
+        pendingBackgroundPause = nil
+        #endif
         if foregroundReload.captureCoalescedBackground() {
             suspendForBackground()
         }
@@ -3206,6 +3262,10 @@ public final class PlayerViewModel {
         // shows happening on iOS.
         PlaybackTrace.note("stop() teardown curr=\(String(format: "%.2f", engine.currentTime)) shouldDismiss=\(shouldDismiss) pendingNext=\(pendingNextEpisode != nil) isSeeking=\(controls.isSeeking)")
         didStop = true
+        #if os(iOS)
+        pendingBackgroundPause?.cancel()
+        pendingBackgroundPause = nil
+        #endif
         controls.audioEffects.refreshVolumeBoost(from: nil)
         cancelVideoUpscalingChange()
         continueWatchingSnapshot = { [] }

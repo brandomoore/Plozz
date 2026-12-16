@@ -626,7 +626,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         // without tapping first.
         guard !isPlayingElsewhere else { return }
         autoHideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(PlaybackControlsInactivity.defaultGrace))
+            try? await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds()))
             guard !Task.isCancelled else { return }
             controlsVisible = false
         }
@@ -645,6 +645,14 @@ struct PlozziOSPlayerControlsOverlay: View {
     private func attachPictureInPicture() {
         guard let engine = viewModel.pictureInPictureEngine else { return }
         pictureInPicture.attach(engine: engine)
+        viewModel.canStartAutomaticPictureInPicture = { [weak pictureInPicture] in
+            pictureInPicture?.canStartAutomatically == true
+        }
+        pictureInPicture.onContinuationChanged = { [weak viewModel] continuing in
+            if continuing || UIApplication.shared.applicationState == .background {
+                viewModel?.externalPlaybackChanged(continuing: continuing)
+            }
+        }
         pictureInPicture.onRestoreUI = { @MainActor in
             // Nothing to rebuild today: the player stays mounted behind the PiP
             // window. The handler still has to run so AVKit completes the

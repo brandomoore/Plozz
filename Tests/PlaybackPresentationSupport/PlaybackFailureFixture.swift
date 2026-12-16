@@ -1,5 +1,6 @@
 import CoreModels
 import CoreUI
+import FeatureSettings
 @testable import FeaturePlayback
 import SwiftUI
 
@@ -44,6 +45,9 @@ struct PlaybackFailureFixture: View {
             Text(verbatim: action).foregroundStyle(.white).accessibilityIdentifier("failure-fixture-action")
         }
         .environment(\.themePalette, arguments.contains("--failure-light") ? .light : .dark)
+        .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(
+            sharingEnabled: .constant(true), isConfigured: true, submit: { _, _ in .failed }
+        ))
         .environment(\.colorScheme, arguments.contains("--failure-light") ? .light : .dark)
         .environment(\.layoutDirection, arguments.contains("--failure-rtl") ? .rightToLeft : .leftToRight)
         .environment(\.plozzReducePanelGlass, arguments.contains("--failure-reduced"))

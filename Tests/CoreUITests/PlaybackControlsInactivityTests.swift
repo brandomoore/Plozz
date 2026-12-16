@@ -2,6 +2,24 @@ import XCTest
 @testable import CoreUI
 
 final class PlaybackControlsInactivityTests: XCTestCase {
+    func testDeviceDelayDistinguishesImmediateFromUnsetAndLeavesMultiviewAlone() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let inactivity = PlaybackControlsInactivity()
+        XCTAssertEqual(PlaybackControlsDelay.seconds(in: defaults), 4)
+        for seconds in [0.0, 0.25, 3.75, 10] {
+            defaults.set(seconds, forKey: PlaybackControlsDelay.storageKey)
+            let delay = PlaybackControlsDelay.seconds(in: defaults)
+            XCTAssertEqual(inactivity.remainingDelay(startedAt: 5, now: 5, grace: delay), seconds)
+            XCTAssertEqual(inactivity.remainingDelay(startedAt: 5, now: 5), 4)
+        }
+        for invalid in [-0.25, 1.1, 10.25] {
+            defaults.set(invalid, forKey: PlaybackControlsDelay.storageKey)
+            XCTAssertEqual(PlaybackControlsDelay.seconds(in: defaults), 4)
+        }
+    }
+
     func testNoInputRetainsTheExistingFourSecondGrace() {
         let inactivity = PlaybackControlsInactivity()
         XCTAssertEqual(inactivity.remainingDelay(startedAt: 10, now: 10), 4)

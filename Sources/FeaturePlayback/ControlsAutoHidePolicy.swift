@@ -32,7 +32,6 @@ enum ControlsAutoHidePolicy {
     static let postLoadGrace: TimeInterval = 1.0
     /// Floor for ordinary input, such as a reveal, skip, or control-bar focus move.
     static let minSinceInput: TimeInterval = PlaybackControlsInactivity.defaultGrace
-    static let minAfterResume: TimeInterval = 2
     /// The same floor while the Info card is open. Longer because the card is
     /// something to READ — a synopsis, episode number, runtime and badges — rather
     /// than a row of buttons to act on, so the 4s that suits the transport cuts a
@@ -40,17 +39,17 @@ enum ControlsAutoHidePolicy {
     static let minSinceInputWithInfoCard: TimeInterval = 9.0
     static let minSinceInputWithEpisodes: TimeInterval = 15.0
 
-    /// Resuming uses a shorter floor than navigating controls. Open cards keep
-    /// their reading time, and buffering never consumes the post-load grace.
+    /// Only a real load needs a presentation grace. Ordinary input, including
+    /// resume, uses the device delay without a minimum polling interval.
     static func hideDate(
-        loadDoneAt: Date, inputAt: Date, afterResume: Bool = false,
+        loadDoneAt: Date?, inputAt: Date, delay: TimeInterval = minSinceInput,
         infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false
     ) -> Date {
-        let transportFloor = afterResume ? minAfterResume : minSinceInput
         let floor = episodeBrowserOpen ? minSinceInputWithEpisodes
-            : (infoCardOpen ? minSinceInputWithInfoCard : transportFloor)
-        return max(loadDoneAt.addingTimeInterval(postLoadGrace),
-                   inputAt.addingTimeInterval(floor))
+            : (infoCardOpen ? max(minSinceInputWithInfoCard, delay) : delay)
+        let deadline = inputAt.addingTimeInterval(floor)
+        guard let loadDoneAt, floor > 0 else { return deadline }
+        return max(loadDoneAt.addingTimeInterval(min(postLoadGrace, floor)), deadline)
     }
 
     /// Where tvOS focus currently lives — mirrors the controller's private

@@ -148,7 +148,7 @@ public struct ContentFailureActions: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .plozzSheet(isPresented: $showsDetails) {
-            if let report { PlaybackDiagnosticDetailsSheet(report: report) }
+            if let report { PlaybackDiagnosticDetailsSheet(report: report, onRetry: onRetry) }
         }
     }
 

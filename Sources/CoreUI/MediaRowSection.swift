@@ -74,10 +74,7 @@ struct MediaRowRefreshIndicator: View {
             .tint(palette.primaryText)
             .accessibilityIdentifier("media-row-refresh-status")
             .plozzSheet(item: $presentedFailure) { failure in
-                PlaybackDiagnosticDetailsSheet(report: failure.report) {
-                    presentedFailure = nil
-                    status.onRetry()
-                }
+                PlaybackDiagnosticDetailsSheet(report: failure.report, onRetry: status.onRetry)
             }
         }
     }

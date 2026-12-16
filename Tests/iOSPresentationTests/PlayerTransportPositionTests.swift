@@ -160,6 +160,52 @@ final class PlayerTransportPositionTests: XCTestCase {
         await model.stop()
     }
 
+    func testPlayingVideoCanHandOffToPiPOnEitherSideOfBackgroundEntry() async throws {
+        let fixtures = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let request = PlaybackRequest(
+            item: .init(id: "pip", title: "Fixture", kind: .movie),
+            streamURL: fixtures.appendingPathComponent("embedded.mp4")
+        )
+        let engine = NativeVideoEngine(startsMuted: true)
+        let surface = engine.makeVideoOutputView()
+        defer { withExtendedLifetime(surface) {} }
+        let model = PlayerViewModel(
+            provider: LayoutProvider(), itemID: "pip", engineFactory: .init(makeNative: { _ in engine }),
+            adoptedResolved: .init(itemID: "pip", request: request, engineKind: .native)
+        )
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertNotNil(engine.pictureInPicturePlayerLayer()?.player)
+
+        var possible = true
+        model.canStartAutomaticPictureInPicture = { possible }
+        for startsBeforeBackground in [true, false] {
+            possible = true
+            model.didBecomeInactive()
+            XCTAssertFalse(model.controls.intendsPause, "Home must not issue a pause before AVKit can start PiP")
+            possible = false
+            model.didBecomeInactive()
+            if startsBeforeBackground { engine.setPictureInPictureActive(true) }
+            model.didEnterBackground()
+            XCTAssertFalse(engine.isPaused, "The scene callback can precede AVKit's delegate")
+            engine.setPictureInPictureActive(true)
+            model.externalPlaybackChanged(continuing: true)
+            await model.resumeAfterBackground()
+            engine.setPictureInPictureActive(false)
+            XCTAssertFalse(model.controls.intendsPause)
+        }
+
+        possible = true
+        model.didBecomeInactive()
+        model.didEnterBackground()
+        model.handoffPrepareMediaServicesRecovery()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !model.controls.intendsPause, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(model.controls.intendsPause, "A reload must not cancel the fallback when iOS declines PiP")
+        XCTAssertTrue(engine.isPaused, "iOS can decline automatic PiP without a delegate callback")
+        await model.stop()
+    }
+
     func testPausedPlayerRecoversThroughNativeSceneEventsWithFrozenSwiftUIEnvironment() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
