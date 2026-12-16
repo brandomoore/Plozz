@@ -118,6 +118,24 @@ and watch state, remain bounded to 50 distinct native numeric keys, and reject
 duplicate or unrequested responses. Global Discover IDs never enter this path;
 the shared loader retains individual/search recovery for unavailable copies.
 
+## Server cinema previews
+
+`cinemaPreviews` creates an authenticated [PMS play queue](https://developer.plex.tv/pms/)
+for the exact library item. It sends `extrasPrefixCount` even at zero (pre-roll
+only) and never retries a possibly delivered POST on a different address. Only
+clips preceding the requested movie are eligible. The selected row
+can itself be a trailer; its queue ID is not a library rating key. A missing or
+different first feature yields no previews.
+
+Local trailers and custom clips need their own rating key and a playable
+`/library/parts/…` resource. Hosted IVA paths can redirect outside PMS and
+aren't passed to authenticated playback. A viewer with only hosted trailers
+may therefore have no eligible previews. Preview playback rechecks clip identity
+and part eligibility against fresh metadata. An explicit `parentRatingKey` or
+library `parentKey` can identify an advertised movie if the current viewer can
+read it. Titles, artwork and the requested feature are never substitutes for
+a missing parent.
+
 ## Extra resume fallback
 
 Plex can accept short progress writes without retaining an offset, including for

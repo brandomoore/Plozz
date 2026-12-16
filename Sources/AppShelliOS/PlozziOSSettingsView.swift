@@ -351,6 +351,15 @@ struct PlozziOSSettingsLanguagePicker: View {
     }
 }
 
+private extension PlozziOSAppModel {
+    var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
+        CinemaPreviewSettingsSupport(
+            isKids: profiles.activeProfile.isKids, accounts: accountsProviders.resolvedActiveAccounts.map(\.account),
+            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys
+        )
+    }
+}
+
 private struct PlozziOSProfileSettingsPage: View {
     let category: ProfileSettingsCategory
     let appModel: PlozziOSAppModel
@@ -368,7 +377,8 @@ private struct PlozziOSProfileSettingsPage: View {
                 hasStreamingServer: appModel.accountsProviders.resolvedActiveAccounts.contains {
                     $0.provider is any StreamingQualityProviding
                 },
-                streamingSupport: appModel.streamingQualitySupport
+                streamingSupport: appModel.streamingQualitySupport,
+                cinemaPreviewSupport: appModel.cinemaPreviewSupport
             )
         case .subtitles:
             PlozziOSSubtitleSettingsView(
@@ -1306,6 +1316,7 @@ private struct PlozziOSSettingsSearch: ViewModifier {
                         platform: UIDevice.current.userInterfaceIdiom == .phone ? .phone : .tablet,
                         isKids: appModel.profiles.activeProfile.isKids,
                         wetrakrConfigured: appModel.wetrakrService.isConfigured,
+                        supportsCinemaPreviews: appModel.cinemaPreviewSupport != nil,
                         featureFlags: appModel.runtimeFeatureFlags
                     ) { entry, _ in
                         isFocused = false
@@ -2465,6 +2476,7 @@ struct PlozziOSPlaybackSettingsView: View {
     @Bindable var audioPolicy: AudioPolicyModel
     let hasStreamingServer: Bool
     let streamingSupport: StreamingQualitySupport
+    var cinemaPreviewSupport: CinemaPreviewSettingsSupport?
     @State private var showsAdvancedStreaming = false
     @State private var showsAdvancedPlayback = false
     @State private var showsPlayerTabs = false
@@ -2573,6 +2585,11 @@ struct PlozziOSPlaybackSettingsView: View {
                 }
             }
             .settingsSearchGroup(["ask-before-resuming", "resume-rewind"])
+        case .cinemaPreviews:
+            if let cinemaPreviewSupport {
+                CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: cinemaPreviewSupport)
+                    .settingsSearchGroup(["cinema-previews"])
+            }
         case .seeking:
             SettingsSectionGroup(section.title) {
                 Picker("Jump back", selection: $model.settings.skipBackwardInterval) {

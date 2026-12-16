@@ -977,6 +977,19 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
 
+    func cinemaIntros(userID: String, id: String) async throws -> [BaseItemDto] {
+        let emby = providerKind == .emby
+        let endpoint = Endpoint(
+            path: emby ? "/Users/\(userID)/Items/\(id)/Intros" : "/Items/\(id)/Intros",
+            queryItems: emby
+                ? [URLQueryItem(name: "Fields", value: "ParentId,Path,MediaSources")]
+                : [URLQueryItem(name: "userId", value: userID)],
+            headers: authHeaders,
+            redirectPolicy: .sameOrigin
+        )
+        return try await interactiveHTTP.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
+    }
+
     /// `GET /Users/{userId}/Items/{itemId}/LocalTrailers` — the local trailer
     /// files Jellyfin detected alongside an item. Each is a fully playable
     /// `BaseItemDto` (its own item id), so it streams through the normal
@@ -1344,10 +1357,14 @@ public struct JellyfinClient: Sendable {
     }
 
     func item(_ itemID: String, belongsTo libraryID: String, userID: String) async throws -> Bool {
+        try await ancestorIDs(of: itemID, userID: userID).contains(libraryID)
+    }
+
+    func ancestorIDs(of itemID: String, userID: String) async throws -> Set<String> {
         struct Ancestor: Decodable { let Id: String }
         let endpoint = Endpoint(path: "/Items/\(itemID)/Ancestors", queryItems: [.init(name: "UserId", value: userID)],
                                 headers: authHeaders)
-        return try await http.decode([Ancestor].self, from: endpoint, baseURL: baseURL).contains { $0.Id == libraryID }
+        return Set(try await http.decode([Ancestor].self, from: endpoint, baseURL: baseURL).map(\.Id))
     }
 
     func embyCatalogCandidates(userID: String, tmdbIDs: [Int], type: String, parentID: String?) async throws -> [BaseItemDto] {

@@ -1155,7 +1155,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // coarser, so the precise slow-finger feel is preserved everywhere. A fast
         // flick accelerates up to maxAccelMultiplier via a smoothstep curve (see
         // ScrubGeometry); the ceiling is modest so flicks stay controllable.
-        let durationScale = min(max(model.duration / 7200, 0.05), 1.6)
+        let durationScale = min(max(model.timelineDuration / 7200, 0.05), 1.6)
         return ScrubGeometry.Tuning(
             baseSecondsPerPoint: 0.18 * durationScale,
             accelOnsetSpeed: 500,
@@ -1168,7 +1168,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// model's kept duration must not let new input seek it mid-rebuild (issue
     /// #61). A scrub already under way may still move, commit or cancel.
     private var canSeekFromPosition: Bool {
-        model.duration.isFinite && model.duration > 0 && (model.isScrubbing || engine.status != .loading)
+        let duration = model.timelineDuration
+        return duration.isFinite && duration > 0 && (model.isScrubbing || engine.status != .loading)
     }
 
     @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -1262,7 +1263,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 translationDeltaPoints: deltaPoints,
                 speedPointsPerSecond: smoothedSpeed,
                 tuning: scrubTuning,
-                duration: model.duration)
+                duration: model.timelineDuration)
             swipePreviewCadence.update(speed: smoothedSpeed, delta: deltaPoints)
             let cacheHit = updateSwipePreviewThumbnail()
             if ScrubDiagnostics.enabled {
@@ -1278,7 +1279,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         resetSwipePreviewCadence()
         resumeAfterScrub = !model.isPaused
         model.isScrubbing = true
-        model.scrubSeconds = model.pendingSeekTarget ?? model.currentSeconds
+        model.scrubSeconds = model.timelineSeekOrigin
         model.controlsVisible = true
         // Pause the underlying stream while previewing; we resume on commit.
         if !model.isPaused { actions.togglePlayPause() }
@@ -1295,13 +1296,19 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // Any pending flick bridge is now resolved by this commit.
         cancelScrubCommit()
         let target = model.scrubSeconds
+        // A cross-clip seek captures intent for the incoming player. Do not
+        // transfer the temporary pause used to preview a playing clip.
+        if resumeAfterScrub, model.isPaused, model.currentClipTime(at: target) == nil {
+            actions.togglePlayPause()
+            resumeAfterScrub = false
+        }
         // Commit the optimistic target BEFORE leaving scrub mode. While
         // scrubbing, `displaySeconds` reads `scrubSeconds` (== target); once
         // `isScrubbing` clears it reads `currentSeconds`. Seeking first makes
         // `requestSeek` set `currentSeconds = target` up front, so the handoff is
         // scrubSeconds(target) → currentSeconds(target) with no one-frame dip
         // back to the stale pre-scrub position.
-        actions.seek(target)
+        model.seekOnTimeline(to: target, localSeek: actions.seek)
         // Resolve playback intent BEFORE clearing `isScrubbing`. Clearing
         // `isScrubbing` un-hides the status glyph; if the resume ran *after* that
         // there'd be a frame where the overlay is visible while the begin-scrub
@@ -1355,11 +1362,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     @discardableResult
     private func updatePreviewThumbnail() -> Bool {
-        guard let scrubPreviewCoordinator else {
+        guard let scrubPreviewCoordinator, let local = model.currentClipTime(at: model.scrubSeconds) else {
+            scrubPreviewCoordinator?.clear()
             model.previewImage = nil
             return true
         }
-        return scrubPreviewCoordinator.update(for: model.scrubSeconds)
+        return scrubPreviewCoordinator.update(for: local)
     }
 
     private func resetSwipePreviewCadence() {
@@ -1456,10 +1464,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard remoteScanActive, model.isScrubbing, elapsed.isFinite, elapsed >= 0 else { return }
         model.scrubSeconds = RemoteSeekScan.position(
             from: model.scrubSeconds, level: model.skipGesture.scanLevel,
-            elapsed: elapsed, duration: model.duration
+            elapsed: elapsed, duration: model.timelineDuration
         )
         updatePreviewThumbnail()
-        if model.scrubSeconds <= 0 || model.scrubSeconds >= model.duration {
+        if model.scrubSeconds <= 0 || model.scrubSeconds >= model.timelineDuration {
             scanTask?.cancel()
             scanTask = nil
             model.skipGesture.scanLevel = 0
@@ -1608,7 +1616,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard canSeekFromPosition else { return }
         if model.isScrubbing {
             resetSwipePreviewCadence()
-            model.scrubSeconds = min(max(0, model.scrubSeconds + seconds), model.duration)
+            model.scrubSeconds = min(max(0, model.scrubSeconds + seconds), model.timelineDuration)
             updatePreviewThumbnail()
         } else {
             // The crucial bit: stack on the LAST requested target, not on the
@@ -1617,11 +1625,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // produce a single skip — exactly the "I pressed twice but
             // nothing extra happened" bug. The view model coalesces all of
             // them into one final seek.
-            let base = model.pendingSeekTarget ?? model.currentSeconds
-            let target = min(max(0, base + seconds), model.duration)
+            let base = model.timelineSeekOrigin
+            let target = min(max(0, base + seconds), model.timelineDuration)
             let timelineOnly = model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible
             guard target != base || !timelineOnly else { return }
-            actions.seek(target)
+            model.seekOnTimeline(to: target, localSeek: actions.seek)
             if !timelineOnly { flashControls() }
             flashSkipHint(forward: seconds > 0)
         }
@@ -1736,7 +1744,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     focus: self.focusContext.policyFocus,
                     isScrubbing: self.model.isScrubbing,
                     isPaused: self.model.isPaused || self.model.intendsPause,
-                    isPanelOpen: self.model.isPanelOpen,
+                    isPanelOpen: self.model.isPanelOpen || self.model.cinemaSession?.isInteracting == true,
                     mode: self.autoHideMode
                 ) {
                 case .stayVisible:
@@ -1866,12 +1874,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         for recognizer in surfaceRecognizers { recognizer.isEnabled = enabled }
     }
 
-    /// The Info tab is always available, so a Down entry is always meaningful; the
-    /// track row only exists when the engine/source actually offers track controls.
+    /// A preview always offers Skip and Play Feature, even without track options.
     private func hasControlBarContent(for entry: ControlBarEntryModel.Entry) -> Bool {
         switch entry {
         case .info: return true
-        case .trackControls: return !model.trackControlCategories.isEmpty
+        case .trackControls: return model.cinemaSession != nil || !model.trackControlCategories.isEmpty
         }
     }
 

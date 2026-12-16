@@ -329,6 +329,60 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         XCTAssertFalse(builtIn.contains("WebDAV"), builtIn)
     }
 
+    func testCinemaPreviewsFocusOnlyApplicableControlsForTheSelectedSource() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = "CinemaPreviewsTV-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let plex = Account(
+            server: MediaServer(
+                id: "plex", name: "Server", baseURL: URL(string: "https://example.invalid")!, provider: .plex
+            ),
+            userID: "viewer", userName: "Viewer", deviceID: "test"
+        )
+        let playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        let page = PlaybackDetailView(
+            playback: playback,
+            subtitleBehavior: SubtitleBehaviorModel(store: SubtitleBehaviorStore(defaults: defaults)),
+            subtitleStyle: SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults)),
+            subtitlePolicy: SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults)),
+            audioPolicy: AudioPolicyModel(store: AudioPolicyStore(defaults: defaults)),
+            cinemaPreviewSupport: CinemaPreviewSettingsSupport(
+                isKids: false, accounts: [plex], libraries: .idle, disabledLibraryKeys: []
+            )
+        )
+        let row = try XCTUnwrap(page.playbackFormRows.first { $0.id == "cinema-previews" })
+        window.rootViewController = UIHostingController(rootView:
+            SettingsFormLayout(title: Text("Playback"), rows: [row])
+                .environment(\.themePalette, .dark)
+                .frame(width: SettingsFormMetrics.pageWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+        window.makeKeyAndVisible()
+        func checkFocusTargets(_ expected: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                window.layoutIfNeeded()
+                if nativeFocusItems(in: window).count == expected { return }
+                try await Task.sleep(for: .milliseconds(20))
+            } while ContinuousClock.now < deadline
+            XCTAssertEqual(nativeFocusItems(in: window).count, expected)
+        }
+        try await checkFocusTargets(1)
+        playback.settings.cinemaPreviews = .init(isEnabled: true, trailerCount: 0)
+        try await checkFocusTargets(3) // Enable, source and Plex trailer count.
+        playback.settings.cinemaPreviews.source = .plozz
+        try await checkFocusTargets(6) // Also play-before and both watched filters.
+    }
+
     func testPlayerTabsShareOneSettingsGroupWithoutAnInfoToggle() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

@@ -474,6 +474,8 @@ public enum SettingsSearchCatalog {
               keywords: "iptv channel pause rewind timeshift dvr temporary storage"),
         .init("skip-intros", page: .playback, title: "Skip intros, credits & more",
               keywords: "opening ending credits recap automatically skip intro markers"),
+        .init("cinema-previews", page: .playback, title: "Cinema Previews",
+              keywords: "trailers cinema intros pre-roll before movies episodes watched", requiresAdultProfile: true),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
         .init("background-audio", page: .playback, title: "Background Audio",

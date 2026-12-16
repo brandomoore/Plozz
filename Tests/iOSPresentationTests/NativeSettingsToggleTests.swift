@@ -446,6 +446,59 @@ final class NativeSettingsToggleTests: XCTestCase {
         }
     }
 
+    func testCinemaPreviewsEnablePlozzOnShareOnlyPhoneAndTabletProfiles() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = "CinemaPreviewsMobile-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let share = Account(
+            server: MediaServer(
+                id: "share", name: "Videos", baseURL: URL(string: "smb://example.invalid")!, provider: .mediaShare
+            ),
+            userID: "viewer", userName: "Viewer", deviceID: "test"
+        )
+        let support = try XCTUnwrap(CinemaPreviewSettingsSupport(
+            isKids: false, accounts: [share], libraries: .idle, disabledLibraryKeys: []
+        ))
+        for width: CGFloat in [390, 834] {
+            let store = PlaybackSettingsStore(defaults: defaults, namespace: "viewer-\(Int(width))")
+            @Bindable var model = PlaybackSettingsModel(store: store)
+            window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
+            window.rootViewController = UIHostingController(rootView:
+                SettingsPageList {
+                    CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: support)
+                }
+                .environment(\.themePalette, .dark)
+            )
+            window.makeKeyAndVisible()
+            try await settle(window)
+            XCTAssertEqual(listedSwitches(in: window).count, 1)
+            let toggle = try XCTUnwrap(listedSwitches(in: window).first)
+            toggle.setOn(true, animated: false)
+            toggle.sendActions(for: .valueChanged)
+            try await settle(window)
+            XCTAssertEqual(store.load().cinemaPreviews, .init(isEnabled: true, source: .plozz))
+            let controls = listedSwitches(in: window).sorted {
+                $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
+            }
+            XCTAssertEqual(controls.count, 3)
+            let hideTrailers = try XCTUnwrap(controls.last)
+            hideTrailers.setOn(false, animated: false)
+            hideTrailers.sendActions(for: .valueChanged)
+            try await settle(window)
+            XCTAssertTrue(store.load().cinemaPreviews.hideWatchedMovies)
+            XCTAssertFalse(store.load().cinemaPreviews.hideWatchedTrailers)
+        }
+    }
+
     func testPlayerTabsUseFiveIndependentNativeSwitchesAtPhoneAndTabletWidths() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

@@ -331,6 +331,8 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var forceTranscoding: Bool
     /// An external system player, rather than the app's local decoder, will render the video.
     public var usesSystemVideoPresentation = false
+    /// Ask servers that persist progress at session creation to leave it to the client.
+    public var isCinemaPreview = false
     public var preferredAudioLanguages: [String] = []
     public var rememberedMovieAudio: RememberedMovieAudio?
     public var rememberedSeriesAudio: RememberedSeriesAudio?

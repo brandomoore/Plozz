@@ -4,6 +4,19 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+### Cinema Previews
+
+The initial player presentation resolves the feature's source and version
+before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
+external handoff or in-player transition does not start a new pre-show.
+`CinemaPreviewSession` plays each existing clip through an isolated player.
+The transport projects clip clocks onto a single segmented timeline; it never
+adds preview time to the feature. Only a finished trailer goes into the
+profile's preview history. Actions require an identified advertised movie.
+Skip, failed clips and unavailable catalogs fall through to the next clip or
+feature; leaving playback cancels both. The feature's player isn't created
+until that session has finished.
+
 ### OpenSubtitles during playback
 
 **Use OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a

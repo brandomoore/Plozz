@@ -9,6 +9,18 @@ import XCTest
 final class PlayerSkipMarkerTrackTests: XCTestCase {
     private let marker = MediaSegment(id: "intro", kind: .intro, start: 12.5, end: 87.5)
 
+    func testCinemaCutsKeepShortBumpersAndReplaceClipMarkers() {
+        let sections = SkipMarkerTrackLayout.segmentedSections(
+            ranges: [0.3..<0.7], size: CGSize(width: 200, height: 8), minimumSectionWidth: 20,
+            omitShortRanges: true, clipDurations: [1, 14, 5]
+        )
+        XCTAssertEqual(sections.count, 3)
+        guard sections.count == 3 else { return }
+        XCTAssertEqual((sections[0].maxX + sections[1].minX) / 2, 10)
+        XCTAssertEqual((sections[1].maxX + sections[2].minX) / 2, 150)
+        XCTAssertTrue(sections.allSatisfy { $0.width > 0 })
+    }
+
     func testRangesClampSortAndMergeWithoutDuplicateBoundaries() {
         let segments: [MediaSegment] = [
             .init(kind: .credits, start: 80, end: 120),

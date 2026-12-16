@@ -528,6 +528,7 @@ struct MainTabView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.transientStatusPresenter) private var cinemaStatus
 
     /// The selected root tab, persisted so it survives MainTabView being torn
     /// down and rebuilt — e.g. the add-server flow swaps the whole root out for
@@ -2041,6 +2042,8 @@ struct MainTabView: View {
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),
             seriesTrackStore: seriesTrackStore,
             subtitleProfileID: activeProfile.id,
+            isKids: activeProfile.isKids,
+            disabledLibraryKeys: homeVisibility.visibility.disabledKeys,
             versionPreferences: VersionPreferenceStore(namespace: liveTVPreferencesNamespace),
             scrobbler: playbackScrobbler,
             watchBridge: watchBridge,
@@ -2054,6 +2057,12 @@ struct MainTabView: View {
             // that can see both.
             onOpenPerson: openPersonFromPlayer,
             onOpenTitle: openTitleFromPlayer,
+            seer: seer,
+            cinemaActions: CinemaPreviewActionBar.factory(
+                profileID: activeProfile.id, profiles: sourceProfiles, accounts: accountsProviders,
+                isAuthorized: isLiveTVProfileAuthorized, identitySources: identitySources,
+                handler: mediaItemActionHandler, seer: seer, status: cinemaStatus
+            ),
             continueWatching: { [homeRuntime] in homeRuntime.continueWatchingRow }
         )
     }

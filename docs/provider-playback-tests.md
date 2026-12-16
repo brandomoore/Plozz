@@ -3,7 +3,7 @@
 `tools/run-provider-playback-tests.py` exercises the production Jellyfin, Emby,
 Plex, and Silo adapters, authenticated URL resolver, and native video engine against
 real configured servers. It is opt-in: ordinary unit tests never contact a
-server. Local/network shares are deliberately out of scope.
+server. For network shares, use the separate [Cinema Preview checks](#cinema-preview-checks).
 Every test player is muted before it can start. Audio decoding is verified from
 stream bytes without sending sound to speakers; system volume is never changed.
 
@@ -177,6 +177,101 @@ Encrypted or byte-range playlists are not silently accepted by the audio-byte
 probe. If a server returns one, the audio evidence fails explicitly until that
 format is supported. Never replace that failure with a successful HTTP status or
 a source metadata assertion.
+
+## Cinema Preview checks
+
+`tools/run-cinema-preview-tests.py` runs muted, hosted playback on one explicitly
+owned iOS or tvOS simulator. Use only dedicated test accounts, libraries and
+share roots. The feature plays normally and can change its resume state. Do not
+use a household, administrator or review account. Never pass account secrets as
+arguments, environment variables or project settings.
+
+Generate the project with `tools/generate-project.sh` after source changes. Run
+serially in this checkout, with a private broker adapter as described below:
+
+```sh
+export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
+python3 tools/run-cinema-preview-tests.py \
+  --sim-id YOUR_OWNED_SIMULATOR_ID --platform iOS \
+  --broker-adapter "$PRIVATE_ADAPTER" --cases plozz-sftp,mixed
+```
+
+Use `--platform tvOS` with a TV simulator. Omit `--cases` to require **all**
+of the following. An explicit subset only verifies that subset:
+
+- `server-plex`, `server-jellyfin`: configure a server-managed queue with a
+  playable local trailer or intro. Empty queues and external-only references
+  do not count. Server-managed Emby needs Premiere and is **deferred to
+  TestFlight verification**, not counted as a pass.
+- `plozz-plex`, `plozz-jellyfin`, `plozz-emby`, `plozz-silo`, `plozz-smb`,
+  `plozz-nfs`, `plozz-webdav`, `plozz-ftp`, `plozz-ftps`, `plozz-sftp`: keep a
+  second, unwatched movie with a local trailer among the most recent movies.
+  FTP and FTPS are separate requirements.
+- `mixed`: the active Jellyfin account supplies the feature and the active
+  SFTP account supplies the trailer. Use a Jellyfin library without another
+  eligible trailer for this case. If only one Jellyfin movie has a trailer,
+  set `mixedFeatureID` to that movie's ID so it cannot advertise itself. Use
+  a distinct movie on SFTP, not a second copy of the feature.
+
+Use short, distinct, moving H.264/AAC clips you own, e.g. a 10-second feature
+and a 4-second preview. Store shares as a dedicated movie library (not personal
+videos) with this layout relative to the approved root:
+
+```text
+Feature (2025)/Feature (2025).mp4
+Coming Soon (2026)/Coming Soon (2026).mp4
+Coming Soon (2026)/Trailers/Preview.mp4
+```
+
+### Private broker contract
+
+Supply a trusted, owner-only (`0600`) Python file outside version control.
+Its `sources(names)` context manager receives the distinct lowercase source
+names and yields a mapping from each name to a no-argument callback. For
+example, `mixed` requests `jellyfin` and `sftp`. Each callback returns one
+JSON-compatible dictionary from the authorized test registry. Limit it to the
+approved user and root, verify identity, use bounded calls, and raise if the
+fixture is unavailable. Release only the run's own sessions on context exit.
+Never print credentials or include the registry itself in the response.
+
+The runner creates a loopback-only broker with a random path and shuts it down
+after XCTest. Alternatively, omit the adapter and provide an already-running
+`PLOZZ_CINEMA_PREVIEW_BROKER` of the form
+`http://127.0.0.1:PORT/RANDOM_BASE64URL_NONCE` (at least 22 nonce characters).
+It must answer only `GET <base>/<source>` for this run, without redirects or
+caching; its owner must shut it down. The response fields are:
+
+- All: `itemIDs` containing exactly one feature ID, optional `previewItemIDs`
+  allowlist. For shares, use `f:` plus the exact relative path for each ID;
+  an optional `fileSizes` map specifies expected bytes per played file ID.
+- Managed servers: `baseURL`, `serverID`, `userID`, `username`, `deviceID`,
+  `token` and optional feature `mediaSourceID`. Jellyfin's optional
+  `mixedFeatureID` replaces the normal feature in `mixed` only; a different
+  movie plays its default version. Use a non-owner Plex user.
+  Silo uses a dedicated JSON-encoded `SiloCredential` string, matching
+  `accountID:profileID` user ID and a grant valid for the run. No rotation.
+- Shares: `username` and `password` except for NFS. SMB, NFS and SFTP use
+  `host`, optional `port`, and a nonempty scoped `path`; add `share` for SMB,
+  `exportPath` for NFS or `hostKeySHA256` for SFTP. WebDAV and FTP/FTPS use
+  `baseURL` rooted at the approved folder, with `ftp://` and `ftps://`
+  distinguished explicitly. `tlsLeafSHA256` is optional for secure connections.
+  Fingerprints encode the 32 SHA-256 bytes as standard Base64.
+
+### What counts as a pass
+
+The tests run production discovery and playback, not a prebuilt clip queue.
+They require the expected provider, account and media locator, ordinary watch
+reporting suppressed on previews, an attached player surface, rendered video
+and advancing playback (at least 0.5 seconds per preview and 1.5 seconds of the
+feature). Each preview must naturally end and stop before the feature starts.
+This checks playback handoff, not shell navigation, audible output or HDMI.
+
+The runner checks the exact XCTest bundle, methods, counts and per-case frame
+evidence. Missing, skipped, duplicate, failed or incomplete cases fail the run.
+Keep the entire `.build/cinema-preview-tests/<run>/` directory private; use
+`result.json` for the selected cases, source order and frame timings. The
+operator owns simulator shutdown. `python3 -m unittest
+tools.tests.test_cinema_preview_runner` checks only the offline verdict logic.
 
 ## PublicMetaDB tracking acceptance: independent preflight
 

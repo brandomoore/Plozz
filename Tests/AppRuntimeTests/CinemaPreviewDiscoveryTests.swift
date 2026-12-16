@@ -1,0 +1,384 @@
+import AppRuntime
+import CoreModels
+import Foundation
+import XCTest
+
+@MainActor
+final class CinemaPreviewDiscoveryTests: XCTestCase {
+    private let feature = MediaItem(
+        id: "main", title: "Feature", kind: .movie, providerIDs: ["Tmdb": "90"],
+        sourceAccountID: "primary", libraryID: "movies"
+    )
+    private let enabled = CinemaPreviewSettings(isEnabled: true)
+    private let managed = CinemaPreviewSettings(isEnabled: true, source: .plozz)
+
+    private func discovery(
+        _ settings: CinemaPreviewSettings, _ accounts: [ResolvedAccount], kids: Bool = false,
+        hidden: Set<String> = [], isCurrent: @escaping @MainActor () -> Bool = { true }
+    ) -> CinemaPreviewDiscovery {
+        CinemaPreviewDiscovery(
+            settings: settings, accounts: accounts, profileID: UUID().uuidString,
+            isKids: kids, disabledLibraryKeys: hidden, isCurrent: isCurrent
+        )
+    }
+
+    private func clip(_ id: String) -> MediaItem {
+        MediaItem(id: id, title: id, kind: .video)
+    }
+
+    private func trailer(_ id: String, for movie: MediaItem? = nil) -> CinemaPreview {
+        CinemaPreview(clip: clip(id), advertised: movie, isTrailer: true)
+    }
+
+    func testOnlyFreshAuthorizedFeatureStartsReadProviders() async throws {
+        let server = PreviewProvider(.plex)
+        let offline = PreviewProvider(.jellyfin, offline: true)
+        let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "primary")
+        var external = feature
+        external.externalPlayerOverride = .infuse
+        var metadata = feature
+        metadata.locallyValidatedPlayableSource = false
+        var extra = feature
+        extra.isExtra = true
+        var personal = feature
+        personal.isPersonalVideo = true
+        let skipped = [
+            discovery(.init(), [server.resolved]),
+            discovery(managed, [server.resolved], kids: true),
+            discovery(enabled, [server.resolved], hidden: ["primary:movies"]),
+            discovery(managed, [offline.resolved]),
+            discovery(.init(isEnabled: true, playBefore: .episodes), [server.resolved])
+        ]
+        for service in skipped {
+            let result = try await service.previews(for: feature, startPosition: 0)
+            XCTAssertTrue(result.isEmpty)
+        }
+        for settings in [enabled, managed] {
+            let service = discovery(settings, [server.resolved])
+            for item in [episode, extra, personal, metadata, external, feature.taggingSource("inactive"),
+                         feature.markingAsTrailer(), clip("live").taggingSource("primary")] {
+                let result = try await service.previews(for: item, startPosition: 0)
+                XCTAssertTrue(result.isEmpty)
+            }
+            let resumed = try await service.previews(for: feature, startPosition: 0.5)
+            XCTAssertTrue(resumed.isEmpty)
+        }
+        let plex = discovery(.init(isEnabled: true, playBefore: .both), [server.resolved])
+        let unsupported = try await plex.previews(for: episode, startPosition: 0)
+        XCTAssertTrue(unsupported.isEmpty)
+        let serverReads = await server.requests
+        let offlineReads = await offline.requests
+        XCTAssertTrue(serverReads.isEmpty)
+        XCTAssertTrue(offlineReads.isEmpty)
+    }
+
+    func testPlexKeepsOrderedBumpersOutsideTrailerCountAndRejectsUntrustedClips() async throws {
+        let first = MediaItem(id: "first", title: "First", kind: .movie, providerIDs: ["Tmdb": "42"])
+        var other = first
+        other.id = "other"
+        let intro = CinemaPreview(clip: clip("intro"))
+        var outro = clip("outro")
+        outro.isPersonalVideo = true
+        let server = PreviewProvider(.plex, native: [
+            intro, trailer("self", for: feature), trailer("main"),
+            .init(clip: .youTubeTrailer(videoID: "abcdefghijk", title: "External"), isTrailer: true),
+            .init(clip: clip("foreign").taggingSource("inactive"), isTrailer: true),
+            trailer("first-clip", for: first), trailer("duplicate-movie", for: other),
+            trailer("first-clip"), trailer("second-clip"), trailer("over-limit"), intro, .init(clip: outro)
+        ])
+        let service = discovery(enabled, [server.resolved])
+        let result = try await service.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["intro", "first-clip", "second-clip", "outro"])
+        XCTAssertEqual(result.map(\.isTrailer), [false, true, true, false])
+        XCTAssertTrue(result.allSatisfy { $0.clip.sourceAccountID == "primary" && $0.clip.isExtra })
+        XCTAssertEqual(result.first(where: \.isTrailer)?.advertised?.sourceAccountID, "primary")
+        let onlyIntros = discovery(.init(isEnabled: true, trailerCount: 0), [server.resolved])
+        let filtered = try await onlyIntros.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(filtered.map(\.clip.id), ["intro", "outro"])
+        let requests = await server.requests
+        XCTAssertEqual(requests, ["native:2", "native:0"])
+    }
+
+    func testMediaBrowserEpisodeQueuesUseNativeCountAndRespectLibraryBoundaries() async throws {
+        let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "primary", libraryID: "tv")
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, libraryID: "movies")
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let server = PreviewProvider(kind, native: [
+                trailer("hidden", for: movie.taggingLibrary("hidden")), trailer("ambiguous"),
+                trailer("allowed", for: movie), .init(clip: clip("bumper")),
+                .init(clip: clip("other").taggingLibrary("movies"), isTrailer: true)
+            ])
+            let service = discovery(.init(isEnabled: true, playBefore: .episodes, trailerCount: 0),
+                                    [server.resolved], hidden: ["primary:hidden"])
+            let result = try await service.previews(for: episode, startPosition: 0)
+            XCTAssertEqual(result.map(\.clip.id), ["allowed", "bumper", "other"])
+            XCTAssertEqual(result.map(\.clip.libraryID), ["movies", "tv", "movies"])
+        }
+    }
+
+    func testVirtualParentSuppliesIdentityButNotOwnershipOrAHiddenLibraryGrant() async throws {
+        let missing = MediaItem(
+            id: "81", title: "Advertised", kind: .movie, providerIDs: ["Tmdb": "42"],
+            locallyValidatedPlayableSource: false, libraryID: "movies"
+        )
+        let server = PreviewProvider(.emby, native: [
+            trailer("visible", for: missing), trailer("restricted", for: missing.taggingLibrary("hidden"))
+        ])
+        let service = discovery(enabled, [server.resolved], hidden: ["primary:hidden"])
+        let result = try await service.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["visible"])
+        XCTAssertEqual(result.first?.clip.libraryID, "movies")
+        let subject = try XCTUnwrap(result.first?.advertised)
+        XCTAssertEqual(subject.requestTMDbID, 42)
+        XCTAssertNil(subject.sourceAccountID)
+        XCTAssertEqual(subject.heroCTA(seerConnected: true), .request)
+    }
+
+    func testManagedInterleavesLocalCopiesAndIgnoresDisabledAndNonPlayableCandidates() async throws {
+        let current = MediaItem(id: "alias", title: "Different language", kind: .movie, providerIDs: ["TMDb": "90"])
+        let movie = MediaItem(id: "saved", title: "Saved", kind: .movie, libraryID: "movies", isFavorite: true)
+        let other = MediaItem(id: "recent", title: "Recent", kind: .movie, libraryID: "movies")
+        let primary = PreviewProvider(.plex, latest: [current, other, movie], clips: [
+            "saved": [clip("local")], "recent": [clip("recent-clip")]
+        ])
+        let share = PreviewProvider(.mediaShare, id: "share", latest: [
+            movie.taggingLibrary("hidden"), feature.taggingSource("inactive"), other
+        ], clips: [
+            "recent": [.youTubeTrailer(videoID: "abcdefghijk", title: "External"), clip("local")]
+        ])
+        let unavailable = PreviewProvider(.emby, id: "offline", unavailable: true)
+        let service = discovery(managed, [primary.resolved, share.resolved, unavailable.resolved], hidden: ["share:hidden"])
+        let result = try await service.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["local", "local"], "Clip IDs are local to their server.")
+        XCTAssertEqual(result.map(\.clip.sourceAccountID), ["primary", "share"])
+        XCTAssertEqual(result.map { $0.advertised?.id }, ["saved", "recent"])
+        XCTAssertTrue(result.allSatisfy { $0.clip.isTrailer && $0.isTrailer && $0.clip.libraryID == "movies" })
+        let primaryReads = await primary.requests
+        let shareReads = await share.requests
+        XCTAssertTrue(primaryReads.contains("extras:saved"))
+        XCTAssertFalse(primaryReads.contains("extras:alias"))
+        XCTAssertEqual(shareReads, ["latest", "trailers:recent"])
+    }
+
+    func testSiloQueriesMoviesInVideoLibrariesAndOnlyUsesLocalTrailers() async throws {
+        let external = MediaItem.youTubeTrailer(videoID: "abcdefghijk", title: "Online")
+        let server = PreviewProvider(.silo, latest: [
+            MediaItem(id: "remote", title: "Online only", kind: .movie, libraryID: "movies"),
+            MediaItem(id: "local", title: "Local", kind: .movie, libraryID: "movies")
+        ], clips: ["remote": [external], "local": [external, clip("extra")]])
+        let result = try await discovery(managed, [server.resolved]).previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["extra"])
+        XCTAssertEqual(result.first?.advertised?.id, "local")
+        XCTAssertEqual(result.first?.clip.libraryID, "movies")
+    }
+
+    func testManagedEpisodeFillsFromRecommendationsWithoutRepeatingWatchedMoviesOrClips() async throws {
+        let episode = MediaItem(id: "tv", title: "Episode", kind: .episode, sourceAccountID: "primary", libraryID: "tv")
+        let watched = MediaItem(id: "watched", title: "Film", kind: .movie, hasBeenPlayed: true)
+        let missing = MediaItem(id: "missing", title: "No trailer", kind: .movie)
+        let suggested = MediaItem(id: "suggested", title: "Winter", kind: .movie, productionYear: 2025)
+        let duplicate = MediaItem(id: "duplicate", title: "WINTER", kind: .movie, productionYear: 2025)
+        let watchedClip = MediaItem(id: "old", title: "Old trailer", kind: .video, isPlayed: true)
+        let provider = PreviewProvider(.emby, latest: [watched, missing], recommendations: [missing, suggested, duplicate], clips: [
+            "watched": [clip("already-seen-film")], "suggested": [watchedClip, clip("new")], "duplicate": [clip("other")]
+        ])
+        let settings = CinemaPreviewSettings(isEnabled: true, source: .plozz, playBefore: .both)
+        let result = try await discovery(settings, [provider.resolved]).previews(for: episode, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["new"])
+        let requests = await provider.requests
+        XCTAssertTrue(requests.contains("hubs:movies"))
+        XCTAssertFalse(requests.contains("trailers:watched"))
+        XCTAssertEqual(requests.filter { $0 == "trailers:missing" }.count, 1)
+
+        var replay = settings
+        replay.hideWatchedMovies = false
+        replay.hideWatchedTrailers = false
+        let repeated = try await discovery(replay, [provider.resolved]).previews(for: episode, startPosition: 0)
+        XCTAssertEqual(repeated.map(\.clip.id), ["already-seen-film", "old"])
+    }
+
+    func testDeniedServerStopsFurtherProbesAndDiscardsItsConcurrentResults() async throws {
+        let movies = (0..<5).map { MediaItem(id: "movie-\($0)", title: "Film \($0)", kind: .movie) }
+        let denied = PreviewProvider(.jellyfin, latest: movies, clips: ["movie-0": [clip("blocked")]],
+                                     denyTrailersFor: "movie-1")
+        let healthy = PreviewProvider(.mediaShare, id: "share", latest: [movies[0]], clips: ["movie-0": [clip("available")]])
+        let result = try await discovery(managed, [denied.resolved, healthy.resolved]).previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["available"])
+        let reads = await denied.requests
+        XCTAssertEqual(Set(reads), ["latest", "trailers:movie-0", "trailers:movie-1"])
+    }
+
+    func testWatchedFilterUsesOnlyFreshConsistentCrossServerEvidence() async throws {
+        let advertised = MediaItem(id: "42", title: "Same", kind: .movie, providerIDs: ["Tmdb": "30", "Imdb": "tt123"])
+        let other = MediaItem(id: "43", title: "Same", kind: .movie, providerIDs: ["Tmdb": "31", "Imdb": "tt234"])
+        let origin = PreviewProvider(.emby, native: [trailer("a", for: advertised), trailer("b", for: other)])
+        let peer = PreviewProvider(.jellyfin, id: "peer", matches: [
+            MediaItem(id: "remote", title: "Localized", kind: .movie, resumePosition: 5, hasBeenPlayed: true,
+                      providerIDs: ["TMDb": "30"], libraryID: "movies"),
+            MediaItem(id: "43", title: "Same", kind: .movie, isPlayed: true,
+                      providerIDs: ["Tmdb": "31", "IMDb": "tt999"], libraryID: "movies"),
+            MediaItem(id: "hidden", title: "Same", kind: .movie, isPlayed: true,
+                      providerIDs: ["Tmdb": "31"], libraryID: "hidden")
+        ])
+        let accounts = [origin.resolved, peer.resolved]
+        let filtered = discovery(enabled, accounts, hidden: ["peer:hidden"])
+        let result = try await filtered.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["b"])
+        let unfiltered = discovery(.init(isEnabled: true, hideWatchedMovies: false), accounts)
+        let both = try await unfiltered.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(both.map(\.clip.id), ["a", "b"])
+        let lookups = await peer.requests
+        XCTAssertEqual(lookups, ["copies:hidden"])
+    }
+
+    func testTrailerCompletionIsIndependentOfTheMovieProfileAccountAndPlexViewer() async throws {
+        let suite = "CinemaPreviewDiscoveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+        let native = [CinemaPreview(clip: clip("intro")), trailer("clip-1", for: movie), trailer("clip-2", for: movie)]
+        let origin = PreviewProvider(.plex, native: native)
+        func service(
+            _ profile: String = "parent", viewer: String = "one", provider: PreviewProvider? = nil, hide: Bool = true
+        ) -> CinemaPreviewDiscovery {
+            let provider = provider ?? origin
+            return CinemaPreviewDiscovery(
+                settings: .init(isEnabled: true, hideWatchedTrailers: hide),
+                accounts: [ResolvedAccount(account: provider.account, provider: provider, plexHomeUserID: viewer)],
+                profileID: profile, isKids: false, disabledLibraryKeys: [], defaults: defaults
+            )
+        }
+        let initial = service(hide: false)
+        let first = try await initial.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(first.map(\.clip.id), ["intro", "clip-1"])
+        for preview in first { initial.markWatched(preview) }
+        let repeatPlay = try await service().previews(for: feature, startPosition: 0)
+        XCTAssertEqual(repeatPlay.map(\.clip.id), ["intro", "clip-2"])
+        for other in [service("different"), service(viewer: "two"), service(hide: false)] {
+            let result = try await other.previews(for: feature, startPosition: 0)
+            XCTAssertEqual(result.map(\.clip.id), ["intro", "clip-1"])
+        }
+        let secondary = PreviewProvider(.plex, id: "secondary", native: native)
+        let result = try await service(provider: secondary).previews(for: feature.taggingSource("secondary"), startPosition: 0)
+        XCTAssertEqual(result.map(\.clip.id), ["intro", "clip-1"])
+    }
+
+    func testRevokedProfileAfterReadCannotPublishOrMarkHistory() async throws {
+        let suite = "CinemaPreviewDiscoveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scope = PreviewScope()
+        let preview = trailer("private")
+        let server = PreviewProvider(.jellyfin, native: [preview], onNative: { scope.current = false })
+        let service = CinemaPreviewDiscovery(
+            settings: enabled, accounts: [server.resolved], profileID: "parent",
+            isKids: false, disabledLibraryKeys: [], defaults: defaults, isCurrent: { scope.current }
+        )
+        do {
+            _ = try await service.previews(for: feature, startPosition: 0)
+            XCTFail("Must discard a response from the outgoing profile")
+        } catch is CancellationError {}
+        service.markWatched(.init(clip: preview.clip.taggingSource("primary"), isTrailer: true))
+        XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty != false)
+    }
+
+    func testEmptyCatalogProbeStopsAfterABoundedNumberOfMovies() async throws {
+        let movies = (0..<100).map { MediaItem(id: "movie-\($0)", title: "Film \($0)", kind: .movie) }
+        let provider = PreviewProvider(.jellyfin, latest: movies)
+        let result = try await discovery(managed, [provider.resolved]).previews(for: feature, startPosition: 0)
+        XCTAssertTrue(result.isEmpty)
+        let probes = await provider.requests.filter { $0.hasPrefix("trailers:") }
+        XCTAssertFalse(probes.isEmpty)
+        XCTAssertLessThanOrEqual(probes.count, 12)
+    }
+}
+
+@MainActor
+private final class PreviewScope {
+    var current = true
+}
+
+private actor PreviewProvider: LibraryCatalogCandidateProviding {
+    nonisolated let account: Account
+    nonisolated let session: UserSession
+    nonisolated var kind: ProviderKind { account.server.provider }
+    nonisolated var resolved: ResolvedAccount { ResolvedAccount(account: account, provider: self) }
+    nonisolated let sharesLibraryInventoryAcrossProfiles: Bool
+    private let native: [CinemaPreview]
+    private let recent: [MediaItem]
+    private let recommendations: [MediaItem]
+    private let clips: [String: [MediaItem]]
+    private let matches: [MediaItem]
+    private let unavailable: Bool
+    private let denyTrailersFor: String?
+    private let onNative: @MainActor @Sendable () -> Void
+    private(set) var requests: [String] = []
+
+    init(
+        _ kind: ProviderKind, id: String = "primary", native: [CinemaPreview] = [], latest: [MediaItem] = [],
+        recommendations: [MediaItem] = [], clips: [String: [MediaItem]] = [:], matches: [MediaItem] = [],
+        offline: Bool = false, unavailable: Bool = false, denyTrailersFor: String? = nil,
+        onNative: @escaping @MainActor @Sendable () -> Void = {}
+    ) {
+        let server = MediaServer(id: id, name: "Server", baseURL: URL(fileURLWithPath: "/fixture"), provider: kind)
+        account = Account(id: id, server: server, userID: "user", userName: "User", deviceID: "device")
+        session = account.session(token: "")
+        self.native = native
+        recent = latest
+        self.recommendations = recommendations
+        self.clips = clips
+        self.matches = matches
+        self.unavailable = unavailable
+        self.denyTrailersFor = denyTrailersFor
+        self.onNative = onNative
+        sharesLibraryInventoryAcrossProfiles = !offline
+    }
+
+    func cinemaPreviews(for item: MediaItem, trailerCount: Int, requiresLibraryID: Bool) async throws -> [CinemaPreview] {
+        requests.append("native:\(trailerCount)")
+        await onNative()
+        return native
+    }
+
+    func latest(limit: Int) async throws -> [MediaItem] {
+        requests.append("latest")
+        if unavailable { throw AppError.serverUnreachable }
+        return Array(recent.prefix(limit))
+    }
+
+    func libraryHubs(libraryID: String, kind: MediaItemKind, limit: Int) async throws -> [LibrarySection] {
+        requests.append("hubs:\(libraryID)")
+        return [.init(id: "suggested", title: "Suggested", items: Array(recommendations.prefix(limit)))]
+    }
+
+    func trailers(for itemID: String) async throws -> [MediaItem] {
+        requests.append("trailers:\(itemID)")
+        if itemID == denyTrailersFor { throw AppError.unauthorized }
+        return clips[itemID] ?? []
+    }
+
+    func extras(for itemID: String) async throws -> [MediaExtra] {
+        requests.append("extras:\(itemID)")
+        return (clips[itemID] ?? []).map { MediaExtra(item: $0, kind: .trailer) }
+    }
+
+    func libraryCandidates(for items: [MediaItem], kind: MediaItemKind, excludingLibraries: [String]) async throws -> [MediaItem] {
+        requests.append("copies:" + excludingLibraries.joined(separator: ","))
+        return matches
+    }
+
+    func libraries() async throws -> [MediaLibrary] {
+        [.init(id: "movies", title: "Movies", kind: kind == .silo ? .video : .movie)]
+    }
+    func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        guard self.kind == .silo, kind == .movie, containerID == "movies" else { throw AppError.notFound }
+        return MediaPage(items: Array(recent.prefix(page.limit)), startIndex: 0, totalCount: recent.count)
+    }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
+    nonisolated func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+}

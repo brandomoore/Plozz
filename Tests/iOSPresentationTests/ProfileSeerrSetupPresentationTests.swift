@@ -97,11 +97,18 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
     }
 
     func testRequestAccountChoiceCanPresentAboveAnExistingDetailSheet() async throws {
-        for language in ["en", "fr"] {
+        for (language, style) in [("en", UIModalPresentationStyle.automatic), ("fr", .automatic), ("en", .fullScreen)] {
             let locale = Locale(identifier: language)
             try await render(size: .init(width: 390, height: 844), locale: locale) { window, _, service in
                 let root = try XCTUnwrap(window.rootViewController)
-                let sheet = UIHostingController(rootView: Text("Title details"))
+                let sheet = UIHostingController(rootView: Group {
+                    if style == .fullScreen {
+                        Color.black.seerRequestDestination(service)
+                    } else {
+                        Text("Title details")
+                    }
+                }.environment(\.locale, locale))
+                sheet.modalPresentationStyle = style
                 root.present(sheet, animated: false)
                 defer { sheet.dismiss(animated: false) }
                 try await Task.sleep(for: .milliseconds(150))
@@ -113,7 +120,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 let choice = try XCTUnwrap(sheet.presentedViewController as? UIAlertController,
-                                          "Request choice must not be hidden behind the detail sheet")
+                                          "Request choice must appear above the detail sheet or full-screen player")
                 XCTAssertEqual(choice.title, String(localized: LocalizedStringResource("Request as", locale: locale)))
                 XCTAssertEqual(choice.actions.last?.title, String(localized: LocalizedStringResource("Cancel", locale: locale)))
                 if language == "fr" { XCTAssertNotEqual(choice.title, "Request as") }

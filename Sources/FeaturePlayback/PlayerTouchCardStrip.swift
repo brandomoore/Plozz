@@ -164,11 +164,29 @@ public struct PlayerTouchCardStrip: View {
         PlayerControls.Category.visibleCardTabs(model: model, player: player)
     }
 
+    @ViewBuilder
     private var tabRow: some View {
+        if let session = model.cinemaSession {
+            let layout = availableSize.width < 540 && availableSize.height > availableSize.width
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                if !visibleTabs.isEmpty { tabs }
+                if !isCardOpen {
+                    PlayerCinemaButtons(session: session, focus: $focus)
+                        .layoutPriority(1)
+                        .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .tab("cinema"))
+                }
+            }
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                tab(.info, title: Text("Info"))
-                ForEach(visibleTabs.filter { $0 != .info }, id: \.self) { category in
+                ForEach(visibleTabs, id: \.self) { category in
                     tab(category, title: Text(category.title))
                         .accessibilityIdentifier(category.tabAccessibilityID)
                 }
@@ -283,6 +301,7 @@ public struct PlayerTouchScrubBar: View {
     private let duration: TimeInterval
     private let bufferedFraction: Double
     private let segments: [MediaSegment]
+    private let clipDurations: [TimeInterval]
     private let onScrub: (TimeInterval) -> Void
     private let onScrubbingChanged: (Bool) -> Void
     private let feedback: TouchFeedback
@@ -301,6 +320,7 @@ public struct PlayerTouchScrubBar: View {
         duration: TimeInterval,
         bufferedFraction: Double,
         segments: [MediaSegment] = [],
+        clipDurations: [TimeInterval] = [],
         onScrub: @escaping (TimeInterval) -> Void,
         onScrubbingChanged: @escaping (Bool) -> Void,
         feedback: TouchFeedback = .shared
@@ -309,6 +329,7 @@ public struct PlayerTouchScrubBar: View {
         self.duration = duration
         self.bufferedFraction = bufferedFraction
         self.segments = segments
+        self.clipDurations = clipDurations
         self.onScrub = onScrub
         self.onScrubbingChanged = onScrubbingChanged
         self.feedback = feedback
@@ -321,7 +342,8 @@ public struct PlayerTouchScrubBar: View {
 
             PlayerTouchScrubTrack(
                 width: width, progressFraction: fraction, bufferedFraction: bufferedFraction,
-                segments: segments, duration: duration, isTouching: isTouching
+                segments: segments, duration: duration, isTouching: isTouching,
+                clipDurations: clipDurations
             )
             .frame(maxHeight: .infinity, alignment: .center)
             .animation(.easeOut(duration: 0.12), value: isTouching)
@@ -369,6 +391,7 @@ struct PlayerTouchScrubTrack: View {
     let segments: [MediaSegment]
     let duration: TimeInterval
     let isTouching: Bool
+    var clipDurations: [TimeInterval] = []
     private static let restingHeight: CGFloat = 8
     private static let touchedHeight: CGFloat = 20
 
@@ -384,7 +407,7 @@ struct PlayerTouchScrubTrack: View {
         .mask {
             // The threshold stays fixed while the track expands on touch.
             PlayerSkipMarkerTrack(
-                segments: segments, duration: duration, height: height,
+                segments: segments, duration: duration, height: height, clipDurations: clipDurations,
                 minimumSectionWidth: Self.touchedHeight
             )
             .equatable()

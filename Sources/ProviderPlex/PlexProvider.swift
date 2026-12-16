@@ -802,7 +802,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         return extras
     }
 
-    private func stampExtra(_ item: MediaItem) async -> MediaItem {
+    func stampExtra(_ item: MediaItem) async -> MediaItem {
         if let trackerWatchHistory, trackerWatchHistory.enabled { return trackerWatchHistory.project(item) }
         guard let extraWatchState else { return item }
         return projectingWatchHistory(await extraWatchState.stamp(item))
@@ -1364,7 +1364,13 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         try streaming?.quality.validate()
         // Original playback needs only metadata. Bounded conversion additionally
         // validates Plex's decision before handing a transcode URL to the player.
+        if streaming?.isCinemaPreview == true, !PlexMetadata.isLibraryKey(itemID) { throw AppError.invalidResponse }
         let detail = try await client.metadata(ratingKey: itemID, includeChapters: true)
+        if streaming?.isCinemaPreview == true {
+            guard detail.ratingKey == itemID, detail.isPlayableCinemaClip else {
+                throw StreamingQualityError.sourceUnavailable
+            }
+        }
         let mediaList = detail.Media ?? []
         let mediaIndex: Int?
         if let mediaSourceID {
@@ -3106,19 +3112,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     private static func isLocalExtra(_ dto: PlexMetadata) -> Bool {
-        guard dto.type == "clip" || dto.type == "video",
-              dto.ratingKey?.isEmpty == false,
-              dto.Media?.contains(where: { media in
-                  media.Part?.contains(where: { $0.file?.isEmpty == false }) == true
-              }) == true
-        else { return false }
-        let guid = dto.guid?.lowercased() ?? ""
-        guard !guid.hasPrefix("iva://"), !guid.hasPrefix("provider://") else {
-            return false
-        }
-        return dto.Media?.flatMap { $0.Part ?? [] }.contains(where: {
-            $0.key?.lowercased().hasPrefix("/services/iva/") == true
-        }) != true
+        dto.isServerClip && dto.Media?.contains(where: { media in
+            media.Part?.contains(where: { $0.file?.isEmpty == false }) == true
+        }) == true
     }
 
     private static func extraKind(for dto: PlexMetadata) -> MediaExtraKind {

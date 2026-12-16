@@ -418,8 +418,19 @@ public struct SettingsView: View {
         }
     }
 
+    private var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
+        CinemaPreviewSettingsSupport(
+            isKids: activeProfile.isKids,
+            accounts: accounts.filter { isAccountIncludedInActiveProfile($0.id) },
+            libraries: librariesStore.state, disabledLibraryKeys: homeVisibility.visibility.disabledKeys
+        )
+    }
+
     private var settingsRoot: some View {
-        SettingsSearchTelevisionView(isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured) {
+        SettingsSearchTelevisionView(
+            isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured,
+            supportsCinemaPreviews: cinemaPreviewSupport != nil
+        ) {
             VStack(alignment: .leading, spacing: 28) {
                 // The active profile's own container comes FIRST. Almost
                 // everything anyone opens Settings to change is in here —
@@ -1108,7 +1119,8 @@ public struct SettingsView: View {
                 audioPolicy: audioPolicy,
                 canDownloadSubtitles: activeProfileCanDownloadSubtitles,
                 subtitleProfileID: activeProfile.id,
-                section: route == .subtitles ? .subtitles : .playback
+                section: route == .subtitles ? .subtitles : .playback,
+                cinemaPreviewSupport: route == .playback ? cinemaPreviewSupport : nil
             )
         case .subtitleStyle(let liveTV):
             if let subtitleStyleDestination {

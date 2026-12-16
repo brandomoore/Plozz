@@ -11,6 +11,76 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testCinemaTransportStartsHiddenAndKeyboardSkipCrossesClipsWhilePaused() async throws {
+        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), line: line)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let session = CinemaPreviewSession()
+        let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 3)
+        let trailer = MediaItem(id: "trailer", title: "Preview", kind: .video, runtime: 60)
+        var landings: [TimeInterval] = []
+        let run = Task {
+            try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
+                [.init(clip: intro), .init(clip: trailer, isTrailer: true)]
+            }, isCurrent: { true }, makePlayer: { clip, position in
+                let engine = BackgroundRecoveryEngine()
+                engine.duration = try XCTUnwrap(clip.runtime)
+                let request = PlaybackRequest(
+                    item: clip, streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/clip.mp4"))
+                )
+                let model = PlayerViewModel(
+                    provider: LayoutProvider(), itemID: clip.id, startPosition: position,
+                    engineFactory: .init(makeNative: { _ in engine }),
+                    adoptedResolved: .init(itemID: clip.id, request: request, engineKind: .native),
+                    cinemaSession: session
+                )
+                model.controls.skipGesture.forwardInterval = .ten
+                landings.append(position)
+                return model
+            }, markWatched: { _ in XCTFail("A keyboard skip is not a playthrough") })
+        }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            session.cancel()
+            run.cancel()
+        }
+
+        try await wait { session.player?.phase == .ready }
+        let model = try XCTUnwrap(session.player)
+        let layout = model.controls.subtitleLayout
+        let keyboard = PlozziOSPlayerKeyboardActions()
+        let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: keyboard,
+            hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+        )
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.themePalette, .dark))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await wait { keyboard.playPause != nil }
+        XCTAssertNil(layout.frame(for: .timeline))
+        XCTAssertNil(layout.frame(for: .topControls))
+        try XCTUnwrap(keyboard.playPause)()
+        try await wait { layout.frame(for: .timeline) != nil && layout.frame(for: .tab("cinema")) != nil }
+        XCTAssertNil(layout.frame(for: .tab("info")), "An intro has no movie metadata")
+        try XCTUnwrap(keyboard.skip)(.forward)
+        try await wait { session.index == 1 && session.player?.phase == .ready }
+        XCTAssertEqual(landings, [0, 7])
+        XCTAssertTrue(session.player?.controls.intendsPause == true)
+        session.playFeature()
+        try await run.value
+    }
+
     func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
         func wait(for condition: () -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)

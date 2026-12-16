@@ -99,7 +99,8 @@ struct ScrubBar: View {
                 }
                 .mask {
                     PlayerSkipMarkerTrack(
-                        segments: model.skipSegments.segments, duration: model.duration, height: barHeight,
+                        segments: model.skipSegments.segments, duration: model.timelineDuration, height: barHeight,
+                        clipDurations: model.timelineClipDurations,
                         minimumSectionWidth: Self.focusedBarHeight,
                         restingHeight: Self.restingBarHeight
                     )
@@ -111,7 +112,7 @@ struct ScrubBar: View {
                     .offset(x: knobX - knobWidth / 2)
                     .shadow(radius: 4)
 
-                if model.isScrubbing && model.hasPreviewFrame {
+                if model.isScrubbing && model.hasPreviewFrame && model.currentClipTime(at: model.scrubSeconds) != nil {
                     thumbnailPreview(width: width, knobX: knobX)
                         .transition(.thumbnailDismiss)
                 }
@@ -198,7 +199,7 @@ struct PlayerTimelineTimes: View {
             model: model,
             curLabel: clock?.current ?? PlayerControls.timeLabel(model.displaySeconds),
             remLabel: clock.map { $0.endTime ?? "--:--" }
-                ?? ("-" + PlayerControls.timeLabel(max(0, model.duration - model.displaySeconds))),
+                ?? ("-" + PlayerControls.timeLabel(max(0, model.timelineDuration - model.displaySeconds))),
             showsClock: clock != nil
         )
         .equatable()

@@ -434,6 +434,7 @@ public final class PlayerControlsModel {
     }
     public var felConversion = FELConversionState()
     public var artworkPolicy = ArtworkPresentationPolicy(area: .playback)
+    @ObservationIgnored weak var cinemaSession: CinemaPreviewSession?
     // MARK: Live playback (written by the view model)
     public var duration: TimeInterval = 0
     public var currentSeconds: TimeInterval = 0
@@ -599,6 +600,7 @@ public final class PlayerControlsModel {
     /// Transient global bounds of visible bottom controls, excluding the scrim.
     public let subtitleLayout = SubtitleControlsLayout()
     public var isScrubbing: Bool = false
+    /// Transport coordinates, unlike the clip-local engine and pending seek clocks.
     public var scrubSeconds: TimeInterval = 0
     /// The trickplay frame for `scrubSeconds`, shown above the scrub head.
     public var previewImage: CGImage?
@@ -665,18 +667,47 @@ public final class PlayerControlsModel {
         #endif
     }
 
-    /// Where the transport playhead should render: the scrub target while
-    /// scrubbing, otherwise the live position.
-    public var displaySeconds: TimeInterval { isScrubbing ? scrubSeconds : currentSeconds }
+    // Only the transport spans the pre-show. Playback reconciliation, captions,
+    // watch progress and the seek coordinator must all keep using clip time.
+    public var timelineDuration: TimeInterval { cinemaSession?.duration ?? duration }
+    public var timelineClipDurations: [TimeInterval] { cinemaSession?.durations ?? [] }
+    public var timelineSeconds: TimeInterval { timelinePosition(currentSeconds) }
+    public var timelineSeekOrigin: TimeInterval { timelinePosition(pendingSeekTarget ?? currentSeconds) }
+    public var displaySeconds: TimeInterval { isScrubbing ? scrubSeconds : timelineSeconds }
+
+    private func timelinePosition(_ local: TimeInterval) -> TimeInterval {
+        guard let session = cinemaSession, session.durations.indices.contains(session.index) else { return local }
+        return session.offset + min(max(0, local), session.durations[session.index])
+    }
+
+    /// Nil for neighboring clips: only the active clip has a trickplay source.
+    public func currentClipTime(at seconds: TimeInterval) -> TimeInterval? {
+        guard let session = cinemaSession else { return seconds }
+        let local = seconds - session.offset
+        guard session.durations.indices.contains(session.index),
+              local >= 0, local < session.durations[session.index] else { return nil }
+        return local
+    }
+
+    public func seekOnTimeline(to target: TimeInterval, localSeek: (TimeInterval) -> Void) {
+        if let session = cinemaSession {
+            guard session.player?.controls === self else { return }
+            session.seek(to: target)
+        } else {
+            localSeek(target)
+        }
+    }
 
     public var progressFraction: Double {
-        guard duration > 0 else { return 0 }
-        return min(1, max(0, displaySeconds / duration))
+        let total = timelineDuration
+        guard total > 0 else { return 0 }
+        return min(1, max(0, displaySeconds / total))
     }
 
     public var bufferedFraction: Double {
-        guard duration > 0 else { return 0 }
-        return min(1, max(0, bufferedSeconds / duration))
+        let total = timelineDuration
+        guard total > 0 else { return 0 }
+        return min(1, max(0, timelinePosition(bufferedSeconds) / total))
     }
 
     public var hasSelectableAudio: Bool { audioOptions.count > 1 }
@@ -701,6 +732,7 @@ public final class PlayerControlsModel {
     }
 
     private var seekEligibleSegment: MediaSegment? {
+        guard cinemaSession == nil else { return nil }
         // A skip's own landing offers nothing until playback has actually moved
         // into whatever window begins there.
         if let landing = skipSegments.skippedLanding,
@@ -781,7 +813,7 @@ public final class PlayerControlsModel {
 
     /// An invitation, not a playback action. A preview after the credits does not cancel it.
     public var upNextActive: Bool {
-        guard !upNextCard.dismissed, upNextCard.info != nil, duration.isFinite,
+        guard cinemaSession == nil, !upNextCard.dismissed, upNextCard.info != nil, duration.isFinite,
               currentSeconds > 0, currentSeconds < duration else { return false }
         let lastCredits = skipSegments.segments.last { $0.kind == .credits }
         if let landing = skipSegments.seekLanding, !landing.isWithinGrace,

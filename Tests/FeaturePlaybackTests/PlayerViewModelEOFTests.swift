@@ -12,6 +12,203 @@ import UIKit
 
 @MainActor
 final class PlayerViewModelEOFTests: XCTestCase {
+    func testCinemaScrubCrossesClipBoundaryWithoutResumingOrReportingFeatureProgress() async throws {
+        let feature = MediaItem(id: "feature", title: "Feature", kind: .movie)
+        let advertised = MediaItem(id: "other", title: "Other movie", kind: .movie)
+        let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 6)
+        let trailer = MediaItem(id: "preview", title: "Trailer", kind: .video, runtime: 25)
+        let provider = RecordingPlaybackProvider(request: .init(
+            item: intro, streamURL: URL(string: "https://fixture.invalid/intro.mp4")!
+        ), requestsByItemID: [trailer.id: .init(
+            item: trailer, streamURL: URL(string: "https://fixture.invalid/trailer.mp4")!, startPosition: 18
+        )])
+        let session = CinemaPreviewSession()
+        let loaded = expectation(description: "Both clips loaded")
+        loaded.expectedFulfillmentCount = 2
+        var engines: [SpyVideoEngine] = []
+        var watched: [String] = []
+        let run = Task {
+            try await session.run(feature: feature, discover: {
+                [.init(clip: intro), .init(clip: trailer, advertised: advertised, isTrailer: true)]
+            }, isCurrent: { true }, makePlayer: { clip, position in
+                let engine = SpyVideoEngine()
+                engine.duration = clip.runtime ?? 0
+                engine.hasPresentedVideoFrame = clip.id == intro.id
+                let model = PlayerViewModel(
+                    provider: provider, itemID: clip.id, startPosition: position,
+                    engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                    onPlaybackStopped: { _, _ in XCTFail("No feature progress from a preview") },
+                    onPlaybackStarted: { _ in XCTFail("No feature session from a preview") },
+                    cinemaSession: session
+                )
+                engines.append(engine)
+                Task {
+                    await model.load()
+                    XCTAssertEqual(model.phase, .ready)
+                    XCTAssertTrue(engine.lastLoadedRequest?.suppressOrdinaryWatchReporting == true)
+                    loaded.fulfill()
+                    if clip.id == intro.id {
+                        model.setPaused(true)
+                        session.seek(to: 10)
+                    } else {
+                        XCTAssertTrue(engine.isPaused)
+                        XCTAssertTrue(model.awaitingFirstFrame)
+                        XCTAssertFalse(model.showBringUpSpinner, "A paused decoder must not hide Play or Skip")
+                        XCTAssertEqual(engine.currentTime, 4)
+                        XCTAssertEqual(session.offset, 6)
+                        XCTAssertEqual(session.duration, 31)
+                        XCTAssertEqual(model.controls.title, advertised.title)
+                        model.setPaused(false)
+                        engine.onEnded?()
+                        engine.onEnded?()
+                    }
+                }
+                return model
+            }, markWatched: { watched.append($0.clip.id) })
+        }
+        await fulfillment(of: [loaded], timeout: 5)
+        if engines.count != 2 { session.cancel() }
+        try await run.value
+        XCTAssertEqual(watched, [trailer.id])
+        XCTAssertEqual(engines.map(\.stopCount), [1, 1])
+        XCTAssertNil(session.player)
+        let reports = await provider.reports
+        XCTAssertTrue(reports.isEmpty)
+    }
+
+    func testCinemaSkipsFailedClipAndStopsOnPlayFeatureWithoutMarkingSkippedTrailers() async throws {
+        let session = CinemaPreviewSession()
+        let feature = MediaItem(id: "feature", title: "Feature", kind: .episode)
+        var attempted: [String] = []
+        try await session.run(feature: feature, discover: {
+            ["broken", "skip", "play", "unused"].map {
+                CinemaPreview(clip: MediaItem(id: $0, title: "Preview", kind: .video), isTrailer: true)
+            }
+        }, isCurrent: { true }, makePlayer: { clip, _ in
+            attempted.append(clip.id)
+            let provider = RecordingPlaybackProvider(request: .init(
+                item: clip, streamURL: URL(string: "https://fixture.invalid/clip.mp4")!
+            ))
+            let engine = SpyVideoEngine()
+            let model = PlayerViewModel(
+                provider: provider, itemID: clip.id,
+                engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                cinemaSession: session
+            )
+            Task {
+                if clip.id == "broken" { session.failed(model) }
+                else if clip.id == "skip" { session.skip() }
+                else { session.playFeature() }
+            }
+            return model
+        }, markWatched: { _ in XCTFail("Skipped and failed trailers must not count") })
+        XCTAssertEqual(attempted, ["broken", "skip", "play"])
+    }
+
+    #if canImport(UIKit)
+    func testCinemaTransportScansAcrossClipsAndBackWithoutChangingLocalClocks() async throws {
+        let session = CinemaPreviewSession()
+        let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 5)
+        let trailer = MediaItem(id: "trailer", title: "Trailer", kind: .video, runtime: 20)
+        let provider = RecordingPlaybackProvider(request: .init(
+            item: intro, streamURL: URL(string: "https://fixture.invalid/intro.mp4")!
+        ))
+        var landings: [TimeInterval] = []
+        try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
+            [.init(clip: intro), .init(clip: trailer, isTrailer: true)]
+        }, isCurrent: { true }, makePlayer: { clip, position in
+            let engine = SpyVideoEngine()
+            engine.status = .ready
+            let player = PlayerViewModel(
+                provider: provider, itemID: clip.id,
+                engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                cinemaSession: session
+            )
+            let controls = player.controls
+            controls.duration = clip.runtime ?? 0
+            controls.currentSeconds = position
+            controls.bufferedSeconds = position + 2
+            landings.append(position)
+            Task {
+                defer { session.playFeature() } // Also ends the test if a seek fails to advance.
+                XCTAssertFalse(controls.controlsVisible)
+                XCTAssertFalse(controls.intendsPause, "A temporary scrub pause must not transfer")
+                XCTAssertEqual(controls.timelineDuration, 25)
+                if landings.count == 2 {
+                    XCTAssertEqual(clip.id, trailer.id)
+                    XCTAssertEqual(controls.displaySeconds, 8)
+                    XCTAssertEqual(controls.bufferedFraction, 10.0 / 25)
+                    XCTAssertNil(controls.currentClipTime(at: 4))
+                    XCTAssertEqual(controls.currentClipTime(at: 5), 0)
+                }
+                guard landings.count <= 2 else { return }
+                let input = PlayerInputViewController(engine: engine, model: controls, actions: .init(
+                    seek: { _ in XCTFail("A queue seek must not go directly to the clip") },
+                    togglePlayPause: player.togglePlayPause
+                ))
+                defer { input.viewDidDisappear(false) }
+                input.advanceRemoteScan(forward: landings.count == 1)
+                input.advanceRemoteScan(elapsed: 1)
+                XCTAssertEqual(controls.displaySeconds, landings.count == 1 ? 8 : 0)
+                XCTAssertEqual(controls.currentSeconds, position)
+                XCTAssertEqual(controls.duration, clip.runtime)
+                input.handleSelect()
+            }
+            return player
+        }, markWatched: { _ in XCTFail("Scrubbing must not finish a clip") })
+        XCTAssertEqual(landings, [0, 3, 0])
+    }
+    #endif
+
+    func testCinemaRevocationStopsAPausedClipWithoutStartingTheFeature() async throws {
+        let session = CinemaPreviewSession()
+        let clip = MediaItem(id: "clip", title: "Trailer", kind: .video)
+        let provider = RecordingPlaybackProvider(request: .init(
+            item: clip, streamURL: URL(string: "https://fixture.invalid/clip.mp4")!
+        ))
+        let engine = SpyVideoEngine()
+        var authorized = true
+        do {
+            try await session.run(
+                feature: .init(id: "movie", title: "Movie", kind: .movie),
+                discover: { [.init(clip: clip, isTrailer: true)] }, isCurrent: { authorized },
+                makePlayer: { _, _ in
+                    let model = PlayerViewModel(
+                        provider: provider, itemID: clip.id,
+                        engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                        cinemaSession: session
+                    )
+                    Task {
+                        await model.load()
+                        model.setPaused(true)
+                        authorized = false
+                    }
+                    return model
+                }, markWatched: { _ in XCTFail("Revoked playback cannot write history") }
+            )
+            XCTFail("A revoked session must not hand off to the feature")
+        } catch is CancellationError {}
+        XCTAssertFalse(authorized)
+        XCTAssertNil(session.player)
+        XCTAssertEqual(engine.stopCount, 1)
+    }
+
+    func testCinemaAuthorizationChangeDuringLookupCancelsInsteadOfStartingFeature() async {
+        let session = CinemaPreviewSession()
+        var authorized = true
+        do {
+            try await session.run(
+                feature: MediaItem(id: "movie", title: "Movie", kind: .movie),
+                discover: { authorized = false; return [] }, isCurrent: { authorized },
+                makePlayer: { _, _ in XCTFail("Stale request"); throw AppError.unauthorized },
+                markWatched: { _ in XCTFail("Stale request") }
+            )
+            XCTFail("Feature must not start")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
     func testPlayerUpscalingChangesResolveAutomaticWithoutReloadingThePlayerModel() async {
         for kind in [ProviderKind.jellyfin, .plex] {
             let item = MediaItem(id: "animation", title: "Animation fixture", kind: .movie, genres: ["Animation"])
