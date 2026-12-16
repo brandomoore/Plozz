@@ -20,7 +20,14 @@ Use no leading zeros in build values. The first component is 1–9999 and later
 components are 0–99. Trailing zero components are numerically equivalent, so
 `51.1` and `51.1.0` cannot identify separate releases.
 
-Keep Apple's existing version series unless deliberately starting a new one.
+Keep Apple's existing version series only while it is open on **both** platforms.
+Compare the proposed Apple version with each platform's approved App Store
+versions before choosing an incremental release. An available TestFlight build
+does not mean Apple still accepts uploads for that version. If either platform
+has already approved it or a newer version, select and approve a newer Apple
+version for both. A higher build number alone cannot reopen a version.
+The beta lane checks App Store records before archiving and again before either
+upload. It stops on missing platform history and never edits App Store records.
 Apple says later external-testing builds of the same version **might not** need
 full review; this is not a guarantee. The beta lane still submits required review.
 See [Apple's external-testing guidance](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
