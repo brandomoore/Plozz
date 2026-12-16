@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import CoreModels
 import FeatureAuthCore
 import MediaDownloads
@@ -685,9 +686,48 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(player.engine.state, .idle)
     }
 
+    func testPictureInPictureRoundTrip() async throws {
+        try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported())
+        let session = try localSession()
+        // AVKit adds its transition view to the window content, alongside the SwiftUI root.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let content = try XCTUnwrap(window.contentView)
+        let host = NSHostingView(rootView: MacRootView(session: session))
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        content.addSubview(host)
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        defer { session.closePlayer(); window.close() }
+        for (name, ext) in [("glow-hd", "mp4"), ("glow-software", "mkv")] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext))
+            session.open(url)
+            let player = try XCTUnwrap(session.player)
+            player.volume = 0
+            try await eventually("No PiP source for \(name)") {
+                player.engine.hasFirstFrameReadyForDisplay && player.pip.possible
+            }
+            player.pip.toggle()
+            try await eventually("PiP did not open for \(name)") { player.pip.active || player.pip.failed }
+            XCTAssertFalse(player.pip.failed)
+            XCTAssertTrue(player.engine.pictureInPictureActive)
+            let start = player.engine.currentTime
+            try await eventually("Playback stopped in PiP") { player.engine.currentTime > start + 0.3 }
+            XCTAssertEqual(player.engine.volume, 0)
+            player.pip.toggle()
+            try await eventually("PiP did not return to the window") {
+                !player.pip.active && !player.pip.transitioning && !player.engine.pictureInPictureActive
+            }
+            let restored = player.engine.currentTime
+            try await eventually("Inline playback did not resume") { player.engine.currentTime > restored + 0.25 }
+            session.closePlayer()
+            XCTAssertFalse(player.pip.possible)
+        }
+    }
+
     func testLocalFormatChangesAndWindowResizing() async throws {
         let session = try localSession()
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
         window.isReleasedWhenClosed = false
         window.orderFront(nil)

@@ -2,6 +2,7 @@
 import AetherEngine
 import struct AetherEngine.SubtitleCue
 import AppKit
+import AVKit
 import CoreModels
 import CoreNetworking
 import SwiftUI
@@ -63,6 +64,7 @@ package enum MacPlaybackRequest {
 @MainActor @Observable
 package final class MacPlayer {
     let engine: AetherEngine
+    let pip = MacPictureInPicture()
     package let title: String
     private let url: URL
     private let request: MacPlaybackRequest?
@@ -196,6 +198,7 @@ package final class MacPlayer {
 
     func startPlayback() {
         guard playbackTask == nil, !stopped else { return }
+        pip.attach(to: self)
         let start: @MainActor @Sendable () async -> Void = { [weak self] in
             await self?.load()
             while !Task.isCancelled, self?.provider != nil, self?.stopped == false {
@@ -226,6 +229,7 @@ package final class MacPlayer {
             try Task.checkCancellation()
             guard !stopped else { return }
             var options = LoadOptions(isLive: isLive, audioOnly: isMusic)
+            options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
             try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition, options: options)
         } catch {
@@ -243,6 +247,7 @@ package final class MacPlayer {
         let wasPlaying = playing
         switch next {
         case .playing:
+            pip.refresh()
             playing = true
             if !isMusic && displayActivity == nil { displayActivity = DisplayActivity() }
             if !started {
@@ -301,6 +306,7 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        pip.detach()
         endActivity()
         playbackTask?.cancel()
         playbackTask = nil
@@ -420,7 +426,8 @@ package struct MacPlayerView: View {
     }
 
     private var video: some View {
-        ZStack {
+        @Bindable var pip = player.pip
+        return ZStack {
             Color.black
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
@@ -428,9 +435,11 @@ package struct MacPlayerView: View {
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)
                 .pointerVisibility(inside && active && !player.controls ? .hidden : .automatic)
-            MacCaptions(engine: player.engine, style: player.subtitles?.style ?? .default, delay: player.subtitleDelay)
-                .padding(.bottom, player.controls ? 115 : 36)
-                .allowsHitTesting(false)
+            if !player.pip.active {
+                MacCaptions(engine: player.engine, style: player.subtitles?.style ?? .default, delay: player.subtitleDelay)
+                    .padding(.bottom, player.controls ? 115 : 36)
+                    .allowsHitTesting(false)
+            }
             if !player.segments.isEmpty {
                 MacSkipAction(player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -469,6 +478,7 @@ package struct MacPlayerView: View {
             }
         }
         .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
+        .alert("Couldn’t start Picture in Picture.", isPresented: $pip.failed) { Button("OK") {} }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
         // AppKit may keep the last hover responder until the next pointer event.
@@ -570,6 +580,11 @@ private struct MacTransport: View {
                     .frame(width: 95).accessibilityLabel("Volume")
                 if !player.isMusic {
                     MacTracks(player: player)
+                    if player.pip.active || player.pip.possible {
+                        Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
+                               systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
+                            .disabled(player.pip.transitioning)
+                    }
                     Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
                 }
             }

@@ -30,15 +30,20 @@ not the installed Finder icon.
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Selected server's channel list and guide where available. Opening the guide does not tune a channel. |
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
-| Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Settings includes playback and subtitle preferences. |
+| Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
 This is not yet an iPad replacement. Network shares, cloud sync, tracker
-integrations, universal Watchlist reconciliation, Picture in Picture and the
+integrations, universal Watchlist reconciliation and the
 full mobile customization and discovery surfaces are not implemented. Household
 restrictions, kids profiles and Plex Home profile bindings are not supported;
 the Mac shell refuses these profiles rather than bypassing their restrictions.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
+
+Picture in Picture starts manually from the video controls once the media
+clock advances and AVKit reports readiness. Native video uses system subtitle
+renditions where available; overlay-only captions may not carry over. Closing
+playback ends Picture in Picture rather than keeping a second player alive.
 
 Home and search publish results as servers respond. A server with hidden
 libraries waits only for its own inventory before fetching Recently Added.
