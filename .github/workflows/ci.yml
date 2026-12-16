@@ -84,6 +84,9 @@ jobs:
       - name: CI pipeline regression tests
         run: python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'
 
+      - name: Branch cleanup regression tests
+        run: python3 -m unittest discover -s tools/tests -p 'test_prune_merged_branches.py'
+
       - name: XCTest result regression tests
         run: python3 -m unittest discover -s tools/tests -p 'test_xcresult_summary.py'
 

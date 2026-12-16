@@ -36,6 +36,7 @@ final class SettingsSearchTests: XCTestCase {
             "streaming cache": "read-ahead",
             "landscape lock": "player-orientation",
             "background playback": "background-audio",
+            "floating window": "automatic-pip",
             "forward skip": "skip-forward",
             "backward skip": "skip-backward",
             "hide player controls": "auto-hide-controls",
@@ -154,6 +155,9 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertFalse(tablet.contains("player-orientation"))
         XCTAssertTrue(tablet.contains("background-audio"))
         XCTAssertFalse(tv.contains("background-audio"))
+        XCTAssertTrue(phone.contains("automatic-pip"))
+        XCTAssertTrue(tablet.contains("automatic-pip"))
+        XCTAssertFalse(tv.contains("automatic-pip"))
         XCTAssertTrue(tv.contains("card-focus"))
         XCTAssertFalse(phone.contains("card-focus"))
         XCTAssertFalse(phone.contains("navigation-layout"))

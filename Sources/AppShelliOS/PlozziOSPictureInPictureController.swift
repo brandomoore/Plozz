@@ -26,19 +26,25 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     var isActive: Bool { lifecycle.state == .active || lifecycle.state == .stopping }
     var isStarting: Bool { lifecycle.state == .starting }
     var continuesPlayback: Bool { lifecycle.continuesPlayback }
-    var canStartAutomatically: Bool {
-        permitsExternalPresentation && allowsAutomaticStart && controller?.isPictureInPicturePossible == true
+    var automaticStartReadiness: AutomaticPictureInPictureHandoff.Readiness {
+        guard let controller, controller.canStartPictureInPictureAutomaticallyFromInline else { return .disabled }
+        return controller.isPictureInPicturePossible ? .ready : .unavailable
     }
     var onContinuationChanged: ((Bool) -> Void)?
     var restoreUI: (() async -> Bool)?
     var usesNativeSubtitles = true {
         didSet { updateNativeSubtitles() }
     }
-    var allowsAutomaticStart = true {
-        didSet {
-            controller?.canStartPictureInPictureAutomaticallyFromInline =
-                permitsExternalPresentation && allowsAutomaticStart
-        }
+    /// Whether leaving the app should move the video into a PiP window by itself.
+    ///
+    /// Off until the host says otherwise, and the host turns it on only while a
+    /// video is actually playing inline. AVKit takes the flag as a standing
+    /// instruction, so leaving it on for a paused player, a radio channel or a
+    /// disc menu would open a PiP window with nothing worth showing in it. The
+    /// system's own Settings > General > Picture in Picture switch still decides
+    /// on top of this.
+    var allowsAutomaticStart = false {
+        didSet { applyAutomaticStart() }
     }
     var permitsExternalPresentation = true {
         didSet {
@@ -128,6 +134,7 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         startTimeout = nil
         completeRestore(false)
         engine?.onPresentationLayerChanged = nil
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.delegate = nil
         if controller?.isPictureInPictureActive == true {
             controller?.stopPictureInPicture()
@@ -158,6 +165,7 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
 
     private func rebuild() {
         guard let layer = engine?.pictureInPicturePlayerLayer() else {
+            controller?.canStartPictureInPictureAutomaticallyFromInline = false
             controller?.delegate = nil
             controller?.stopPictureInPicture()
             controller = nil
@@ -173,6 +181,7 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         externalPlaybackPolicy.bind(layer.player)
         observeRoute(layer.player)
         guard permitsExternalPresentation, AVPictureInPictureController.isPictureInPictureSupported() else {
+            controller?.canStartPictureInPictureAutomaticallyFromInline = false
             controller?.delegate = nil
             controller?.stopPictureInPicture()
             controller = nil
@@ -193,16 +202,14 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
             replaceContentSourceWhenReady(layer, controller: existing)
             return
         }
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
         controller?.delegate = nil
         controller?.stopPictureInPicture()
         finishPresentation()
         let built = AVPictureInPictureController(playerLayer: layer)
         built?.delegate = self
-        // The system decides when an inline player is eligible; asking for it
-        // means backgrounding the app continues playback in a window instead of
-        // stopping, which is the behaviour people expect from a video app.
-        built?.canStartPictureInPictureAutomaticallyFromInline = permitsExternalPresentation && allowsAutomaticStart
         controller = built
+        applyAutomaticStart()
         observations.removeAll()
         isAirPlayActive = layer.player?.isExternalPlaybackActive == true
         reportContinuation()
@@ -214,6 +221,11 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
                 self.isAvailable = self.permitsExternalPresentation && possible
             }
             .store(in: &observations)
+    }
+
+    private func applyAutomaticStart() {
+        controller?.canStartPictureInPictureAutomaticallyFromInline =
+            permitsExternalPresentation && allowsAutomaticStart && !ProcessInfo.processInfo.isiOSAppOnMac
     }
 
     private func replaceContentSourceWhenReady(

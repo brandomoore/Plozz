@@ -195050,6 +195050,238 @@
         }
       }
     },
+    "Also turn on Start PiP Automatically in Settings → General → Picture in Picture." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فعّل أيضًا «بدء صورة داخل الصورة تلقائيًا» في الإعدادات ← عام ← صورة داخل الصورة."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включете и „Автоматично стартиране на PiP“ в Настройки → Основни → Картина в картина."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংস → সাধারণ → পিকচার ইন পিকচার-এ “স্বয়ংক্রিয়ভাবে PiP চালু করুন” বিকল্পটিও চালু করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa també «Inicia PiP automàticament» a Configuració → General → Imatge sobre imatge."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapněte také „Spouštět PiP automaticky“ v Nastavení → Obecné → Obraz v obrazu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå også »Start PiP automatisk« til i Indstillinger → Generelt → Billede i billede."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviere auch „Bild-in-Bild automatisch starten“ unter Einstellungen → Allgemein → Bild-in-Bild."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενεργοποιήστε επίσης την «Αυτόματη έναρξη PiP» στις Ρυθμίσεις → Γενικά → Εικόνα εντός εικόνας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa también «Iniciar PiP automáticamente» en Ajustes → General → Imagen dentro de imagen."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«شروع خودکار PiP» را هم در تنظیمات ← عمومی ← تصویر در تصویر روشن کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laita myös ”Aloita kuva kuvassa automaattisesti” päälle kohdassa Asetukset → Yleiset → Kuva kuvassa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez aussi « Lancer l’incrustation automatiquement » dans Réglages → Général → Image dans l’image."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להפעיל גם את ״הפעלה אוטו׳ של תמונה-בתוך-תמונה״ בהגדרות ← כללי ← תמונה-בתוך-תמונה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग → सामान्य → पिक्चर इन पिक्चर में “PiP ऑटोमैटिकली शुरू करें” भी चालू करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite i „Automatska slika u slici” u izborniku Postavke → Općenito → Slika u slici."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapcsolja be a „PiP automatikus elindítása” beállítást is a Beállítások → Általános → Kép a képben menüben."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyalakan juga “Mulai GdG Secara Otomatis” di Pengaturan → Umum → Gambar dalam Gambar."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attiva anche “Avvia PiP automaticamente” in Impostazioni → Generali → Picture in Picture."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「設定」→「一般」→「ピクチャ・イン・ピクチャ」で「ピクチャ・イン・ピクチャを自動的に開始」もオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "설정 → 일반 → 화면 속 화면에서 ‘화면 속 화면 자동 시작’도 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hidupkan juga Mulakan PiP Secara Automatik dalam Seting → Umum → Gambar dalam Gambar."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå også på «Start BiB automatisk» under Innstillinger → Generelt → Bilde i bilde."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel ook “Start 'Beeld in beeld' automatisch” in via Instellingen → Algemeen → Beeld in beeld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włącz też „Uruchamiaj PiP automatycznie” w menu Ustawienia → Ogólne → Obraz w obrazie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative também Iniciar PIP Automaticamente em Ajustes → Geral → PIP."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activează și „Pornire automată PiP” în Configurări → General → Imagine în imagine."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Также включите автостарт «Картинки в картинке» в меню «Настройки» → «Основные» → «Картинка в картинке»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapnite aj možnosť Spustiť PiP automaticky v menu Nastavenia → Všeobecné → Obraz v obraze."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vklopite tudi Samodejni zagon slike v sliki v meniju Nastavitve → Splošno → Slika v sliki."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite i „Automatski pokreni PiP” u meniju Podešavanja → Opšte → Slika u slici."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå även på ”Starta BIB automatiskt” i Inställningar → Allmänt → Bild-i-bild."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ในการตั้งค่า → ทั่วไป → หน้าต่างลอย ให้เปิดการเริ่มหน้าต่างลอยอัตโนมัติด้วย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ayrıca Ayarlar → Genel → Resim İçinde Resim bölümündeki “Resim İçinde Resim’i Otomatik Başlat” seçeneğini açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Також увімкніть автоматичний запуск у меню «Параметри» → «Загальні» → «Кадр у кадрі»."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز ← جنرل ← پکچر اِن پکچر میں «PiP خودکار طور پر شروع کریں» بھی فعال کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đồng thời bật “Bắt đầu PiP tự động” trong Cài đặt → Cài đặt chung → Hình trong hình."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "另请前往“设置”→“通用”→“画中画”，打开“自动开启画中画”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "也請在「設定」→「一般」→「子母畫面」中開啟「自動啟動子母畫面」。"
+          }
+        }
+      }
+    },
     "Alternate server URL" : {
       "localizations" : {
         "ar" : {
@@ -1092186,6 +1092418,238 @@
         }
       }
     },
+    "Start Picture in Picture automatically" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بدء صورة داخل الصورة تلقائيًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматично стартиране на картина в картина"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্বয়ংক্রিয়ভাবে পিকচার ইন পিকচার চালু করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inicia automàticament la imatge sobre imatge"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaticky spouštět obraz v obrazu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Start billede i billede automatisk"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bild-in-Bild automatisch starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αυτόματη έναρξη εικόνας εντός εικόνας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar imagen dentro de imagen automáticamente"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "شروع خودکار تصویر در تصویر"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aloita kuva kuvassa automaattisesti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lancer automatiquement l’image dans l’image"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלה אוטומטית של תמונה-בתוך-תמונה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "पिक्चर इन पिक्चर अपने आप शुरू करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatsko pokretanje slike u slici"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kép a képben automatikus indítása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mulai Gambar dalam Gambar secara otomatis"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avvia Picture in Picture automaticamente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ピクチャ・イン・ピクチャを自動開始"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 속 화면 자동 시작"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mulakan Gambar dalam Gambar secara automatik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Start bilde i bilde automatisk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beeld in beeld automatisch starten"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uruchamiaj obraz w obrazie automatycznie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar PIP automaticamente"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pornește automat modul Imagine în imagine"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автозапуск «Картинки в картинке»"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaticky spustiť obraz v obraze"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Samodejni zagon slike v sliki"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatski pokreni sliku u slici"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Starta bild-i-bild automatiskt"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เริ่มหน้าต่างลอยอัตโนมัติ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Resim İçinde Resim’i otomatik başlat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматично запускати «Кадр у кадрі»"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پکچر اِن پکچر خودکار طور پر شروع کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tự động bắt đầu Hình trong hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动开启画中画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動啟動子母畫面"
+          }
+        }
+      }
+    },
     "Start Watching" : {
       "comment" : "Primary button on the sync-setup receive screen that applies transferred sign-ins and enters the app.",
       "localizations" : {
@@ -1445547,6 +1446011,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "畫面 解析度 SDR 自動 標準 動畫 anime4k 超解析度 metalfx"
+          }
+        }
+      }
+    },
+    "pip floating window small video leave app home swipe background" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip نافذة عائمة فيديو صغير مغادرة التطبيق الشاشة الرئيسية سحب الخلفية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip плаващ прозорец малко видео излизане от приложението начален екран плъзгане фон"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip ভাসমান উইন্ডো ছোট ভিডিও অ্যাপ থেকে বেরোনো হোম স্ক্রিন সোয়াইপ ব্যাকগ্রাউন্ড"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip finestra flotant vídeo petit sortir de l’app pantalla d’inici lliscar segon pla"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip plovoucí okno malé video opuštění aplikace plocha přejetí pozadí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip flydende vindue lille video forlad app hjemmeskærm stryg baggrund"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip Bild-in-Bild schwebendes Fenster kleines Video App verlassen Home-Bildschirm wischen Hintergrund"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip εικόνα εντός εικόνας αιωρούμενο παράθυρο μικρό βίντεο έξοδος εφαρμογής οθόνη αφετηρίας σάρωση παρασκήνιο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip imagen dentro de imagen ventana flotante vídeo pequeño salir de la app pantalla de inicio deslizar segundo plano"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip تصویر در تصویر پنجره شناور ویدیوی کوچک خروج از برنامه صفحه اصلی کشیدن پس‌زمینه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip kuva kuvassa kelluva ikkuna pieni video sovelluksesta poistuminen Koti-valikko pyyhkäisy tausta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip image dans l’image incrustation fenêtre flottante petite vidéo quitter l’app écran d’accueil balayage arrière-plan"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip תמונה בתוך תמונה חלון צף סרטון קטן יציאה מהיישום מסך הבית החלקה רקע"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip पिक्चर इन पिक्चर फ़्लोटिंग विंडो छोटा वीडियो ऐप से बाहर होम स्क्रीन स्वाइप बैकग्राउंड"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip slika u slici plutajući prozor mali video izlazak iz aplikacije početni zaslon povlačenje pozadina"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip kép a képben lebegő ablak kis videó kilépés appból főképernyő legyintés háttér"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip gdg gambar dalam gambar jendela mengambang video kecil keluar app layar utama usap latar belakang"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip picture in picture finestra mobile video piccolo uscita app schermata home scorrimento secondo piano"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip フローティングウインドウ 小さい動画 アプリを離れる ホーム スワイプ バックグラウンド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip 플로팅 창 작은 동영상 앱 나가기 홈 쓸어올리기 백그라운드"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip tetingkap terapung video kecil keluar app skrin utama leret latar belakang"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip bib flytende vindu liten video forlat app hjem sveip bakgrunn"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip zwevend venster kleine video app verlaten beginscherm vegen achtergrond"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip pływające okno małe wideo wyjście z aplikacji ekran główny przesuwanie tło"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip janela flutuante vídeo pequeno sair app tela inicial deslizar segundo plano"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip fereastră flotantă video mic ieșire aplicație ecran principal glisare fundal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip плавающее окно маленькое видео выход приложение главный экран смахивание фон"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip plávajúce okno malé video opustenie apky plocha potiahnutie pozadie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip plavajoče okno majhen video izhod aplikacija začetni zaslon podrsaj ozadje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip plutajući prozor mali video izlazak aplikacija početni ekran prevlačenje pozadina"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip bib bild-i-bild flytande fönster liten video lämna app hemskärm svep bakgrund"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip หน้าต่างย่อย หน้าต่างลอย วิดีโอขนาดเล็ก ออกจากแอป หน้าจอโฮม ปัด เบื้องหลัง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip resim içinde resim kayan pencere küçük video uygulamadan çık ana ekran kaydır arka plan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip квк кадр у кадрі картинка в картинці плаваюче вікно мале відео вихід із програми початковий екран змахування фоновий режим"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip پکچر اِن پکچر تیرتی ونڈو چھوٹی ویڈیو ایپ چھوڑنا ہوم اسکرین سوائپ پس منظر"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip hình trong hình cửa sổ nổi video nhỏ rời ứng dụng màn hình chính vuốt nền"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip 悬浮窗 小窗 视频 离开应用 主屏幕 轻扫 后台"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pip 浮動視窗 小視窗 影片 離開應用程式 主畫面 滑動 背景"
           }
         }
       }

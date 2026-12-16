@@ -114,6 +114,9 @@ Before committing issue-related work, follow the
 [commit issue-reference requirements](.github/CONTRIBUTING.md#commit-issue-references):
 the fixing commit itself must reference the issue, not a separate issue comment.
 
+Once your work is on `main`, leave no landed branch behind; see
+[branch cleanup](.github/CONTRIBUTING.md#branch-cleanup).
+
 Follow the issue and pull-request workflow in CONTRIBUTING. Explain the behavior
 changed, relevant tradeoffs, checks actually run, and remaining limitations.
 Distinguish simulator evidence from physical-device results, uploads from tester

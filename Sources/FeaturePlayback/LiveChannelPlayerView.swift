@@ -585,6 +585,10 @@ public struct LiveChannelPlayerView: View {
                         isVisible: isActive && scenePhase == .active,
                         showsControls: controlsVisible && isExpanded && !touchScrubbing,
                         intendsPlayback: model.intendsPlayback,
+                        isAudioOnly: model.isPlayingAudioOnly,
+                        automaticPictureInPictureEnabled: playbackSettingsModel?.settings.automaticPictureInPicture
+                            ?? displayTransitionSettings().automaticPictureInPicture,
+                        automaticPiP: model.automaticPiP,
                         hasSelectedSubtitle: model.selectedSubtitleID != nil,
                         continuationChanged: { [weak model] in model?.setExternalContinuation($0) },
                         restoreUI: onRestoreUI,
@@ -2093,6 +2097,7 @@ final class LiveChannelPlayerModel {
     private(set) var continuesExternally = false
     private var isVisible = true
     private var sceneIsActive = true
+    let automaticPiP = AutomaticPictureInPictureHandoff()
     private var presentationRequestedContinuation = false
     private var permitsExternalPresentation = true
     @ObservationIgnored var onExternalContinuationChanged: (@MainActor (Bool) -> Void)?
@@ -2530,12 +2535,13 @@ final class LiveChannelPlayerModel {
         let next = !stopped && permitsExternalPresentation && networkBlock == nil
             && (presentationRequestedContinuation || actual)
         guard next != continuesExternally else { return }
+        automaticPiP.cancel()
         continuesExternally = next
         onExternalContinuationChanged?(next)
         if !next, !isVisible {
             stop()
         } else if !next, !sceneIsActive {
-            handleScenePhase(.background)
+            handleScenePhase(.background, allowAutomaticStart: false)
         }
     }
 
@@ -2544,6 +2550,7 @@ final class LiveChannelPlayerModel {
         networkBlock = block
         guard !stopped else { return }
         if block != nil {
+            automaticPiP.cancel()
             onPresentationInvalidated?()
             presentationRequestedContinuation = false
             refreshExternalContinuation()
@@ -2744,6 +2751,7 @@ final class LiveChannelPlayerModel {
         } else {
             guard canPause else { return }
             userPaused = true
+            automaticPiP.cancel()
             timeShifted = true
             diagnostics.event(.pause, attempt: attemptCount)
             if !isLoading { cancelRecovery() }
@@ -2768,7 +2776,7 @@ final class LiveChannelPlayerModel {
         await commitSeek(generation: attemptGeneration)
     }
 
-    func handleScenePhase(_ scenePhase: ScenePhase) {
+    func handleScenePhase(_ scenePhase: ScenePhase, allowAutomaticStart: Bool = true) {
         sceneIsActive = scenePhase == .active
         refreshExternalContinuation()
         guard !stopped else { return }
@@ -2780,6 +2788,20 @@ final class LiveChannelPlayerModel {
         #if os(tvOS)
         // Control Center/Siri must not pause, cancel a seek, or retire a live stream.
         if scenePhase == .inactive { return }
+        #elseif os(iOS)
+        if allowAutomaticStart, scenePhase == .inactive || scenePhase == .background,
+           permitsExternalPresentation, networkBlock == nil, !isSuspended,
+           intendsPlayback, hasPresentedFrame, automaticPiP.prepare(for: outputID) {
+            idleSleepGuard.allowSleep()
+            if scenePhase == .background {
+                automaticPiP.waitForStart { [weak self] in
+                    guard let self, !self.stopped, !self.sceneIsActive, !self.continuesExternally else { return }
+                    self.handleScenePhase(.background, allowAutomaticStart: false)
+                }
+            }
+            return
+        }
+        automaticPiP.cancel()
         #endif
         switch scenePhase {
         case .active:
@@ -2821,6 +2843,7 @@ final class LiveChannelPlayerModel {
         guard !stopped else { return }
         recordPlaybackDiagnostic(.stopped)
         stopped = true
+        automaticPiP.cancel()
         isRecoveringProgramme = false
         onPresentationInvalidated?()
         onPresentationInvalidated = nil

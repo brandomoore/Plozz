@@ -2543,6 +2543,13 @@ struct PlozziOSPlaybackSettingsView: View {
                     Text("Swipe up or down on the left for brightness, or on the right for system volume.")
                 }
                 .settingsSearchAnchor("volume-brightness")
+                SettingsDescribedControl {
+                    Toggle("Start Picture in Picture automatically", isOn: $model.settings.automaticPictureInPicture)
+                        .accessibilityIdentifier("playback-automatic-pip")
+                } description: {
+                    Text("Also turn on Start PiP Automatically in Settings → General → Picture in Picture.")
+                }
+                .settingsSearchAnchor("automatic-pip")
                 Button { showsPlayerTabs = true } label: {
                     SettingsDisclosureLabel { Text("Player tabs") }
                 }
@@ -2551,7 +2558,7 @@ struct PlozziOSPlaybackSettingsView: View {
             }
             .settingsSearchGroup([
                 "default-video-zoom", "custom-video-zoom", "player-orientation", "auto-hide-controls",
-                "auto-hide-delay", "volume-brightness"
+                "auto-hide-delay", "volume-brightness", "automatic-pip"
             ])
         case .versions:
             SettingsSectionGroup(section.title) {

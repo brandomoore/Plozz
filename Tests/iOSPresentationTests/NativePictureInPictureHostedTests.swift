@@ -122,6 +122,49 @@ final class NativePictureInPictureHostedTests: XCTestCase {
         XCTAssertEqual(engine.nowPlayingPlayer?.audiovisualBackgroundPlaybackPolicy, .automatic)
     }
 
+    func testAutomaticStartIsArmedOnlyWhilePossibleAndAllowed() async throws {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            throw XCTSkip("System Picture in Picture is unsupported on this destination.")
+        }
+        try await waitUntil {
+            UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = NativeVideoEngine(startsMuted: true)
+        let pip = PlozziOSPictureInPictureController()
+        defer {
+            pip.detach()
+            engine.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        pip.attach(engine: engine)
+        pip.allowsAutomaticStart = true
+        XCTAssertNotEqual(pip.automaticStartReadiness, .ready, "Nothing can present yet")
+        await engine.load(request: try fixture(), startPosition: 0)
+        let surface = engine.makeVideoOutputView()
+        surface.frame = host.view.bounds
+        surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.view.addSubview(surface)
+        try await waitUntil { engine.hasPresentedVideoFrame && pip.isAvailable }
+        XCTAssertEqual(pip.automaticStartReadiness, .ready)
+
+        pip.allowsAutomaticStart = false
+        XCTAssertEqual(pip.automaticStartReadiness, .disabled)
+        XCTAssertTrue(pip.isAvailable, "Manual PiP remains available")
+        pip.allowsAutomaticStart = true
+        XCTAssertEqual(pip.automaticStartReadiness, .ready)
+        pip.detach()
+        XCTAssertEqual(pip.automaticStartReadiness, .disabled)
+    }
+
     func testNativeLayerAppearingAfterAttachMakesTheRealPiPControllerAvailable() async throws {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
             throw XCTSkip("System Picture in Picture is unsupported on this destination.")
