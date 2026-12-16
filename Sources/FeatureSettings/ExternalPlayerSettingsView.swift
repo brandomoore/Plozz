@@ -201,7 +201,7 @@ private struct ExternalPlayerChoices: View {
                 }
             }
             #else
-            SettingsControlMenu {
+            SettingsControlMenu("Default player", value: title(model.settings.player), inset: false) {
                 ForEach(choices, id: \.self) { player in
                     Button {
                         model.settings.player = player
@@ -215,11 +215,7 @@ private struct ExternalPlayerChoices: View {
                     .disabled(!isAvailable(player))
                     .accessibilityIdentifier("external-player-\(player.rawValue)")
                 }
-            } label: {
-                SettingsMenuLabel("Default player", value: title(model.settings.player))
             }
-            .accessibilityLabel("Default player")
-            .accessibilityValue(title(model.settings.player))
             .accessibilityIdentifier("external-player-selection").settingsSearchAnchor("external-player")
             #endif
             if let error = model.error { Text(error.message).settingsHelperText() }

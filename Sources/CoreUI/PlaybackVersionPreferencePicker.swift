@@ -19,6 +19,9 @@ public struct PlaybackVersionPreferencePicker: View {
                     Text(mode.title).tag(Optional(mode))
                 }
             }
+            #if os(iOS)
+            .settingsMenuPicker(inset: false)
+            #endif
             .accessibilityIdentifier("playback-version-selection")
             if model.settings.versionSelectionMode == .automatic {
                 AutomaticVersionInfoButton()

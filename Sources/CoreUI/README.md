@@ -262,9 +262,17 @@ left or right edge. Text-only task actions may remain horizontal; use the native
 rather than moving the exit action to a different axis. Validate with
 the iOS 27.1 SDK or later, not merely a Duo runtime running an older-SDK build.
 Mobile settings actions inside `SettingsSectionGroup` use `settingsActionRow()`.
-It puts the group's 16-point horizontal and 12-point vertical insets inside the
-button or menu's hit area, with a 44-point minimum height. A container value tells
+It puts the group's 16-point horizontal and 10-point vertical insets inside the
+button's hit area, with a 52-point minimum height. A container value tells
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
+
+Use `.settingsMenuPicker()` for a plain mobile Settings `Picker` and
+`SettingsControlMenu` for a custom value or a menu with additional actions.
+The entire row opens the native menu, but only the value lifts away. Keep the
+title and any icon outside the menu label. Pass `inset: false` when a surrounding
+preview, described control, or stack supplies the margins. Keep adjacent actions
+outside the menu target. Verify taps on the title, whitespace and value, including
+when Dynamic Type stacks the value below the title.
 
 Ordinary Settings fields use `SettingsInputRow` inside their existing group or
 panel. The native placeholder gives way to the value when typing; the field
@@ -1264,7 +1272,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   tvOS uses native On/Off toggles with shared settings row typography, not drawn
   switch tracks. Focus-gated and side-effectful action rows retain their owned
   buttons and show the same On/Off text.
-  Custom value menus use `SettingsMenuLabel` to show
+  Custom mobile value menus use `SettingsControlMenu` to show
   the selected value with up/down chevrons, matching editable pickers rather
   than read-only `LabeledContent`. Navigation keeps its right-facing chevron.
   Unavailable settings use a natively disabled control with a short explanation.

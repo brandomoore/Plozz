@@ -385,8 +385,9 @@ controller, not the split view, preserving sidebar scroll position and search.
 Profile changes and parental relocking also invalidate the detail identity.
 Mobile disclosure and action rows share `settingsActionRow()` from CoreUI;
 composite controls retain separate minimum touch targets with
-`settingsControlTarget()`. Per-view customization menus respond across their
-whole title/value row, not only the value. Native toggles remain independent.
+`settingsControlTarget()`. Use `SettingsMenuRow` for cross-platform selections
+or [CoreUI's mobile menu helpers](../CoreUI/README.md) for iPhone and iPad.
+Native toggles remain independent.
 Do not put `SettingsFormButtonStyle` inside `settingsActionRow()`: it overrides
 the mobile padding while the group omits its own insets. Grouped Live TV links
 inherit the TV form style from `SettingsSectionGroup` instead.
@@ -541,9 +542,8 @@ This remains available when Hero is off and does not enable it automatically.
 On TV with Showcase selected, search instead focuses the Hero layout choice;
 changing layout still requires an explicit selection.
 
-Mobile customization menus reuse `SettingsMenuValue`, the value/chevron rendering
-used by `SettingsMenuLabel`. Playback details, per-view labels, and item-tap actions
-retain their native menus and adaptive labels without separate value pills.
+Mobile customization menus use `SettingsControlMenu`. Tapping anywhere in the
+selection row opens the native menu from its value while the title stays in place.
 Artwork by view, label customization, and Hero subpages also use the shared
 mobile `SettingsPageList` surface and `SettingsSectionGroup` rows. They inherit
 the same page margins, headers, separators, corner radius, theme/gradient

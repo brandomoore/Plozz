@@ -891,7 +891,7 @@ struct PlozziOSDownloadSettingsView: View {
                     Text("25 Mbps").tag(25)
                     Text("50 Mbps").tag(50)
                     Text("Custom").tag(-1)
-                }.settingsSearchAnchor(
+                }.settingsMenuPicker().settingsSearchAnchor(
                     "downloads-speed",
                     fallbackFor: (model.maximumDownloadMegabitsPerSecond == nil ? ["downloads-background"] : [])
                         + ([nil, 5, 10, 25, 50].contains(model.maximumDownloadMegabitsPerSecond)
@@ -922,7 +922,7 @@ struct PlozziOSDownloadSettingsView: View {
                                 CappedDownloadBackgroundBehavior
                                     .continueAtFullSpeed
                             )
-                    }.settingsSearchAnchor("downloads-background")
+                    }.settingsMenuPicker().settingsSearchAnchor("downloads-background")
                 }
             } footer: {
                 if model.maximumDownloadMegabitsPerSecond != nil {
@@ -952,7 +952,7 @@ struct PlozziOSDownloadSettingsView: View {
                         )
                         .tag(model.downloadQuality)
                     }
-                }.settingsSearchAnchor(
+                }.settingsMenuPicker().settingsSearchAnchor(
                     "downloads-quality",
                     fallbackFor: model.downloadQuality == .original ? ["downloads-resolution", "downloads-bitrate"] : []
                 )

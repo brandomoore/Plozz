@@ -40,7 +40,7 @@ struct CompactWatchIndicatorPicker: View {
                 .accessibilityLabel("Watch indicator preview")
                 .accessibilityValue(Text(selection.displayName))
                 .accessibilityIdentifier("watch-indicator-preview")
-            SettingsControlMenu {
+            SettingsControlMenu("Watch indicators", value: Text(selection.displayName), inset: false) {
                 Picker(selection: $selection) {
                     ForEach(WatchStatusIndicator.allCases) { indicator in
                         Text(indicator.displayName).tag(indicator)
@@ -50,11 +50,7 @@ struct CompactWatchIndicatorPicker: View {
                     EmptyView()
                 }
                 .pickerStyle(.inline)
-            } label: {
-                SettingsMenuLabel("Watch indicators", value: selection.displayName)
             }
-            .accessibilityLabel("Watch indicators")
-            .accessibilityValue(Text(selection.displayName))
             .accessibilityIdentifier("watch-indicator-picker")
         }
     }
@@ -77,6 +73,9 @@ struct CompactWatchIndicatorPicker: View {
                 )
                 .accessibilityHidden(true)
             }
+            #if os(iOS)
+            .accessibilityAddTraits(selection == indicator ? .isSelected : [])
+            #endif
             .accessibilityIdentifier("watch-indicator-preview-\(indicator.rawValue)")
         }
     }

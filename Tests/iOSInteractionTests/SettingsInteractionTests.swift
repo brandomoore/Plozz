@@ -1226,15 +1226,23 @@ final class SettingsInteractionTests: XCTestCase {
         let style = app.buttons["episode-count-style"]
         reveal(style, fullyVisible: true)
         XCTAssertEqual(style.label, "Episode count style")
-        let indicator = app.buttons["watch-indicator-picker"]
-        let originalValue = indicator.value as? String
+        func selectedIndicator() throws -> String {
+            let picker = app.buttons["watch-indicator-picker"]
+            if picker.exists { return try XCTUnwrap(picker.value as? String) }
+            let selected = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'watch-indicator-preview-' AND selected == true"
+            ))
+            XCTAssertEqual(selected.count, 1)
+            return selected.element.label
+        }
+        let originalValue = try selectedIndicator()
         for choice in ["Attached", "Floating"] {
             style.tap()
             let option = app.buttons["episode-count-style-\(choice.lowercased())"]
             XCTAssertTrue(option.waitForExistence(timeout: 3), app.debugDescription)
             option.tap()
             XCTAssertEqual(style.value as? String, choice, "The native picker must expose its selected value.")
-            XCTAssertEqual(indicator.value as? String, originalValue)
+            XCTAssertEqual(try selectedIndicator(), originalValue)
         }
         let toggle = app.switches["unwatched-episode-count-toggle"]
         tapNativeSwitch(toggle)
@@ -1326,6 +1334,7 @@ final class SettingsInteractionTests: XCTestCase {
         launch()
         XCTAssertFalse(app.buttons["appearance-display-size"].exists)
         app.buttons["appearance-cards"].tap()
+        XCTAssertTrue(app.buttons["appearance-cards"].waitForNonExistence(timeout: 5))
         let size = app.buttons["appearance-display-size"]
         reveal(size, fullyVisible: true)
         let style = app.staticTexts["STYLE"].firstMatch
@@ -1440,8 +1449,8 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Live TV", "Libraries", "Appearance",
-            "Screens & Navigation", "Trackers", "Language"
+            "Playback", "Subtitles", "Live TV", "Sources", "Downloads", "Appearance",
+            "Screens & Navigation", "Trackers", "Seerr", "Language"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
             launch(settingsRoot: true, arguments: arguments)
@@ -1451,18 +1460,27 @@ final class SettingsInteractionTests: XCTestCase {
                 reveal(row, settingsMenu: true)
                 XCTAssertTrue(row.isHittable, title)
             }
-            XCTAssertTrue(categoryButton("Language").staticTexts["Language"].exists,
+            let language = categoryButton("Language")
+            // The floating search field can cover the center of a partially hittable row.
+            let search = app.searchFields.firstMatch
+            if search.exists, search.frame.intersects(language.frame) {
+                let page = app.scrollViews.firstMatch
+                page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+                    .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertTrue(language.staticTexts["Language"].exists,
                           "The native menu must include the setting's label, not only its current language.")
             capture("settings-language-\(arguments.joined())")
             XCTAssertFalse(button("Customize Home").exists)
             XCTAssertFalse(button("Detail Page").exists)
             XCTAssertFalse(button("Circadian Mode").exists)
             XCTAssertFalse(button("Spoiler Protection").exists)
-            categoryButton("Language").tap()
+            language.staticTexts["Language"].tap()
             XCTAssertTrue(app.buttons["English"].waitForExistence(timeout: 3), app.debugDescription)
             app.buttons["English"].tap()
             XCTAssertTrue(categoryButton("Language").isHittable)
-            for title in ["Sources", "Profiles", "Parental PIN", "Seerr", "iCloud Sync", "Metadata Providers", "Downloads"] {
+            for title in ["Profiles", "Parental PIN", "iCloud Sync", "Metadata Providers"] {
                 let row = button(title)
                 reveal(row, settingsMenu: true)
                 XCTAssertTrue(row.isHittable)
@@ -2418,8 +2436,9 @@ final class SettingsInteractionTests: XCTestCase {
         customization.tap()
         let home = app.buttons["card-label-view-home"]
         XCTAssertTrue(home.waitForExistence(timeout: 3))
-        let titleFrame = app.staticTexts["card-label-view-home-title"].frame
-        home.tap()
+        let title = app.staticTexts["card-label-view-home-title"]
+        let titleFrame = title.frame
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Mixed"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertTrue(app.buttons["Mixed"].isSelected)
         XCTAssertTrue(app.buttons["On"].exists)
@@ -2524,14 +2543,14 @@ final class SettingsInteractionTests: XCTestCase {
         let rewindBefore = rewind.label
         reveal(backward, fullyVisible: true)
         let forwardBefore = forward.label
-        backward.tap()
+        backward.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         let five = seconds(5)
         XCTAssertTrue(app.buttons[five].waitForExistence(timeout: 3))
         app.buttons[five].tap()
         XCTAssertTrue(backward.staticTexts[five].exists)
         XCTAssertEqual(forward.label, forwardBefore)
         reveal(forward, fullyVisible: true)
-        forward.tap()
+        forward.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let sixty = seconds(60)
         app.buttons[sixty].tap()
         XCTAssertTrue(forward.staticTexts[sixty].exists)
@@ -2709,7 +2728,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["streaming-advanced"].exists)
         capture("playback-quality-unavailable")
         let buffer = app.buttons["playback-read-ahead"]
-        reveal(buffer, towardTop: true, fullyVisible: true)
+        reveal(buffer, fullyVisible: true)
         XCTAssertTrue(buffer.isEnabled)
     }
 
@@ -2751,7 +2770,7 @@ final class SettingsInteractionTests: XCTestCase {
             reveal(row, fullyVisible: true)
             XCTAssertGreaterThanOrEqual(row.frame.height, 44)
             capture("playback-editable-\(title)")
-            row.tap()
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
             XCTAssertTrue(app.buttons["1080p · 8 Mbps"].waitForExistence(timeout: 3))
             app.buttons["1080p · 8 Mbps"].tap()
             XCTAssertEqual(row.value as? String, "1080p · 8 Mbps")

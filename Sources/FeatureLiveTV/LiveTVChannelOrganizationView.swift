@@ -137,17 +137,14 @@ private struct LiveTVCategoryVisibilityControl: View {
 
     var body: some View {
         #if os(iOS)
-        Menu {
+        SettingsControlMenu("Visibility", value: Text(selection.title)) {
             Picker("Visibility", selection: $selection) {
                 ForEach(LiveTVCategoryRule.Visibility.allCases, id: \.self) { value in
                     Text(value.title).tag(value)
                 }
             }
             .pickerStyle(.inline)
-        } label: {
-            SettingsMenuLabel("Visibility", value: selection.title)
         }
-        .buttonStyle(.plain)
         #else
         NavigationLink {
             PrototypeSelectionList(

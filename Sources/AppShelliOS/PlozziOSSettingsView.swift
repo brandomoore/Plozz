@@ -266,7 +266,6 @@ struct PlozziOSProfileSettingsSection<Header: View, Row: View, Management: View>
             }) { category in
                 if category == .language {
                     PlozziOSSettingsLanguagePicker(appLanguage: appLanguage)
-                        .settingsActionRow()
                         .settingsSearchAnchor("language")
                 } else if category == .libraries {
                     if !showsParentalControls { row(category) }
@@ -322,10 +321,9 @@ struct PlozziOSSettingsCategoryLabel: View {
 
 struct PlozziOSSettingsLanguagePicker: View {
     @Bindable var appLanguage: AppLanguageSettingsModel
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Menu {
+        SettingsControlMenu("Language", value: currentLanguage, icon: "globe") {
             Picker("Language", selection: $appLanguage.language) {
                 ForEach(AppLanguage.available()) { language in
                     Group {
@@ -339,36 +337,17 @@ struct PlozziOSSettingsLanguagePicker: View {
                 }
             }
             .pickerStyle(.inline)
-        } label: {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Language", systemImage: "globe")
-                    currentLanguage
-                }
-            } else {
-                LabeledContent {
-                    currentLanguage
-                } label: {
-                    Label("Language", systemImage: "globe")
-                }
-            }
         }
         .accessibilityIdentifier("settings-category-language")
         .accessibilityHint("Applies to Plozz's own labels. Media titles keep the language your server provides, and system prompts follow the device.")
     }
 
-    private var currentLanguage: some View {
-        HStack(spacing: 8) {
-            if let endonym = appLanguage.language.endonym {
-                Text(verbatim: endonym)
-            } else {
-                Text(AppLanguage.systemOptionTitle)
-            }
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.caption.weight(.semibold))
-                .accessibilityHidden(true)
+    private var currentLanguage: Text {
+        if let endonym = appLanguage.language.endonym {
+            Text(verbatim: endonym)
+        } else {
+            Text(AppLanguage.systemOptionTitle)
         }
-        .foregroundStyle(.secondary)
     }
 }
 
@@ -1946,6 +1925,7 @@ struct PlozziOSAppearanceSettingsView: View {
                             .tag(preference)
                     }
                 }
+                .settingsMenuPicker()
                 .settingsSearchAnchor("liquid-glass")
                 if appModel.music != nil {
                     Button { destination = .musicPlayer } label: {
@@ -2524,12 +2504,14 @@ struct PlozziOSPlaybackSettingsView: View {
                             Text($0.title).tag($0)
                         }
                     }
+                    .settingsMenuPicker()
                     .accessibilityIdentifier("playback-orientation")
                     .settingsSearchAnchor("player-orientation")
                 }
                 Picker("Auto-hide controls", selection: $model.settings.controlsAutoHide) {
                     ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                .settingsMenuPicker()
                 .settingsSearchAnchor("auto-hide-controls")
                 SettingsDescribedControl {
                     Toggle("Volume and brightness gestures", isOn: $model.settings.volumeBrightnessGestures)
@@ -2571,6 +2553,7 @@ struct PlozziOSPlaybackSettingsView: View {
                             Text(verbatim: $0.title(locale: locale)).tag($0)
                         }
                     }
+                    .settingsMenuPicker(inset: false)
                     .settingsSearchAnchor("resume-rewind")
                 } description: {
                     Text(model.settings.resumeRewindInterval.effectDescription)
@@ -2584,12 +2567,14 @@ struct PlozziOSPlaybackSettingsView: View {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }
                 }
+                .settingsMenuPicker()
                 .settingsSearchAnchor("skip-backward")
                 Picker("Jump forward", selection: $model.settings.skipForwardInterval) {
                     ForEach(SkipInterval.allCases, id: \.self) {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }
                 }
+                .settingsMenuPicker()
                 .settingsSearchAnchor("skip-forward")
                 Toggle("Seek without pausing", isOn: $model.settings.seekWithoutPausing)
                     .settingsSearchAnchor("seek-without-pausing")
@@ -2619,6 +2604,7 @@ struct PlozziOSPlaybackSettingsView: View {
                             Text("\($0) sec before the end").tag($0)
                         }
                     }
+                    .settingsMenuPicker()
                     .settingsSearchAnchor("up-next-lead")
                 }
             }
@@ -2671,6 +2657,7 @@ struct PlozziOSPlaybackSettingsView: View {
                             Text($0.title).tag($0)
                         }
                     }
+                    .settingsMenuPicker(inset: false)
                     .settingsSearchAnchor("disc-playback")
                 } description: {
                     Text(DiscPlaybackBehavior.settingsNotice)
@@ -2709,6 +2696,7 @@ struct PlozziOSPlaybackSettingsView: View {
                     audioName(preference).tag(preference)
                 }
             }
+            .settingsMenuPicker()
             .settingsSearchAnchor("audio-language")
         }
         Toggle("Set separately for movies, TV shows & anime", isOn: audioOverridesEnabled)
@@ -2728,6 +2716,7 @@ struct PlozziOSPlaybackSettingsView: View {
                 } label: {
                     SeparateSettingLabel(category: category)
                 }
+                .settingsMenuPicker()
                 .settingsSearchAnchor(category == .other ? "audio-language" : "audio-language-\(category.rawValue)")
             }
         }
@@ -2820,6 +2809,7 @@ private struct PlozziOSSubtitleSettingsView: View {
                             Text($0.displayName).tag($0)
                         }
                     }
+                    .settingsMenuPicker()
                     .settingsSearchAnchor("subtitle-default")
                 }
                 Toggle("Set separately for movies, TV shows & anime", isOn: subtitleOverridesEnabled)
@@ -2840,6 +2830,7 @@ private struct PlozziOSSubtitleSettingsView: View {
                         } label: {
                             SeparateSettingLabel(category: category)
                         }
+                        .settingsMenuPicker()
                         .settingsSearchAnchor(category == .other ? "subtitle-default" : "subtitle-default-\(category)")
                     }
                 }
@@ -2858,6 +2849,7 @@ private struct PlozziOSSubtitleSettingsView: View {
                             Text($0.displayName).tag($0)
                         }
                     }
+                    .settingsMenuPicker(inset: false)
                     .accessibilityIdentifier("subtitle-sdh")
                 } description: {
                     Text(behavior.settings.hearingImpairedPreference.detail)
@@ -2881,7 +2873,9 @@ private struct PlozziOSSubtitleSettingsView: View {
                     ForEach(ForcedSubtitlePreference.allCases, id: \.self) {
                         Text($0.displayName).tag($0)
                     }
-                }.settingsSearchAnchor("subtitle-forced-search")
+                }
+                .settingsMenuPicker()
+                .settingsSearchAnchor("subtitle-forced-search")
                 OpenSubtitlesSettingsLink(profileID: profileID, enabled: $behavior.settings.useOpenSubtitles)
             }
             .settingsSearchGroup(["subtitle-download", "subtitle-forced-search"])
@@ -2934,7 +2928,7 @@ private struct SubtitleLanguagePicker: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        Menu {
+        SettingsControlMenu("Subtitle language", value: currentLanguage) {
             Picker("Subtitle language", selection: $selection) {
                 Text("Device Default").tag(String?.none)
                 ForEach(SubtitleLanguageCatalog.languages, id: \.code) { language in
@@ -2947,12 +2941,7 @@ private struct SubtitleLanguagePicker: View {
             }
             .pickerStyle(.inline)
             Button("More languages", action: showMoreLanguages)
-        } label: {
-            SettingsMenuLabel("Subtitle language", value: currentLanguage)
         }
-        .settingsActionRow()
-        .accessibilityLabel("Subtitle language")
-        .accessibilityValue(currentLanguage)
     }
 
     private var currentLanguage: Text {
@@ -3030,6 +3019,7 @@ private struct PlozziOSSpoilerSettingsControls: View {
                     Text($0.displayName).tag($0)
                 }
             }
+            .settingsMenuPicker()
             .disabled(!model.settings.isEnabled).settingsSearchAnchor("spoiler-treatment")
             Toggle(
                 "Hide ratings until watched",
@@ -3068,6 +3058,7 @@ private struct PlozziOSNightShiftSettingsView: View {
                         Text($0.displayName).tag($0)
                     }
                 }
+                .settingsMenuPicker()
                 .disabled(!model.settings.isEnabled)
                 .settingsSearchAnchor(
                     model.settings.isEnabled ? "circadian-schedule-mobile" : "circadian-disabled-schedule",
@@ -3095,19 +3086,19 @@ private struct PlozziOSNightShiftSettingsView: View {
                         ForEach(NightShiftWarmth.allCases) {
                             Text($0.displayName).tag($0)
                         }
-                    }.settingsSearchAnchor("circadian-warmth")
+                    }.settingsMenuPicker().settingsSearchAnchor("circadian-warmth")
                     Picker("Dimness", selection: $model.settings.dimness) {
                         ForEach(NightShiftDimness.allCases) {
                             Text($0.displayName).tag($0)
                         }
-                    }.settingsSearchAnchor("circadian-dimness")
+                    }.settingsMenuPicker().settingsSearchAnchor("circadian-dimness")
                     if model.settings.scheduleMode != .alwaysOn {
                         Picker("Fade", selection: $model.settings.fadeMinutes) {
                             ForEach(fadeOptions, id: \.self) { minutes in
                                 Text(fadeLabel(minutes))
                                     .tag(minutes)
                             }
-                        }.settingsSearchAnchor("circadian-fade")
+                        }.settingsMenuPicker().settingsSearchAnchor("circadian-fade")
                     }
                 }
                 .settingsSearchGroup(
@@ -3150,7 +3141,7 @@ private struct PlozziOSNightShiftSettingsView: View {
                 ForEach(NightShiftRegion.sortedCatalog) { region in
                     Text(region.name).tag(region.id)
                 }
-            }.settingsSearchAnchor("circadian-region")
+            }.settingsMenuPicker().settingsSearchAnchor("circadian-region")
         case .manual:
             DatePicker(
                 "Turns on",

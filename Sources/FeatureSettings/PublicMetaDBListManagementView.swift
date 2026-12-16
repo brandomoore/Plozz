@@ -81,7 +81,7 @@ struct PublicMetaDBCreateListView: View {
                         Text("Custom list").tag(PublicMetaDB.ListKind.custom)
                         Text("Watchlist").tag(PublicMetaDB.ListKind.watchlist)
                     }
-                    .pickerStyle(.menu)
+                    .settingsMenuPicker()
                     Toggle("Public list", isOn: $isPublic)
                 } footer: {
                     Text(isPublic ? "Anyone can see this list and its items." : "Only you can see this list.")

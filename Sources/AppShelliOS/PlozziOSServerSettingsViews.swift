@@ -376,6 +376,7 @@ private struct PlozziOSMyLibrariesContent: View {
                         .tag(account.id)
                 }
             }
+            .settingsMenuPicker()
             .settingsSearchAnchor(
                 group.serverKey == searchGroup(for: "watcher-server-user")?.serverKey
                     ? "watcher-server-user" : "watcher-server-\(group.serverKey)"

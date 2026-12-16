@@ -47,17 +47,20 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         capture("visibility-options")
         activate(app.buttons["Show"])
         XCTAssertTrue(visibility.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
         #if os(iOS)
+        XCTAssertEqual(visibility.value as? String, "Show")
         XCTAssertEqual(favorite.value as? String, "0")
+        #else
+        XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
         #endif
         activate(favorite)
         #if os(iOS)
         XCTAssertEqual(favorite.value as? String, "1")
+        XCTAssertEqual(visibility.value as? String, "Show")
         #else
         XCTAssertTrue(favorite.label.contains("On") || (favorite.value as? String) == "1", app.debugDescription)
-        #endif
         XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
+        #endif
         back()
         activate(app.buttons["live-tv-manage-hidden"])
         XCTAssertFalse(app.buttons["live-tv-show-cinema"].exists)

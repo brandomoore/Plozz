@@ -248,7 +248,7 @@ public struct TrailersAndMusicSettingsView: View {
             picker.pickerStyle(.inline)
         }
         #else
-        return picker.pickerStyle(.menu)
+        return picker.settingsMenuPicker()
         #endif
     }
 
@@ -266,7 +266,7 @@ public struct TrailersAndMusicSettingsView: View {
             picker.pickerStyle(.inline)
         }
         #else
-        return picker.pickerStyle(.menu)
+        return picker.settingsMenuPicker()
         #endif
     }
 }

@@ -103,6 +103,7 @@ struct PlozziOSMetadataSettingsView: View {
                     Text(orderModeTitle(mode)).tag(mode)
                 }
             }
+            .settingsMenuPicker()
             .settingsSearchAnchor(
                 "metadata-order-mode",
                 fallbackFor: providers.settings.orderMode == .custom

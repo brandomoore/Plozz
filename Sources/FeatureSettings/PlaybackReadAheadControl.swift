@@ -22,7 +22,7 @@ public struct PlaybackReadAheadControl: View {
             }
             .accessibilityIdentifier("playback-read-ahead")
             #else
-            picker.accessibilityIdentifier("playback-read-ahead")
+            picker.settingsMenuPicker(inset: false).accessibilityIdentifier("playback-read-ahead")
             #endif
         } description: {
             PlaybackReadAheadHelp()
@@ -62,7 +62,7 @@ public struct LivePlaybackBufferControl: View {
             }
             .accessibilityIdentifier("live-playback-buffer")
             #else
-            picker.accessibilityIdentifier("live-playback-buffer")
+            picker.settingsMenuPicker(inset: false).accessibilityIdentifier("live-playback-buffer")
             #endif
         } description: {
             help
