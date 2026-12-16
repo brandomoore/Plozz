@@ -822,6 +822,7 @@ def latest_resolution_comment(index, number):
 class GitHubIndex:
     def __init__(self, github):
         self.api = github
+        self.changed_sources = set()
         self.issues = {
             i["number"]: i for i in github.pages(f"/repos/{REPO}/issues")
             if "pull_request" not in i
@@ -875,12 +876,16 @@ class GitHubIndex:
                 path = f"/repos/{REPO}/issues/{number}" if record["is_issue"] else f"/repos/{REPO}/issues/comments/{obj['id']}"
                 self.api.call("PATCH", path, {"body": updated})
                 obj["body"] = updated
+                if kind in ("report", "reply"):
+                    self.changed_sources.add(number)
             return
         obj = self.api.call("POST", f"/repos/{REPO}/issues/{number}/comments", {
             "body": managed_body(marker(kind, thread, message), content),
         })
         self.comments.append(obj)
         self.add(obj, number, False)
+        if kind in ("report", "reply"):
+            self.changed_sources.add(number)
 
     def create(self, thread, starter, label):
         issue = self.api.call("POST", f"/repos/{REPO}/issues", {
@@ -890,6 +895,7 @@ class GitHubIndex:
         })
         self.issues[issue["number"]] = issue
         self.add(issue, issue["number"], True)
+        self.changed_sources.add(issue["number"])
         return issue["number"]
 
     def upsert_source(self, number, kind, thread, message):
@@ -1119,7 +1125,7 @@ def sync_release_resolutions(discord, github, *, publish=False):
     raise_sync_failures(failures)
 
 
-def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=None):
+def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=None, output_path=None):
     index = GitHubIndex(github)
     targeted = thread_ids is not None
     threads = [] if targeted else discover_threads(discord, since)
@@ -1211,6 +1217,12 @@ def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=No
                 f"### Discord votes: {len(aggregate['users'])}\n\n"
                 "Unique non-bot voters across all linked posts, counting the default forum reaction "
                 "(normal or burst) once per person. This is separate from GitHub reactions.\n\n" + links)
+    # A different thread may have failed. Still hand off confirmed writes;
+    # never emit an empty output that erases the first attempt on retry.
+    changed = sorted(n for n in index.changed_sources if index.issues[n]["state"] == "open")
+    if changed and not dry_run and output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            print("changed_issues=" + ",".join(map(str, changed)), file=output)
     if failures:
         error_type = TransientBridgeError if retryable else BridgeError
         raise error_type("Available threads were processed, but some sources remain pending:\n" + "\n".join(failures))
@@ -1255,7 +1267,8 @@ def main():
         return
     since = public_since(os.environ.get("DISCORD_PUBLIC_SINCE"))
     require_public_notices(channels)
-    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run", thread_ids=thread_ids)
+    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run", thread_ids=thread_ids,
+         output_path=os.environ.get("GITHUB_OUTPUT"))
 
 
 if __name__ == "__main__":

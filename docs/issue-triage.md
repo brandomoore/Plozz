@@ -21,6 +21,9 @@ require verified Apple availability. Triage labels never select those stages.
 Each issue gets at most one current workflow-owned assessment comment, updated
 in place. It records the reported app build, the evidence, and one next action.
 Machine-readable records sit inside a collapsed **Automation details** section.
+This section is **public**. New assessments include a hypothesis, a suggested
+change or diagnostic, and a focused regression check. These are starting points
+for a developer, not an instruction to implement or evidence of a passing test.
 After safe outputs succeed, a deterministic formatting job adds only the
 disclosure wrapper; it preserves the assessment, JSON and provenance exactly.
 It never modifies human comments or other bots' records. To preview a bulk
@@ -43,19 +46,19 @@ runs on GitHub-hosted runners and does not require the maintainer's computer.
    branch. Run **Issue triage** manually. With publication disabled, safe
    outputs appear only as previews in the Actions run; no labels/comments are
    changed.
-3. Verify that both the assessment and threat-detection jobs actually use
-   `gpt-6.1-sol` at high effort, and inspect authentication, output quality
+3. Verify that both the assessment and threat-detection jobs actually resolve
+   `plozz-astra` to GPT-6.3 Astra or newer at high effort, and inspect authentication, output quality
    and billed usage. Availability here is not guaranteed by desktop access.
-   The workflow disallows switching to another model. The primary job also
-   disables token steering.
+   The primary job disables model fallback and token steering.
 4. Set repository variable `PLOZZ_TRIAGE_PUBLISH=true` to permit label/comment
    updates from main. Set `PLOZZ_TRIAGE_ENABLED=true` to enable automatic
    triggers. Leave either unset to retain its corresponding safety gate.
 
 Automatic triggers are pushes to main, new/edited/reopened issues, issue
-replies, published releases, and a daily catch-up. Bot-triggered activity may
-be filtered by the platform; the catch-up reads public reports regardless of
-who created them. Runs serialize and process at most 20 assessments, with
+replies, published releases, and a daily catch-up. The Discord bridge explicitly
+dispatches a batch of changed open issue numbers because writes by the workflow
+token do not trigger issue events. These are priority hints, not trusted input.
+The catch-up still covers missed writes. Runs queue and process at most 20 assessments, with
 oldest/unassessed reports reserved space. Initial backfill can therefore take
 multiple runs. This is eventual refresh, not an instantaneous completeness
 guarantee.
@@ -72,11 +75,18 @@ existing human labels (including severity overrides) are outside its write capab
 threat-detection job must succeed before safe outputs are applied; detection
 and workflow failures remain in Actions rather than creating more bug issues.
 
+Both jobs resolve the workflow-local alias against the live Copilot catalog
+on every run. It selects the highest numeric version matching `copilot/gpt-*-astra`,
+not the general-purpose `auto` router. The analysis policy excludes known
+pre-6.3 Astra IDs. A renamed flagship family requires a reviewed alias change;
+an unavailable model, missing pricing or failed detection must not be treated
+as a completed assessment.
+
 The v1.0.1 compiler's external detector does not forward reasoning arguments,
 so this workflow uses its supported inline detector. That path preserves
 high effort. Detection does not inherit the primary sandbox's model policy;
-an explicit same-model-only retry list disables its implicit alternate-model
-fallback, and delegation is disabled. The detector can still emit budget
+its retry list requires a concrete model, so only `gpt-6.3-astra` is permitted
+for retries, and delegation is disabled. The detector can still emit budget
 notices; those are not permission to change models.
 
 Actions execution and Copilot inference have separate billing rules. Verify
@@ -86,9 +96,7 @@ model entitlement transfers to Actions.
 The initial hosted previews found `mai-code-2-flash` in the credential's model
 catalog, first without pricing and then rejected by the upstream service:
 `no model endpoints available given user constraints`. Listing a model is not
-proof that the credential can use it. The maintainer approved switching both
-jobs to `gpt-6.1-sol` at high effort. Its pricing is supplied by the compiler's
-catalog and the runtime provider; no custom accounting estimate is retained.
+proof that the credential can use it. No custom pricing estimate is retained.
 Inference uses the token owner's Copilot entitlement. Consult that account's
 billing for actual consumption rather than treating workflow estimates as an
 invoice.
@@ -105,6 +113,8 @@ Records include `checked_sha`, `checked_at`, reported and last-reported app
 builds, `last_report_at`, `status`, `assessment`, relevant source paths, public
 evidence URLs and `next_action`. Version 2 uses arrays of individual strings for paths and
 URLs. Version 3 adds `severity` and an evidence-backed `severity_reason`.
+New version 3 records also include `hypothesis`, `proposed_change` and
+`regression_check`; older records without these fields remain readable.
 Version 1 used newline-separated strings; valid legacy records remain
 readable, but malformed JSON must be reassessed, not guessed or repaired by
 parsing fragments. Multiple escaped-newline-separated URLs can be misread by

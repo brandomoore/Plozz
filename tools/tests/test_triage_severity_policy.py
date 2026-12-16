@@ -25,7 +25,19 @@ class TriageSeverityPolicyTests(unittest.TestCase):
         self.assertIn("no practical workaround", workflow)
         self.assertIn("not a blocker", workflow)
         self.assertIn('args: ["--reasoning-effort", "high"]', frontmatter)
-        self.assertIn("model: gpt-6.1-sol", frontmatter)
+
+    def test_compiled_analysis_and_detection_resolve_only_the_astra_family(self):
+        lock = (ROOT / ".github/workflows/issue-triage.lock.yml").read_text()
+        aliases = re.findall(r"GH_AW_MODEL_ALIASES: '(.*)'", lock)
+        self.assertEqual(len(aliases), 2)
+        for raw in aliases:
+            self.assertEqual(json.loads(raw)["plozz-astra"], ["copilot/gpt-*-astra"])
+        self.assertEqual(re.findall(r'COPILOT_MODEL: (\S+)', lock), ["plozz-astra"] * 2)
+        policy = json.loads(re.search(r"GH_AW_INFO_MODEL_CONFIG: '(.*)'", lock)[1])["models"]
+        self.assertEqual(policy["allowed"], ["copilot/gpt-*-astra"])
+        self.assertIn("gpt-6.2-astra", policy["blocked"])
+        self.assertIn(r'\"fallbackModels\":[\"gpt-6.3-astra\"]', lock)
+        self.assertIn(r'\"modelFallback\":{\"enabled\":false}', lock)
 
 
 if __name__ == "__main__":

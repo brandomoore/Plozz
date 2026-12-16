@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 from contextlib import redirect_stdout
@@ -237,6 +238,28 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(github.issues), 1)
         self.assertEqual(len(discord.writes), 1)
         self.assertEqual(len(records(github, "votes")), 1)
+
+    def test_triage_receives_changed_open_sources_not_votes_replays_or_closed_replies(self):
+        discord, github = Discord(), GitHub()
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "outputs"
+
+            def run():
+                BRIDGE.sync(discord, github, Mock(match=Mock(return_value=None)), {FORUM: {}}, SINCE,
+                            output_path=output)
+
+            run()
+            self.assertEqual(output.read_text(), "changed_issues=1\n")
+            run()
+            reply = message(REPLY, "Another example")
+            discord.messages[THREAD].append(reply)
+            run()
+            reply["content"] = "Edited"
+            run()
+            github.issues[0]["state"] = "closed"
+            reply["content"] = "On a closed report"
+            run()
+            self.assertEqual(output.read_text(), "changed_issues=1\n" * 3)
 
     def test_dispatch_cannot_expand_to_full_scan_or_override_forum_eligibility(self):
         for value in (None, "", f"{THREAD},", "../private", ",".join([THREAD] * 26)):
@@ -1406,7 +1429,8 @@ class PostingGuideTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def test_live_recovery_is_bounded_and_only_for_transient_exit_code(self):
-        loop = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
+        sync_job = WORKFLOW.split("\n  sync:\n", 1)[1].split("\n  triage:\n", 1)[0]
+        loop = textwrap.dedent(sync_job.rsplit("        run: |\n", 1)[1])
         for first, later, expected_code, count in ((75, 0, 0, 2), (75, 75, 75, 2), (1, 0, 1, 1), (0, 0, 0, 1)):
             with self.subTest(first=first, later=later):
                 stub = (

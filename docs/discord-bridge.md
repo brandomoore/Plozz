@@ -65,10 +65,16 @@ GitHub can delay or skip scheduled runs and can disable schedules after prolonge
 repository inactivity. Standard hosted runners are free for public repositories;
 Copilot matching uses the authenticated account's allowance and policies.
 
-Copilot runs only when classifying a new report, or during an explicit connection
+The bridge's duplicate matcher runs only when classifying a new report, or during an explicit connection
 preflight. Existing links and vote/status updates are deterministic. Authentication,
 model, or malformed-response failures leave new reports pending and fail the run
 visibly; they do not silently create duplicates or choose another model.
+
+After synchronization, a separate `actions: write` job with no checkout or
+Discord credentials requests one [issue triage](issue-triage.md) run on main
+when triage is enabled and the bridge confirmed changes to open reports or
+replies. It passes only issue numbers. Replays, votes and closed issues do not
+request triage. Confirmed writes can be assessed even if another thread failed.
 
 ## One-time setup
 

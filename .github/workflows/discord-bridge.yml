@@ -16,6 +16,7 @@ on:
       - tools/tests/test_discord_bridge.py
       - tools/tests/test_testflight_resolutions.py
       - tools/tests/test_format_triage_comments.py
+      - tools/tests/test_triage_severity_policy.py
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
@@ -66,7 +67,7 @@ jobs:
         with:
           node-version: "22"
       - name: Regression tests
-        run: PYTHONPATH=tools/tests python3 -m unittest test_discord_bridge test_discord_roadmap test_testflight_resolutions test_format_triage_comments
+        run: PYTHONPATH=tools/tests python3 -m unittest test_discord_bridge test_discord_roadmap test_testflight_resolutions test_format_triage_comments test_triage_severity_policy
       - name: Install pinned Copilot CLI
         run: npm install --global --ignore-scripts @github/copilot@1.0.91
       - name: Read-only connection and model check
@@ -156,6 +157,8 @@ jobs:
           python3 tools/discord-roadmap.py "${args[@]}"
 
   sync:
+    outputs:
+      changed_issues: ${{ steps.mirror.outputs.changed_issues }}
     if: >-
       github.repository == 'brandomoore/Plozz' &&
       github.ref == 'refs/heads/main' &&
@@ -181,6 +184,7 @@ jobs:
       - name: Install pinned Copilot CLI
         run: npm install --global --ignore-scripts @github/copilot@1.0.91
       - name: Synchronize public support forums
+        id: mirror
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
@@ -203,3 +207,22 @@ jobs:
             echo "::warning::Transient bridge failure; rediscovering remote state before one recovery attempt."
             sleep 20
           done
+
+  triage:
+    needs: sync
+    if: >-
+      !cancelled() && github.repository == 'brandomoore/Plozz' &&
+      github.ref == 'refs/heads/main' && vars.PLOZZ_TRIAGE_ENABLED == 'true' &&
+      needs.sync.outputs.changed_issues != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Request one triage pass for changed open reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ needs.sync.outputs.changed_issues }}
+        run: |
+          [[ "$CHANGED" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || exit 1
+          gh workflow run issue-triage.lock.yml --repo brandomoore/Plozz --ref main -f changed_issues="$CHANGED"

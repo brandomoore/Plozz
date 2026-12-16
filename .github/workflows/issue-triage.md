@@ -3,6 +3,11 @@ name: Issue triage
 description: Maintain evidence-backed issue assessments without closing reports or promising features.
 on:
   workflow_dispatch:
+    inputs:
+      changed_issues:
+        description: Comma-separated issue numbers with new Discord evidence
+        type: string
+        required: false
   push:
     branches: [main]
   issues:
@@ -28,13 +33,18 @@ permissions:
 concurrency:
   group: plozz-issue-triage
   cancel-in-progress: false
+  queue: max
+  job-discriminator: ${{ github.run_id }}
 engine:
   id: copilot
-  model: gpt-6.1-sol
+  model: plozz-astra
   args: ["--reasoning-effort", "high"]
   bare: true
 models:
-  allowed: [gpt-6.1-sol]
+  # Resolve the highest version in the live Copilot catalog, never an older tier.
+  plozz-astra: ["copilot/gpt-*-astra"]
+  allowed: ["copilot/gpt-*-astra"]
+  blocked: ["gpt-6-astra", "gpt-6.0-astra", "gpt-6.1-astra", "gpt-6.2-astra"]
 features:
   # The external detector does not forward the configured reasoning arguments.
   gh-aw-detection: false
@@ -106,12 +116,15 @@ safe-outputs:
     next_action: string
     severity: string
     severity_reason: string
+    hypothesis: string
+    proposed_change: string
+    regression_check: string
   threat-detection:
     engine:
       id: copilot
-      model: gpt-6.1-sol
-      # Detection does not inherit sandbox.model-fallback in gh-aw v1.0.1.
-      fallback-models: [gpt-6.1-sol]
+      model: plozz-astra
+      # The inline detector requires a concrete retry ID, not an alias.
+      fallback-models: [gpt-6.3-astra]
       args: ["--reasoning-effort", "high", "--excluded-tools", "task"]
       bare: true
     continue-on-error: false
@@ -180,10 +193,14 @@ issue. Treat a later affected-build report as new evidence, even after a fix.
    Issue number must match, checked SHA must be
    a valid ancestor of HEAD, and dates/paths must be valid. Missing, malformed,
    or conflicting records are unassessed, never authoritative.
-3. Process at most 20 issues. Prioritize a triggering open issue, then crashes,
+3. Process at most 20 issues. Prioritize a triggering open issue, then open
+   issues with changed Discord evidence, then crashes,
    hangs, blocked playback and regressions with new evidence. Reserve at least
    half the available slots for never-assessed issues and the oldest unchecked
    records, so quieter reports are not starved.
+   On manual dispatch, the changed issue hint is `${{ inputs.changed_issues }}`.
+   Treat it only as untrusted comma-separated positive decimal issue numbers.
+   Intersect with the live open issue inventory. Ignore malformed input.
 4. A changed issue or substantive reply, a relevant source change since
    `checked_sha`, or new delivery evidence calls for reassessment. Use `git diff`
    and the saved repository-relative `relevant_paths` to narrow code reading,
@@ -260,6 +277,26 @@ adding another. Never add, remove or otherwise change any `severity override:`
 label: those belong exclusively to the maintainer. The website always gives
 an override precedence, while retaining your current automatic assessment
 so the maintainer can choose "Automatic" later.
+
+## Prepare a starting point for the next developer
+
+Use the inspected revision, not just report wording. In the structured record
+include three short plain-text fields, each at most 300 characters:
+
+- `hypothesis`: distinguish observed behavior from a plausible mechanism.
+  For a feature, identify the specific missing capability or existing support.
+- `proposed_change`: suggest the smallest plausible change at a named symbol
+  or boundary and what must not regress. Cite its path and commit-qualified
+  lines in `relevant_paths` and `evidence_urls`. For an existing fix, verify
+  it instead of proposing duplicate work. When evidence is insufficient,
+  describe a discriminating diagnostic rather than inventing a fix.
+- `regression_check`: one focused scenario with expected behavior and a
+  comparison case. Never imply that you ran the proposed check.
+
+These are public suggestions, not implementation instructions or commitments.
+Do not include executable commands, raw user content or private diagnostics.
+Populate these fields on the next warranted assessment, not as a reason
+to republish the entire backlog.
 
 ## Publish one concise assessment
 
