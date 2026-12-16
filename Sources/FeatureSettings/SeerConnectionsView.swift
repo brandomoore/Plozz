@@ -345,23 +345,47 @@ private final class SeerDestinationController: UIViewController {
             transition.animate(alongsideTransition: nil) { [weak self] _ in self?.update() }
             return
         }
+        // SwiftUI can coalesce dismissal of the account sheet and a fast quality response.
+        if presenter === choice {
+            presenter.dismiss(animated: false) { [weak self] in self?.update() }
+            return
+        }
         #if os(tvOS)
         let style: UIAlertController.Style = .alert
         #else
         let style: UIAlertController.Style = .actionSheet
         #endif
-        let connections = seer.profileConnections.connections
-        let servers = Set(connections.map(\.baseURL))
-        let alert = UIAlertController(
-            title: String(localized: LocalizedStringResource("Request as", locale: locale)), // l10n:content - UIKit alert title resolved for the current profile language on presentation.
-            message: servers.count == 1 ? servers.first?.absoluteString : nil, preferredStyle: style
-        )
-        let selected = seer.profileConnections.selected
-        let ordered = selected.map { [$0] } ?? []
-        for connection in ordered + seer.profileConnections.connections.filter({ $0.id != selected?.id }) {
-            alert.addAction(UIAlertAction(title: connection.choiceLabel(in: connections, locale: locale), style: .default) { [weak self] _ in
+        let qualities = seer.pendingQualities
+        let title: LocalizedStringResource
+        let message: String?
+        let options: [(UUID, String)]
+        if qualities.isEmpty {
+            let connections = seer.profileConnections.connections
+            let servers = Set(connections.map(\.baseURL))
+            title = LocalizedStringResource("Request as", locale: locale)
+            message = servers.count == 1 ? servers.first?.absoluteString : nil
+            let selected = seer.profileConnections.selected
+            let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
+            options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
+        } else {
+            title = LocalizedStringResource("Request quality", locale: locale)
+            message = nil
+            let mixed = Set(qualities.map(\.is4k)).count > 1
+            options = qualities.map { quality in
+                var parts = [quality.serverName, quality.profileName].compactMap { $0 }
+                if parts.isEmpty || mixed {
+                    let tier = quality.is4k ? "4K" : String(localized: LocalizedStringResource("Standard", locale: locale))
+                    parts.insert(tier, at: 0)
+                }
+                return (quality.id, parts.joined(separator: " · "))
+            }
+        }
+        let alert = UIAlertController(title: String(localized: title), message: message, preferredStyle: style)
+        alert.view.tintColor = .label
+        for (id, label) in options {
+            alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
                 guard let self, seer.pendingDestination == requestID else { return }
-                seer.chooseDestination(connection.id)
+                seer.chooseDestination(id)
             })
         }
         alert.addAction(UIAlertAction(title: String(localized: LocalizedStringResource("Cancel", locale: locale)), style: .cancel) { [weak self] _ in // l10n:content - UIKit action resolved for the current profile language on presentation.

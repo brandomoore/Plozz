@@ -94,12 +94,12 @@ public enum SeerRequestOutcome: Equatable, Sendable {
 /// message body. ⚠️ The message-string matching is best-effort and must be
 /// verified against a real instance before relying on the fine distinctions
 /// (e.g. quota vs. no-defaults, which Overseerr can both surface via 403/500).
-public enum SeerRequestFailure: Equatable, Sendable {
+public enum SeerRequestFailure: Error, Equatable, Sendable {
     case cancelled
     case signInRequired
     /// The acting Seerr user has no default server / quality profile set, so
     /// Overseerr couldn't resolve where to send the request. Recovery: set
-    /// defaults in the Seerr web UI, or use the Advanced picker (Phase 2).
+    /// defaults in the Seerr web UI.
     case noDefaults
     /// The acting user lacks permission to request (or to auto-request).
     case noPermission

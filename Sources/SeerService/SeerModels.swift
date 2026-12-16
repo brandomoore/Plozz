@@ -111,6 +111,7 @@ struct SeerMediaInfo: Decodable {
     var id: Int?
     var tmdbId: Int?
     var status: Int?
+    var status4k: Int?
     var downloadStatus: [SeerDownloadingItem]?
     var seasons: [SeerMediaSeason]?
     var requests: [SeerMediaRequest]?
@@ -132,7 +133,7 @@ struct SeerMediaInfo: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, tmdbId, status, downloadStatus, seasons, requests
+        case id, tmdbId, status, status4k, downloadStatus, seasons, requests
     }
 
     init(from decoder: Decoder) throws {
@@ -140,6 +141,7 @@ struct SeerMediaInfo: Decodable {
         id = try c.decodeIfPresent(Int.self, forKey: .id)
         tmdbId = try c.decodeIfPresent(Int.self, forKey: .tmdbId)
         status = try c.decodeIfPresent(Int.self, forKey: .status)
+        status4k = try c.decodeIfPresent(Int.self, forKey: .status4k)
         downloadStatus = try c.decodeIfPresent([SeerDownloadingItem].self, forKey: .downloadStatus)
         seasons = try c.decodeIfPresent([SeerMediaSeason].self, forKey: .seasons)
         requests = try c.decodeIfPresent([SeerMediaRequest].self, forKey: .requests)
@@ -307,7 +309,7 @@ struct SeerEpisodeDetails: Decodable {
 /// One configured Radarr/Sonarr server from `GET /api/v1/service/{radarr|sonarr}`.
 /// The default server's `id`/`activeProfileId`/`activeDirectory` seed a one-tap
 /// request body (Seerr does not auto-apply them when omitted).
-struct SeerServiceServer: Decodable {
+struct SeerServiceServer: Decodable, Sendable {
     var id: Int
     var name: String?
     var is4k: Bool?
@@ -333,6 +335,16 @@ struct SeerServiceServer: Decodable {
         self.activeProfileId = activeProfileId
         self.activeLanguageProfileId = activeLanguageProfileId
     }
+}
+
+struct SeerServiceDetails: Decodable, Sendable {
+    struct Profile: Decodable, Sendable {
+        let id: Int
+        let name: String
+    }
+
+    let server: SeerServiceServer
+    let profiles: [Profile]
 }
 
 // MARK: - Requests

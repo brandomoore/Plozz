@@ -177,6 +177,17 @@ struct SeerClient: Sendable {
         return try await http.decode([SeerServiceServer].self, from: endpoint, baseURL: baseURL)
     }
 
+    func serviceDetails(isTV: Bool, server: SeerServiceServer) async throws -> SeerServiceDetails {
+        let service = isTV ? "sonarr" : "radarr"
+        let endpoint = Endpoint(path: "/api/v1/service/\(service)/\(server.id)", headers: headers())
+        let details = try await http.decode(SeerServiceDetails.self, from: endpoint, baseURL: baseURL)
+        guard details.server.id == server.id, (details.server.is4k == true) == (server.is4k == true),
+              Set(details.profiles.map(\.id)).count == details.profiles.count,
+              details.profiles.allSatisfy({ $0.id > 0 && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw AppError.invalidResponse }
+        return details
+    }
+
     // MARK: - Requests
 
     func authenticatedUser() async throws -> SeerUserDTO {

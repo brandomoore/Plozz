@@ -147,6 +147,20 @@ first. **Use last account** remembers only a successful request. Removing a
 connection repairs the default; a network/authentication failure never selects
 another destination.
 
+After account selection, requests use the acting user's live permissions. One
+eligible quality needs no confirmation. With multiple choices, **Request quality**
+lists the available options in one native sheet or alert. Standard and 4K are
+separate Seerr request types. Only users with advanced or manage-request rights
+can choose a specific Radarr (movie) or Sonarr (series) server and quality profile.
+The picker omits redundant server and profile names and puts defaults first.
+It does not remember a quality or change Seerr settings.
+
+Ordinary users never send server or profile overrides. A single option retains
+the user's defaults; an unmapped API key seeds the chosen service's defaults.
+Cancelling either picker sends nothing. A 4K receipt does not mark the standard
+copy or its seasons as requested. Quality selection applies to existing Request
+actions, not to upgrades of titles already in the library.
+
 Ordinary sessions always act as their authenticated user. Only explicitly
 authorized API-key connections expose **Request as**. Kids restrictions and
 live identity are rechecked before a request is sent. Profile or credential

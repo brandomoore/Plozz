@@ -119,6 +119,34 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testQualityPickerFollowsAccountChoiceWithOnlyProfileNames() async throws {
+        try await render(size: .init(width: 390, height: 844)) { window, _, service in
+            let root = try XCTUnwrap(window.rootViewController)
+            let accountID = try XCTUnwrap(service.profileConnections.defaultID)
+            try service.updateSelection(defaultID: accountID, rememberLastUsed: false, askEachTime: true)
+            let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
+            defer { request.cancel(); service.chooseDestination(nil) }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while root.presentedViewController == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let account = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            XCTAssertEqual(account.title, "Request as")
+            service.chooseDestination(accountID)
+            while root.presentedViewController == nil || root.presentedViewController === account {
+                guard ContinuousClock.now < deadline else { return XCTFail("Quality choice did not replace account choice") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let quality = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            XCTAssertEqual(quality.title, "Request quality")
+            XCTAssertNil(quality.message)
+            XCTAssertEqual(quality.actions.map(\.title), ["1080p", "720p", "Cancel"])
+            service.chooseDestination(nil)
+            let outcome = await request.value
+            XCTAssertEqual(outcome, .failure(.cancelled))
+        }
+    }
+
     func testDiscoveryPreselectsTheAccountWithoutMovingControlsOrOpeningAForm() async throws {
         var scans = 0
         var continuation: AsyncStream<DiscoveredSeerServer>.Continuation?
@@ -824,7 +852,11 @@ private actor SeerrSetupHTTP: HTTPClient {
         } else if endpoint.path.hasSuffix("/auth/me") {
             finished = true
             if state == .failed { throw AppError.serverUnreachable }
-            json = #"{"id":2,"displayName":"Alex","permissions":8}"#
+            json = #"{"id":2,"displayName":"Alex","permissions":8224}"#
+        } else if endpoint.path.hasSuffix("/service/radarr") {
+            json = #"[{"id":0,"name":"Main","isDefault":true}]"#
+        } else if endpoint.path.hasSuffix("/service/radarr/0") {
+            json = #"{"server":{"id":0,"activeProfileId":2},"profiles":[{"id":1,"name":"720p"},{"id":2,"name":"1080p"}]}"#
         } else if endpoint.path.hasSuffix("/auth/jellyfin") {
             let body = try JSONSerialization.jsonObject(with: XCTUnwrap(endpoint.body)) as? [String: String]
             XCTAssertEqual(body?["username"], "Passwordless")
