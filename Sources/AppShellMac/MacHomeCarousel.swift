@@ -154,19 +154,67 @@ struct MacHomeSettings: View {
     }
 }
 
+struct MacHeroSlide {
+    let id = UUID()
+    let target: String
+    let artwork: MacEpisodeArtwork
+    let image: Image
+    let forward: Bool
+}
+
+struct MacSlidingBackdrop: View {
+    let slide: MacHeroSlide
+    let outgoing: Image?
+    let completion: () -> Void
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let x = HomeHeroMotion.offsets(width: proxy.size.width, progress: progress, forward: slide.forward)
+            ZStack {
+                panel(slide.image, size: proxy.size, offset: x.incoming)
+                if let outgoing {
+                    panel(outgoing, size: proxy.size, offset: x.outgoing)
+                        .opacity(1 - progress)
+                }
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width > 0 && $0.size.height > 0 } action: { ready in
+            guard ready, progress == 0 else { return }
+            withAnimation(HomeHeroMotion.slide, completionCriteria: .removed) {
+                progress = 1
+            } completion: { completion() }
+        }
+    }
+
+    private func panel(_ image: Image, size: CGSize, offset: CGFloat) -> some View {
+        let picture = DesktopHomeHero.artwork(image)
+        return HomeHeroMotion.panel(size: size, offset: offset) { picture } edge: { picture }
+    }
+}
+
 struct MacHomeCarousel: View {
     let titles: [MediaItem]
     let settings: HeroSettings
     let obscured: Bool
+    let reduceMotion: Bool
     @Environment(MacSession.self) private var session
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.appearsActive) private var active
     @Binding var selectedID: String?
     @State private var visible = false
     @State private var dwellStart = Date()
     @State private var pointer = HeroPointerActivity()
+    @State private var pending: Selection?
+    @State private var slide: MacHeroSlide?
+    @State private var foregroundVisible = true
     @FocusState private var focused: Bool
+
+    private struct Selection: Equatable {
+        let target: String
+        let forward: Bool
+        let artwork: MacEpisodeArtwork
+    }
 
     private struct Dwell: Equatable {
         let start: Date
@@ -178,17 +226,27 @@ struct MacHomeCarousel: View {
     var body: some View {
         if let item = titles.first(where: { $0.stablePresentationID == selectedID }) ?? titles.first {
             let index = titles.firstIndex { $0.stablePresentationID == item.stablePresentationID } ?? 0
-            let canPage = titles.count > 1 && !obscured && !session.busy
+            let canPage = titles.count > 1 && !obscured && !session.busy && session.player?.isMusic != false
                 && !session.choosingServer && !session.importing && session.unlockRequest == nil && session.failure == nil
             let running = canPage && settings.autoAdvance && !reduceMotion && !voiceOver
                 && visible && active && !focused && session.player == nil
-            let dwell = running && !pointer.isPaused
+            let dwell = running && !pointer.isPaused && pending == nil && slide == nil
                 ? Dwell(start: dwellStart, seconds: settings.autoAdvanceSeconds, current: item.stablePresentationID,
                         next: titles[(index + 1) % titles.count].stablePresentationID) : nil
+            let incoming = slide.flatMap { slide in titles.first { $0.stablePresentationID == slide.target } }
+            let validSlide = incoming.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == slide?.artwork
+            let pendingTitle = pending.flatMap { request in titles.first { $0.stablePresentationID == request.target } }
+            let validPending = pendingTitle.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == pending?.artwork
+            let request = canPage && validPending && slide == nil ? pending : nil
             MacHero(item: item, detail: false, pager: titles.count > 1 ? MacHeroPager(
                 index: index, titles: titles, spoilers: session.spoilers,
                 gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
-            ) { select($0.stablePresentationID) } : nil)
+            ) { target in
+                guard canPage, let destination = titles.firstIndex(where: { $0.stablePresentationID == target.stablePresentationID })
+                else { return }
+                select(target.stablePresentationID, forward: destination > index)
+            } : nil, slide: validSlide ? slide : nil, foregroundVisible: foregroundVisible || !validSlide,
+                    finishSlide: finishSlide)
             .overlay {
                 if titles.count > 1 {
                     HStack(spacing: 0) {
@@ -200,22 +258,28 @@ struct MacHomeCarousel: View {
                     .disabled(!canPage)
                 }
             }
-            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-                guard canPage, visible, press.modifiers.intersection([.shift, .command, .option, .control]).isEmpty
-                else { return .ignored }
-                page(from: index, forward: press.key == .rightArrow)
-                return .handled
-            }
             .focused($focused)
             .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
             .onChange(of: item.stablePresentationID, initial: true) { _, id in
-                if selectedID != id { select(id) }
+                if selectedID != id { cancelSlide(); commit(id) }
+            }
+            .onChange(of: validSlide) { if !validSlide { cancelSlide() } }
+            .onChange(of: validPending) { if !validPending { pending = nil } }
+            .onChange(of: canPage) { if !canPage { cancelSlide() } }
+            .onChange(of: reduceMotion) {
+                if reduceMotion, let target = pending?.target ?? slide?.target { cancelSlide(); commit(target) }
+            }
+            .onDisappear { cancelSlide() }
+            .task(id: request) {
+                guard let request else { return }
+                await prepare(request)
             }
             .onChange(of: running) { _, _ in resetDwell() }
             .onChange(of: settings.autoAdvanceSeconds) { _, _ in resetDwell() }
             .background {
-                if running {
-                    MacHeroTrackingArea { inside in
+                if canPage && active && visible && session.player == nil {
+                    MacHeroTrackingArea(page: { page(from: index, forward: $0) }) { inside in
+                        guard running else { return }
                         let now = Date()
                         if inside { pointer.recordMovement(at: now, gauge: gauge(running: true, at: now)) }
                         else { resume(pointer.resume(at: now)) }
@@ -238,7 +302,7 @@ struct MacHomeCarousel: View {
                 catch { return }
                 guard !Task.isCancelled, !pointer.isPaused, dwellStart == dwell.start,
                       selectedID == dwell.current else { return }
-                select(dwell.next)
+                select(dwell.next, forward: true)
             }
         }
     }
@@ -249,11 +313,57 @@ struct MacHomeCarousel: View {
     }
 
     private func page(from index: Int, forward: Bool) {
-        let target = (index + (forward ? 1 : titles.count - 1)) % titles.count
-        select(titles[target].stablePresentationID)
+        let current = titles.firstIndex { $0.stablePresentationID == (pending?.target ?? slide?.target) } ?? index
+        let target = (current + (forward ? 1 : titles.count - 1)) % titles.count
+        select(titles[target].stablePresentationID, forward: forward)
     }
 
-    private func select(_ id: String) {
+    private func select(_ id: String, forward: Bool) {
+        if reduceMotion {
+            cancelSlide()
+            commit(id)
+        } else if let item = titles.first(where: { $0.stablePresentationID == id }) {
+            pending = Selection(target: id, forward: forward, artwork: MacEpisodeArtwork(hero: item, spoilers: session.spoilers))
+        }
+    }
+
+    private func prepare(_ request: Selection) async {
+        guard request.target != selectedID, let library = session.library else {
+            pending = nil
+            return
+        }
+        let artwork = request.artwork
+        guard let url = artwork.url else { pending = nil; commit(request.target); return }
+        do {
+            // Keep the outgoing image and actions live until the next protected bitmap is resident.
+            let bitmap = try await library.artwork.image(url: url, maxPixels: 2560, library: library, blurred: artwork.blurred)
+            guard !Task.isCancelled, pending == request, session.library === library else { return }
+            pending = nil
+            slide = MacHeroSlide(target: request.target, artwork: artwork, image: Image(decorative: bitmap, scale: 1),
+                                 forward: request.forward)
+            withAnimation(.easeInOut(duration: HomeHeroMotion.duration / 2)) { foregroundVisible = false }
+        } catch {
+            guard !Task.isCancelled, pending == request, session.library === library else { return }
+            PlozzLog.networking.error("Next Home backdrop unavailable.")
+            pending = nil
+            commit(request.target)
+        }
+    }
+
+    private func finishSlide(_ completed: MacHeroSlide) {
+        guard slide?.id == completed.id else { return }
+        slide = nil
+        commit(completed.target)
+        withAnimation(HomeHeroMotion.reveal) { foregroundVisible = true }
+    }
+
+    private func cancelSlide() {
+        pending = nil
+        slide = nil
+        foregroundVisible = true
+    }
+
+    private func commit(_ id: String) {
         selectedID = id
         dwellStart = .now
         pointer.resetSlide(at: dwellStart)
@@ -319,10 +429,29 @@ struct MacHomeCarousel: View {
 
 // Track the whole visible hero, including non-interactive artwork and the gaps between controls.
 struct MacHeroTrackingArea: NSViewRepresentable {
+    let page: (Bool) -> Void
     let movement: (Bool) -> Void
 
     final class Surface: NSView {
+        var page: ((Bool) -> Void)?
         var movement: ((Bool) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            // A pointer click on an arrow need not give its SwiftUI button keyboard focus.
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window, window === event.window, window.attachedSheet == nil,
+                      NSApp.modalWindow == nil, let page, !isHiddenOrHasHiddenAncestor,
+                      !(window.firstResponder is NSText), !(window.firstResponder is NSControl),
+                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                      event.specialKey == .leftArrow || event.specialKey == .rightArrow else { return event }
+                page(event.specialKey == .rightArrow)
+                return nil
+            }
+        }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func mouseEntered(with event: NSEvent) { movement?(true) }
@@ -338,8 +467,15 @@ struct MacHeroTrackingArea: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: Surface, context: Context) { view.movement = movement }
-    static func dismantleNSView(_ view: Surface, coordinator: ()) { view.movement = nil }
+    func updateNSView(_ view: Surface, context: Context) {
+        view.page = page
+        view.movement = movement
+    }
+
+    static func dismantleNSView(_ view: Surface, coordinator: ()) {
+        view.page = nil
+        view.movement = nil
+    }
 }
 
 struct MacHeroProgress: NSViewRepresentable {

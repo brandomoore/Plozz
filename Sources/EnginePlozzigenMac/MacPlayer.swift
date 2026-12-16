@@ -158,6 +158,24 @@ package final class MacPlayer {
         didSet { engine.volume = Float(volume) }
     }
     package var liveBuffer: LivePlaybackBuffer = .default
+    @ObservationIgnored private var livePresentation: AnyCancellable?
+
+    package func onLivePresentation(_ action: @escaping @MainActor () -> Void) {
+        guard isLive, !stopped else { return }
+        var firstTime: Double?
+        livePresentation = engine.clock.$currentTime
+            .combineLatest(engine.$hasFirstFrameReadyForDisplay, engine.$playbackPhase)
+            .first { time, ready, phase in
+                guard ready, phase == .playing, time.isFinite else { return false }
+                guard let firstTime else { firstTime = time; return false }
+                return time > firstTime
+            }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, !stopped else { return }
+                action()
+            }
+    }
 
     package convenience init(
         url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
@@ -385,6 +403,7 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        livePresentation = nil
         pip.detach()
         endActivity()
         let playback = playbackTask

@@ -3,10 +3,32 @@ import Foundation
 
 @MainActor
 public enum HomeLiveTVCatalogProjection {
+    /// Keep saved channels even when they fall outside the opening page. The
+    /// Home owner needs only a bounded subset, not a second complete catalog.
+    package nonisolated static func serverPreview(
+        _ channels: [ServerLiveTVChannel], source: LiveTVServerSource, preferences: LiveTVPreferences
+    ) throws -> [ServerLiveTVChannel] {
+        try Task.checkCancellation()
+        let limit = HomeLiveTVSnapshot.maximumCandidateCount
+        guard channels.count > limit else { return channels }
+        var saved = Set(preferences.favoriteOrder.prefix(limit)).union(preferences.recentChannelIDs)
+        let hidden = preferences.hiddenChannelIDs
+        if saved.isEmpty && hidden.isEmpty { return Array(channels.prefix(limit)) }
+        var result: [ServerLiveTVChannel] = []
+        for (index, channel) in channels.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
+            let id = LiveTVServerCatalog.channelID(source: source, nativeID: channel.id)
+            let wasSaved = saved.remove(id) != nil
+            if !hidden.contains(id), wasSaved || result.count < limit { result.append(channel) }
+            if result.count >= limit && saved.isEmpty { break }
+        }
+        return result
+    }
+
     public static func snapshot(
         model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
         profileID: String, authorization: LiveTVSourceAuthorization,
-        serverAuthorizationID: String,
+        serverAuthorizationID: String?,
         serverProvider: LiveTVServerProviderResolver
     ) -> HomeLiveTVSnapshot {
         guard authorization.profileID == profileID, model.preferencesIssue == nil else { return .empty }
@@ -21,6 +43,7 @@ public enum HomeLiveTVCatalogProjection {
                   let sourceID = channel.configuredSourceID else { return nil }
             let sourceName: String
             let accountID: String?
+            let routeAuthorizationID: String
             if let reference = imports.serverChannelReferences[id] {
                 guard reference.sourceID == sourceID,
                       let source = imports.configuration.servers.first(where: {
@@ -31,22 +54,25 @@ public enum HomeLiveTVCatalogProjection {
                       provider.authorizationID == reference.authorizationID else { return nil }
                 sourceName = source.name
                 accountID = source.accountID
+                // Independently activated servers can retire without invalidating other accounts.
+                routeAuthorizationID = serverAuthorizationID ?? reference.authorizationID
             } else {
-                guard channel.source == .iptv, authorization.allowsPlaylist(sourceID),
+                guard let serverAuthorizationID, channel.source == .iptv, authorization.allowsPlaylist(sourceID),
                       let source = imports.configuration.playlists.first(where: {
                           $0.id == sourceID && $0.isEnabled
                       }) else { return nil }
                 sourceName = source.name
                 accountID = nil
+                routeAuthorizationID = serverAuthorizationID
             }
             return HomeLiveTVChannel(
                 route: HomeLiveTVRoute(
                     profileID: profileID, channelID: id, sourceID: sourceID, accountID: accountID,
                     sourceAuthorizationID: authorization.identity,
-                    serverAuthorizationID: serverAuthorizationID
+                    serverAuthorizationID: routeAuthorizationID
                 ),
                 name: channel.name, sourceName: sourceName, number: channel.number,
-                logoURL: channel.logoURL, organizationMetadata: channel.organizationMetadata
+                logoURL: channel.logoURL, organizationMetadata: channel.organizationMetadata, providerNumber: channel.providerNumber
             )
         }
     }

@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import CoreNetworking
+import FeatureLiveTVCore
 import HeroKit
 import MetadataKit
 import SharedRendering
@@ -41,6 +42,7 @@ struct MacBrowser: View {
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @State private var selection: Destination? = .home
+    @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var paths: [Destination: [MacTitleRoute]] = [:]
     @State private var addingProfile = false
     @State private var editingProfile: Profile?
@@ -53,7 +55,7 @@ struct MacBrowser: View {
     @State private var signingOut = false
     var body: some View {
         let liveAccounts = library.liveTVAccounts
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 if library.provider.kind != .subsonic || !library.additional.isEmpty {
                     Label("Home", systemImage: "house").tag(Destination.home)
@@ -100,8 +102,19 @@ struct MacBrowser: View {
             .background { MacPageBackground() }
             .controlSize(.large)
             .environment(\.defaultMinListRowHeight, 34)
-            .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
+            .toolbar(removing: .sidebarToggle)
             .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
+            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
+                .receive(on: DispatchQueue.main)) { notification in
+                guard session.library === library, notification.object as? String == library.profileID else { return }
+                session.recheckLiveTVAccess()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPreferencesDidChange)
+                .receive(on: DispatchQueue.main)) { notification in
+                guard session.library === library,
+                      library.liveCatalog.acceptsPreferencesChange(notification) else { return }
+                library.liveCatalog.model.reloadPreferences()
+            }
             .onChange(of: liveAccounts.map(\.account.id)) { _, ids in
                 if case .live(let id) = selection, !ids.contains(id) { selection = .home }
             }
@@ -178,6 +191,7 @@ struct MacBrowser: View {
                 }
                 .menuStyle(.borderlessButton).padding().frame(maxWidth: .infinity).background(.bar)
             }
+            .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
             let current = selection ?? .home
             NavigationStack(path: Binding(get: { paths[current] ?? [] }, set: { paths[current] = $0 })) {
@@ -197,7 +211,8 @@ struct MacBrowser: View {
                     case .live(let accountID):
                         if let owner = library.source(accountID), let source = owner.provider as? any ServerLiveTVProviding,
                            owner.liveTV?.supportsPlayback == true {
-                            MacLiveTV(owner: owner, pageSize: source.usesPerChannelLiveTVGuide ? 8 : 30)
+                            MacLiveTV(owner: owner, catalog: library.liveCatalog,
+                                      pageSize: source.usesPerChannelLiveTVGuide ? 8 : 30)
                         } else {
                             ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
                         }
@@ -224,6 +239,15 @@ struct MacBrowser: View {
             }
             .id(current)
             .background { MacPageBackground() }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button("Toggle Sidebar", systemImage: "sidebar.left") {
+                        columns = columns == .detailOnly ? .automatic : .detailOnly
+                    }
+                    .help("Toggle Sidebar")
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                }
+            }
         }
         .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
             paths[.search] = nil
@@ -239,10 +263,12 @@ struct MacBrowser: View {
 
 private struct MacLiveTV: View {
     let owner: MacLibrary
+    let catalog: MacLiveCatalog
     let pageSize: Int
-    @Environment(MacSession.self) private var session
-    @State private var channels: [ServerLiveTVChannel]?
-    @State private var listings: [String: [ServerLiveTVProgramme]] = [:]
+    private typealias Filter = LiveTVPrototypeModel.ChannelList
+    @State private var sourceID: String?
+    @State private var results: (request: ChannelRequest, ids: [String])?
+    @State private var filter = Filter.all
     @State private var query = ""
     @State private var failure: LocalizedStringResource?
     @State private var page = 0
@@ -250,18 +276,54 @@ private struct MacLiveTV: View {
     @State private var refreshing = false
     @State private var guideFailure = false
     @State private var generation = UUID()
+    @State private var forcedGeneration: UUID?
+
+    private struct ChannelRequest: Equatable {
+        let sourceID: String?
+        let revision: Int
+        let filter: Filter
+        let query: String
+    }
 
     private struct GuideRequest: Equatable {
         let generation: UUID
         let ids: [String]
     }
 
+    private var channelFilter: some View {
+        Menu {
+            Picker("Channels", selection: $filter) {
+                Text("All Channels").tag(Filter.all)
+                Text("Favorites").tag(Filter.favorites)
+                Text("Recent").tag(Filter.recent)
+                Text("Hidden").tag(Filter.hidden)
+            }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            switch filter {
+            case .all: Label("All Channels", systemImage: "line.3.horizontal.decrease")
+            case .favorites: Label("Favorites", systemImage: "star")
+            case .recent: Label("Recent", systemImage: "clock")
+            case .hidden: Label("Hidden", systemImage: "eye.slash")
+            }
+        }.menuStyle(.borderlessButton).fixedSize().help("Channels")
+    }
+
     var body: some View {
-        let matches = (channels ?? []).filter {
-            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.number?.hasPrefix(query) == true
+        let model = catalog.model
+        let hidden = model.effectiveHiddenChannelIDs
+        let channels = ChannelRequest(sourceID: model.preferencesIssue == nil ? sourceID : nil,
+                                      revision: model.guideChannelsRevision, filter: filter, query: query)
+        let matches = results.flatMap { result in
+            result.request.sourceID == channels.sourceID && result.request.filter == filter
+                && result.request.query == query ? result.ids : nil
         }
-        let visible = Array(matches.dropFirst(page * pageSize).prefix(pageSize))
-        let request = GuideRequest(generation: generation, ids: visible.map(\.id))
+        let ids = matches ?? []
+        let visible = ids.dropFirst(page * pageSize).prefix(pageSize).compactMap { id -> LiveTVPrototypeChannel? in
+            guard (filter == .hidden) == hidden.contains(id), let channel = model.channel(id: id),
+                  channel.configuredSourceID == sourceID else { return nil }
+            return channel
+        }
+        let request = GuideRequest(generation: generation, ids: filter == .hidden ? [] : visible.map(\.id))
         List {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -270,44 +332,61 @@ private struct MacLiveTV: View {
                 }
                 Spacer()
                 if refreshing { ProgressView().controlSize(.small).accessibilityLabel("Loading channels") }
+                channelFilter
             }.padding(.vertical, 12)
             if let failure { Text(failure) }
             if guideFailure { Text("Couldn’t load the guide.") }
-            if channels != nil && matches.isEmpty && failure == nil { Text("No channels found") }
+            if let issue = model.preferencesIssue {
+                HStack {
+                    if issue == .loadFailed { Text("Couldn’t load channel preferences.") }
+                    else { Text("Couldn’t save channel preferences.") }
+                    Button("Retry") { model.retryPreferences() }
+                }
+            } else if matches?.isEmpty == true && failure == nil {
+                switch query.isEmpty ? filter : .all {
+                case .all: Text("No channels found")
+                case .favorites: Text("No favorite channels")
+                case .recent: Text("No recently watched channels")
+                case .hidden: Text("No hidden channels")
+                }
+            }
             ForEach(visible) { channel in
-                Button { session.tune(channel, on: owner) } label: {
-                    HStack(spacing: 16) {
-                        MacArtwork(url: channel.imageURL, maxPixels: 160) { image in
-                            if let image { image.resizable().scaledToFit() }
-                            else { Image(systemName: channel.isRadio ? "radio" : "tv").font(.title2) }
-                        }.frame(width: 64, height: 46).accessibilityHidden(true)
-                        VStack(alignment: .leading) {
-                            Text([channel.number, channel.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
-                                .lineLimit(1).help(channel.name)
-                            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
-                                ForEach((listings[channel.id] ?? [channel.currentProgramme].compactMap { $0 }).prefix(2)) { show in
-                                    GridRow {
-                                        Text(show.startDate, style: .time).monospacedDigit().foregroundStyle(.secondary)
-                                        Text(show.title).lineLimit(1).help(show.title)
-                                    }
-                                }
-                            }
-                        }
+                if filter == .hidden {
+                    HStack {
+                        Text(verbatim: channel.name).font(.headline)
                         Spacer()
-                        Image(systemName: "play.fill").accessibilityHidden(true)
-                    }.padding(.vertical, 6).contentShape(.rect)
-                }.buttonStyle(.plain)
-                    .accessibilityHint("Watch this channel")
+                        Button("Show Channel") { model.showChannel(channel.id) }
+                            .buttonStyle(.bordered)
+                            .disabled(model.scanHiddenChannelIDs.contains(channel.id))
+                    }.padding(.vertical, 8)
+                } else if let route = catalog.route(for: channel.id) {
+                    MacLiveChannelRow(channel: channel, route: route, model: model)
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background { MacPageBackground() }
         .searchable(text: $query, prompt: "Find a channel")
         .onChange(of: query) { page = 0 }
+        .onChange(of: filter) { page = 0 }
+        .task(id: channels) {
+            guard let id = channels.sourceID else { results = nil; return }
+            do {
+                let result = try await model.channelIDs(sourceID: id, list: channels.filter, query: channels.query)
+                try Task.checkCancellation()
+                guard channels.revision == model.guideChannelsRevision else { return }
+                page = min(page, max(0, result.count - 1) / pageSize)
+                results = (channels, result)
+            } catch is CancellationError {
+                return
+            } catch {
+                failure = "Couldn’t load channels."
+            }
+        }
         .toolbar {
-            if matches.count > pageSize {
+            if ids.count > pageSize {
                 Button("Previous", systemImage: "chevron.left") { page -= 1 }.disabled(page == 0).help("Previous")
-                Button("Next", systemImage: "chevron.right") { page += 1 }.disabled((page + 1) * pageSize >= matches.count).help("Next")
+                Button("Next", systemImage: "chevron.right") { page += 1 }.disabled((page + 1) * pageSize >= ids.count).help("Next")
             }
             Button("Refresh", systemImage: "arrow.clockwise") { reload = UUID() }
                 .keyboardShortcut("r").disabled(refreshing).help("Refresh")
@@ -322,7 +401,9 @@ private struct MacLiveTV: View {
                 let provider = try owner.liveTVProvider()
                 let availability = discovery.availability
                 guard availability.supportsPlayback else {
-                    if availability.status != .serviceUnavailable { channels = [] }
+                    if availability.status != .serviceUnavailable {
+                        sourceID = try await catalog.guide([], for: owner, supportsGuide: false)
+                    }
                     if availability.status == .permissionDenied || availability.status == .subscriptionRequired {
                         owner.liveTV = availability
                     }
@@ -332,10 +413,11 @@ private struct MacLiveTV: View {
                 let result = try await discovery.lineup(from: provider)
                 try Task.checkCancellation()
                 _ = try owner.liveTVProvider()
+                sourceID = try await catalog.guide(result, for: owner, supportsGuide: availability.supportsGuide)
                 owner.liveTV = availability
                 page = 0
-                channels = result
                 generation = UUID()
+                forcedGeneration = reload == nil ? nil : generation
             } catch {
                 guard !Task.isCancelled else { return }
                 discardIfUnauthorized(error)
@@ -343,27 +425,13 @@ private struct MacLiveTV: View {
             }
         }
         .task(id: request) {
-            listings = [:]
             guideFailure = false
-            guard owner.liveTV?.supportsGuide == true, !visible.isEmpty else { return }
+            guard owner.liveTV?.supportsGuide == true, !request.ids.isEmpty else { return }
             while !Task.isCancelled {
-                let now = Date()
                 do {
-                    let provider = try owner.liveTVProvider()
-                    let shows: [ServerLiveTVProgramme]
-                    let partial: Bool
-                    do {
-                        shows = try await provider.liveTVGuide(channelIDs: request.ids, from: now, to: now.addingTimeInterval(7200))
-                        partial = false
-                    } catch let error as ServerLiveTVPartialGuideError {
-                        shows = error.programmes
-                        partial = true
-                    }
-                    try Task.checkCancellation()
-                    _ = try owner.liveTVProvider()
-                    listings = Dictionary(grouping: shows.filter { $0.endDate > now }.sorted { $0.startDate < $1.startDate },
-                                          by: \.channelID)
-                    guideFailure = partial
+                    let force = forcedGeneration == request.generation
+                    try await catalog.loadListings(request.ids, for: owner, from: .now, force: force)
+                    if force && !Task.isCancelled && forcedGeneration == request.generation { forcedGeneration = nil }
                     try await Task.sleep(for: .seconds(60))
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -378,14 +446,61 @@ private struct MacLiveTV: View {
     private func discardIfUnauthorized(_ error: Error) {
         switch error {
         case AppError.accessRestricted, AppError.unauthorized, ServerLiveTVError.permissionDenied,
-             ServerLiveTVError.subscriptionRequired: break
+             ServerLiveTVError.subscriptionRequired, LiveTVServerImportError.permissionDenied,
+             LiveTVServerImportError.subscriptionRequired, LiveTVServerImportError.accountUnavailable: break
         default:
             do { _ = try owner.liveTVProvider(); return }
             catch { PlozzLog.playback.error("Lost access to Live TV during guide refresh.") }
         }
-        listings = [:]
-        channels = nil
+        sourceID = nil
         owner.liveTV = nil
+    }
+}
+
+private struct MacLiveChannelRow: View {
+    let channel: LiveTVPrototypeChannel
+    let route: HomeLiveTVRoute
+    let model: LiveTVPrototypeModel
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let favorite = model.favoriteIDs.contains(route.channelID)
+        let action = favorite ? Text("Remove from Favorites") : Text("Add to Favorites")
+        HStack {
+            Button { session.tune(route) } label: {
+                HStack(spacing: 16) {
+                    MacArtwork(url: channel.logoURL, maxPixels: 160) { image in
+                        if let image { image.resizable().scaledToFit() }
+                        else { Image(systemName: channel.symbol).font(.title2) }
+                    }.frame(width: 64, height: 46).accessibilityHidden(true)
+                    VStack(alignment: .leading) {
+                        Text(verbatim: "\(channel.displayNumber) · \(channel.name)").font(.headline)
+                            .lineLimit(1).help(channel.name)
+                        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+                            ForEach(model.programs(for: channel.id, from: .now, hours: 2).prefix(2)) { show in
+                                GridRow {
+                                    Text(show.start, style: .time).monospacedDigit().foregroundStyle(.secondary)
+                                    Text(show.title).lineLimit(1).help(show.title)
+                                }
+                            }
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "play.fill").accessibilityHidden(true)
+                }.padding(.vertical, 6).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityHint("Watch this channel")
+            Button { model.toggleFavorite(route.channelID) } label: {
+                Image(systemName: favorite ? "star.fill" : "star").frame(width: 28, height: 32).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityLabel(action).help(action)
+                .accessibilityAddTraits(favorite ? .isSelected : [])
+            Menu {
+                Button("Hide Channel") {
+                    if let value = model.channel(id: route.channelID) { model.hideChannel(value) }
+                }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Channel Options").help("Channel Options")
+        }
     }
 }
 
@@ -394,6 +509,7 @@ struct MacHome: View {
     var obscured = false
     let openDetails: (MediaItem) -> Void
     let openLibrary: (AggregatedLibrary) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedID: String?
     @State private var draw: (key: HeroRandomRollStore.Key, items: [MediaItem])?
     @State private var saved: [MediaItem]?
@@ -404,6 +520,7 @@ struct MacHome: View {
         return library.shelves.catalog(for: libraries).choices.filter {
             $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
                 || ($0.id == .global(.watchlist) && library.hasWatchlist)
+                || ($0.id == .liveTV && !library.liveTVAccounts.isEmpty)
                 || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil
         }
     }
@@ -421,12 +538,15 @@ struct MacHome: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 if !titles.isEmpty {
-                    MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing, selectedID: $selectedID)
+                    MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing,
+                                    reduceMotion: reduceMotion, selectedID: $selectedID)
                 }
                 ForEach(rows, id: \.self) { row in
                     let name = library.home.visibility.homeRowName(for: row)
                     let appearance = library.home.visibility.homeRowAppearance(for: row)
-                    if row == .libraries {
+                    if row == .liveTV {
+                        MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
+                    } else if row == .libraries {
                         MacCardRail(title: Text("Libraries"), customTitle: name,
                                     preferredWidth: appearance.style?.macWidth ?? 170) { width in
                             ForEach(library.homeLibraries) { entry in
@@ -491,7 +611,7 @@ struct MacHome: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
-                } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries)
+                } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
                     && rows.allSatisfy({ library.shelves.section(for: $0) == nil && items(for: $0).isEmpty }) {
                     ContentUnavailableView("No videos to show", systemImage: "film")
                 }
@@ -499,7 +619,11 @@ struct MacHome: View {
             .padding(.top, titles.isEmpty ? 24 : 0)
             .padding(.bottom, 32)
         }
+        .ignoresSafeArea(.container, edges: titles.isEmpty ? [] : .top)
         .task(id: requests) { await library.shelves.load(requests, for: library) }
+        .task(id: rows.contains(.liveTV) ? library.liveTVAccounts.map(\.liveAuthorizationID) : []) {
+            if rows.contains(.liveTV) { await library.liveCatalog.loadHome() }
+        }
         .task(id: RandomRequest(key: randomKey, revision: library.revision)) {
             guard let randomKey else { draw = nil; return }
             let items = await library.randomTitles(for: randomKey)
@@ -521,6 +645,7 @@ struct MacHome: View {
         .sheet(isPresented: $customizing) {
             MacHomeRows(home: library.home, choices: choices, loading: library.shelves.loading,
                         failed: !library.shelves.failures.isEmpty) { row in
+                if row == .liveTV { return library.liveCatalog.snapshot.channels.first.map { .live($0) } }
                 if row == .libraries, let entry = library.homeLibraries.first {
                     return .library(entry, showServer: !library.additional.isEmpty)
                 }
@@ -626,6 +751,7 @@ struct MacHome: View {
 
 struct MacHomeRowEditor: View {
     enum Preview {
+        case live(HomeLiveTVChannel)
         case library(AggregatedLibrary, showServer: Bool)
         case media(HomeRowLayoutSample)
     }
@@ -678,6 +804,10 @@ struct MacHomeRowEditor: View {
             }
             if let sample, choice.id != .global(.continueWatching) {
                 switch sample {
+                case .live(let channel):
+                    MacLiveCard(channel: channel, style: appearance.style ?? .landscape,
+                                width: appearance.style == .poster ? 124 : appearance.style == .featured ? 168 : 240)
+                        .frame(height: 200)
                 case let .library(entry, showServer):
                     MacLibraryCard(entry: entry, width: appearance.style == .poster ? 100 : appearance.style == .featured ? 132 : 240,
                                    showServer: showServer, style: appearance.style)
@@ -763,9 +893,13 @@ extension MediaItem {
     }
 }
 
-private struct MacEpisodeArtwork {
+struct MacEpisodeArtwork: Equatable {
     let url: URL?
     let blurred: Bool
+
+    init(hero item: MediaItem, spoilers: SpoilerSettings) {
+        self.init(item, url: item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL, spoilers: spoilers)
+    }
 
     init(_ item: MediaItem, url: URL?, spoilers: SpoilerSettings, portrait: Bool = false, seriesOnly: Bool = false) {
         let hidden = spoilers.shouldHideThumbnail(for: item)
@@ -833,6 +967,9 @@ struct MacHero: View {
     var version: MediaVersion?
     var quality: StreamingQuality = .original
     var pager: MacHeroPager?
+    var slide: MacHeroSlide?
+    var foregroundVisible = true
+    var finishSlide: ((MacHeroSlide) -> Void)?
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -841,8 +978,7 @@ struct MacHero: View {
         let spoilers = session.spoilers
         let hidden = spoilers.shouldHideText(for: item)
         let title = hidden ? item.parentTitle ?? spoilers.title(for: item) : item.title
-        let artwork = MacEpisodeArtwork(item, url: item.heroBackdropURL ?? item.backdropURL ?? item.fallbackArtworkURL,
-                                        spoilers: spoilers)
+        let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers)
         let hero = session.viewer?.hero.effectiveSettings ?? .default
         let preferences = detail ? session.viewer?.detailPage.settings ?? .default : hero.ratingPreferences
         let ratings = preferences.headerRatings(
@@ -855,12 +991,16 @@ struct MacHero: View {
             }
             .overlay {
                 MacArtwork(url: artwork.url, maxPixels: 2560, blurred: artwork.blurred) { image in
-                    if let image {
+                    if image != nil || slide != nil {
                         ZStack {
-                            if detail {
-                                Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
-                            } else {
-                                DesktopHomeHero.artwork(image)
+                            if let slide {
+                                MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
+                            } else if let image {
+                                if detail {
+                                    Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
+                                } else {
+                                    DesktopHomeHero.artwork(image)
+                                }
                             }
                             HeroLegibilityScrim.landscape(isLight: palette.isLight, wash: 0.30)
                         }
@@ -926,6 +1066,9 @@ struct MacHero: View {
                 }
                 .padding(.horizontal, pager == nil ? 28 : DesktopHomeHero.arrowSize.width + 2 * DesktopHomeHero.arrowInset)
                 .padding(.bottom, pager == nil ? 24 : 40)
+                .opacity(foregroundVisible ? 1 : 0)
+                .allowsHitTesting(slide == nil)
+                .accessibilityHidden(slide != nil)
             }
             .overlay(alignment: .bottom) { pager }
     }
@@ -1173,6 +1316,66 @@ struct MacLibraryCard: View {
                 if !Task.isCancelled { PlozzLog.networking.error("Mac library cover unavailable.") }
             }
         }
+    }
+}
+
+private struct MacLiveRail: View {
+    let catalog: MacLiveCatalog
+    let name: String?
+    let style: CollectionSection.CardStyle
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let channels = catalog.snapshot.channels
+        if !channels.isEmpty {
+            MacCardRail(title: Text("Live TV"), customTitle: name, preferredWidth: style.macWidth) { width in
+                ForEach(channels) { channel in
+                    Button { session.tune(channel.route) } label: {
+                        MacLiveCard(channel: channel, style: style, width: width)
+                    }.buttonStyle(.plain)
+                        .accessibilityHint("Watch this channel")
+                        .accessibilityIdentifier("home-live-channel-\(channel.route.channelID)")
+                }
+            }
+        }
+        if catalog.failed || catalog.model.preferencesIssue != nil {
+            HStack {
+                Text("Couldn’t load Live TV.")
+                Button("Retry") {
+                    catalog.model.retryPreferences()
+                    Task { await catalog.loadHome() }
+                }.disabled(catalog.loading)
+            }.padding(.horizontal, 28)
+        } else if channels.isEmpty && !catalog.loading {
+            Text("No channels found").foregroundStyle(.secondary).padding(.horizontal, 28)
+        }
+    }
+}
+
+private struct MacLiveCard: View {
+    let channel: HomeLiveTVChannel
+    let style: CollectionSection.CardStyle
+    let width: CGFloat
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        HomeLiveTVCardContent(channel: channel, width: width, height: width / style.macAspect,
+                              isPoster: style == .poster) { size in
+            MacArtwork(url: channel.logoURL, maxPixels: 320) { image in
+                if let image { image.resizable().scaledToFit() }
+                else {
+                    let initials = channel.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                    Text(verbatim: String(initials).uppercased()).font(.title2.bold())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            .padding(size.height * 0.15).frame(width: size.width, height: size.height)
+            .background(.quaternary, in: .rect(cornerRadius: 6)).accessibilityHidden(true)
+        }
+        .background(palette.cardSurface, in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.cardBorder) }
+        .contentShape(.rect)
+        .help(Text(verbatim: "\(channel.name) · \(channel.sourceName)"))
     }
 }
 
@@ -1635,6 +1838,7 @@ private struct MacDetail: View {
                 MacGrid(items: children)
             }.padding(.bottom, 28)
         }
+        .ignoresSafeArea(.container, edges: .top)
         .task(id: session.library?.revision) {
             failure = nil
             do {

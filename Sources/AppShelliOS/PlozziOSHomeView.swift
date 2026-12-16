@@ -1988,14 +1988,7 @@ struct PlozziOSHomeHeroCarousel: View {
         GeometryReader { proxy in
             let swipeDistance = max(proxy.size.width, 1)
             let progress = min(abs(dragOffset) / swipeDistance, 1)
-            // Parallax slide: the outgoing image drifts up to `slideTravel` in the
-            // drag direction (partly off-screen, subtle), while the incoming image
-            // enters from the opposite edge and settles into place by the same
-            // amount — both tracking the finger via `progress`, in either direction.
-            let slideTravel = proxy.size.width * 0.35
-            let slideDir: CGFloat = swipeTarget?.forward == true ? -1 : 1
-            let outgoingX = slideDir * slideTravel * progress
-            let incomingX = -slideDir * slideTravel * (1 - progress)
+            let slide = HomeHeroMotion.offsets(width: proxy.size.width, progress: progress, forward: swipeTarget?.forward == true)
             ZStack {
                 if let currentItem {
                     PlozziOSPullResponsiveHomeBackdrop(
@@ -2027,7 +2020,7 @@ struct PlozziOSHomeHeroCarousel: View {
                                     item: dragTargetItem,
                                     style: style,
                                     height: heroHeight,
-                                    contentOffsetX: incomingX,
+                                    contentOffsetX: slide.incoming,
                                     showsTrailer: false,
                                     usesSlidingArtwork: true,
                                     ancestorScale: pullScale,
@@ -2038,7 +2031,7 @@ struct PlozziOSHomeHeroCarousel: View {
                                     item: currentItem,
                                     style: style,
                                     height: heroHeight,
-                                    contentOffsetX: outgoingX,
+                                    contentOffsetX: slide.outgoing,
                                     showsTrailer: false,
                                     usesSlidingArtwork: true,
                                     ancestorScale: pullScale,
@@ -2735,12 +2728,12 @@ struct PlozziOSHomeHeroCarousel: View {
             let velocityProgressPerSecond = abs(releaseVelocity) / distance
             let completionRate = max(velocityProgressPerSecond, 2.8)
             let duration = min(
-                0.34,
+                HomeHeroMotion.duration,
                 max(0.01, remainingProgress / completionRate)
             )
             animation = .easeOut(duration: duration)
         } else {
-            animation = .easeInOut(duration: 0.34)
+            animation = HomeHeroMotion.slide
         }
         // Commit the swap on the animation's COMPLETION (not a fixed Task.sleep,
         // which raced the animation and produced a snap when it fired a hair
@@ -2765,7 +2758,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 // moment at the very end of the transition.
                 + "nowResident=\(backdropIsResident(target))"
             )
-            withAnimation(.easeInOut(duration: 0.24)) {
+            withAnimation(HomeHeroMotion.reveal) {
                 foregroundVisible = true
             }
         }

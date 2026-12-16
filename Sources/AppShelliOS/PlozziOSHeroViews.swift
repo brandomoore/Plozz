@@ -1902,70 +1902,30 @@ private struct PlozziOSSlidingHeroArtwork: View {
     let height: CGFloat
     let offsetX: CGFloat
 
-    private var edgeWidth: CGFloat {
-        width * 0.45
-    }
-
     var body: some View {
-        HStack(spacing: 0) {
-            mirroredEdge(alignment: .trailing)
+        let artwork = FallbackAsyncImage(
+            references: presentation.artworkReferences(settings: artworkPolicy.settings, in: artworkPolicy.area),
+            prefersLandscape: style != .compactPortrait,
+            maxAspectRatio: 3,
+            variant: .heroBackdrop,
+            previewVariant: .heroPreview,
+            artworkPolicy: artworkPolicy.forPlacement(presentation.artworkPlacement),
+            asyncFallbackURL: asyncFallbackURL,
+            pinIdentity: PlozziOSHeroArtworkFallback.cacheIdentity("home:\(presentation.artworkIdentity)", style: style),
+            sharedResolutionIdentity: sharedResolutionIdentity.map {
+                PlozziOSHeroArtworkFallback.cacheIdentity($0, style: style)
+            }
+        ) { image in
+            PlozziOSHeroArtworkImage(image: image, style: style)
+        } placeholder: {
+            palette.backgroundBase
+        }
+        HomeHeroMotion.panel(size: .init(width: width, height: height), offset: offsetX) {
+            artwork.reportingHeroArtwork(id: presentation.itemID)
+        } edge: {
             artwork
-            mirroredEdge(alignment: .leading)
         }
-        .frame(width: width + (edgeWidth * 2), height: height)
-        .offset(x: offsetX)
-        .frame(width: width, height: height)
-        .clipped()
         .ignoresSafeArea(edges: .top)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private var artwork: some View {
-        FallbackAsyncImage(
-            references: presentation.artworkReferences(settings: artworkPolicy.settings, in: artworkPolicy.area),
-            prefersLandscape: style != .compactPortrait,
-            maxAspectRatio: 3,
-            variant: .heroBackdrop,
-            previewVariant: .heroPreview,
-            artworkPolicy: artworkPolicy.forPlacement(presentation.artworkPlacement),
-            asyncFallbackURL: asyncFallbackURL,
-            pinIdentity: PlozziOSHeroArtworkFallback.cacheIdentity("home:\(presentation.artworkIdentity)", style: style),
-            sharedResolutionIdentity: sharedResolutionIdentity.map {
-                PlozziOSHeroArtworkFallback.cacheIdentity($0, style: style)
-            }
-        ) { image in
-            PlozziOSHeroArtworkImage(image: image, style: style)
-        } placeholder: {
-            palette.backgroundBase
-        }
-        .reportingHeroArtwork(id: presentation.itemID)
-        .frame(width: width, height: height)
-        .clipped()
-    }
-
-    private func mirroredEdge(alignment: Alignment) -> some View {
-        FallbackAsyncImage(
-            references: presentation.artworkReferences(settings: artworkPolicy.settings, in: artworkPolicy.area),
-            prefersLandscape: style != .compactPortrait,
-            maxAspectRatio: 3,
-            variant: .heroBackdrop,
-            previewVariant: .heroPreview,
-            artworkPolicy: artworkPolicy.forPlacement(presentation.artworkPlacement),
-            asyncFallbackURL: asyncFallbackURL,
-            pinIdentity: PlozziOSHeroArtworkFallback.cacheIdentity("home:\(presentation.artworkIdentity)", style: style),
-            sharedResolutionIdentity: sharedResolutionIdentity.map {
-                PlozziOSHeroArtworkFallback.cacheIdentity($0, style: style)
-            }
-        ) { image in
-            PlozziOSHeroArtworkImage(image: image, style: style)
-        } placeholder: {
-            palette.backgroundBase
-        }
-        .frame(width: width, height: height)
-        .scaleEffect(x: -1)
-        .frame(width: edgeWidth, height: height, alignment: alignment)
-        .clipped()
     }
 }
 

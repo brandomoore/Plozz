@@ -5,6 +5,7 @@ import CoreNetworking
 import CoreSecureStore
 import EnginePlozzigenMac
 import FeatureAuthCore
+import FeatureLiveTVCore
 import HeroKit
 import IPTVGuideRuntime
 import MediaTransportCore
@@ -78,8 +79,19 @@ final class MacLibrary {
     let artwork = MacArtworkCache()
     var libraries: [MediaLibrary] = []
     var liveTV: ServerLiveTVAvailability? {
-        didSet { initialLineup = nil }
+        didSet {
+            initialLineup = nil
+            if liveTV?.supportsPlayback != true {
+                livePreview = nil
+                discoveredSource = nil
+                liveAuthorizationID = UUID().uuidString
+            }
+        }
     }
+    @ObservationIgnored lazy var liveCatalog = MacLiveCatalog(root: self, preferences: viewer.liveTVPreferences)
+    private(set) var liveAuthorizationID = UUID().uuidString
+    private(set) var livePreview: ServerLiveTVCatalogSnapshot?
+    private var discoveredSource: LiveTVServerSource?
     @ObservationIgnored private var initialLineup: (discovery: ServerLiveTVDiscovery, received: ContinuousClock.Instant)?
     private(set) var liveTVHidden = false
     private(set) var liveTVDiscoveryFailed = false
@@ -98,7 +110,8 @@ final class MacLibrary {
         if let index = configuration.servers.firstIndex(where: { $0.accountID == owner.account.id }) {
             configuration.servers[index].isEnabled = enabled
         } else {
-            configuration.servers.append(.init(name: owner.account.server.name, accountID: owner.account.id, isEnabled: enabled))
+            configuration.servers.append(.init(id: LiveTVServerEnrollmentCoordinator.sourceID(accountID: owner.account.id),
+                                               name: owner.account.server.name, accountID: owner.account.id, isEnabled: enabled))
         }
         do {
             try viewer.liveTVSources.save(configuration)
@@ -114,11 +127,49 @@ final class MacLibrary {
     }
 
     func liveTVProvider() throws -> any ServerLiveTVProviding {
-        guard authorized, !liveTVHidden, let source = provider as? any ServerLiveTVProviding,
-              try !viewer.hiddenLiveTVAccounts().contains(account.id) else {
-            throw AppError.accessRestricted
-        }
+        guard let source = provider as? any ServerLiveTVProviding else { throw AppError.accessRestricted }
+        _ = try liveSource()
         return source
+    }
+
+    func liveSource() throws -> LiveTVServerSource {
+        guard authorized, !liveTVHidden, try !viewer.liveTVSuppression.suppressedAccountIDs().contains(account.id)
+        else { throw AppError.accessRestricted }
+        if let stored = try viewer.liveTVSources.load().servers.first(where: { $0.accountID == account.id }) {
+            guard stored.isEnabled else { throw AppError.accessRestricted }
+            return stored
+        }
+        return implicitLiveSource
+    }
+
+    private var implicitLiveSource: LiveTVServerSource {
+        .init(id: LiveTVServerEnrollmentCoordinator.sourceID(accountID: account.id),
+              name: account.server.name, accountID: account.id)
+    }
+
+    func reconcileLiveTVSources() {
+        guard active else { return }
+        let candidates = ([self] + additional).filter { $0.active && $0.provider is any ServerLiveTVProviding }
+        do {
+            let sources = try viewer.liveTVSources.load().servers
+            let suppressed = try viewer.liveTVSuppression.suppressedAccountIDs()
+            var changed = false
+            for owner in candidates {
+                let source = sources.first { $0.accountID == owner.account.id } ?? owner.implicitLiveSource
+                let hidden = !source.isEnabled || suppressed.contains(owner.account.id)
+                // Our own save posts the same notification. Don't cancel the discovery it just started.
+                guard hidden != owner.liveTVHidden || owner.discoveredSource.map({ $0 != source }) == true else { continue }
+                owner.liveTVHidden = hidden
+                owner.liveTV = nil
+                changed = true
+            }
+            if changed { retryLiveTVDiscovery() }
+        } catch {
+            for owner in candidates { owner.liveTV = nil }
+            liveTVDiscoveryFailed = true
+            liveTVRevision = UUID()
+            PlozzLog.playback.error("Couldn’t recheck Live TV source preferences.")
+        }
     }
 
     func guideDiscovery(refresh: Bool) async throws -> ServerLiveTVDiscovery {
@@ -151,11 +202,31 @@ final class MacLibrary {
         let sources = candidates.filter { !$0.liveTVHidden && $0.liveTV == nil && $0.authorized }
         guard !sources.isEmpty else { return }
         let owners = Dictionary(uniqueKeysWithValues: sources.map { ($0.account.id, $0) })
-        let result = await Fanout.run(sources: sources.map(\.account.id), fetch: { id -> Result<(String, ServerLiveTVDiscovery), AppError> in
+        let preferences = viewer.liveTVPreferences
+        struct Lineup: Sendable {
+            let discovery: ServerLiveTVDiscovery
+            let preview: ServerLiveTVCatalogSnapshot?
+            let source: LiveTVServerSource
+        }
+        let result = await Fanout.run(sources: sources.map(\.account.id), fetch: { id -> Result<(String, Lineup), AppError> in
             guard !Task.isCancelled, let owner = owners[id] else { return .failure(.unauthorized) }
             do {
-                let source = try await owner.liveTVProvider()
-                return .success((id, try await source.discoverLiveTV(forceRefresh: false)))
+                let source = try await owner.liveSource()
+                guard let provider = owner.provider as? any ServerLiveTVProviding else { return .failure(.accessRestricted) }
+                let discovery = try await provider.discoverLiveTV(forceRefresh: false)
+                var preview: ServerLiveTVCatalogSnapshot?
+                if discovery.availability.supportsPlayback, let channels = discovery.channels {
+                    do {
+                        let selected = try HomeLiveTVCatalogProjection.serverPreview(
+                            channels, source: source, preferences: preferences.load()
+                        )
+                        preview = .init(channels: selected, supportsGuide: discovery.availability.supportsGuide)
+                    } catch is LiveTVPreferencesStoreError {
+                        // Keep the guide reachable for recovery, but publish no unfiltered Home preview.
+                        PlozzLog.playback.error("Couldn’t read Live TV channel preferences.")
+                    }
+                }
+                return .success((id, Lineup(discovery: discovery, preview: preview, source: source)))
             } catch {
                 if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
                 return .failure((error as? AppError) ?? .invalidResponse)
@@ -163,11 +234,14 @@ final class MacLibrary {
         }, merge: { Dictionary(uniqueKeysWithValues: $0) }, onProgress: { result in
             await MainActor.run {
                 guard !Task.isCancelled, self.active, revision == self.liveTVRevision else { return }
-                for (id, discovery) in result.value {
+                for (id, lineup) in result.value {
                     guard let owner = owners[id], owner.liveTV == nil, self.source(id) === owner else { continue }
                     do {
-                        _ = try owner.liveTVProvider()
+                        guard try owner.liveSource() == lineup.source else { throw AppError.accessRestricted }
+                        let discovery = lineup.discovery
                         owner.liveTV = discovery.availability
+                        owner.discoveredSource = lineup.source
+                        owner.livePreview = lineup.preview
                         // Hand off one guide window at most. Never retain a large IPTV catalog on Home.
                         if discovery.availability.supportsPlayback, let channels = discovery.channels, channels.count <= 2_000 {
                             owner.initialLineup = (discovery, .now)
@@ -323,7 +397,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
-        initialLineup = nil
+        liveTV = nil
         shelves.retire()
         invalidateWatchlist()
         artwork.invalidate()
@@ -634,6 +708,7 @@ public final class MacSession {
     var canOpenFile: Bool { viewer != nil && unlockRequest == nil && !choosingServer }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
+    private var playingLiveRoute: HomeLiveTVRoute?
     var failure: LocalizedStringResource?
     var importing = false
     var choosingServer = false
@@ -1094,20 +1169,28 @@ public final class MacSession {
         }
     }
 
-    func tune(_ channel: ServerLiveTVChannel, on owner: MacLibrary) {
-        guard library?.source(owner.account.id) === owner, owner.liveTV?.supportsPlayback == true else {
+    func recheckLiveTVAccess() {
+        library?.reconcileLiveTVSources()
+        guard let route = playingLiveRoute, let library else { return }
+        do {
+            guard let owner = library.source(route.accountID),
+                  owner.liveAuthorizationID == route.serverAuthorizationID,
+                  try owner.liveSource().id == route.sourceID else { throw AppError.accessRestricted }
+        } catch {
+            closePlayer()
+            failure = AppError.accessRestricted.userMessage
+        }
+    }
+
+    func tune(_ route: HomeLiveTVRoute) {
+        guard let catalog = library?.liveCatalog,
+              let (owner, channel) = try? catalog.resolve(route) else {
             failure = AppError.accessRestricted.userMessage
             return
         }
-        do { _ = try owner.liveTVProvider() }
-        catch {
-            owner.liveTV = nil
-            failure = (error as? AppError)?.userMessage ?? "Couldn’t load Live TV sources."
-            return
-        }
         if player?.isMusic == true { closePlayer() }
-        prepare(title: channel.name, accountID: owner.account.id) { library in
-            guard library === owner else { throw AppError.accessRestricted }
+        prepare(title: channel.name, accountID: owner.account.id, liveRoute: route) { library in
+            guard library === owner, try catalog.resolve(route).0 === owner else { throw AppError.accessRestricted }
             let source = try owner.liveTVProvider()
             return .live(try await source.openLiveTVChannel(id: channel.id))
         }
@@ -1148,6 +1231,7 @@ public final class MacSession {
     }
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
+                         liveRoute: HomeLiveTVRoute? = nil,
                          negotiate: @escaping @MainActor (MacLibrary) async throws -> MacPlaybackRequest) {
         guard player == nil, !busy else { return }
         guard let library = library?.source(accountID) else { failure = AppError.accessRestricted.userMessage; return }
@@ -1163,7 +1247,9 @@ public final class MacSession {
                 let request = try await negotiate(library)
                 pending = request
                 try Task.checkCancellation()
-                if case .live = request { _ = try library.liveTVProvider() }
+                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
+                    throw AppError.accessRestricted
+                }
                 if case .networkFile(let locator) = request.playbackSource {
                     guard self.library?.source(library.account.id) === library, library.authorized,
                           library.provider.kind == .mediaShare, let shares = library.shares,
@@ -1185,7 +1271,9 @@ public final class MacSession {
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
-                if case .live = request { _ = try library.liveTVProvider() }
+                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
+                    throw AppError.accessRestricted
+                }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles) { [weak owner = library] locator in
                     guard let owner, owner.authorized else { throw AppError.unauthorized }
@@ -1193,7 +1281,11 @@ public final class MacSession {
                     guard owner.authorized else { throw AppError.unauthorized }
                     return url
                 }
-                if player.isLive { player.liveBuffer = liveBuffer }
+                if let liveRoute, let catalog = self.library?.liveCatalog {
+                    playingLiveRoute = liveRoute
+                    player.liveBuffer = liveBuffer
+                    player.onLivePresentation { [weak catalog] in catalog?.watched(liveRoute) }
+                }
                 present(player, selectedItem: selectedItem)
             } catch {
                 if let pending { await pending.release(on: library.provider) }
@@ -1221,6 +1313,7 @@ public final class MacSession {
 
     func closePlayer() {
         guard let player else { return }
+        playingLiveRoute = nil
         volume = player.volume
         episode = nil
         queue = []

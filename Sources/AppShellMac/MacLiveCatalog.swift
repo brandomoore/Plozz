@@ -1,0 +1,192 @@
+#if os(macOS)
+import CoreModels
+import CoreNetworking
+import FeatureLiveTVCore
+import Foundation
+import Observation
+
+/// One activation's server-backed channels. Standalone playlist grants are never inferred.
+@MainActor @Observable
+final class MacLiveCatalog {
+    private weak var root: MacLibrary?
+    private let authorization: LiveTVSourceAuthorization
+    private let preferences: LiveTVPreferencesStore
+    let model: LiveTVPrototypeModel
+    private let imports: LiveTVPrototypeImportModel
+    private let resolver: LiveTVServerProviderResolver
+    private var configuredIdentities: [String: String] = [:]
+    private var homeRequest = UUID()
+    private(set) var loading = true
+    private(set) var failed = false
+
+    init(root: MacLibrary, preferences: LiveTVPreferencesStore) {
+        self.root = root
+        self.preferences = preferences
+        authorization = .serversOnly(profileID: root.profileID, activation: UUID())
+        model = LiveTVPrototypeModel(now: .now, channels: [], preferencesStore: preferences)
+        resolver = { [weak root] id in
+            guard let owner = root?.source(id), owner.liveTV?.supportsPlayback == true,
+                  let provider = try? owner.liveTVProvider(),
+                  let kind = LiveTVPrototypeSource(rawValue: owner.provider.kind.rawValue) else { return nil }
+            return .init(accountID: id, authorizationID: owner.liveAuthorizationID, kind: kind, provider: provider)
+        }
+        imports = LiveTVPrototypeImportModel(serverProviderResolver: resolver,
+            catalogIsAuthorized: { [weak root] in root?.active == true })
+    }
+
+    func acceptsPreferencesChange(_ notification: Notification) -> Bool {
+        preferences.matchesChange(notification)
+    }
+
+    private func configure() throws -> [(MacLibrary, LiveTVServerSource)] {
+        guard let root, root.active else { throw AppError.accessRestricted }
+        var sources: [(MacLibrary, LiveTVServerSource)] = []
+        for owner in root.liveTVAccounts {
+            do { sources.append((owner, try owner.liveSource())) }
+            catch {
+                failed = true
+                PlozzLog.playback.error("Live TV source is no longer available.")
+            }
+        }
+        try imports.applyConfiguration(.init(servers: sources.map(\.1)), into: model)
+        let identities = Dictionary(uniqueKeysWithValues: sources.map { ($1.id, $0.liveAuthorizationID) })
+        if identities.contains(where: { id, identity in
+            configuredIdentities[id].map { $0 != identity } == true
+        }) {
+            try imports.setServerProviderResolver(resolver, into: model)
+        }
+        configuredIdentities = identities
+        return sources
+    }
+
+    func loadHome() async {
+        let request = UUID()
+        homeRequest = request
+        loading = true
+        defer { if homeRequest == request { loading = false } }
+        failed = false
+        let sources: [(MacLibrary, LiveTVServerSource)]
+        do { sources = try configure() }
+        catch {
+            failed = true
+            PlozzLog.playback.error("Couldn’t configure Live TV for Home.")
+            return
+        }
+        guard model.preferencesIssue == nil else { return }
+        for (owner, source) in sources {
+            guard homeRequest == request, !Task.isCancelled else { return }
+            do {
+                try await loadPreview(from: owner, source: source, request: request)
+            } catch {
+                guard homeRequest == request, !Task.isCancelled else { return }
+                failed = true
+                PlozzLog.playback.error("Couldn’t prepare a Live TV source for Home.")
+            }
+        }
+    }
+
+    private func loadPreview(from owner: MacLibrary, source: LiveTVServerSource, request: UUID) async throws {
+        func loaded() -> Bool {
+            imports.serverSources.contains { $0.source == source && $0.phase == .loaded }
+        }
+        guard !loaded() else { return }
+        let identity = owner.liveAuthorizationID
+        var snapshot = owner.livePreview
+        if snapshot == nil {
+            let saved: ServerLiveTVCatalogSnapshot
+            let provider = try owner.liveTVProvider()
+            if let cached = try await provider.cachedLiveTVCatalog() {
+                saved = cached
+            } else if owner.provider.kind != .iptv {
+                let discovery = try await owner.guideDiscovery(refresh: false)
+                saved = try await .init(channels: discovery.lineup(from: provider),
+                                        supportsGuide: discovery.availability.supportsGuide)
+            } else {
+                throw AppError.invalidResponse
+            }
+            let selection = Task.detached(priority: .utility) { [preferences] in
+                try HomeLiveTVCatalogProjection.serverPreview(saved.channels, source: source,
+                                                             preferences: preferences.load())
+            }
+            let selected = try await withTaskCancellationHandler { try await selection.value }
+                onCancel: { selection.cancel() }
+            snapshot = .init(channels: selected, supportsGuide: saved.supportsGuide)
+        }
+        try Task.checkCancellation()
+        guard homeRequest == request, !loaded() else { return }
+        guard owner.liveAuthorizationID == identity, let snapshot else { throw AppError.accessRestricted }
+        try await publish(snapshot, from: owner, source: source)
+    }
+
+    private func publish(_ snapshot: ServerLiveTVCatalogSnapshot, from owner: MacLibrary,
+                         source: LiveTVServerSource) async throws {
+        let identity = owner.liveAuthorizationID
+        guard try owner.liveSource() == source else { throw AppError.accessRestricted }
+        let published = await imports.restoreCachedServerCatalogs(into: model, replacing: (source, identity, snapshot))
+        try Task.checkCancellation()
+        guard try owner.liveSource() == source, owner.liveAuthorizationID == identity else { throw AppError.accessRestricted }
+        guard published else { throw AppError.invalidResponse }
+    }
+
+    func guide(_ channels: [ServerLiveTVChannel], for owner: MacLibrary,
+               supportsGuide: Bool) async throws -> String {
+        guard let (_, source) = try configure().first(where: { $0.0 === owner }) else { throw AppError.accessRestricted }
+        try await publish(.init(channels: channels, supportsGuide: supportsGuide), from: owner, source: source)
+        return source.id
+    }
+
+    func loadListings(_ ids: [String], for owner: MacLibrary, from now: Date, force: Bool) async throws {
+        let source = try owner.liveSource()
+        let identity = owner.liveAuthorizationID
+        guard ids.allSatisfy({ imports.serverChannelReferences[$0]?.authorizationID == identity }) else {
+            throw AppError.accessRestricted
+        }
+        await imports.reloadServerGuides(channelIDs: ids, from: now, to: now.addingTimeInterval(7200),
+                                         into: model, force: force)
+        try Task.checkCancellation()
+        guard try owner.liveSource() == source, owner.liveAuthorizationID == identity else { throw AppError.accessRestricted }
+        guard let status = imports.serverSources.first(where: { $0.source == source }) else {
+            throw AppError.accessRestricted
+        }
+        if let problem = status.guideFailure ?? status.failure { throw problem }
+    }
+
+    // Rendering reads activation state only. Selection rechecks secure storage.
+    private func displayProvider(_ id: String) -> LiveTVAuthorizedServerProvider? {
+        guard let owner = root?.source(id), !owner.liveTVHidden, owner.liveTV?.supportsPlayback == true,
+              let kind = LiveTVPrototypeSource(rawValue: owner.provider.kind.rawValue),
+              let provider = owner.provider as? any ServerLiveTVProviding else { return nil }
+        return .init(accountID: id, authorizationID: owner.liveAuthorizationID, kind: kind, provider: provider)
+    }
+
+    var snapshot: HomeLiveTVSnapshot {
+        HomeLiveTVCatalogProjection.snapshot(model: model, imports: imports, profileID: authorization.profileID,
+            authorization: authorization, serverAuthorizationID: nil, serverProvider: { self.displayProvider($0) })
+    }
+
+    func route(for id: String) -> HomeLiveTVRoute? {
+        guard let reference = imports.serverChannelReferences[id] else { return nil }
+        return .init(profileID: authorization.profileID, channelID: id, sourceID: reference.sourceID,
+                     accountID: reference.accountID, sourceAuthorizationID: authorization.identity,
+                     serverAuthorizationID: reference.authorizationID)
+    }
+
+    func resolve(_ route: HomeLiveTVRoute) throws -> (MacLibrary, ServerLiveTVChannel) {
+        guard model.preferencesIssue == nil, let id = route.accountID, let owner = root?.source(id),
+              try owner.liveSource().id == route.sourceID,
+              HomeLiveTVCatalogProjection.accepts(route, model: model, imports: imports,
+                profileID: authorization.profileID, authorization: authorization,
+                serverAuthorizationID: owner.liveAuthorizationID, serverProvider: { self.displayProvider($0) }),
+              let reference = imports.serverChannelReferences[route.channelID],
+              let channel = model.channel(id: route.channelID) else { throw AppError.accessRestricted }
+        return (owner, .init(id: reference.channelID, name: channel.name))
+    }
+
+    func watched(_ route: HomeLiveTVRoute) {
+        guard (try? resolve(route)) != nil else { return }
+        model.tune(route.channelID)
+        model.recordWatched(route.channelID)
+        model.stop()
+    }
+}
+#endif

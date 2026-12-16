@@ -46,8 +46,17 @@ playback preparation.
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-Settings > Libraries controls Live TV sources per profile. Settings > Playback
-sets the live buffer for this Mac. Opening a guide does not tune a channel.
+Settings > Libraries controls Live TV sources per profile. Enable **Live TV**
+in Customize Home to show channels from those sources. Use the guide's star
+to change favorites, or the channel menu to hide a channel. Choose **Hidden**
+to restore it. Favorites, hidden channels and the three most recent channels
+belong to the profile. Browsing never tunes a channel. A video joins Recent
+only after a frame appears and playback advances.
+
+Settings > Playback sets the live buffer for this Mac. The Home row and guide
+use the same source-qualified channel IDs and recheck access before playback.
+The shared Live TV catalog owns guide requests, search and saved channel order.
+Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
 MPEG-TS and native HLS. Hosted tests stream local fixtures, including fragmented
 MP4 with and without an HLS extension, and check tuner cleanup on cancellation
@@ -106,9 +115,13 @@ and never hides age classifications.
 Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
-Home shares the iPad-on-Mac top-aligned artwork and responsive height, leaving
-the first row visible. The artwork and shading dissolve together into the page.
-Click either edge arrow to cycle through titles or a dot to jump directly;
+Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+Page backgrounds extend behind the native window controls. Home and detail
+artwork reaches the top edge; other pages keep interactive rows clear of the controls.
+Home shares the iPad-on-Mac top alignment, responsive height and mirrored
+slide motion, leaving the first row visible. Reduce Motion switches titles
+without sliding. The artwork and shading dissolve together into the page.
+Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.

@@ -517,6 +517,36 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         )
     }
 
+    func testAccountListsShareGuideRankingAndOrderWithoutChangingCombinedFilters() async throws {
+        func station(_ id: String, _ number: Int, _ name: String, source: String = "home") -> LiveTVPrototypeChannel {
+            .init(id: id, number: number, name: name, category: "Music", symbol: "tv", accent: 0,
+                  source: .iptv, tagline: "", configuredSourceID: source)
+        }
+        let hidden = station("hidden", 22, "Café North")
+        let model = LiveTVPrototypeModel(channels: [
+            station("other", 2, "Café", source: "away"), station("a", 2, "Café South"),
+            station("b", 20, "Concerts"), hidden
+        ])
+        for id in ["b", "a", "other"] {
+            model.toggleFavorite(id)
+            model.tune(id)
+            XCTAssertTrue(model.recordWatched(id))
+        }
+        XCTAssertTrue(model.hideChannel(hidden))
+        model.configuredSourceID = "away"
+        model.query = "cafe"
+        let all = try await model.channelIDs(sourceID: "home", list: .all, query: "2")
+        let favorites = try await model.channelIDs(sourceID: "home", list: .favorites, query: "music")
+        let recent = try await model.channelIDs(sourceID: "home", list: .recent, query: "")
+        let recoverable = try await model.channelIDs(sourceID: "home", list: .hidden, query: "cafe")
+        XCTAssertEqual(all, ["a", "b"])
+        XCTAssertEqual(favorites, ["b", "a"])
+        XCTAssertEqual(recent, ["a", "b"])
+        XCTAssertEqual(recoverable, ["hidden"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["other"])
+        XCTAssertEqual(model.query, "cafe")
+    }
+
     func testSearchIsDiacriticInsensitiveAndRanksExactNumberFirst() {
         let model = LiveTVPrototypeModel()
 

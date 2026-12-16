@@ -18,6 +18,8 @@ private struct MacAppearance: ViewModifier {
         let theme = model?.theme ?? .default
         let palette = ThemePalette.palette(for: theme, systemColorScheme: systemColorScheme)
         content
+            .toolbar(removing: .title)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .tint(palette.accent)
             .environment(\.themePalette, palette)
             .environment(\.gradientBackgroundsEnabled, model?.gradientEnabled ?? ThemeSettingsStore.defaultGradientEnabled)
@@ -29,15 +31,12 @@ private struct MacAppearance: ViewModifier {
 struct MacPageBackground: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.gradientBackgroundsEnabled) private var gradient
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var settings = false
 
     var body: some View {
         Group {
             if gradient {
-                let colors = ThemeMesh.meshColors(tint: nil, palette: palette)
-                ThemeMesh.mesh(colors: colors)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: colors)
+                ThemeMesh.mesh(colors: ThemeMesh.meshColors(tint: nil, palette: palette))
             } else {
                 settings ? palette.settingsBackground : palette.backgroundBase
             }
@@ -301,6 +300,7 @@ final class MacViewer {
     let detailPage: DetailPageSettingsModel
     let liveTVSuppression: LiveTVServerEnrollmentSuppressionStore
     let liveTVSources: LiveTVApprovalAwareSourcesStore
+    let liveTVPreferences: LiveTVPreferencesStore
 
     init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil) {
         self.profileID = profileID
@@ -313,6 +313,7 @@ final class MacViewer {
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
         liveTVSuppression = LiveTVServerEnrollmentSuppressionStore(defaults: defaults, profileID: profileID)
+        liveTVPreferences = LiveTVPreferencesStore(defaults: defaults, namespace: namespace)
         liveTVSources = LiveTVApprovalAwareSourcesStore(
             underlying: liveTVStorage.map { LiveTVSourcesStore(secureStore: $0, namespace: namespace) }
                 ?? LiveTVSourceStorage.store(namespace: namespace),

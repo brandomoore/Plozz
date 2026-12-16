@@ -1,6 +1,36 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+public enum HomeHeroMotion {
+    public static let duration = 0.34
+    public static let slide = Animation.easeInOut(duration: duration)
+    public static let reveal = Animation.easeInOut(duration: 0.24)
+
+    public static func offsets(width: CGFloat, progress: CGFloat, forward: Bool) -> (incoming: CGFloat, outgoing: CGFloat) {
+        let travel = width * (forward ? -0.35 : 0.35)
+        return (travel * (progress - 1), travel * progress)
+    }
+
+    /// Mirror the cropped edges instead of zooming the picture during a slide.
+    public static func panel(
+        size: CGSize, offset: CGFloat, @ViewBuilder artwork: () -> some View, @ViewBuilder edge: () -> some View
+    ) -> some View {
+        let extensionWidth = size.width * 0.45
+        let mirror = edge().frame(width: size.width, height: size.height).scaleEffect(x: -1)
+        return HStack(spacing: 0) {
+            mirror.frame(width: extensionWidth, alignment: .trailing).clipped()
+            artwork().frame(width: size.width, height: size.height).clipped()
+            mirror.frame(width: extensionWidth, alignment: .leading).clipped()
+        }
+        .frame(width: size.width + extensionWidth * 2, height: size.height)
+        .offset(x: offset)
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Home on both native Mac and Designed for iPad leaves the next row in sight.
 public enum DesktopHomeHero {
     public static let minimumPeek: CGFloat = 96

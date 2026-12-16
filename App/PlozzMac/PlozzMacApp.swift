@@ -19,5 +19,6 @@ struct PlozzMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands { MacMediaCommands() }
         Settings { MacPlaybackSettings(session: session) }
+            .windowStyle(.hiddenTitleBar)
     }
 }
