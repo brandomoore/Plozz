@@ -2512,7 +2512,12 @@ struct PlozziOSPlaybackSettingsView: View {
                     ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .settingsMenuPicker()
-                .settingsSearchAnchor("auto-hide-controls")
+                .settingsSearchAnchor("auto-hide-controls", fallbackFor: model.settings.controlsAutoHide == .never ? ["auto-hide-delay"] : [])
+                if model.settings.controlsAutoHide != .never {
+                    PlaybackControlsDelayControl()
+                        .accessibilityIdentifier("auto-hide-delay")
+                        .settingsSearchAnchor("auto-hide-delay")
+                }
                 SettingsDescribedControl {
                     Toggle("Volume and brightness gestures", isOn: $model.settings.volumeBrightnessGestures)
                         .accessibilityIdentifier("playback-volume-brightness-gestures")
@@ -2520,6 +2525,13 @@ struct PlozziOSPlaybackSettingsView: View {
                     Text("Swipe up or down on the left for brightness, or on the right for system volume.")
                 }
                 .settingsSearchAnchor("volume-brightness")
+                SettingsDescribedControl {
+                    Toggle("Start Picture in Picture automatically", isOn: $model.settings.automaticPictureInPicture)
+                        .accessibilityIdentifier("playback-automatic-pip")
+                } description: {
+                    Text("Also turn on Start PiP Automatically in Settings → General → Picture in Picture.")
+                }
+                .settingsSearchAnchor("automatic-pip")
                 Button { showsPlayerTabs = true } label: {
                     SettingsDisclosureLabel { Text("Player tabs") }
                 }
@@ -2527,7 +2539,8 @@ struct PlozziOSPlaybackSettingsView: View {
                 .accessibilityIdentifier("playback-player-tabs")
             }
             .settingsSearchGroup([
-                "default-video-zoom", "custom-video-zoom", "player-orientation", "auto-hide-controls", "volume-brightness"
+                "default-video-zoom", "custom-video-zoom", "player-orientation", "auto-hide-controls",
+                "auto-hide-delay", "volume-brightness", "automatic-pip"
             ])
         case .versions:
             SettingsSectionGroup(section.title) {

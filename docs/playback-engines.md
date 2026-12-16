@@ -1520,7 +1520,7 @@ On demand, `loading.positionSeconds` is the effective start passed to the engine
 after resume rewind. `firstFrame` and `stopped` record the engine clock in whole
 seconds only when it is ready. Native failure snapshots distinguish an item
 with no buffered media at capture time from a missing or unread item.
-Network-file failures in both the error details and the submitted journal distinguish
+Network-file failures in both the diagnostic attachment and the submitted journal distinguish
 source resolution, a failed byte read, and a player failure without an outstanding
 read error. They record whether bytes reached the player, a fixed classification
 of the file prefix (for example EBML or HTML), and any available demux error code.

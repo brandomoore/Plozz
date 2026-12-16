@@ -456,8 +456,22 @@ a player pause, cancel a live seek, or reload the stream. Playback and explicit
 pause intent survive the overlay; genuine system audio interruptions remain
 engine/OS-owned. Actual background entry (Home, sleep, or switching apps) still
 checkpoints and suspends VOD and tears down live playback. Foreground recovery
-keeps its existing play/pause policy. iOS/iPadOS inactivity, PiP, AirPlay, and
-background-audio behavior are unchanged.
+keeps its existing play/pause policy.
+
+On iPhone and iPad, **Settings → Playback → Player → Start Picture in Picture
+automatically** defaults on per profile. It applies to playing inline video,
+including Live TV, but not paused video, radio, disc menus, multiview or an
+iPad app running on a Mac. Turning it off leaves manual PiP, AirPlay and
+background audio independent.
+
+Only AVKit initiates automatic PiP. An eligible player stays playing through
+inactivity (including Control Center); VOD checkpoints without capturing a
+tvOS clock-reset snapshot. `AutomaticPictureInPictureHandoff` allows up to
+three seconds after background entry for AVKit's will-start callback. The
+system preference is not readable, so a declined start may produce no callback.
+Without a handoff, or if the presentation fails or ends in the background,
+normal suspension resumes: live streams stop and VOD pauses unless another
+route or background audio keeps it playing. Returning cancels the wait.
 
 Movie/episode loads explicitly select non-mixing `.playback` / `.moviePlayback`
 audio on tvOS and iOS/iPadOS, including when an engine instance is reused.
@@ -1428,6 +1442,10 @@ enter the Apple TV remote recognizers. The native keyboard owner remains attache
 through loading and engine handoffs; the visible overlay supplies its current
 actions. Left/Right and Space have been confirmed on a physical iPad; simulated
 full-player key delivery remains an unresolved interaction-test limitation.
+
+When the iPad app runs on a Mac, moving the pointer over the on-demand player
+reveals the controls. The video surface requests a hidden pointer while the
+controls are hidden. Use the system window controls for full screen.
 
 Mobile Up Next uses a tappable card with spoiler-aware artwork, the series or video
 title and available metadata, plus a separate dismiss control. There is no separate
@@ -2646,7 +2664,7 @@ interruptions use CoreUI's shared `PlaybackFailureView`: a short factual summary
 Details, Retry and Back/Close actions. Quality and version controls remain in the
 regular player, not on the error screen; no recovery action promises success.
 Failure reports are captured before engine teardown and cleared for a new attempt.
-Details retains the provider, actual failure stage, engine, typed engine reason,
+The private diagnostic attachment retains the provider, actual failure stage, engine, typed engine reason,
 bounded underlying error chain, HTTP status and known provider rejection codes.
 Readiness timeouts are not network timeouts, and HTTP 410 alone is not proof of
 idle-session expiry. Unknown causes stay unknown. Raw descriptions, URLs and
@@ -2879,10 +2897,16 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-On resume, the normal transport starts fading two seconds after Play, or one
-second after playback is confirmed moving, whichever is later. Other control
-interactions keep their four-second idle timer; Info and Episodes retain
-their longer reading times.
+The normal transport uses the device's **Auto-hide controls after** delay,
+including on resume and in single-channel Live TV. Zero hides immediately
+when eligible. On Apple TV, a nonzero delay allows up to one second of grace
+after a load starts presenting. Info and Episodes keep their reading time.
+Multiview uses its own timer.
+
+When the transport auto-hides, the player absorbs one Back press in the
+next half-second so a press meant to hide the controls doesn't exit playback.
+Pressing Back again exits normally; manually hiding the controls does not
+start the guard.
 
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump

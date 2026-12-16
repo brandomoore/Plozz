@@ -14,7 +14,7 @@ import Foundation
 /// - block-level tags (`p`, `div`, `br`, `li`, headings) become single newlines,
 ///   list items get a leading bullet,
 /// - every other tag is removed (inline emphasis keeps its text),
-/// - entities (`&amp;`, `&nbsp;`, `&#39;`, numeric forms) are decoded,
+/// - entities (`&amp;`, `&nbsp;`, `&#39;`, numeric forms) are decoded once,
 /// - runs of spaces collapse, blank-line runs collapse to one paragraph break,
 ///   and leading/trailing whitespace is trimmed.
 public enum HTMLText {
@@ -67,22 +67,17 @@ public enum HTMLText {
 
     private static func decodeEntities(in text: String) -> String {
         guard text.contains("&") else { return text }
-        var result = text
-        // Numeric entities: decimal and hex.
-        for (pattern, radix) in [("&#([0-9]{1,7});", 10), ("&#[xX]([0-9A-Fa-f]{1,6});", 16)] {
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            for match in matches.reversed() {
-                guard let range = Range(match.range, in: result),
-                      let digitsRange = Range(match.range(at: 1), in: result),
-                      let value = UInt32(result[digitsRange], radix: radix),
-                      let scalar = Unicode.Scalar(value) else { continue }
-                result.replaceSubrange(range, with: String(Character(scalar)))
+        // Match only the original input: decoding an ampersand must not expose
+        // another entity to a later pass.
+        let entity = #/&(?:#(?<decimal>[0-9]{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<name>[A-Za-z]+));/#
+        return text.replacing(entity.matchingSemantics(.unicodeScalar)) { match in
+            if let name = match.name {
+                return namedEntities[String(name)] ?? String(match.0)
             }
+            guard let digits = match.decimal ?? match.hex,
+                  let value = UInt32(digits, radix: match.decimal == nil ? 16 : 10),
+                  let scalar = Unicode.Scalar(value) else { return String(match.0) }
+            return String(scalar)
         }
-        for (entity, replacement) in namedEntities {
-            result = result.replacingOccurrences(of: "&\(entity);", with: replacement)
-        }
-        return result
     }
 }

@@ -131,6 +131,9 @@ for a covered page, another item's theme, or a settings preview.
   configured. Completion belongs to the current curation inputs and profile;
   cancelled work cannot settle a replacement request. This never changes saved
   preferences or treats a failed fetch as authority to erase cached candidates.
+  Mobile row membership includes the owning account and item ID, so changing
+  the primary source restarts curation even when server-local IDs coincide.
+  Playback and download progress alone do not restart that task.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.

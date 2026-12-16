@@ -9,6 +9,7 @@ public struct PlaybackFailureView<Actions: View>: View {
     private let systemImage: String
     private let report: PlaybackDiagnosticReport?
     private let recoveryHint: LocalizedStringResource?
+    private let onRetry: (() -> Void)?
     private let actions: Actions
     @State private var showsDetails = false
 
@@ -18,6 +19,7 @@ public struct PlaybackFailureView<Actions: View>: View {
         systemImage: String = "exclamationmark.triangle",
         report: PlaybackDiagnosticReport?,
         recoveryHint: LocalizedStringResource? = nil,
+        onRetry: (() -> Void)? = nil,
         @ViewBuilder actions: () -> Actions
     ) {
         self.title = title
@@ -25,6 +27,7 @@ public struct PlaybackFailureView<Actions: View>: View {
         self.systemImage = systemImage
         self.report = report
         self.recoveryHint = recoveryHint
+        self.onRetry = onRetry
         self.actions = actions()
     }
 
@@ -39,7 +42,7 @@ public struct PlaybackFailureView<Actions: View>: View {
         }
         .accessibilityIdentifier("playback-failure")
         .plozzSheet(isPresented: $showsDetails) {
-            if let report { PlaybackDiagnosticDetailsSheet(report: report) }
+            if let report { PlaybackDiagnosticDetailsSheet(report: report, onRetry: onRetry) }
         }
         .environment(\.themePalette, .dark)
         .environment(\.colorScheme, .dark)

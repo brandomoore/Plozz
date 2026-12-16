@@ -2826,7 +2826,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             genres: dto.Genres ?? [],
             people: Self.people(from: dto, client: client),
             studios: dto.Studios?.compactMap(\.Name).filter { !$0.isEmpty } ?? [],
-            tags: dto.Tags ?? [],
+            tags: dto.tagNames,
             taglines: dto.Taglines ?? [],
             seriesID: dto.SeriesId ?? (kind == .season ? dto.ParentId : nil),
             seasonID: dto.SeasonId,

@@ -5,6 +5,33 @@ import CoreModels
 
 final class ControlsAutoHidePolicyTests: XCTestCase {
 
+    func testAutoHideConsumesOnlyOneBackPressWithinTheGraceWindow() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        backGuard.arm(at: hiddenAt)
+
+        XCTAssertTrue(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(499))))
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(499))))
+    }
+
+    func testBackExitsAtTheGraceDeadlineOrWithoutAnAutomaticHide() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt))
+
+        backGuard.arm(at: hiddenAt)
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(500))))
+    }
+
+    func testResetClearsGraceWhenControlsAreRevealedOrManuallyDismissed() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        backGuard.arm(at: hiddenAt)
+        backGuard.reset()
+
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt))
+    }
+
     func testPausedOptInReturnsFocusBeforeHidingButNotDuringInteraction() {
         func outcome(scrubbing: Bool = false, menu: Bool = false) -> ControlsAutoHidePolicy.Outcome {
             ControlsAutoHidePolicy.outcome(focus: .controlBar, isScrubbing: scrubbing, isPaused: true,
@@ -49,18 +76,24 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
                        "a short load still holds the full 4s after the last input")
     }
 
-    func testResumingShortensOnlyTheTransportFloorAndStillWaitsForPlayback() {
+    func testTransportAndResumeUseDeviceDelayWithoutShorteningReadingTime() {
         let press = Date(timeIntervalSince1970: 100)
-        func delay(advancingAfter lag: TimeInterval, info: Bool = false, episodes: Bool = false) -> TimeInterval {
+        func delay(_ seconds: TimeInterval, load: TimeInterval? = nil, info: Bool = false, episodes: Bool = false) -> TimeInterval {
             ControlsAutoHidePolicy.hideDate(
-                loadDoneAt: press.addingTimeInterval(lag), inputAt: press, afterResume: true,
+                loadDoneAt: load.map { press.addingTimeInterval($0) }, inputAt: press, delay: seconds,
                 infoCardOpen: info, episodeBrowserOpen: episodes
             ).timeIntervalSince(press)
         }
-        XCTAssertEqual(delay(advancingAfter: 0.8), 2)
-        XCTAssertEqual(delay(advancingAfter: 5), 6)
-        XCTAssertEqual(delay(advancingAfter: 0.8, info: true), 9)
-        XCTAssertEqual(delay(advancingAfter: 0.8, episodes: true), 15)
+        for tick in 0...40 {
+            let seconds = Double(tick) / 4
+            XCTAssertEqual(delay(seconds), seconds)
+        }
+        XCTAssertEqual(delay(0, load: 5), 0)
+        XCTAssertEqual(delay(0.25, load: 5), 5.25)
+        XCTAssertEqual(delay(4, load: 5), 6)
+        XCTAssertEqual(delay(0, info: true), 9)
+        XCTAssertEqual(delay(10, info: true), 10)
+        XCTAssertEqual(delay(0, episodes: true), 15)
     }
 
     func testFloorsExactlyAtCrossover() {

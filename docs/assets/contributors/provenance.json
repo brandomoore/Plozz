@@ -5,6 +5,16 @@
   "retrievedOn": "2026-11-16",
   "images": [
     {
+      "file": "Fletcher-Alderton.png",
+      "label": "Fletcher-Alderton",
+      "profile": "https://github.com/Fletcher-Alderton",
+      "source": "https://avatars.githubusercontent.com/u/109054210?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "2d1a77614ce7da29c295c56f9e7fcd171cb1ed571cfe8c57d1a1c13ffab7e9c8",
+      "sha256": "45fe30357fca9933971817b6cbb9e43c77821946ddde8ad9bfc8b9dd4e0bc3e8",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "gbballpack.png",
       "label": "gbballpack",
       "profile": "https://github.com/gbballpack",
@@ -71,6 +81,26 @@
         128,
         128
       ]
+    },
+    {
+      "file": "pkajaba.png",
+      "label": "pkajaba",
+      "profile": "https://github.com/pkajaba",
+      "source": "https://avatars.githubusercontent.com/u/15980400?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "b07bdce65e28885797729aeec9414c5d33cb169d88c369c5389a54fa522b00ba",
+      "sha256": "903e14c3ecd538191703d6c544a9316f7b224dfe4d83fd95d30cc0da74be8b36",
+      "dimensions": [128, 128]
+    },
+    {
+      "file": "sumps71.png",
+      "label": "sumps71",
+      "profile": "https://github.com/sumps71",
+      "source": "https://avatars.githubusercontent.com/u/90020775?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "29bc227cab11fceccccf129c014f6d086a9ac37ad7c96c4791b93ce30af6a52e",
+      "sha256": "277b2705b57baef16fff3e0021997357edab84d4f4eb8bdc892e1ffe3135cdd8",
+      "dimensions": [128, 128]
     },
     {
       "file": "teymourb.png",

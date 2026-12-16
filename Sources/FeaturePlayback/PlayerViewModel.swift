@@ -647,6 +647,9 @@ public final class PlayerViewModel {
     @ObservationIgnored var streamingSessionMaintenance = StreamingSessionMaintenance()
     @ObservationIgnored private var systemResumeTask: Task<Void, Never>?
     @ObservationIgnored private var isInBackground = false
+    #if os(iOS)
+    public let automaticPiP = AutomaticPictureInPictureHandoff()
+    #endif
     /// Owns manual + automatic remote-subtitle acquisition (search / download /
     /// post-download poll). Set at the end of `init` (needs `self` as its host).
     private var subtitleAcquisition: RemoteSubtitleAcquisition!
@@ -2804,16 +2807,71 @@ public final class PlayerViewModel {
         progressReporter.checkpointNow()
     }
 
+    /// What the scene going inactive does to playback.
+    enum SceneInactivityAction: Equatable {
+        /// Checkpoint and keep playing; `didEnterBackground` decides if the app
+        /// really leaves.
+        case hold
+        /// Checkpoint and pause now (`suspendForBackground`).
+        case suspend
+    }
+
+    /// tvOS: Control Center and Siri make the scene inactive without the viewer
+    /// pausing or leaving, so it holds.
+    ///
+    /// iOS pauses at once, except while automatic Picture in Picture is armed.
+    /// Swiping to the Home Screen makes the scene inactive first, and AVKit opens
+    /// the window only for a player still playing as the app leaves the
+    /// foreground; pausing here left it nothing to carry. Holding is safe because
+    /// the background step still pauses unless a window (or AirPlay) took over.
+    ///
+    /// The iPad app on a Mac never holds: its window goes inactive whenever
+    /// another app is in front and reaches the background only when hidden, so
+    /// a hold there would keep playing behind other apps with no background step
+    /// to stop it.
+    nonisolated static func sceneInactivityAction(
+        isTV: Bool, automaticPictureInPictureArmed: Bool, isiOSAppOnMac: Bool
+    ) -> SceneInactivityAction {
+        if isTV { return .hold }
+        return automaticPictureInPictureArmed && !isiOSAppOnMac ? .hold : .suspend
+    }
+
     public func didBecomeInactive() {
         #if os(tvOS)
-        // Control Center and Siri do not mean the viewer paused or left playback.
-        // An explicit pause also disarms the engine's audio-interruption resume.
-        progressReporter.emitCheckpoint(includingPaused: true)
-        foregroundReload.captureBeforeInactivity()
+        let isTV = true
+        let armed = false
+        #elseif os(iOS)
+        let isTV = false
+        let armed = prepareAutomaticPictureInPicture()
         #else
-        suspendForBackground()
+        let isTV = false
+        let armed = false
         #endif
+        switch Self.sceneInactivityAction(
+            isTV: isTV, automaticPictureInPictureArmed: armed,
+            isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac
+        ) {
+        case .hold:
+            if !isTV, intendsPlayback {
+                endTemporarySpeedBoost()
+                HandoffDiagnostics.emit("session SUSPEND_DEFERRED vm=\(instanceID) reason=automatic-pip")
+            }
+            // No pause, so the engine's audio-interruption resume stays armed.
+            progressReporter.emitCheckpoint(includingPaused: true)
+            // The clock-reset snapshot is a tvOS engine-teardown recovery; on iOS
+            // an inactive-only round trip must not be mistaken for one.
+            if isTV { foregroundReload.captureBeforeInactivity() }
+        case .suspend:
+            suspendForBackground()
+        }
     }
+
+    #if os(iOS)
+    private func prepareAutomaticPictureInPicture() -> Bool {
+        phase == .ready && intendsPlayback && !isDiscMenuPlayback && !didStop
+            && automaticPiP.prepare(for: engineToken)
+    }
+    #endif
 
     /// Handles the app leaving the foreground (TV Home button, sleep, or app
     /// switcher) — a path that never fires the view's `onDisappear`/`stop()`. It
@@ -2824,6 +2882,9 @@ public final class PlayerViewModel {
     /// paused so the user resumes intentionally, rather than audio springing back
     /// to life on its own.
     public func suspendForBackground() {
+        #if os(iOS)
+        automaticPiP.cancel()
+        #endif
         endTemporarySpeedBoost()
         progressReporter.emitCheckpoint(includingPaused: true)
         #if os(iOS)
@@ -2858,10 +2919,39 @@ public final class PlayerViewModel {
     /// `play()` on the empty player shell.
     public func didEnterBackground() {
         isInBackground = true
+        #if os(iOS)
+        handleMobileBackgroundEntry()
+        #else
         suspendForBackground()
+        #endif
         foregroundReload.markEnteredBackground()
         nowPlaying?.refresh()
     }
+
+    #if os(iOS)
+    private func handleMobileBackgroundEntry() {
+        guard !playbackSettings.backgroundAudio,
+              pictureInPictureEngine?.continuesPlaybackInBackground != true,
+              prepareAutomaticPictureInPicture() else {
+            suspendForBackground()
+            return
+        }
+        endTemporarySpeedBoost()
+        progressReporter.emitCheckpoint(includingPaused: true)
+        // The deadline belongs to the scene, even if the playing rendition changes.
+        automaticPiP.waitForStart { [weak self] in
+            guard let self, self.isInBackground, !self.didStop else { return }
+            self.suspendForBackground()
+        }
+    }
+
+    public func externalPlaybackChanged(continuing: Bool, whileAppInBackground: Bool) {
+        automaticPiP.cancel()
+        // Restoration also ends the window, but must not pause the returning player.
+        guard !continuing, whileAppInBackground, isInBackground, !didStop else { return }
+        suspendForBackground()
+    }
+    #endif
 
     /// Restores an engine after a real background round-trip while preserving the
     /// user's paused state. No provider re-resolve or playback lifecycle report is
@@ -2869,6 +2959,9 @@ public final class PlayerViewModel {
     /// engine seam at their existing position and session URL. Driven by
     /// ``ForegroundReloadCoordinator``.
     public func resumeAfterBackground() async {
+        #if os(iOS)
+        automaticPiP.cancel()
+        #endif
         if foregroundReload.captureCoalescedBackground() {
             suspendForBackground()
         }
@@ -3127,6 +3220,9 @@ public final class PlayerViewModel {
         // that the engine's transient post-seek pause can't corrupt.
         intendsPlayback = !paused
         controls.intendsPause = paused
+        #if os(iOS)
+        if paused { automaticPiP.cancel() }
+        #endif
         if paused { endTemporarySpeedBoost() }
         if paused {
             engine.pause()
@@ -3206,6 +3302,9 @@ public final class PlayerViewModel {
         // shows happening on iOS.
         PlaybackTrace.note("stop() teardown curr=\(String(format: "%.2f", engine.currentTime)) shouldDismiss=\(shouldDismiss) pendingNext=\(pendingNextEpisode != nil) isSeeking=\(controls.isSeeking)")
         didStop = true
+        #if os(iOS)
+        automaticPiP.cancel()
+        #endif
         controls.audioEffects.refreshVolumeBoost(from: nil)
         cancelVideoUpscalingChange()
         continueWatchingSnapshot = { [] }

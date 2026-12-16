@@ -12,6 +12,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     let levelsEnabled: Bool
     // Playback lifetime only: temporary gesture suppression must not restore brightness.
     let isActive: Bool
+    let hidesPointer: Bool
     let canSeek: Bool
     let canBoost: Bool
     let canZoom: Bool
@@ -29,6 +30,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     public init(
         state: PlayerTouchGestureState, shortcutsEnabled: Bool,
         levelsEnabled: Bool = false, isActive: Bool = true,
+        hidesPointer: Bool = false,
         canSeek: Bool, canBoost: Bool, canZoom: Bool,
         shortcutExclusion: CGRect? = nil,
         onTap: @escaping () -> Void,
@@ -41,6 +43,7 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
         self.shortcutsEnabled = shortcutsEnabled
         self.levelsEnabled = levelsEnabled
         self.isActive = isActive
+        self.hidesPointer = hidesPointer
         self.canSeek = canSeek
         self.canBoost = canBoost
         self.canZoom = canZoom
@@ -73,8 +76,9 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
     }
 
     @MainActor
-    public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    public final class Coordinator: NSObject, UIGestureRecognizerDelegate, UIPointerInteractionDelegate {
         private var owner: PlayerTouchGestureSurface
+        private weak var pointer: UIPointerInteraction?
         private var pendingTap: Task<Void, Never>?
         private var pendingDirection: PlayerTouchSkipDirection?
         private var lastTapAt: TimeInterval = 0
@@ -96,6 +100,11 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
         }
 
         func install(in view: UIView) {
+            if ProcessInfo.processInfo.isiOSAppOnMac {
+                let interaction = UIPointerInteraction(delegate: self)
+                view.addInteraction(interaction)
+                pointer = interaction
+            }
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             hold.addTarget(self, action: #selector(held(_:)))
             hold.minimumPressDuration = 1
@@ -118,8 +127,14 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
             update(owner)
         }
 
+        public func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+            owner.hidesPointer ? .hidden() : nil
+        }
+
         func update(_ owner: PlayerTouchGestureSurface) {
+            let pointerChanged = self.owner.hidesPointer != owner.hidesPointer
             self.owner = owner
+            if pointerChanged { pointer?.invalidate() }
             let enabled = owner.shortcutsEnabled && owner.isActive && !UIAccessibility.isVoiceOverRunning
             hold.isEnabled = enabled && owner.canBoost
             pinch.isEnabled = enabled && owner.canZoom

@@ -188,9 +188,20 @@ struct BaseItemDto: Decodable {
     /// Production studios (e.g. `MAPPA`, `Wit Studio`). Present only when
     /// `Studios` is requested in `Fields`.
     let Studios: [NamedReferenceDto]?
-    /// Free-form tags the server/metadata provider attached (e.g. `Isekai`,
-    /// `Shounen`). Present only when `Tags` is requested in `Fields`.
+    /// Emby can return named references instead of, or alongside, flat tags.
     let Tags: [String]?
+    let TagItems: [NamedReferenceDto]?
+
+    var tagNames: [String] {
+        guard let TagItems, !TagItems.isEmpty else { return Tags ?? [] }
+        var seen = Set<String>()
+        return ((Tags ?? []) + TagItems.compactMap(\.Name)).compactMap { value in
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen.insert(name.lowercased()).inserted else { return nil }
+            return name
+        }
+    }
+
     /// Short marketing taglines. Present only when `Taglines` is requested in
     /// `Fields`.
     let Taglines: [String]?

@@ -153,6 +153,24 @@ retained or the author is already listed. Count each PR once. For a first
 contribution, add the README portrait and its provenance; keep the contributor
 order in sync when counts change. The app-delivery issue rules above still apply.
 
+## Branch cleanup
+
+Landed branches are deleted automatically. GitHub removes a pull request's head
+branch when it merges, and [Delete landed branches](workflows/branch-cleanup.yml)
+removes any other branch whose tip a push to `main` brought in, such as a direct
+merge. Squash or rebase merges, branches with an open pull request, and branches
+with newer commits are kept. If you keep working on a landed branch, pushing it
+again recreates it.
+
+Tidy a clone, or sweep leftovers, with the dry run first (add `--apply` to delete):
+
+```bash
+python3 tools/prune-merged-branches.py --local --fetch
+```
+
+Branches checked out in any worktree are kept. To sweep remote leftovers, run
+the workflow manually and tick **apply**.
+
 ## Building & running
 
 ### Requirements
