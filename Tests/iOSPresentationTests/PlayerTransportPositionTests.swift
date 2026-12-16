@@ -130,7 +130,7 @@ final class PlayerTransportPositionTests: XCTestCase {
         XCTAssertNotNil(engine.pictureInPicturePlayerLayer()?.player)
 
         var possible = true
-        model.canStartAutomaticPictureInPicture = { possible }
+        model.automaticPiP.readiness = { possible ? .ready : .unavailable }
         for startsBeforeBackground in [true, false] {
             possible = true
             model.didBecomeInactive()
@@ -141,7 +141,7 @@ final class PlayerTransportPositionTests: XCTestCase {
             model.didEnterBackground()
             XCTAssertFalse(engine.isPaused, "The scene callback can precede AVKit's delegate")
             engine.setPictureInPictureActive(true)
-            model.externalPlaybackChanged(continuing: true)
+            model.externalPlaybackChanged(continuing: true, whileAppInBackground: true)
             await model.resumeAfterBackground()
             engine.setPictureInPictureActive(false)
             XCTAssertFalse(model.controls.intendsPause)
@@ -376,7 +376,8 @@ final class PlayerTransportPositionTests: XCTestCase {
             let context = LiveChannelPresentationContext(
                 engine: engine, sessionID: UUID(),
                 permitsExternalPresentation: permitsExternalPresentation,
-                isVisible: true, showsControls: true, intendsPlayback: false,
+                isVisible: true, showsControls: true, intendsPlayback: false, isAudioOnly: false,
+                automaticPictureInPictureEnabled: true, automaticPiP: .init(),
                 hasSelectedSubtitle: false,
                 continuationChanged: { _ in }, restoreUI: { true },
                 registerInvalidation: { invalidate = $0 },

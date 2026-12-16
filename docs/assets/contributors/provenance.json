@@ -73,6 +73,16 @@
       ]
     },
     {
+      "file": "pkajaba.png",
+      "label": "pkajaba",
+      "profile": "https://github.com/pkajaba",
+      "source": "https://avatars.githubusercontent.com/u/15980400?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "b07bdce65e28885797729aeec9414c5d33cb169d88c369c5389a54fa522b00ba",
+      "sha256": "903e14c3ecd538191703d6c544a9316f7b224dfe4d83fd95d30cc0da74be8b36",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "teymourb.png",
       "label": "teymourb",
       "profile": "https://github.com/teymourb",

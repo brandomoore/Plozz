@@ -124,6 +124,40 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         XCTAssertEqual(state.presentations, [true, false, true, false])
     }
 
+    func testLiveVideoWaitsForAutomaticPiPButStopsWhenTheWindowCloses() async {
+        let engine = AudioMenuLiveEngine()
+        let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
+        defer { model.stop() }
+        await model.start()
+        model.automaticPiP.readiness = { .ready }
+        model.handleScenePhase(.inactive)
+        XCTAssertFalse(model.continuesExternally, "Control Center must not request a window")
+        XCTAssertFalse(engine.isPaused)
+        model.automaticPiP.readiness = { .unavailable }
+        model.handleScenePhase(.background)
+        XCTAssertEqual(engine.stopCount, 0)
+        model.setExternalContinuation(true)
+        model.setExternalContinuation(false)
+        XCTAssertEqual(engine.stopCount, 1)
+    }
+
+    func testRadioAndOptedOutLiveVideoDoNotWaitForAutomaticPiP() async {
+        for radio in [true, false] {
+            let engine = AudioMenuLiveEngine()
+            engine.isAudioOnlyPlaybackReady = radio
+            engine.liveSnapshot = .init(phase: .playing, firstFrameReady: !radio, position: 10, route: .nativeHLS)
+            let model = LiveChannelPlayerModel(engine: engine, streamURL: URL(string: "https://fixture.invalid/live.m3u8")!)
+            defer { model.stop() }
+            await model.start()
+            XCTAssertEqual(model.isPlayingAudioOnly, radio)
+            model.automaticPiP.readiness = { radio ? .ready : .disabled }
+            model.handleScenePhase(.inactive)
+            XCTAssertTrue(engine.isPaused)
+            model.handleScenePhase(.background)
+            XCTAssertEqual(engine.stopCount, 1)
+        }
+    }
+
     func testLiveProgrammeRolloverReleasesNativeAudioMenuPinWithoutChangingChannel() async throws {
         let engine = AudioMenuLiveEngine()
         let input = LiveChannelInput.stream(url: URL(string: "https://fixture.invalid/live.m3u8")!, httpHeaders: [:])
@@ -256,12 +290,14 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         var onLiveSourceReset: (@MainActor () -> Void)?
         var onProgrammeChanged: (@MainActor () -> Void)?
         var liveSnapshot = LiveChannelEngineSnapshot(phase: .playing, firstFrameReady: true, position: 10, route: .nativeHLS)
+        var isAudioOnlyPlaybackReady = false
+        var stopCount = 0
         func loadLive(url: URL, httpHeaders: [String: String]) async {}
         func seekToLiveEdge() async {}
         func load(request: PlaybackRequest, startPosition: TimeInterval) async {}
-        func play() {}
-        func pause() {}
-        func stop() {}
+        func play() { isPaused = false }
+        func pause() { isPaused = true }
+        func stop() { stopCount += 1 }
         func seek(to seconds: TimeInterval) async {}
         func selectAudioTrack(_ track: MediaTrack?) {}
         func selectSubtitleTrack(_ track: MediaTrack?) {}

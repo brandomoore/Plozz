@@ -1637,6 +1637,11 @@
       "reason": "The described row owns the gesture anchor.",
       "covered_by": ["volume-brightness"]
     },
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Start Picture in Picture automatically\"": {
+      "count": 1,
+      "reason": "The described row owns the automatic Picture in Picture anchor.",
+      "covered_by": ["automatic-pip"]
+    },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Identify songs\"": {
       "count": 1,
       "reason": "The described row owns the song identification anchor.",
