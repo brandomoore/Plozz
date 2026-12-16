@@ -174,6 +174,14 @@ the published integration commit omitted it. Its history has not been rewritten.
   [#525](https://github.com/brandomoore/Plozz/pull/525), integrated in
   [0e56040387](https://github.com/brandomoore/Plozz/commit/0e56040387e25f73833590636c563ffc5128b4c1).
 
+## sumps71
+
+1 merged or adopted PR. [Profile](https://github.com/sumps71)
+
+- Preventing an accidental Apple TV player exit when Back overlaps controls
+  auto-hide: [#613](https://github.com/brandomoore/Plozz/pull/613), adapted as a
+  short Back guard without a setting or confirmation dialog.
+
 ## teymourb
 
 1 merged or adopted PR. [Profile](https://github.com/teymourb)

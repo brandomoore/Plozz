@@ -5,6 +5,33 @@ import CoreModels
 
 final class ControlsAutoHidePolicyTests: XCTestCase {
 
+    func testAutoHideConsumesOnlyOneBackPressWithinTheGraceWindow() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        backGuard.arm(at: hiddenAt)
+
+        XCTAssertTrue(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(499))))
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(499))))
+    }
+
+    func testBackExitsAtTheGraceDeadlineOrWithoutAnAutomaticHide() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt))
+
+        backGuard.arm(at: hiddenAt)
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt.advanced(by: .milliseconds(500))))
+    }
+
+    func testResetClearsGraceWhenControlsAreRevealedOrManuallyDismissed() {
+        let hiddenAt = ContinuousClock.now
+        var backGuard = ControlsAutoHidePolicy.BackGuard()
+        backGuard.arm(at: hiddenAt)
+        backGuard.reset()
+
+        XCTAssertFalse(backGuard.consumeBack(at: hiddenAt))
+    }
+
     func testPausedOptInReturnsFocusBeforeHidingButNotDuringInteraction() {
         func outcome(scrubbing: Bool = false, menu: Bool = false) -> ControlsAutoHidePolicy.Outcome {
             ControlsAutoHidePolicy.outcome(focus: .controlBar, isScrubbing: scrubbing, isPaused: true,
