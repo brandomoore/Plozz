@@ -5,11 +5,28 @@ import Foundation
 /// Pure auto-hide decisions for the player transport (the control bar), extracted
 /// from `PlayerInputViewController.scheduleAutoHide`. Only the async orchestration
 /// (polling the engine for confirmed forward motion, the sleeps, the actual
-/// `controlsVisible` mutation) stays in the controller; the two *decisions* live
+/// `controlsVisible` mutation) stays in the controller; the decisions live
 /// here so the semantics — which took many on-device iterations to settle — are
 /// pinned by direct unit tests instead of only being reachable through a live
 /// engine and view hierarchy.
 enum ControlsAutoHidePolicy {
+    struct BackGuard {
+        private var deadline: ContinuousClock.Instant?
+
+        mutating func arm(at now: ContinuousClock.Instant) {
+            deadline = now.advanced(by: .milliseconds(500))
+        }
+
+        mutating func reset() {
+            deadline = nil
+        }
+
+        mutating func consumeBack(at now: ContinuousClock.Instant) -> Bool {
+            defer { reset() }
+            return deadline.map { now < $0 } ?? false
+        }
+    }
+
     /// Grace after the load finishes (playhead confirmed advancing) before the
     /// transport may hide.
     static let postLoadGrace: TimeInterval = 1.0
