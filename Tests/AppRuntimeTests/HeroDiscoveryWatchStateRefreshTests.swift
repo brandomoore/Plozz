@@ -1,6 +1,7 @@
 #if os(tvOS)
 import CoreModels
 import FeatureHome
+import FeatureHomeCore
 import Foundation
 import XCTest
 @testable import AppRuntime
@@ -13,6 +14,42 @@ final class HeroDiscoveryWatchStateRefreshTests: XCTestCase {
 
     private enum LiveDisqualification: CaseIterable {
         case conflictingIDs, wrongKind, wrongReturnedID, unplayable
+    }
+
+    func testCompleteWatchlistHeroSkipsLookupOnlyForVerifiedLibraryArtwork() async throws {
+        let hero = try XCTUnwrap(URL(string: "https://library.example/hero"))
+        let logo = try XCTUnwrap(URL(string: "https://library.example/logo"))
+        let catalog = try XCTUnwrap(URL(string: "https://catalog.example/logo"))
+        var movie = MediaItem(
+            id: "42", title: "Movie", kind: .movie, overview: "Summary",
+            productionYear: 2024, officialRating: "PG", taglines: ["Tagline"],
+            heroBackdropURL: hero, logoURL: logo
+        ).taggingSource("a")
+        let server = fixture("a", kind: .plex, record: movie, locality: .remote)
+        let enricher = HeroMetadataEnricher(accounts: [server.account], targetSelector: { $0 })
+        movie.watchlistAliasID = MediaAliasID()
+        movie.recordArtworkMetadataSource(.server, for: hero)
+        movie.recordArtworkMetadataSource(.server, for: logo)
+        movie.artworkSelections = [.init(placement: .homeHero, references: [.remote(hero)])]
+
+        let ready = await enricher.enrich([movie])
+        let readyLookups = await server.provider.lookupIDs
+        XCTAssertTrue(readyLookups.isEmpty)
+        XCTAssertEqual(ready.first?.artworkSelections, movie.artworkSelections)
+
+        var stale = movie
+        stale.artworkSelections.append(.init(placement: .logo, references: [.remote(catalog)]))
+        var wrongAccount = movie
+        wrongAccount.recordArtworkSource(accountID: "b", for: [logo])
+        let refreshed = await enricher.enrich([stale, wrongAccount])
+        let lookups = await server.provider.lookupIDs
+        XCTAssertEqual(lookups, [movie.id, movie.id])
+        XCTAssertEqual(refreshed.count, 2)
+        for item in refreshed {
+            XCTAssertEqual(item.artworkReferences(for: .logo).first, .remote(logo))
+            XCTAssertEqual(item.artworkSourceAccountID(for: logo), "a")
+            XCTAssertEqual(item.watchlistAliasID, movie.watchlistAliasID)
+        }
     }
 
     func testRejectedCopiesCannotReenterThroughWatchRefreshOrPlaybackRouting() async throws {

@@ -144,6 +144,13 @@ final class WatchlistArtworkBatchTests: XCTestCase {
             XCTAssertTrue(result[0].posterURL?.absoluteString.contains("CURRENT-TOKEN") == true)
             XCTAssertTrue(result[1].posterURL?.absoluteString.contains("SECOND-TOKEN") == true)
             XCTAssertNotEqual(result[0].posterURL, result[0].heroBackdropURL)
+            for item in result.prefix(2) {
+                let owner = try XCTUnwrap(item.sourceAccountID)
+                let signer = try XCTUnwrap(host.accountsProviders.provider(forAccountID: owner))
+                let original = try XCTUnwrap(signer.reauthenticatedImageURL(url, maxWidth: nil))
+                XCTAssertEqual(item.artworkSelections.first?.references, [.remote(original)], kind.rawValue)
+                XCTAssertEqual(item.artworkSourceAccountID(for: original), owner)
+            }
             for item in result {
                 for key in item.artworkSourceAccountIDsByURL.keys {
                     XCTAssertFalse(SyncURLSanitizer.containsCredential(try XCTUnwrap(URL(string: key))))

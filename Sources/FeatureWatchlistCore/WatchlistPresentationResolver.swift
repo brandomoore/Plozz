@@ -166,7 +166,9 @@ public enum WatchlistPresentationResolver {
         // refresh only carries a cached library match, not a fresh library read.
         let isFavorite = owned.providerKind?.usesMediaBrowserAPI == true || owned.providerKind == .silo
         func replacement(_ raw: String?, for current: URL?) -> URL? {
-            guard let replacement = raw.flatMap(URL.init(string:)) else { return nil }
+            guard let raw else { return nil }
+            if current?.absoluteString == raw, item.artworkMetadataSourcesByURL[raw] == .server { return nil }
+            guard let replacement = URL(string: raw) else { return nil }
             if let current, item.artworkMetadataSource(for: current) == .server {
                 guard isFavorite, item.watchlistAliasID != nil,
                       item.artworkSourceAccountID(for: current) == owned.accountID,

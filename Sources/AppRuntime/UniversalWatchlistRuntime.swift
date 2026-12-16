@@ -608,8 +608,12 @@ public extension UniversalWatchlistHost {
             // Tracker-only entries have no native library presentation. Use
             // only a current index match, never a synced or cached source hint.
             guard !nativeArtwork.contains(entry.id), item.locallyValidatedPlayableSource,
-                  !item.sources.isEmpty, item.discoverySources.isEmpty,
-                  MediaItemIdentity.hasStrongRetargetIdentity(item) else { return item }
+                  !item.sources.isEmpty, item.discoverySources.isEmpty else { return item }
+            let currentWide = item.heroBackdropURL ?? item.backdropURL
+            let hasPoster = item.posterURL.flatMap { item.artworkMetadataSource(for: $0) } == .server
+            let hasWide = currentWide.flatMap { item.artworkMetadataSource(for: $0) } == .server
+            guard !hasPoster || !hasWide else { return item }
+            guard MediaItemIdentity.hasStrongRetargetIdentity(item) else { return item }
             let matches = indexedSources(item).filter { source in
                 guard let provider = providers[source.accountID] else { return false }
                 return provider.kind == source.providerKind && source.kind == item.kind
@@ -618,12 +622,8 @@ public extension UniversalWatchlistHost {
             }
             guard let source = CrossSourceSelector.bestSelection(from: matches, capabilities: capabilities)?.source,
                   let provider = providers[source.accountID] else { return item }
-            func needsLibraryImage(_ current: URL?) -> Bool {
-                guard let current else { return true }
-                return !provider.ownsPersistedImageURL(current) && item.artworkMetadataSource(for: current) != .server
-            }
-            let poster = needsLibraryImage(item.posterURL)
-            let wide = needsLibraryImage(item.heroBackdropURL ?? item.backdropURL)
+            let poster = !hasPoster && item.posterURL.map(provider.ownsPersistedImageURL) != true
+            let wide = !hasWide && currentWide.map(provider.ownsPersistedImageURL) != true
             guard poster || wide else { return item }
             item.preferWatchlistArtwork(
                 poster: poster ? provider.imageURL(itemID: source.itemID, kind: .primary, maxWidth: 500) : nil,
@@ -743,31 +743,31 @@ public extension UniversalWatchlistHost {
                 rehydratedArtworkSources.append((signed, accountID))
                 return signed
             }
-            item.posterURL = rehydratedDiscoverURL(item.posterURL)
-            item.seriesPosterURL = rehydratedDiscoverURL(item.seriesPosterURL)
-            item.backdropURL = rehydratedDiscoverURL(item.backdropURL)
-            item.heroBackdropURL = rehydratedDiscoverURL(item.heroBackdropURL)
-            item.fallbackArtworkURL = rehydratedDiscoverURL(
-                item.fallbackArtworkURL
-            )
-            item.logoURL = rehydratedDiscoverURL(item.logoURL)
-            item.artworkSelections = item.artworkSelections.map { selection in
-                ArtworkSelection(
-                    placement: selection.placement,
-                    references: selection.references.map { reference in
-                        guard case .remote(let url) = reference,
-                              let signed = rehydratedDiscoverURL(url)
-                        else { return reference }
-                        return .remote(signed)
-                    }
-                )
-            }
-            item.people = item.people.map { person in
-                guard let signed = rehydratedDiscoverURL(person.imageURL)
-                else { return person }
-                var person = person
-                person.imageURL = signed
-                return person
+            if !discoverSigners.isEmpty {
+                item.posterURL = rehydratedDiscoverURL(item.posterURL)
+                item.seriesPosterURL = rehydratedDiscoverURL(item.seriesPosterURL)
+                item.backdropURL = rehydratedDiscoverURL(item.backdropURL)
+                item.heroBackdropURL = rehydratedDiscoverURL(item.heroBackdropURL)
+                item.fallbackArtworkURL = rehydratedDiscoverURL(item.fallbackArtworkURL)
+                item.logoURL = rehydratedDiscoverURL(item.logoURL)
+                item.artworkSelections = item.artworkSelections.map { selection in
+                    ArtworkSelection(
+                        placement: selection.placement,
+                        references: selection.references.map { reference in
+                            guard case .remote(let url) = reference,
+                                  let signed = rehydratedDiscoverURL(url)
+                            else { return reference }
+                            return .remote(signed)
+                        }
+                    )
+                }
+                item.people = item.people.map { person in
+                    guard let signed = rehydratedDiscoverURL(person.imageURL)
+                    else { return person }
+                    var person = person
+                    person.imageURL = signed
+                    return person
+                }
             }
 
             @MainActor func finalizedItem() -> MediaItem {
@@ -813,6 +813,14 @@ public extension UniversalWatchlistHost {
                         maxWidth: maxWidth
                     ) else { return nil }
                     localURLs[request] = (signed, accountID)
+                    // Typed selections repeat the direct poster and hero without
+                    // a size override. Reuse only the exact same rendition.
+                    if maxWidth != nil, !item.artworkSelections.isEmpty, artworkKey(url) == artworkKey(signed) {
+                        let originalSize = WatchlistArtworkRequest(
+                            url: url, accountID: accountID, playbackAccountID: playbackAccountID, maxWidth: nil
+                        )
+                        localURLs[originalSize] = (signed, accountID)
+                    }
                     rehydratedArtworkSources.append((signed, accountID))
                     return signed
                 }

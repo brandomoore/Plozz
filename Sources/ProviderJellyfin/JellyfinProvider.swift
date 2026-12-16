@@ -2564,6 +2564,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     private func artworkPath(_ url: URL) -> String? {
         let addresses = connectionAddresses
+        if addresses.count == 1, let base = addresses.first {
+            return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
+        }
         guard let base = MediaProviderURLIdentity.matchingBaseURL(for: url, among: addresses) else { return nil }
         return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
     }

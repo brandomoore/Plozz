@@ -58,8 +58,11 @@ public extension MediaItem {
         }
         if let logo { logoURL = logo }
         let urls = [poster, backdrop, heroBackdrop, logo].compactMap { $0 }
-        recordArtworkSource(accountID: accountID, for: urls)
-        for url in urls { recordArtworkMetadataSource(.server, for: url) }
+        for url in urls {
+            let key = SyncURLSanitizer.sanitize(url).absoluteString
+            artworkSourceAccountIDsByURL[key] = accountID
+            artworkMetadataSourcesByURL[key] = .server
+        }
         discardCatalogSelections(poster: poster != nil, backdrop: heroBackdrop != nil || backdrop != nil, logo: logo != nil)
         guard retainingFallbacks else { return }
         if let poster, let priorPoster, priorPoster != poster,
