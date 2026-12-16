@@ -321,7 +321,7 @@ private extension SeerRequestQuality {
     func choiceLabel(mixed: Bool, locale: Locale) -> String {
         var parts = [serverName, profileName].compactMap { $0 }
         if parts.isEmpty || mixed {
-            let tier = is4k ? "4K" : String(localized: LocalizedStringResource("Standard", locale: locale))
+            let tier = is4k ? "4K" : String(localized: LocalizedStringResource("Standard", locale: locale)) // l10n:content - Native option label rebuilt with the current locale and server-provided names.
             parts.insert(tier, at: 0)
         }
         return parts.joined(separator: " · ")
@@ -480,33 +480,29 @@ private final class SeerDestinationController: UIViewController {
         let style: UIAlertController.Style = .actionSheet
         #endif
         let qualities = seer.pendingQualities
-        let title: LocalizedStringResource?
-        let message: String?
+        let prompt: LocalizedStringResource
+        let serverAddress: String?
         let options: [(UUID, String)]
         if qualities.isEmpty {
             let connections = seer.profileConnections.connections
             let servers = Set(connections.map(\.baseURL))
-            title = LocalizedStringResource("Request as", locale: locale)
-            message = servers.count == 1 ? servers.first?.absoluteString : nil
+            prompt = LocalizedStringResource("Request as", locale: locale)
+            serverAddress = servers.count == 1 ? servers.first?.absoluteString : nil
             let selected = seer.profileConnections.selected
             let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
             options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
         } else {
-            let prompt = qualities.contains { $0.serverName != nil }
+            prompt = qualities.contains { $0.serverName != nil }
                 ? LocalizedStringResource("Choose a server", locale: locale)
                 : LocalizedStringResource("Request quality", locale: locale)
-            #if os(tvOS)
-            // The native title layout reserves extra space above the actions.
-            title = nil
-            message = String(localized: prompt)
-            #else
-            title = prompt
-            message = nil
-            #endif
+            serverAddress = nil
             let mixed = Set(qualities.map(\.is4k)).count > 1
             options = qualities.map { ($0.id, $0.choiceLabel(mixed: mixed, locale: locale)) }
         }
-        let alert = UIAlertController(title: title.map { String(localized: $0) }, message: message, preferredStyle: style)
+        let heading = String(localized: prompt) // l10n:content - Resolve the profile language when presenting the UIKit alert.
+        // The native tvOS title layout reserves extra space above quality choices.
+        let compact = style == .alert && !qualities.isEmpty
+        let alert = UIAlertController(title: compact ? nil : heading, message: compact ? heading : serverAddress, preferredStyle: style)
         alert.view.tintColor = .label
         for (id, label) in options {
             alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
