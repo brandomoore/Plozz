@@ -5,6 +5,50 @@ import XCTest
 
 @MainActor
 final class WatchlistArtworkBatchTests: XCTestCase {
+    func testIndexOnlyWatchlistUsesActiveLibraryImagesAndRetainsTrackerFallbacks() async throws {
+        for kind in [ProviderKind.plex, .jellyfin, .emby] {
+            let host = try await UniversalWatchlistHostDouble(providerKind: kind)
+            let poster = try XCTUnwrap(URL(string: "https://tracker.example/poster"))
+            let wide = try XCTUnwrap(URL(string: "https://tracker.example/wide"))
+            let external = MediaItem(
+                id: "external", title: "Movie", kind: .movie, posterURL: poster, backdropURL: wide,
+                providerIDs: ["Tmdb": "123"], availability: .unknown, locallyValidatedPlayableSource: false
+            )
+            let added = await host.performUniversalWatchlist(adding: true, item: external)
+            XCTAssertTrue(added)
+            let cold = try XCTUnwrap(host.resolvedUniversalWatchlistItems(candidates: []).first)
+            XCTAssertFalse(cold.locallyValidatedPlayableSource)
+            XCTAssertEqual(cold.posterURL, poster)
+            let account = UniversalWatchlistHostDouble.accountID
+            let provider = try XCTUnwrap(host.accountsProviders.provider(forAccountID: account))
+            let snapshot = IdentityIndexSnapshot(byIdentity: [
+                .external(source: "tmdb", value: "123"): [
+                    .init(accountID: account, itemID: "42", providerKind: kind, kind: .movie),
+                    .init(accountID: account, itemID: "43", providerKind: kind, kind: .series)
+                ]
+            ])
+            host.identityIndex.identitySnapshotStore.update(snapshot)
+            let local = try XCTUnwrap(provider.imageURL(itemID: "42", kind: .primary, maxWidth: 500))
+            let hero = try XCTUnwrap(provider.imageURL(itemID: "42", kind: .backdrop, maxWidth: 3840))
+            let owned = try XCTUnwrap(host.resolvedUniversalWatchlistItems(candidates: [cold]).first)
+            XCTAssertEqual(owned.stablePresentationID, cold.stablePresentationID)
+            XCTAssertEqual(owned.id, "42")
+            XCTAssertEqual(owned.artworkReferences(for: .poster), [.remote(local), .remote(poster)])
+            XCTAssertEqual(owned.artworkReferences(for: .homeHero, preferringLibrarySelection: true).first, .remote(hero))
+            XCTAssertTrue(owned.artworkReferences(for: .homeHero).contains(.remote(wide)))
+            XCTAssertEqual(owned.artworkSourceAccountID(for: local), account)
+            XCTAssertNil(owned.artworkSourceAccountID(for: poster))
+            let saved = try JSONDecoder().decode(MediaItem.self, from: JSONEncoder().encode(owned.sanitizingArtworkCredentials()))
+            XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("CURRENT-TOKEN"))
+            let warm = host.rehydratedPersistedArtwork(host.resolvedUniversalWatchlistItems(candidates: [saved]))
+            let signed = try XCTUnwrap(provider.reauthenticatedImageURL(local, maxWidth: 500))
+            XCTAssertEqual(warm.first?.artworkReferences(for: .poster), [.remote(signed), .remote(poster)])
+            host.profiles.setActiveAccountIDs([], for: host.profiles.activeProfileID)
+            host.accountsProviders.reloadAccounts()
+            XCTAssertEqual(host.resolvedUniversalWatchlistItems(candidates: [cold]).first?.posterURL, poster)
+        }
+    }
+
     func testBatchMatchesIndependentRehydrationAcrossAccountsSizesAndProvenance() async throws {
         for kind in [ProviderKind.plex, .jellyfin, .emby] {
             let host = try await UniversalWatchlistHostDouble(providerKind: kind)

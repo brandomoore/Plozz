@@ -14,6 +14,101 @@ final class WatchlistUnionTests: XCTestCase {
     private let plex = WatchlistDestinationID(rawValue: "plex")!
     private let jellyfin = WatchlistDestinationID(rawValue: "jellyfin")!
 
+    func testIndexValidatedDiscoverCardAdoptsOwnedArtworkWithoutChangingUnifiedRouting() throws {
+        let alias = MediaAliasID()
+        let owned = MediaSourceRef(accountID: "library", itemID: "42", kind: .movie, providerKind: .plex)
+        let other = MediaSourceRef(accountID: "second", itemID: "42", kind: .movie, providerKind: .jellyfin)
+        let poster = try XCTUnwrap(URL(string: "https://library.example/poster"))
+        let backdrop = try XCTUnwrap(URL(string: "https://library.example/backdrop"))
+        let external = try XCTUnwrap(URL(string: "https://discover.provider.plex.tv/library/metadata/global/thumb"))
+        let discovery = MediaItem(
+            id: "global", title: "Film", kind: .movie, posterURL: external, backdropURL: external,
+            heroBackdropURL: external, providerIDs: ["PlexGuid": "plex://movie/global"],
+            artworkSelections: [.init(placement: .homeHero, references: [.remote(external)])],
+            locallyValidatedPlayableSource: false
+        ).taggingSource("library")
+        let merged = try XCTUnwrap(MediaItemMerger.merge([discovery], identitySources: { _ in [owned, other] }).first)
+        XCTAssertTrue(merged.locallyValidatedPlayableSource)
+        XCTAssertEqual(merged.id, discovery.id)
+        var native = NativeWatchlistView()
+        native.applySuccess(destinationID: plex, entries: [try XCTUnwrap(NativeWatchlistEntry(
+            aliasID: alias, kind: .movie, presentation: .init(title: "Film", artworkURL: external.absoluteString),
+            index: 0, ownedSource: owned,
+            ownedPresentation: .init(title: "Film", artworkURL: poster.absoluteString, backdropURL: backdrop.absoluteString)
+        ))])
+        let union = WatchlistUnion(snapshot: .empty, nativeView: native, aliasSnapshot: .empty, enabledDestinationIDs: [plex])
+        let settings = ArtworkSettings(preference: .online, overrides: [.home: .library, .watchlist: .library, .homeRows: .library])
+        var cached = merged.selectingSource(owned)
+        cached.watchlistAliasID = alias
+        cached.metadataProvenance[.title] = .init(source: .server)
+        for candidate in [merged, try JSONDecoder().decode(MediaItem.self, from: JSONEncoder().encode(cached))] {
+            let result = try XCTUnwrap(WatchlistPresentationResolver.resolve(
+                union: union, aliasSnapshot: .empty, currentItemsByAliasID: [alias: candidate]
+            ).first?.item)
+            XCTAssertEqual(result.id, candidate.id)
+            XCTAssertEqual(result.sources, candidate.sources)
+            XCTAssertEqual(result.selectedSourceAccountID, candidate.selectedSourceAccountID)
+            XCTAssertEqual(result.watchlistAliasID, alias)
+            for area in [ArtworkArea.watchlist, .homeRows] {
+                XCTAssertEqual(settings.artworkReferences(for: result, placement: .poster, in: area).first, .remote(poster))
+            }
+            XCTAssertEqual(settings.artworkReferences(for: result, placement: .homeHero, in: .home).first, .remote(backdrop))
+            XCTAssertEqual(result.artworkSourceAccountID(for: poster), owned.accountID)
+        }
+        let second = cached.selectingSource(other, explicit: true)
+        let retained = try XCTUnwrap(WatchlistPresentationResolver.resolve(
+            union: union, aliasSnapshot: .empty, currentItemsByAliasID: [alias: second]
+        ).first?.item)
+        XCTAssertEqual(retained.posterURL, second.posterURL)
+
+        let curated = try XCTUnwrap(URL(string: "https://library.example/newer-poster"))
+        let live = MediaItem(id: owned.itemID, title: "Film", kind: .movie, posterURL: curated,
+                             providerIDs: discovery.providerIDs, sourceAccountID: owned.accountID)
+        let record = try XCTUnwrap(MediaAliasRecord(
+            id: alias, kind: .movie,
+            strongEvidence: [try XCTUnwrap(.init(kind: .movie, namespace: .plexGuid, value: "plex://movie/global"))]
+        ))
+        let aliases = MediaAliasSnapshot(records: [record])
+        for items in [[merged, live], [live, merged]] {
+            let indexed = WatchlistPresentationResolver.indexCurrentItems(items, in: aliases)
+            let first = try XCTUnwrap(WatchlistPresentationResolver.resolve(
+                union: union, aliasSnapshot: aliases, currentItemsByAliasID: indexed
+            ).first?.item)
+            XCTAssertEqual(first.id, items.last?.id)
+            XCTAssertEqual(first.sources, items.last?.sources)
+            XCTAssertEqual(first.posterURL, curated)
+            let warm = try JSONDecoder().decode(MediaItem.self, from: JSONEncoder().encode(first))
+            let repeated = try XCTUnwrap(WatchlistPresentationResolver.resolve(
+                union: union, aliasSnapshot: aliases, currentItemsByAliasID: [alias: warm]
+            ).first?.item)
+            XCTAssertEqual(repeated.posterURL, curated)
+        }
+    }
+
+    func testRefreshedNativeFavoriteReplacesPreviouslyPublishedLibraryArtwork() throws {
+        let alias = MediaAliasID()
+        let source = MediaSourceRef(accountID: "local", itemID: "42", kind: .movie, providerKind: .jellyfin)
+        func publish(tag: String, candidates: [MediaAliasID: MediaItem]) throws -> MediaItem {
+            var native = NativeWatchlistView()
+            native.applySuccess(destinationID: jellyfin, entries: [try XCTUnwrap(NativeWatchlistEntry(
+                aliasID: alias, kind: .movie, index: 0, ownedSource: source,
+                ownedPresentation: .init(title: "Movie", artworkURL: "https://server.example/poster?tag=\(tag)",
+                                         backdropURL: "https://server.example/wide?tag=\(tag)")
+            ))])
+            let union = WatchlistUnion(snapshot: .empty, nativeView: native, aliasSnapshot: .empty,
+                                       enabledDestinationIDs: [jellyfin])
+            return try XCTUnwrap(WatchlistPresentationResolver.resolve(
+                union: union, aliasSnapshot: .empty, currentItemsByAliasID: candidates
+            ).first?.item)
+        }
+        let first = try publish(tag: "old", candidates: [:])
+        let warm = try JSONDecoder().decode(MediaItem.self, from: JSONEncoder().encode(first))
+        let updated = try publish(tag: "new", candidates: [alias: warm])
+        XCTAssertEqual(updated.posterURL?.query, "tag=new")
+        XCTAssertEqual(updated.heroBackdropURL?.query, "tag=new")
+        XCTAssertEqual(updated.stablePresentationID, first.stablePresentationID)
+    }
+
     func testDatesSurviveNativeCacheAndOwnedRetargeting() throws {
         let alias = MediaAliasID()
         let added = Date(timeIntervalSince1970: 1_800_000_000)

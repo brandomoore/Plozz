@@ -25,6 +25,34 @@ final class HeroLiveMergeTests: XCTestCase {
         )
     }
 
+    func testWatchlistBackdropUpgradeRetainsLocalSidecarsButNotCatalogSelections() throws {
+        let sidecar = ArtworkReference.networkFile(try NetworkArtworkReference(
+            accountID: "share", credentialRevision: CredentialRevision(), catalogArtworkID: "square",
+            representation: RemoteFileRepresentation(
+                size: 1024, identity: RemoteFileIdentity(kind: .modificationTime, modifiedAt: .distantPast),
+                consistency: .changeDetecting
+            ), sourceRevision: "1"
+        ))
+        let catalog = try XCTUnwrap(URL(string: "https://catalog.example/wide"))
+        var showing = item("movie")
+        showing.watchlistAliasID = MediaAliasID()
+        showing.artworkSelections = [
+            .init(placement: .squareHero, references: [sidecar]),
+            .init(placement: .homeHero, references: [.remote(catalog)]),
+            .init(placement: .logo, references: [.remote(catalog)])
+        ]
+        var fresh = showing
+        fresh.artworkSelections = []
+        let logo = try XCTUnwrap(URL(string: "https://server.example/logo"))
+        fresh.preferWatchlistArtwork(poster: nil, backdrop: fresh.backdropURL, logo: logo, accountID: "server")
+        let result = try XCTUnwrap(HeroLiveMerge.merge(
+            showing: [showing], fresh: [fresh], limit: 1, preservesLineup: true
+        ).items.first)
+        XCTAssertEqual(result.artworkReferences(for: .squareHero), [sidecar])
+        XCTAssertFalse(result.artworkReferences(for: .homeHero).contains(.remote(catalog)))
+        XCTAssertEqual(result.artworkReferences(for: .logo), [.remote(logo)])
+    }
+
     // MARK: - Nothing on screen yet
 
     func testSessionLineupSurvivesRepeatedReplacementsAndAuthoritativeEmptyRefreshes() {

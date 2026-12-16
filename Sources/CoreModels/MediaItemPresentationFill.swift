@@ -1,6 +1,106 @@
 import Foundation
 
 public extension MediaItem {
+    /// An indexed Discover row can play through its sources without its display
+    /// ID being a library ID. Never substitute a sibling for a physical primary.
+    var hasLibraryPrimary: Bool {
+        locallyValidatedPlayableSource && (sources.isEmpty || sources.contains {
+            $0.accountID == sourceAccountID && $0.itemID == id
+        })
+    }
+
+    func canAdoptWatchlistArtwork(from accountID: String, itemID: String, kind sourceKind: MediaItemKind?) -> Bool {
+        guard locallyValidatedPlayableSource, sourceKind == nil || sourceKind == kind else { return false }
+        if hasLibraryPrimary {
+            return watchlistAliasID != nil && sourceAccountID == accountID && id == itemID
+        }
+        guard selectedSourceAccountID == nil else { return false }
+        return sources.contains {
+            $0.accountID == accountID && $0.itemID == itemID && ($0.kind == nil || $0.kind == kind)
+                && !rejectedSourceIDs.contains($0.id)
+        }
+    }
+
+    private mutating func discardCatalogSelections(poster: Bool, backdrop: Bool, logo: Bool) {
+        guard !artworkSelections.isEmpty, poster || backdrop || logo else { return }
+        artworkSelections = artworkSelections.compactMap { selection in
+            let replaced = switch selection.placement {
+            case .poster: poster
+            case .homeHero, .detailBackdrop, .squareHero, .landscapeCard: backdrop
+            case .logo: logo
+            default: false
+            }
+            guard replaced else { return selection }
+            let sidecars = selection.references.filter { if case .networkFile = $0 { true } else { false } }
+            return sidecars.isEmpty ? nil : ArtworkSelection(placement: selection.placement, references: sidecars)
+        }
+    }
+
+    /// Replace only the roles the verified copy supplies. The renderer still
+    /// decides between these library candidates and online providers per surface.
+    mutating func preferWatchlistArtwork(
+        poster: URL?, backdrop: URL?, heroBackdrop: URL? = nil, logo: URL? = nil,
+        accountID: String, retainingFallbacks: Bool = false
+    ) {
+        let priorPoster = posterURL
+        let priorBackdrop = heroBackdropURL ?? backdropURL
+        if retainingFallbacks {
+            for url in [priorPoster, priorBackdrop].compactMap({ $0 }) {
+                if let source = artworkMetadataSource(for: url) {
+                    recordArtworkMetadataSource(source, for: url)
+                }
+            }
+        }
+        if let poster { posterURL = poster }
+        if let wide = heroBackdrop ?? backdrop {
+            backdropURL = backdrop ?? wide
+            heroBackdropURL = wide
+        }
+        if let logo { logoURL = logo }
+        let urls = [poster, backdrop, heroBackdrop, logo].compactMap { $0 }
+        recordArtworkSource(accountID: accountID, for: urls)
+        for url in urls { recordArtworkMetadataSource(.server, for: url) }
+        discardCatalogSelections(poster: poster != nil, backdrop: heroBackdrop != nil || backdrop != nil, logo: logo != nil)
+        guard retainingFallbacks else { return }
+        if let poster, let priorPoster, priorPoster != poster,
+           !artworkSelections.contains(where: { $0.placement == .poster }) {
+            artworkSelections.append(.init(placement: .poster, references: [.remote(poster), .remote(priorPoster)]))
+        }
+        if let wide = heroBackdrop ?? backdrop, let priorBackdrop, wide != priorBackdrop {
+            for placement in [ArtworkPlacement.homeHero, .detailBackdrop]
+                where !artworkSelections.contains(where: { $0.placement == placement }) {
+                artworkSelections.append(.init(placement: placement, references: [.remote(wide), .remote(priorBackdrop)]))
+            }
+        }
+    }
+
+    mutating func preferWatchlistArtwork(from library: MediaItem) {
+        guard let accountID = library.sourceAccountID else { return }
+        let selected = library.artworkReferences(for: .homeHero, preferringLibrarySelection: true)
+        let wide: URL?
+        if case .remote(let url) = selected.first {
+            wide = url
+        } else {
+            wide = library.libraryArtworkURL(library.heroBackdropURL)
+        }
+        preferWatchlistArtwork(
+            poster: library.libraryArtworkURL(library.posterURL),
+            backdrop: library.libraryArtworkURL(library.backdropURL),
+            heroBackdrop: wide,
+            logo: library.libraryArtworkURL(library.logoURL), accountID: accountID
+        )
+        for selection in library.artworkSelections {
+            let references = library.libraryArtworkReferences(selection.references)
+            guard !references.isEmpty else { continue }
+            artworkSelections.removeAll { $0.placement == selection.placement }
+            artworkSelections.append(.init(placement: selection.placement, references: references))
+            for case .remote(let url) in references {
+                recordArtworkMetadataSource(library.artworkMetadataSource(for: url) ?? .server, for: url)
+                recordArtworkSource(accountID: library.artworkSourceAccountID(for: url) ?? accountID, for: [url])
+            }
+        }
+    }
+
     /// A fresh server-selected list is authoritative, including an empty list.
     mutating func mergeHydratedRatings(from full: MediaItem) {
         if full.usesProviderRatings || (!usesProviderRatings && ratings.isEmpty) {
@@ -89,7 +189,15 @@ public extension MediaItem {
         }
         if artworkSelections.isEmpty, !donor.artworkSelections.isEmpty {
             artworkSelections = donor.artworkSelections
-            adoptedArtwork.append(contentsOf: donor.artworkSelections
+            // A server with one image may have no typed selections. Filling
+            // those from the old slide must not put catalog art back on top.
+            if watchlistAliasID != nil {
+                let poster = posterURL.flatMap { artworkMetadataSource(for: $0) } == .server
+                let wide = (heroBackdropURL ?? backdropURL).flatMap { artworkMetadataSource(for: $0) } == .server
+                let logo = logoURL.flatMap { artworkMetadataSource(for: $0) } == .server
+                discardCatalogSelections(poster: poster, backdrop: wide, logo: logo)
+            }
+            adoptedArtwork.append(contentsOf: artworkSelections
                 .flatMap(\.references)
                 .compactMap { reference in
                     guard case .remote(let url) = reference else { return nil }

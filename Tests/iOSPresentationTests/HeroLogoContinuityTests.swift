@@ -893,6 +893,26 @@ final class HeroLogoContinuityTests: XCTestCase {
         }
     }
 
+    func testVisibleWatchlistLogoSwitchesFromCatalogToLibraryOnTheSameSlide() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let catalog = try fixture.seedLogo()
+        let local = try fixture.seedLogo(color: .green)
+        var item = MediaItem(id: UUID().uuidString, title: "Movie", kind: .movie,
+                             watchlistAliasID: MediaAliasID(), logoURL: catalog, sourceAccountID: "server")
+        let state = LookupState(fallback: HeroLogoFallback(for: item) { nil })
+        state.references = item.artworkReferences(for: .logo)
+        fixture.host.rootView = AnyView(LookupFixture(state: state)
+            .environment(\.plozzArtworkArea, .home)
+            .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)))
+        try await waitUntil { try fixture.hasRedLogo() }
+
+        item.preferWatchlistArtwork(poster: nil, backdrop: nil, logo: local, accountID: "server")
+        state.fallback = HeroLogoFallback(for: item) { nil }
+        state.references = item.artworkReferences(for: .logo)
+        try await waitUntil { try fixture.hasGreenArtwork() && !fixture.hasRedLogo() }
+    }
+
     func testVisibleLogoDoesNotResolveAReplacementForAdditiveMetadata() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
@@ -1118,6 +1138,7 @@ final class HeroLogoContinuityTests: XCTestCase {
 
     @Observable fileprivate final class LookupState {
         var fallback: HeroLogoFallback
+        var references: [ArtworkReference] = []
         var language = "en"
         var resolutions = 0
         init(fallback: HeroLogoFallback) { self.fallback = fallback }
@@ -1127,7 +1148,7 @@ final class HeroLogoContinuityTests: XCTestCase {
         let state: LookupState
         var body: some View {
             HeroLogoArtwork(
-                references: [], asyncFallbackURL: state.fallback,
+                references: state.references, asyncFallbackURL: state.fallback,
                 maxWidth: 300, maxHeight: 100, constrainsToBounds: true,
                 onResolve: { _ in state.resolutions += 1 }
             ) {
@@ -1206,10 +1227,10 @@ final class HeroLogoContinuityTests: XCTestCase {
             window.makeKeyAndVisible()
         }
 
-        func seedLogo() throws -> URL {
+        func seedLogo(color: UIColor = .red) throws -> URL {
             let url = try XCTUnwrap(URL(string: "https://logo-continuity.invalid/\(UUID()).png"))
             let image = UIGraphicsImageRenderer(size: CGSize(width: 220, height: 80)).image {
-                UIColor.red.setFill()
+                color.setFill()
                 $0.fill(CGRect(x: 10, y: 10, width: 200, height: 60))
             }
             let response = try XCTUnwrap(HTTPURLResponse(

@@ -34,9 +34,11 @@ passed; hosted/UI and live-server checks have separate setup and authorization.
 
 - **Provider-agnostic.** All data flows through `MediaProvider`, respecting
   source capabilities rather than adding backend-specific paths above the seam.
-- **Server art first.** External art (`MetadataKit`) is used as a
-  fallback via `CoreUI.FallbackAsyncImage`, never as the default — the
-  server's own backdrop/logo is always tried first.
+- **Artwork follows the profile's area preference.** Home heroes, Home rows
+  and the full Watchlist can each prefer library or online art. Recommended
+  varies by placement. A Watchlist playback match alone does not supply art:
+  use the matching library presentation for cards and the verified server
+  record for hero backgrounds and logos, without changing the playback source.
   Shared logo views pair fallback lookups with the source item/account and
   metadata query. Memoized logos and in-flight tasks also distinguish artwork
   preference, so a missing server logo never gives unrelated titles a shared

@@ -91,6 +91,7 @@ public struct HeroMetadataEnricher: Sendable {
                     && provider is any FamilyGuidanceProviding
                 guard item.kind == .series
                         || item.kind == .episode
+                        || (item.watchlistAliasID != nil && item.locallyValidatedPlayableSource)
                         || needsFamilyGuidance
                         || item.officialRating?
                             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,7 +208,13 @@ public struct HeroMetadataEnricher: Sendable {
                 enriched[index] = playTarget
             }
             let root = detail.root
-            if enriched[index].artworkReferences(for: .squareHero).isEmpty,
+            if enriched[index].watchlistAliasID != nil, enriched[index].kind != .episode {
+                if let target = targets[index], root.id == target.id, root.sourceAccountID == target.sourceAccountID,
+                   root.locallyValidatedPlayableSource, let accountID = root.sourceAccountID,
+                   enriched[index].canAdoptWatchlistArtwork(from: accountID, itemID: root.id, kind: root.kind) {
+                    enriched[index].preferWatchlistArtwork(from: root)
+                }
+            } else if enriched[index].artworkReferences(for: .squareHero).isEmpty,
                let square = root.artworkSelections.first(where: { $0.placement == .squareHero }) {
                 enriched[index].artworkSelections.removeAll { $0.placement == .squareHero }
                 enriched[index].artworkSelections.append(square)
