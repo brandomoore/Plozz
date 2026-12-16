@@ -10,7 +10,12 @@ enum SeerRequestMode: String, Codable, Sendable {
 }
 
 public struct SeerRequestIntroduction: Sendable {
+    public enum Scope: Sendable {
+        case server, quality, serverAndQuality, unavailable
+    }
+
     public let isTV: Bool
+    public let scope: Scope
     public let ask = UUID()
     public let seerr = UUID()
     public let chooseDefault = UUID()

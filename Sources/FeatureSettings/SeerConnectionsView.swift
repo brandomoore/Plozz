@@ -533,8 +533,9 @@ private final class SeerDestinationController: UIViewController {
         }
         #else
         let compact = !seer.pendingQualities.isEmpty
-        let alert = UIAlertController(title: compact ? nil : step.heading,
-                                      message: compact ? step.heading : step.message, preferredStyle: .alert)
+        let heading = String(localized: step.heading) // l10n:content - UIKit requires the profile-language string.
+        let alert = UIAlertController(title: compact ? nil : heading,
+                                      message: compact ? heading : step.detail, preferredStyle: .alert)
         for (id, label) in step.options {
             alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
                 guard let self, seer.pendingDestination == requestID else { return }
@@ -563,8 +564,8 @@ private final class SeerDestinationController: UIViewController {
 @MainActor
 struct SeerChoiceStep: Identifiable {
     let id: UUID
-    let heading: String
-    let message: String?
+    let heading: LocalizedStringResource
+    let detail: String? // l10n:content - Server address or profile-language help resolved for UIKit presentation.
     let options: [(id: UUID, label: String)]
     let cancel: String
 
@@ -573,20 +574,39 @@ struct SeerChoiceStep: Identifiable {
         let qualities = seer.pendingQualities
         let prompt: LocalizedStringResource
         if let introduction = seer.pendingIntroduction {
-            prompt = introduction.isTV
-                ? LocalizedStringResource("How should TV requests be handled?", locale: locale)
-                : LocalizedStringResource("How should movie requests be handled?", locale: locale)
-            message = String(localized: LocalizedStringResource("Change this in Settings > Seerr.", locale: locale)) // l10n:content - Profile-language picker.
-            options = [
-                (introduction.ask, String(localized: LocalizedStringResource("Ask every time", locale: locale))),
-                (introduction.seerr, String(localized: LocalizedStringResource("Use Seerr default", locale: locale))),
-                (introduction.chooseDefault, String(localized: LocalizedStringResource("Choose a default", locale: locale)))
-            ]
+            switch (introduction.isTV, introduction.scope) {
+            case (false, .quality):
+                prompt = LocalizedStringResource("How should movie quality be selected?", locale: locale)
+            case (true, .quality):
+                prompt = LocalizedStringResource("How should TV quality be selected?", locale: locale)
+            case (false, .server):
+                prompt = LocalizedStringResource("How should the movie server be selected?", locale: locale)
+            case (true, .server):
+                prompt = LocalizedStringResource("How should the TV server be selected?", locale: locale)
+            case (false, .serverAndQuality):
+                prompt = LocalizedStringResource("How should the server and quality be selected for movies?", locale: locale)
+            case (true, .serverAndQuality):
+                prompt = LocalizedStringResource("How should the server and quality be selected for TV?", locale: locale)
+            case (_, .unavailable):
+                prompt = LocalizedStringResource("Couldn’t load request options.", locale: locale)
+            }
+            let useDefault = (id: introduction.seerr, label: String(localized: LocalizedStringResource("Use Seerr default", locale: locale))) // l10n:content - UIKit action label in the profile language.
+            if introduction.scope == .unavailable {
+                detail = nil
+                options = [useDefault]
+            } else {
+                detail = String(localized: LocalizedStringResource("Change this in Settings > Seerr.", locale: locale)) // l10n:content - Profile-language picker.
+                options = [
+                    (introduction.ask, String(localized: LocalizedStringResource("Ask every time", locale: locale))), // l10n:content - UIKit action label in the profile language.
+                    useDefault,
+                    (introduction.chooseDefault, String(localized: LocalizedStringResource("Choose a default", locale: locale))) // l10n:content - UIKit action label in the profile language.
+                ]
+            }
         } else if qualities.isEmpty {
             let connections = seer.profileConnections.connections
             let servers = Set(connections.map(\.baseURL))
             prompt = LocalizedStringResource("Request as", locale: locale)
-            message = servers.count == 1 ? servers.first?.absoluteString : nil
+            detail = servers.count == 1 ? servers.first?.absoluteString : nil
             let selected = seer.profileConnections.selected
             let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
             options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
@@ -600,11 +620,11 @@ struct SeerChoiceStep: Identifiable {
                     ? LocalizedStringResource("Choose a server", locale: locale)
                     : LocalizedStringResource("Request quality", locale: locale)
             }
-            message = nil
+            detail = nil
             let mixed = Set(qualities.map(\.is4k)).count > 1
             options = qualities.map { ($0.id, $0.choiceLabel(mixed: mixed, locale: locale)) }
         }
-        heading = String(localized: prompt) // l10n:content - Resolve request options in the profile language.
+        heading = prompt
         cancel = String(localized: LocalizedStringResource("Cancel", locale: locale)) // l10n:content - Shared native choice label.
     }
 }
@@ -652,6 +672,7 @@ struct SeerChoicePopover: View {
         .padding(16)
         .frame(minWidth: 240, idealWidth: 300, maxWidth: 380, maxHeight: 480)
         .tint(Color.primary)
+        .environment(\.locale, step.heading.locale)
         .onChange(of: step.id) { headingFocused = true }
         .accessibilityAction(.escape) { cancel() }
         .onKeyPress(.escape) { cancel(); return .handled }
@@ -663,12 +684,12 @@ struct SeerChoicePopover: View {
 
     private var choices: some View {
         VStack(spacing: 8) {
-            Text(verbatim: step.heading)
+            Text(step.heading)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
-            if let message = step.message {
-                Text(verbatim: message).font(.footnote).foregroundStyle(.secondary)
+            if let detail = step.detail {
+                Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(step.options, id: \.id) { option in
                 Button {

@@ -115,8 +115,8 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 let host = try XCTUnwrap(sheet.presentedViewController as? UIHostingController<SeerChoicePopover>,
                                           "Request choice must not be hidden behind the detail sheet")
                 let choice = host.rootView.step
-                XCTAssertEqual(choice.heading, String(localized: LocalizedStringResource("Request as", locale: locale)))
-                if language == "fr" { XCTAssertNotEqual(choice.heading, "Request as") }
+                XCTAssertEqual(String(localized: choice.heading), String(localized: LocalizedStringResource("Request as", locale: locale)))
+                if language == "fr" { XCTAssertNotEqual(String(localized: choice.heading), "Request as") }
                 XCTAssertEqual(choice.options.count, 2)
                 XCTAssertTrue(choice.options.first?.label.contains("Alex") == true)
                 service.chooseDestination(nil)
@@ -140,7 +140,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let account = try XCTUnwrap(root.presentedViewController as? UIHostingController<SeerChoicePopover>)
-            XCTAssertEqual(account.rootView.step.heading, "Request as")
+            XCTAssertEqual(String(localized: account.rootView.step.heading), "Request as")
             if !UIAccessibility.isReduceMotionEnabled {
                 XCTAssertTrue(account.transitionCoordinator?.isAnimated == true)
             }
@@ -162,14 +162,14 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 return account.rootView.step
             }
             let introduction = try await advance(accountID)
-            XCTAssertEqual(introduction.heading, "How should movie requests be handled?")
+            XCTAssertEqual(String(localized: introduction.heading), "How should the server and quality be selected for movies?")
             XCTAssertEqual(introduction.options.map(\.label), ["Ask every time", "Use Seerr default", "Choose a default"])
             let server = try await advance(XCTUnwrap(service.pendingIntroduction?.ask))
-            XCTAssertEqual(server.heading, "Choose a server")
+            XCTAssertEqual(String(localized: server.heading), "Choose a server")
             XCTAssertEqual(server.options.map(\.label), ["Main", "Archive"])
             let quality = try await advance(XCTUnwrap(server.options.first?.id))
-            XCTAssertEqual(quality.heading, "Request quality")
-            XCTAssertNil(quality.message)
+            XCTAssertEqual(String(localized: quality.heading), "Request quality")
+            XCTAssertNil(quality.detail)
             XCTAssertEqual(quality.options.map(\.label), ["720p", "1080p"])
             try await Task.sleep(for: .milliseconds(450))
             let image = try self.capture(window)

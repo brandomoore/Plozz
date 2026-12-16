@@ -148,8 +148,13 @@ the chosen identity restores the prompt if multiple accounts remain. A failed
 request never switches to another account.
 
 The first request with a real server, tier or quality choice asks once per
-Plozz profile for movies and separately for TV. **Ask every time** prompts
-for available choices, **Use Seerr default** keeps Seerr's rules, and
+Plozz profile for movies and separately for TV. The question names the server,
+quality, or both. Standard versus 4K alone is a quality choice. When named
+servers share a tier, first use checks their profile lists until it finds a
+quality choice; an unavailable alternative need not block the other servers.
+If initial discovery fails, an explicit one-time default request leaves the
+preference unanswered. A sign-in or permission failure still blocks submission.
+**Ask every time** prompts for available choices, **Use Seerr default** keeps Seerr's rules, and
 **Choose a default** remembers the selected options. The answer applies across
 accounts, but fixed server and quality IDs belong only to the connection that
 supplied them. Another connection can choose its own defaults without repeating
@@ -160,8 +165,8 @@ Movie and TV server and quality overrides belong to each saved connection.
 When asking for the account, configure its preferences from that account's
 detail page. **Seerr default** preserves one-tap requests without profile discovery.
 **Ask each time** prompts only at the chosen steps with multiple eligible options.
-Settings and requests preserve Seerr's order and look up profiles only for the
-resolved server. A fixed quality is scoped to its server and tier, so changing
+Settings and requests preserve Seerr's order. Outside that first-use check,
+only the resolved server's profiles are fetched. A fixed quality is scoped to its server and tier, so changing
 servers clears it. When asking for the server, quality can follow that server's
 default or prompt after selection. A missing saved choice blocks submission
 rather than silently switching. Plozz never changes Seerr's configuration.

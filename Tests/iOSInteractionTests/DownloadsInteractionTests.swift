@@ -378,6 +378,7 @@ final class DownloadsInteractionTests: XCTestCase {
         request.tap()
         let choose = app.buttons["Choose a default"]
         XCTAssertTrue(choose.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["How should the server and quality be selected for movies?"].exists)
         XCTAssertFalse(app.buttons["Cancel"].exists)
         let introduction = XCTAttachment(screenshot: app.screenshot())
         introduction.name = "First movie request"

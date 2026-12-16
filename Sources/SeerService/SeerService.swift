@@ -1162,6 +1162,27 @@ public final class SeerService {
     @ObservationIgnored
     public var refusesAdminRequests: () -> Bool = { false }
 
+    private func introductionScope(
+        for servers: [SeerRequestQuality], client: SeerClient, isTV: Bool,
+        verify: () throws -> Void
+    ) async throws -> SeerRequestIntroduction.Scope {
+        // Standard and 4K alone are presented as quality, not named servers.
+        guard servers.contains(where: { $0.serverName != nil }) else { return .quality }
+        if Set(servers.map(\.is4k)).count > 1 { return .serverAndQuality }
+        // A same-tier server list doesn't say whether the next step will offer profiles.
+        // Probe only on first use; the chosen server is still validated after selection.
+        for server in servers.compactMap(\.server) {
+            try verify()
+            do {
+                let details = try await client.serviceDetails(isTV: isTV, server: server)
+                if details.profiles.count > 1 { return .serverAndQuality }
+            } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+                PlozzLog.networking.error("Could not check quality choices for a Seerr server before selection.")
+            }
+        }
+        return .server
+    }
+
     private func chooseRequestOption(pickerID: UUID, qualities: [SeerRequestQuality],
                                      introduction: SeerRequestIntroduction?, choosingDefault: Bool) async -> UUID? {
         let selectionID = UUID()
@@ -1313,20 +1334,38 @@ public final class SeerService {
                 var fixedDefaults: SeerRequestDefaults?
                 if saved == nil, mode == nil, selected != nil,
                    permissions.fourK || (permissions.standard && permissions.advanced) {
-                    let servers = try await activeClient.requestServers(isTV: isTV, permissions: permissions)
-                    try verify(me)
-                    discoveredServers = servers
-                    if servers.count == 1, let server = servers.first?.server {
-                        discoveredDetails = try await activeClient.serviceDetails(isTV: isTV, server: server)
+                    let scope: SeerRequestIntroduction.Scope?
+                    do {
+                        let servers = try await activeClient.requestServers(isTV: isTV, permissions: permissions)
                         try verify(me)
+                        discoveredServers = servers
+                        if servers.count > 1 {
+                            scope = try await introductionScope(for: servers, client: activeClient, isTV: isTV) {
+                                try verify(me)
+                            }
+                        } else if let server = servers.first?.server {
+                            let details = try await activeClient.serviceDetails(isTV: isTV, server: server)
+                            discoveredDetails = details
+                            scope = details.profiles.count > 1 ? .quality : nil
+                        } else {
+                            scope = nil
+                        }
+                    } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+                        PlozzLog.networking.error("Seerr request options unavailable; offering a one-time default request.")
+                        scope = .unavailable
                     }
-                    if servers.count > 1 || (discoveredDetails?.profiles.count ?? 0) > 1 {
+                    try verify(me)
+                    if let scope {
                         guard profileConnections.requestMode(isTV: isTV) == nil else { throw CancellationError() }
-                        let introduction = SeerRequestIntroduction(isTV: isTV)
+                        let introduction = SeerRequestIntroduction(isTV: isTV, scope: scope)
                         guard let answer = await pick(introduction: introduction),
                               let choice = introduction.mode(for: answer) else { throw CancellationError() }
                         try await recheckPermissions()
-                        mode = choice
+                        if scope == .unavailable {
+                            guard choice == .seerr else { throw CancellationError() }
+                        } else {
+                            mode = choice
+                        }
                     }
                 }
                 let defaults = saved ?? mode?.defaults ?? .init()
