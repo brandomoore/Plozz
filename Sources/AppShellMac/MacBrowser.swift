@@ -1440,17 +1440,26 @@ private struct MacCardFace: View {
     var body: some View {
         let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(item, url: imageURL, spoilers: spoilers, portrait: style == .poster)
-        let title = spoilers.title(for: item)
-        let hidden = spoilers.shouldHideText(for: item)
-        Rectangle().fill(.quaternary).aspectRatio(style.macAspect, contentMode: .fit)
+        let face = Rectangle().fill(.quaternary).aspectRatio(style.macAspect, contentMode: .fit)
             .overlay {
                 MacArtwork(url: artwork.url, blurred: artwork.blurred) { image in
                     if let image { image.resizable().scaledToFill() }
                     else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
                 }.accessibilityHidden(true)
             }
+        if style == .poster, item.resumeProgressFraction == nil {
+            face.clipShape(.rect(cornerRadius: 12))
+        } else {
+            decorated(face, spoilers: spoilers)
+        }
+    }
+
+    private func decorated(_ face: some View, spoilers: SpoilerSettings) -> some View {
+        let hidden = spoilers.shouldHideText(for: item)
+        return face
             .overlay(alignment: .bottomLeading) {
                 if style == .featured {
+                    let title = spoilers.title(for: item)
                     VStack(alignment: .leading, spacing: 6) {
                         MacArtwork(url: hidden ? nil : item.libraryArtworkURL(item.logoURL)) { logo in
                             if let logo {
