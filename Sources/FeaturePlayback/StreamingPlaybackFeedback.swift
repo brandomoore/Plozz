@@ -46,7 +46,8 @@ struct StreamingPlaybackFailureView: View {
             recoveryHint: onRetryOriginal != nil ? "Original quality may use more data."
                 : showsForcedTranscodingHint
                 ? "Force transcoding is on. Try turning it off in Streaming quality."
-                : nil
+                : nil,
+            onRetry: onRetry
         ) {
             if let onRetryOriginal {
                 Button("Try original quality", action: onRetryOriginal)

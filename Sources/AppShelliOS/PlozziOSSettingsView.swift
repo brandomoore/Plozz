@@ -2530,7 +2530,12 @@ struct PlozziOSPlaybackSettingsView: View {
                 Picker("Auto-hide controls", selection: $model.settings.controlsAutoHide) {
                     ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .settingsSearchAnchor("auto-hide-controls")
+                .settingsSearchAnchor("auto-hide-controls", fallbackFor: model.settings.controlsAutoHide == .never ? ["auto-hide-delay"] : [])
+                if model.settings.controlsAutoHide != .never {
+                    PlaybackControlsDelayControl()
+                        .accessibilityIdentifier("auto-hide-delay")
+                        .settingsSearchAnchor("auto-hide-delay")
+                }
                 SettingsDescribedControl {
                     Toggle("Volume and brightness gestures", isOn: $model.settings.volumeBrightnessGestures)
                         .accessibilityIdentifier("playback-volume-brightness-gestures")
@@ -2552,8 +2557,8 @@ struct PlozziOSPlaybackSettingsView: View {
                 .accessibilityIdentifier("playback-player-tabs")
             }
             .settingsSearchGroup([
-                "default-video-zoom", "custom-video-zoom", "player-orientation", "auto-hide-controls", "volume-brightness",
-                "automatic-pip"
+                "default-video-zoom", "custom-video-zoom", "player-orientation", "auto-hide-controls",
+                "auto-hide-delay", "volume-brightness", "automatic-pip"
             ])
         case .versions:
             SettingsSectionGroup(section.title) {

@@ -67,7 +67,7 @@ public struct HomeSectionStatusView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-section-status-\(issue.id.presentationID)")
         .plozzSheet(isPresented: $showsDetails) {
-            PlaybackDiagnosticDetailsSheet(report: .homeSection(issue.reason, provider: issue.providerKind))
+            PlaybackDiagnosticDetailsSheet(report: .homeSection(issue.reason, provider: issue.providerKind), onRetry: onRetry)
         }
     }
 

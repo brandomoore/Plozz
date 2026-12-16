@@ -3,6 +3,36 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+public struct PlaybackControlsDelayControl: View {
+    @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
+
+    public init() {}
+
+    public var body: some View {
+        #if os(tvOS)
+        SettingsStepper(
+            options: PlaybackControlsDelay.options, selection: $seconds,
+            compact: true, label: "Auto-hide controls after", textTitle: duration
+        )
+        .environment(\.settingsAdjustmentRepeatSpeed, .fast)
+        #else
+        Stepper(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.step) {
+            LabeledContent {
+                duration(seconds)
+            } label: {
+                Text("Auto-hide controls after")
+            }
+        }
+        #endif
+    }
+
+    private func duration(_ value: Double) -> Text {
+        Text(Measurement(value: value, unit: UnitDuration.seconds), format: .measurement(
+            width: .wide, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2))
+        ))
+    }
+}
+
 public struct PlaybackReadAheadControl: View {
     @AppStorage private var selection: PlaybackReadAhead
 

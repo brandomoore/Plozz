@@ -226,7 +226,7 @@ flag and header classifications in the bounded local playback trace. ETags,
 dates and ranges are classified as missing, invalid or usable (ETags also
 distinguish weak/strong); no raw headers, paths, credentials or delivery URLs
 are recorded. Locator-policy rejections have separate fixed check identifiers.
-For on-demand playback, the error details and manual diagnostic attachment also
+For on-demand playback, the failure snapshot and manual diagnostic attachment also
 preserve request-scoped evidence independently of that trace; see
 [playback failure reporting](../../docs/playback-engines.md).
 

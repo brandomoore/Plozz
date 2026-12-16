@@ -370,6 +370,12 @@ private struct IPTVConnectionProgress: View {
 private struct IPTVConnectionStatus: View {
     let model: IPTVAuthViewModel
     @State private var showsDetails = false
+
+    private var retry: (() -> Void)? {
+        guard model.canConnect else { return nil }
+        return { model.connect() }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let issue = model.issue {
@@ -390,7 +396,10 @@ private struct IPTVConnectionStatus: View {
         }
         .plozzSheet(isPresented: $showsDetails) {
             if let report = model.failureReport {
-                PlaybackDiagnosticDetailsSheet(report: report)
+                PlaybackDiagnosticDetailsSheet(
+                    report: report, fallbackMessage: model.issue,
+                    onRetry: retry
+                )
             }
         }
     }

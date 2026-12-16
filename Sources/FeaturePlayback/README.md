@@ -2660,7 +2660,7 @@ interruptions use CoreUI's shared `PlaybackFailureView`: a short factual summary
 Details, Retry and Back/Close actions. Quality and version controls remain in the
 regular player, not on the error screen; no recovery action promises success.
 Failure reports are captured before engine teardown and cleared for a new attempt.
-Details retains the provider, actual failure stage, engine, typed engine reason,
+The private diagnostic attachment retains the provider, actual failure stage, engine, typed engine reason,
 bounded underlying error chain, HTTP status and known provider rejection codes.
 Readiness timeouts are not network timeouts, and HTTP 410 alone is not proof of
 idle-session expiry. Unknown causes stay unknown. Raw descriptions, URLs and
@@ -2893,10 +2893,11 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-On resume, the normal transport starts fading two seconds after Play, or one
-second after playback is confirmed moving, whichever is later. Other control
-interactions keep their four-second idle timer; Info and Episodes retain
-their longer reading times.
+The normal transport uses the device's **Auto-hide controls after** delay,
+including on resume and in single-channel Live TV. Zero hides immediately
+when eligible. On Apple TV, a nonzero delay allows up to one second of grace
+after a load starts presenting. Info and Episodes keep their reading time.
+Multiview uses its own timer.
 
 When the transport auto-hides, the player absorbs one Back press in the
 next half-second so a press meant to hide the controls doesn't exit playback.

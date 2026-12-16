@@ -2938,9 +2938,9 @@ public final class PlayerViewModel {
         }
         endTemporarySpeedBoost()
         progressReporter.emitCheckpoint(includingPaused: true)
-        automaticPiP.waitForStart { [weak self, engineToken, dynamicRangeLoadGeneration] in
-            guard let self, self.engineToken == engineToken, self.dynamicRangeLoadGeneration == dynamicRangeLoadGeneration,
-                  self.isInBackground, !self.didStop else { return }
+        // The deadline belongs to the scene, even if the playing rendition changes.
+        automaticPiP.waitForStart { [weak self] in
+            guard let self, self.isInBackground, !self.didStop else { return }
             self.suspendForBackground()
         }
     }

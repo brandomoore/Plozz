@@ -606,7 +606,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         // without tapping first.
         guard !isPlayingElsewhere else { return }
         autoHideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(PlaybackControlsInactivity.defaultGrace))
+            try? await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds()))
             guard !Task.isCancelled else { return }
             controlsVisible = false
         }

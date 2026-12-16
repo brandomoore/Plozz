@@ -223,13 +223,15 @@ uses a native date picker; TV currently uses native ISO-8601 text entry with
 explicit time-zone validation. Shared mutation state blocks double submission,
 cancels on exit and prevents immediate retries of uncertain writes.
 
-Settings search opens **Auto-hide controls** in Playback on TV, iPhone, and iPad.
+Settings search opens **Auto-hide controls** or **Auto-hide controls after**
+under Playback → Player on TV, iPhone, and iPad. The profile mode defaults to
+**While playing**. **While playing or paused** also clears the paused picture
+without resuming playback. **Never** leaves dismissal to the viewer and hides
+the delay control. VoiceOver and Switch Control suspend automatic dismissal.
+The delay is local to the device, defaults to 4 seconds and adjusts from 0
+(immediate) to 10 seconds in quarter-second steps. Multiview is independent.
 Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
 independent of Seeking. It applies to the on-demand player.
-It defaults to **While playing**. **While playing
-or paused** also clears the paused picture after four idle seconds without
-resuming playback. **Never** leaves dismissal to the viewer. VoiceOver and
-Switch Control suspend automatic dismissal regardless of the profile setting.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
 **Resuming playback** on Apple TV, iPhone and iPad. **Streaming quality** follows on
@@ -1671,7 +1673,12 @@ watch history and planning-list behavior are documented in
   auto-download) lives here; the subtitle *look* is now adjusted in the
   player while watching.
 - **Send Diagnostics** on TV and mobile uses the existing crash-reporting consent.
-  On mobile, the input gives the placeholder and draft the same inset. Successful
+  In error Details, **Send Diagnostics** reveals the form without submitting it.
+  Confirmation asks viewers to include the code in a separate bug report.
+  Sending does not file an issue.
+  Mobile Settings uses equal insets around the message, send action and confirmation.
+  Settings and error forms place Send and the information button at opposite ends of the action row.
+  The placeholder and draft share the same alignment. Successful
   submission clears the draft on both platforms and keeps the field editable.
   Starting a new message clears the confirmation without reopening the form.
   Failure keeps the draft available for retry.

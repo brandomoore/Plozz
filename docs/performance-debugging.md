@@ -256,16 +256,15 @@ imports; they do not establish that two users have the same underlying failure.
 
 Local **Details** are separate from automatic reporting. Failed IPTV sign-in/import
 forms and terminal Live TV playback errors retain a small in-memory support report
-even without crash-reporting consent, including in App Store builds. Where known,
-it shows the failed stage, HTTP status, response type, numeric network/engine/storage
-codes, aggregate import counts and timings, and app/OS versions. Error **Details**
-on Apple TV, iPhone and iPad also offer the Settings diagnostic submission form,
-including for Home sections and library refresh failures. **Send to Developer**
+even without crash-reporting consent, including in App Store builds. Error **Details**
+on Apple TV, iPhone and iPad show a user-facing explanation when available and
+offer the Settings diagnostic submission form, including for Home sections and
+library refresh failures. **Send Diagnostics** reveals the form. **Send**
 requires a nonblank message and diagnostic-sharing consent. Opening Details or
-enabling sharing does not submit anything. Explicit submission adds the displayed
+enabling sharing does not submit anything. Explicit submission adds the selected
 error's allowlisted support fields to the usual technical attachment; the message
-is sent separately as linked feedback. iPhone and iPad can still share just the
-technical details through the system share sheet.
+is sent separately as linked feedback. The sheet does not display or offer to
+share the raw fields. Ask for the report code in a separate bug report.
 The report excludes addresses, headers, credentials, account/channel names and
 arbitrary error descriptions. Unknown causes remain unknown rather than implying
 a subscription, regional restriction or unsupported codec.
