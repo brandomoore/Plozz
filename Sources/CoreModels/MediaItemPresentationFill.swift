@@ -26,7 +26,7 @@ public extension MediaItem {
         artworkSelections = artworkSelections.compactMap { selection in
             let replaced = switch selection.placement {
             case .poster: poster
-            case .homeHero, .detailBackdrop, .squareHero, .landscapeCard: backdrop
+            case .homeHero, .detailBackdrop, .squareHero: backdrop
             case .logo: logo
             default: false
             }

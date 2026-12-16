@@ -175,7 +175,11 @@ public enum WatchlistPresentationResolver {
             return replacement
         }
         let poster = replacement(presentation.artworkURL, for: item.posterURL)
-        let backdrop = replacement(presentation.backdropURL, for: item.heroBackdropURL ?? item.backdropURL)
+        // Favorites publish the row rendition, not the larger hero rendition.
+        let currentBackdrop = isFavorite
+            ? item.backdropURL ?? item.heroBackdropURL
+            : item.heroBackdropURL ?? item.backdropURL
+        let backdrop = replacement(presentation.backdropURL, for: currentBackdrop)
         item.preferWatchlistArtwork(poster: poster, backdrop: backdrop, accountID: owned.accountID)
     }
 

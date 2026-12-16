@@ -39,6 +39,7 @@ passed; hosted/UI and live-server checks have separate setup and authorization.
   varies by placement. A Watchlist playback match alone does not supply art:
   use the matching library presentation for cards and the verified server
   record for hero backgrounds and logos, without changing the playback source.
+  A backdrop refresh does not replace a dedicated landscape thumbnail.
   Shared logo views pair fallback lookups with the source item/account and
   metadata query. Memoized logos and in-flight tasks also distinguish artwork
   preference, so a missing server logo never gives unrelated titles a shared

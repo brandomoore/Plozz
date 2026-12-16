@@ -1,10 +1,68 @@
 import CoreModels
+import FeatureWatchlistCore
 import Foundation
 import XCTest
 @testable import AppRuntime
 
 @MainActor
 final class WatchlistArtworkBatchTests: XCTestCase {
+    func testNativeFavoriteRefreshKeepsLandscapeThumbAndUnchangedHeroSelection() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let host = try await UniversalWatchlistHostDouble(providerKind: kind)
+            let account = UniversalWatchlistHostDouble.accountID
+            let provider = try XCTUnwrap(host.accountsProviders.provider(forAccountID: account))
+            let alias = MediaAliasID()
+            let destination = try XCTUnwrap(WatchlistDestinationID(rawValue: "mediabrowser.\(account)"))
+            let source = MediaSourceRef(accountID: account, itemID: "42", kind: .movie, providerKind: kind)
+            func image(_ role: ImageKind, width: Int, tag: String) throws -> URL {
+                try XCTUnwrap(provider.imageURL(itemID: source.itemID, kind: role, maxWidth: width))
+                    .appending(queryItems: [.init(name: "tag", value: tag)])
+            }
+            func publish(_ item: MediaItem, backdrop: URL) throws -> MediaItem {
+                var native = NativeWatchlistView()
+                native.applySuccess(destinationID: destination, entries: [try XCTUnwrap(NativeWatchlistEntry(
+                    aliasID: alias, kind: item.kind, index: 0, ownedSource: source,
+                    ownedPresentation: .init(title: item.title, backdropURL: backdrop.absoluteString)
+                ))])
+                let union = WatchlistUnion(snapshot: .empty, nativeView: native, aliasSnapshot: .empty,
+                                           enabledDestinationIDs: [destination])
+                let resolved = WatchlistPresentationResolver.resolve(
+                    union: union, aliasSnapshot: .empty, currentItemsByAliasID: [alias: item]
+                )
+                return try XCTUnwrap(resolved.first?.item)
+            }
+            let row = try image(.backdrop, width: 1280, tag: "wide")
+            let hero = try image(.backdrop, width: 3840, tag: "wide")
+            let thumb = try image(.thumb, width: 3840, tag: "thumb")
+            let live = MediaItem(
+                id: source.itemID, title: "Movie", kind: .movie, backdropURL: row, heroBackdropURL: hero,
+                artworkSelections: [
+                    .init(placement: .landscapeCard, references: [.remote(thumb)]),
+                    .init(placement: .homeHero, references: [.remote(hero), .remote(thumb)])
+                ], sourceAccountID: account
+            )
+            let first = try publish(live, backdrop: row)
+            XCTAssertEqual(first.heroBackdropURL, hero)
+            XCTAssertEqual(first.artworkSelections, live.artworkSelections)
+            let signed = try XCTUnwrap(host.rehydratedPersistedArtwork([first]).first)
+            let signedRow = try XCTUnwrap(signed.backdropURL)
+            XCTAssertNotEqual(signedRow, row)
+            XCTAssertEqual(SyncURLSanitizer.sanitize(signedRow), row)
+            XCTAssertEqual(signed.artworkMetadataSource(for: signedRow), .server)
+            for current in [first, signed] {
+                let same = try publish(current, backdrop: row)
+                XCTAssertEqual(same.heroBackdropURL, current.heroBackdropURL)
+                XCTAssertEqual(same.artworkSelections, current.artworkSelections)
+                let revised = try image(.backdrop, width: 1280, tag: "changed")
+                let updated = try publish(current, backdrop: revised)
+                XCTAssertEqual(updated.backdropURL, revised)
+                XCTAssertEqual(updated.artworkReferences(for: .homeHero).first, .remote(revised))
+                XCTAssertEqual(updated.artworkReferences(for: .landscapeCard),
+                               current.artworkReferences(for: .landscapeCard))
+            }
+        }
+    }
+
     func testIndexOnlyWatchlistUsesActiveLibraryImagesAndRetainsTrackerFallbacks() async throws {
         for kind in [ProviderKind.plex, .jellyfin, .emby] {
             let host = try await UniversalWatchlistHostDouble(providerKind: kind)
