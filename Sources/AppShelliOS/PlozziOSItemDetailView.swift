@@ -270,6 +270,7 @@ final class PlozziOSDetailScheduleReplay {
 }
 
 private struct PlozziOSCanonicalItemDetailView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozziOSHeroContainerHeight) private var heroContainerHeight
     @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
@@ -1581,20 +1582,31 @@ private struct PlozziOSCanonicalItemDetailView: View {
             return false
         }
         guard let refreshed else {
-            seasonRequestRefreshFailed = true
+            withAnimation(seasonToolbarAnimation(for: detail)) { seasonRequestRefreshFailed = true }
             return false
         }
         guard let caughtUp = await verifiedCaughtUpSeasons(for: refreshed, detail: detail, scope: scope, refreshID: refreshID),
               !Task.isCancelled, seasonRequestRefreshID == refreshID,
               viewModel.state.value.map({ seasonRequestScopeKey(for: $0) }) == scope else { return false }
         // Publish the server status and the local evidence in the same update.
-        seasonRequestState.apply(
-            refreshed,
-            presentInLibrary: viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
-        )
-        caughtUpSeasonNumbers = caughtUp
-        seasonRequestRefreshFailed = false
+        withAnimation(seasonToolbarAnimation(for: detail)) {
+            seasonRequestState.apply(
+                refreshed,
+                presentInLibrary: viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
+            )
+            caughtUpSeasonNumbers = caughtUp
+            seasonRequestRefreshFailed = false
+        }
         return true
+    }
+
+    // The toolbar needs the insertion transaction to morph its shared glass, not just the label.
+    private func seasonToolbarAnimation(for detail: ItemDetailViewModel.Detail) -> Animation? {
+        guard #available(iOS 26, *), isPageVisible, !reduceMotion, seasonSheet == nil,
+              seasonRequestState.availability == nil, !seasonRequestRefreshFailed,
+              !seriesDownloadPresentation(for: detail).showsHeroRequest(hasPlayAction: seriesPlayTarget != nil)
+        else { return nil }
+        return .smooth(duration: 0.32)
     }
 
     private func verifiedCaughtUpSeasons(
