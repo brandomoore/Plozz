@@ -2,6 +2,49 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079",
+      "version": "2026.12.16",
+      "marketingVersion": "2026.12.16",
+      "build": 79,
+      "releasedAt": "2026-12-16",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Choose a server and quality for Seerr requests, or save defaults for movies and TV shows.", "platforms": ["tvOS"]},
+            {"text": "Choose how long playback controls stay visible on each device.", "platforms": ["tvOS"]},
+            {"text": "Filter Discover to show only titles that aren’t in your library.", "platforms": ["tvOS"]},
+            {"text": "Use connected trackers instead of media servers for video watch history, Continue Watching, and Up Next. This option is experimental.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Clearer error messages make it easier to retry or send diagnostics.", "platforms": ["tvOS"]},
+            {"text": "Discover rankings now give more weight to recent activity, your region, and your language.", "platforms": ["tvOS"]},
+            {"text": "More consistent fonts across the app.", "platforms": ["tvOS"]},
+            {"text": "Subtitle size and spacing better match your system caption settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Emby tags could be missing from movie and TV show details.", "platforms": ["tvOS"]},
+            {"text": "Home could show a title from the wrong account when two servers used the same ID.", "platforms": ["tvOS"]},
+            {"text": "Some characters in biographies could display incorrectly.", "platforms": ["tvOS"]},
+            {"text": "Pressing Back just as the controls disappeared could close the player.", "platforms": ["tvOS"]},
+            {"text": "Short swipes could move focus to the pinned sidebar from the middle of a row.", "platforms": ["tvOS"]},
+            {"text": "Posters could overlap in short rows with right-to-left languages on tvOS 26.", "platforms": ["tvOS"]},
+            {"text": "Continue Watching could show the wrong episode or bring back a title you removed when several servers had it.", "platforms": ["tvOS"]},
+            {"text": "Watchlist additions from other apps could be missing, and Plex titles could appear in the wrong order.", "platforms": ["tvOS"]},
+            {"text": "Discover posters could disappear near the edges of the screen while scrolling.", "platforms": ["tvOS"]},
+            {"text": "Focused posters and buttons could have sharp corners on older Apple TVs running tvOS 26.", "platforms": ["tvOS"]},
+            {"text": "HomePod audio could lag behind video when pausing or resuming after a preview.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/078.3",
       "version": "2026.12.16",
       "marketingVersion": "2026.12.13",
