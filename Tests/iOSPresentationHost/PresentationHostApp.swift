@@ -34,6 +34,12 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
 
     init() {
+        if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
+            || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
+            || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
+            let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init)
+            UserDefaults.standard.set(delay, forKey: PlaybackControlsDelay.storageKey)
+        }
         guard ProcessInfo.processInfo.arguments.contains("--appearance-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture")

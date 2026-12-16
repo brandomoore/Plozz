@@ -432,7 +432,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 #if os(tvOS)
         remoteTouchInput.start()
         if controlBarHost != nil, model.controlsVisible {
-            scheduleAutoHide(initialPresentation: true)
+            scheduleAutoHide(after: .initialPresentation)
         }
 #endif
     }
@@ -1545,7 +1545,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// delivered it: reveal the transport and count the idle timeout from now.
     private func revealAfterPlayPause() {
         guard ControlsAutoHidePolicy.playPauseRevealsTransport(focus: focusContext.policyFocus) else { return }
-        flashControls()
+        flashControls(after: .playPause)
     }
 
     @objc func handleMenu() {
@@ -1647,9 +1647,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Controls visibility
 
-    private func flashControls() {
+    private func flashControls(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         model.controlsVisible = true
-        scheduleAutoHide()
+        scheduleAutoHide(after: trigger)
     }
 
     private func hideControls(automatically: Bool = false) {
@@ -1661,12 +1661,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.controlsVisible = false
     }
 
-    private func scheduleAutoHide(initialPresentation: Bool = false) {
+    private func scheduleAutoHide(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         cancelAutoHide()
         guard autoHideMode.allowsHiding(paused: model.intendsPause) else { return }
-        let delay = PlaybackControlsDelay.seconds()
+        let delay = PlaybackControlsDelay.seconds(after: trigger)
         let inputAt = Date()
-        let waitForLoad = delay > 0 && !model.intendsPause && (initialPresentation || engine.status == .loading)
+        let waitForLoad = delay > 0 && !model.intendsPause && (trigger == .initialPresentation || engine.status == .loading)
         autoHideTask = Task { [weak self] in
             // Anchor the idle countdown to the playhead ACTUALLY ADVANCING, not to
             // the reveal request, the engine's .ready status, or a single

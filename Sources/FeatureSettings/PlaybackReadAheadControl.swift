@@ -5,25 +5,71 @@ import SwiftUI
 
 public struct PlaybackControlsDelayControl: View {
     @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
+    private let mode: PlaybackControlsAutoHide
 
-    public init() {}
+    public init(mode: PlaybackControlsAutoHide) {
+        self.mode = mode
+    }
 
     public var body: some View {
-        #if os(tvOS)
-        SettingsStepper(
-            options: PlaybackControlsDelay.options, selection: $seconds,
-            compact: true, label: "Auto-hide controls after", textTitle: duration
-        )
-        .environment(\.settingsAdjustmentRepeatSpeed, .fast)
-        #else
-        Stepper(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.step) {
-            LabeledContent {
-                duration(seconds)
-            } label: {
-                Text("Auto-hide controls after")
+        SettingsDescribedControl {
+            #if os(tvOS)
+            SettingsStepper(
+                options: PlaybackControlsDelay.options, selection: $seconds,
+                compact: true, label: "Auto-hide delay", textTitle: duration
+            )
+            .environment(\.settingsAdjustmentRepeatSpeed, .fast)
+            #else
+            VStack(spacing: 0) {
+                LabeledContent {
+                    duration(seconds).monospacedDigit()
+                } label: {
+                    Text("Auto-hide delay")
+                }
+                .accessibilityHidden(true)
+                Slider(value: Binding(
+                    get: { seconds },
+                    set: { seconds = PlaybackControlsDelay.sliderValue($0) }
+                ), in: PlaybackControlsDelay.range) {
+                    Text("Auto-hide delay")
+                }
+                .accessibilityValue(duration(seconds))
+                .accessibilityAdjustableAction { direction in
+                    let step = PlaybackControlsDelay.sliderStep
+                    let range = PlaybackControlsDelay.range
+                    switch direction {
+                    case .increment: seconds = min(range.upperBound, PlaybackControlsDelay.sliderValue(seconds + step))
+                    case .decrement: seconds = max(range.lowerBound, PlaybackControlsDelay.sliderValue(seconds - step))
+                    @unknown default: break
+                    }
+                }
+                .frame(minHeight: 44)
+                .background(alignment: .bottom) {
+                    // Native ticks attract the thumb even between steps. These are guides only.
+                    HStack(spacing: 0) {
+                        ForEach(0...Int(PlaybackControlsDelay.range.upperBound), id: \.self) { second in
+                            if second > 0 { Spacer(minLength: 0) }
+                            Circle().frame(width: 3, height: 3)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, MobileSettingsMetrics.rowInset)
+                    .padding(.bottom, 5)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                }
+                .padding(.bottom, MobileSettingsMetrics.controlVerticalInset)
+            }
+            .padding(.top, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
+            #endif
+        } description: {
+            let manualDelay = duration(PlaybackControlsDelay.interactionDelay(for: seconds))
+            if mode == .whilePlayingOrPaused {
+                Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+            } else {
+                Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
             }
         }
-        #endif
     }
 
     private func duration(_ value: Double) -> Text {

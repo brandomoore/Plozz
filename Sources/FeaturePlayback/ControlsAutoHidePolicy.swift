@@ -39,8 +39,8 @@ enum ControlsAutoHidePolicy {
     static let minSinceInputWithInfoCard: TimeInterval = 9.0
     static let minSinceInputWithEpisodes: TimeInterval = 15.0
 
-    /// Only a real load needs a presentation grace. Ordinary input, including
-    /// resume, uses the device delay without a minimum polling interval.
+    /// The caller resolves the delay for the input. Only a real load needs
+    /// an additional presentation grace.
     static func hideDate(
         loadDoneAt: Date?, inputAt: Date, delay: TimeInterval = minSinceInput,
         infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false

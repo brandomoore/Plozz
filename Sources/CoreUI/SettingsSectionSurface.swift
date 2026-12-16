@@ -23,7 +23,7 @@ public enum MobileSettingsMetrics {
     public static let rowVerticalInset: CGFloat = 10
     public static let descriptionBottomInset: CGFloat = 12
     public static let controlVerticalInset: CGFloat = 4
-    static let switchContentInset = descriptionBottomInset - controlVerticalInset
+    static let controlContentInset = descriptionBottomInset - controlVerticalInset
     public static let rowMinHeight: CGFloat = 52
     public static let previewGridInset: CGFloat = 8
     public static let previewCardInset: CGFloat = 8
@@ -185,6 +185,7 @@ private struct SettingsMenuContentStyle: LabeledContentStyle {
             configuration.content.anchorPreference(key: MenuValueBounds.self, value: .bounds) { $0 }
         } label: {
             configuration.label
+                .padding(.vertical, MobileSettingsMetrics.controlContentInset)
         }
     }
 }

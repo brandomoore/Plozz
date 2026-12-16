@@ -7,7 +7,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--zoom-settings-fixture"]
         app.launch()
         defer { app.terminate() }
-        let row = app.buttons["Auto-hide controls after"]
+        let row = app.buttons["Auto-hide delay"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         for _ in 0..<4 {
             if hasFocus(row) { break }

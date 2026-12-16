@@ -39,6 +39,32 @@ final class PlayerRotationInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 2")
     }
 
+    func testShortPlayDelaysStillAllowRevealingAndUsingControls() {
+        for delay in ["0", "0.25"] {
+            app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = delay
+            launch("--auto", "--gesture-player-fixture")
+            app.buttons["Open rotation player"].tap()
+            let rate = app.staticTexts["gesture-rate"]
+            XCTAssertTrue(rate.wait(for: \.label, toEqual: "1.0", timeout: 25))
+            let pause = app.buttons["Pause"]
+            XCTAssertTrue(pause.waitForNonExistence(timeout: 2))
+            let video = app.otherElements["rotation-video-surface"].firstMatch
+            video.tap()
+            XCTAssertTrue(pause.waitForExistence(timeout: 2))
+            pause.tap()
+            XCTAssertTrue(rate.wait(for: \.label, toEqual: "0.0", timeout: 3))
+            app.buttons["Play"].tap()
+            XCTAssertTrue(rate.wait(for: \.label, toEqual: "1.0", timeout: 3))
+            XCTAssertTrue(pause.waitForNonExistence(timeout: 2))
+            video.tap()
+            let options = app.buttons["player-playback-options"]
+            XCTAssertTrue(options.waitForExistence(timeout: 2))
+            options.tap()
+            XCTAssertTrue(app.buttons["Playback Speed"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
+    }
+
     func testGoingHomeAutomaticallyContinuesVideoInPictureInPicture() throws {
         try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported(),
                           "System Picture in Picture is unsupported on this destination.")
