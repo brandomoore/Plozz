@@ -690,8 +690,10 @@ or while it is returning. After Back settles, the same row must open again.
 More uses the same page background as Search, including the flat fill when
 Gradient Backgrounds is off, both on entry and after returning from a row.
 Settings opens its existing sheet directly.
-Returning to More stops the hidden Live TV preview, and changing the enabled
-order re-resolves the current destination. Regular-width iPad tabs remain native.
+Opening Live TV from More must load its catalog even when SwiftUI does not
+change its tab selection. Returning to More stops the hidden Live TV preview,
+and changing the enabled order re-resolves the current destination.
+Regular-width iPad tabs remain native.
 
 The focus host and test bundle share one `AppShell` package product. Overlapping
 direct products can promote `CoreUI` into a separate framework on XCTest's
