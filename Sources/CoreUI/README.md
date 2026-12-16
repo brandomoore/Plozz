@@ -1585,9 +1585,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   and Done action. `PlozzDialogHeading` owns the TV title treatment shared by
   About, detail More dialogs, and the song-service picker.
   Section gaps, gutters, and padding come from `DetailInformationLayout`.
-  With a browse destination, freeform tags wrap as native inline actions below
-  the information groups, in server order. Without one (including offline
-  details), tags remain a readable list in Details.
+  With a browse destination, freeform tags wrap as text-only native actions below
+  the information groups, in server order. Wrapped tags keep the same corner
+  radius as single-line tags at the current text size. Without a destination
+  (including offline details), tags remain a readable list in Details.
   Ratings stay separate from editorial facts. Revealing one
   protected score reveals the shared score group, never the surrounding facts.
   Missing sections leave no reserved grid cells. Cast rails lazily show the complete

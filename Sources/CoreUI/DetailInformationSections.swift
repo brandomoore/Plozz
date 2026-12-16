@@ -49,6 +49,13 @@ public struct DetailInformationSections: View {
     private let overviewAlreadyShown: String?
     private let onSelectTag: ((String, MediaItem) -> Void)?
 
+    // Round like a single-line action even when the tag wraps to several lines.
+    #if os(tvOS)
+    @ScaledMetric(relativeTo: .body) private var tagCornerRadius: CGFloat = 34
+    #else
+    @ScaledMetric(relativeTo: .body) private var tagCornerRadius: CGFloat = 24
+    #endif
+
     @State private var showsFullOverview = false
     @State private var expandedGroup: InformationGroup?
     @State private var ratingsRevealed = false
@@ -184,10 +191,10 @@ public struct DetailInformationSections: View {
                                 Label {
                                     Text(verbatim: tag).fixedSize(horizontal: false, vertical: true)
                                 } icon: {
-                                    Image(systemName: "tag")
+                                    EmptyView()
                                 }
                             }
-                            .plozzInlineActionButton()
+                            .plozzInlineActionButton(borderShape: .roundedRectangle(radius: tagCornerRadius))
                             .tint(palette.primaryText)
                             .accessibilityLabel(Text(verbatim: tag))
                         }
