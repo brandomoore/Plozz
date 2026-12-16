@@ -456,8 +456,8 @@ a player pause, cancel a live seek, or reload the stream. Playback and explicit
 pause intent survive the overlay; genuine system audio interruptions remain
 engine/OS-owned. Actual background entry (Home, sleep, or switching apps) still
 checkpoints and suspends VOD and tears down live playback. Foreground recovery
-keeps its existing play/pause policy. iOS/iPadOS inactivity, PiP, AirPlay, and
-background-audio behavior are unchanged.
+keeps its existing play/pause policy. On iOS and iPadOS, background suspension
+also accounts for PiP, AirPlay, and the background-audio preference.
 
 Movie/episode loads explicitly select non-mixing `.playback` / `.moviePlayback`
 audio on tvOS and iOS/iPadOS, including when an engine instance is reused.
@@ -1662,6 +1662,9 @@ even if the layer does not. PiP continuation and background-audio preferences
 remain independent. Native captions switch drawing ownership for external
 presentation and revert to the shared overlay afterward; stop clears the
 presentation state and detaches the old player.
+On iOS and iPadOS, a playing inline video stays playing during scene
+deactivation so AVKit can start automatic PiP when the viewer goes Home.
+Background entry still pauses video if PiP, AirPlay, and background audio are inactive.
 Returning after backgrounding restores active PiP to the inline player on iOS
 and iPadOS. PiP opened while browsing in the app stays active; transient
 inactivity such as Control Center does not trigger restoration.

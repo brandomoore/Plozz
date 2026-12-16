@@ -26,6 +26,9 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     var isActive: Bool { lifecycle.state == .active || lifecycle.state == .stopping }
     var isStarting: Bool { lifecycle.state == .starting }
     var continuesPlayback: Bool { lifecycle.continuesPlayback }
+    var canStartAutomatically: Bool {
+        permitsExternalPresentation && allowsAutomaticStart && controller?.isPictureInPicturePossible == true
+    }
     var onContinuationChanged: ((Bool) -> Void)?
     var restoreUI: (() async -> Bool)?
     var usesNativeSubtitles = true {

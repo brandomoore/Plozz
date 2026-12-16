@@ -23,6 +23,10 @@ final class PlozziOSCarPlayVideoPlayback {
         completion?()
     }
 
+    func updateVideoAvailabilityPolicy() {
+        live?.applyBandwidthPolicy()
+    }
+
     func stop() {
         generation = UUID()
         completeSelection()
