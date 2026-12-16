@@ -57,6 +57,8 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
     // A browsing default in an older ledger was never consent to skip the account picker.
     var useDefaultForRequests: Bool?
     private var askForQuality: Bool?
+    private var movieRequestMode: SeerRequestMode?
+    private var tvRequestMode: SeerRequestMode?
     // A deliberate empty list must not re-adopt a legacy household key.
     public var configured = false
     /// Device-local, unauthenticated setup progress; never a request destination.
@@ -73,7 +75,22 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
 
     public func requestDefaults(for connection: SeerAccountConnection, isTV: Bool) -> SeerRequestDefaults {
         if let saved = isTV ? connection.tvRequests : connection.movieRequests { return saved }
-        return askForQuality == true ? .init(server: .ask, quality: .ask) : .init()
+        return requestMode(isTV: isTV)?.defaults ?? .init()
+    }
+
+    func requestMode(isTV: Bool) -> SeerRequestMode? {
+        (isTV ? tvRequestMode : movieRequestMode) ?? askForQuality.map { $0 ? .ask : .seerr }
+    }
+
+    mutating func remember(_ mode: SeerRequestMode, isTV: Bool, for connectionID: UUID,
+                           fixed: SeerRequestDefaults?) throws {
+        guard let index = connections.firstIndex(where: { $0.id == connectionID }) else { throw AppError.notFound }
+        if isTV { tvRequestMode = mode } else { movieRequestMode = mode }
+        // A server/profile ID is only meaningful within the connection that supplied it.
+        if let fixed {
+            if isTV { connections[index].tvRequests = fixed }
+            else { connections[index].movieRequests = fixed }
+        }
     }
 
     mutating func repairSelection() {

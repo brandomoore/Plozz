@@ -16,6 +16,7 @@ public struct SeasonDownloadRowLabel: View {
     private let title: Text
     private let status: LocalizedStringResource
     private let statusSystemImage: String
+    private let isRequesting: Bool
 
     public init(
         title: LocalizedStringResource,
@@ -28,11 +29,13 @@ public struct SeasonDownloadRowLabel: View {
     public init(
         title: Text,
         status: LocalizedStringResource,
-        statusSystemImage: String
+        statusSystemImage: String,
+        isRequesting: Bool = false
     ) {
         self.title = title
         self.status = status
         self.statusSystemImage = statusSystemImage
+        self.isRequesting = isRequesting
     }
 
     public var body: some View {
@@ -42,7 +45,7 @@ public struct SeasonDownloadRowLabel: View {
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: statusSystemImage)
+                ActionProgressIcon(systemName: statusSystemImage, isLoading: isRequesting)
                     .frame(width: statusIconWidth)
                     .accessibilityHidden(true)
                 Text(status)
@@ -91,6 +94,7 @@ public struct SeasonDownloadRowContent<Artwork: View, Accessory: View>: View {
     private let status: LocalizedStringResource
     private let statusSystemImage: String
     private let showsRequestAction: Bool
+    private let isRequesting: Bool
     private let completedDownloadCount: Int
     private let artwork: Artwork
     private let accessory: Accessory
@@ -116,6 +120,7 @@ public struct SeasonDownloadRowContent<Artwork: View, Accessory: View>: View {
         status: LocalizedStringResource,
         statusSystemImage: String,
         showsRequestAction: Bool = false,
+        isRequesting: Bool = false,
         completedDownloadCount: Int = 0,
         @ViewBuilder artwork: () -> Artwork,
         @ViewBuilder accessory: () -> Accessory
@@ -124,6 +129,7 @@ public struct SeasonDownloadRowContent<Artwork: View, Accessory: View>: View {
         self.status = status
         self.statusSystemImage = statusSystemImage
         self.showsRequestAction = showsRequestAction
+        self.isRequesting = isRequesting
         self.completedDownloadCount = completedDownloadCount
         self.artwork = artwork()
         self.accessory = accessory()
@@ -143,7 +149,8 @@ public struct SeasonDownloadRowContent<Artwork: View, Accessory: View>: View {
                     SeasonDownloadRowLabel(
                         title: title,
                         status: status,
-                        statusSystemImage: statusSystemImage
+                        statusSystemImage: statusSystemImage,
+                        isRequesting: isRequesting
                     )
                     if completedDownloadCount > 0 {
                         Text("Downloaded: \(completedDownloadCount.formatted())")

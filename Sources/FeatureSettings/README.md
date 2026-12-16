@@ -360,6 +360,15 @@ connections; the existing Kids-profile restrictions still apply. The full-bleed
 mark is sized against the Language globe without changing the icon column.
 Downloads follows Libraries in the mobile profile card and uses that profile's
 existing download model. It remains hidden for Kids profiles and unavailable on tvOS.
+
+Seerr account, server and quality choices use the visible controller in the
+requesting scene, including over season sheets. `MediaRequestButton` supplies
+the popover anchor on mobile. A single native popover slides between choices
+without dismissing between steps. Tap outside or use Escape to cancel.
+Reduce Motion switches in place. tvOS
+retains native alerts. Opening Settings prepares the selected account's
+request controls; see [Seerr connections](../SeerService/README.md).
+
 On mobile, the active profile's avatar and name form the first row of this same
 settings card, matching the tvOS grouping. The household Profiles entry remains
 under Manage Plozz. The shared section has no scope footer; device and sync

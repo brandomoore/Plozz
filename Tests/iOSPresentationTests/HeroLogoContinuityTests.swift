@@ -12,6 +12,30 @@ import XCTest
 
 @MainActor
 final class HeroLogoContinuityTests: XCTestCase {
+    func testSeasonRequestIconAnimatesOnlyWhenItArrivesLate() async throws {
+        for (late, reduced) in [(true, false), (false, false), (true, true)] {
+            let fixture = try Fixture()
+            defer { fixture.close() }
+            fixture.host.rootView = AnyView(
+                SeasonRequestToolbarIcon(symbol: "plus.circle", progress: nil, animateEntrance: late)
+                    .font(.system(size: 32))
+                    .foregroundStyle(.red)
+                    .environment(\._accessibilityReduceMotion, reduced)
+                    .frame(width: 50, height: 48)
+                    .padding(.leading, 70).padding(.top, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(.black)
+            )
+            var partial = false
+            try await waitUntil {
+                let intensity = try fixture.playTextIntensity()
+                partial = partial || (20...170).contains(intensity)
+                return intensity > 180
+            }
+            XCTAssertEqual(partial, late && !reduced)
+        }
+    }
+
     func testPlayPlaceholderCrossfadeRendersAndRespectsReducedMotion() async throws {
         XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
         for reduced in [false, true] {
@@ -317,10 +341,13 @@ final class HeroLogoContinuityTests: XCTestCase {
                               userID: "fixture", userName: "Fixture", deviceID: "fixture")
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         app.settings.heroBackground.settings.detailMode = .off
+        var show = provider.show
+        show.overview = "A <i>quiet village</i> beside the ocean."
         fixture.host.rootView = AnyView(
-            PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.show)
+            PlozziOSItemDetailView(appModel: app, provider: provider, item: show)
             .environment(app)
             .environment(HeroTrailerController())
             .environment(PlozziOSSidebarGeometryModel())
@@ -342,6 +369,7 @@ final class HeroLogoContinuityTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([request])
             let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             XCTAssertTrue(text.contains("quiet village"), "\(appearance): \(text)")
+            XCTAssertFalse(text.contains("<i>") || text.contains("</i>"), text)
             fixture.host.endAppearanceTransition()
             fixture.host.beginAppearanceTransition(false, animated: false)
             fixture.host.endAppearanceTransition()

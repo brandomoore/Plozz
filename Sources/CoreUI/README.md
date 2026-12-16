@@ -389,8 +389,8 @@ The Detail hero reserves the separate credits column before proposing this width
 Changes to badges, text size, or the focused episode remeasure in the same pass,
 without geometry state or an extra hidden copy of the badge views.
 
-`ActionProgressIcon` overlays native progress inside the original symbol's
-layout footprint. `PlayResumeButtonLabel.isLoading` uses it without changing the
+`ActionProgressIcon` fits native progress within the shorter side of the original
+symbol without changing layout. `PlayResumeButtonLabel.isLoading` uses it without changing the
 button's dimensions or the existing resume/placeholder layout.
 The mobile Home/Detail request action uses the same icon slot and retains its
 Request text while choosing an account or submitting, so neither the button nor
@@ -1322,7 +1322,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   progress stays in the text column so stage changes preserve horizontal alignment.
   Downloads show transferred and total bytes below the bar, without a redundant
   numeric percentage.
-  Mobile feedback uses `adaptiveStatusOverlay` to keep a 16-point gap above the
+  Bottom notices rise and fade in when `adaptiveStatusOverlay` has their first
+  usable position. Progress updates do not replay the entrance. Reduce Motion
+  skips the transition. Mobile feedback keeps a 16-point gap above the
   visible native bottom navigation, toolbar, or search bar, falling back to the
   bottom safe area when none is present. Layout changes animate over 0.25 seconds;
   Reduce Motion changes position without animation. The passive UIKit layout

@@ -1,6 +1,35 @@
 import CoreModels
 import Foundation
 
+enum SeerRequestMode: String, Codable, Sendable {
+    case ask, seerr, chooseDefault
+
+    var defaults: SeerRequestDefaults {
+        self == .seerr ? .init() : .init(server: .ask, quality: .ask)
+    }
+}
+
+public struct SeerRequestIntroduction: Sendable {
+    public enum Scope: Sendable {
+        case server, quality, serverAndQuality, unavailable
+    }
+
+    public let isTV: Bool
+    public let scope: Scope
+    public let ask = UUID()
+    public let seerr = UUID()
+    public let chooseDefault = UUID()
+
+    func mode(for id: UUID) -> SeerRequestMode? {
+        switch id {
+        case ask: .ask
+        case seerr: .seerr
+        case chooseDefault: .chooseDefault
+        default: nil
+        }
+    }
+}
+
 public enum SeerRequestSelection: Codable, Hashable, Sendable {
     case seerr
     case ask
