@@ -1,0 +1,50 @@
+name: Delete landed branches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete every remote branch already contained in main. Leave unchecked to only list them.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+# No concurrency group: GitHub keeps only one pending run per group, so a burst of
+# pushes would skip the middle push's branches for good.
+jobs:
+  prune:
+    if: github.repository == 'brandomoore/Plozz'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Offline regression tests
+        run: python3 -m unittest discover -s tools/tests -p 'test_prune_merged_branches.py'
+
+      # Only branches this push brought into main; later work on any other branch is untouched.
+      - name: Delete branches landed by this push
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 tools/prune-merged-branches.py --remote origin --fetch --landed-since "$BEFORE" --keep-open-prs --apply
+
+      - name: List branches already contained in main
+        if: github.event_name == 'workflow_dispatch' && !inputs.apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/prune-merged-branches.py --remote origin --fetch --keep-open-prs
+
+      - name: Delete branches already contained in main
+        if: github.event_name == 'workflow_dispatch' && inputs.apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/prune-merged-branches.py --remote origin --fetch --keep-open-prs --apply
