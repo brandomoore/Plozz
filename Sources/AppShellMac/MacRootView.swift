@@ -1112,9 +1112,10 @@ public final class MacSession {
 
     var spoilers: SpoilerSettings { viewer?.spoilers.settings ?? .default }
 
-    func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false) {
+    func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false,
+              continuation: MacPlayer.StreamContinuation? = nil) {
         guard !busy, player == nil || player?.isMusic == true else { return }
-        guard let viewer, library?.source(item.sourceAccountID) != nil else { failure = AppError.accessRestricted.userMessage; return }
+        guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
         guard item.locallyValidatedPlayableSource, !item.opensExternalSource else {
             failure = "This title isn’t available on this server."
             return
@@ -1122,23 +1123,33 @@ public final class MacSession {
         if player?.isMusic == true { closePlayer() }
         episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
         episodeQuality = quality
-        prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item) { library in
+        let opened = item.taggingSource(owner.account.id)
+        var versionItem = opened
+        prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
+                replacingStream: continuation != nil, configureVideo: { player, owner, request in
+            player.streamContinuation = continuation
+            self.configureStreamMenu(for: player, item: versionItem, quality: quality, owner: owner, request: request)
+        }) { library in
             guard item.sourceAccountID == nil || item.sourceAccountID == library.account.id,
                   version?.isExternalSource != true,
                   version?.sourceAccountID == nil || version?.sourceAccountID == library.account.id else {
                 throw AppError.accessRestricted
             }
 
-            let opened = item.taggingSource(library.account.id)
             let id: String
             let source: String?
             var resume = item.resumePosition
             if let version {
                 id = version.sourceItemID ?? item.id
                 source = version.playbackMediaSourceID
+                versionItem = PlayerVersionSelection.selecting(version.id, in: opened) ?? opened.selectingVersion(source)
                 if viewer.versionPreferences.shouldRememberVersion(for: opened) {
                     viewer.versionPreferences.rememberVersion(version, forTitle: DetailPlaybackSelection.versionPreferenceKey(for: opened))
                 }
+            } else if continuation != nil {
+                // A quality change keeps the negotiated file, including the server default.
+                id = opened.id
+                source = opened.selectedVersionID
             } else if !item.isExtra, !item.isTrailer, [.movie, .episode].contains(item.kind), library.supportsVersionSelection {
                 let selected = try await self.versionChoice.prepare(
                     opened, provider: library.provider, settings: viewer.playback, preferences: viewer.versionPreferences,
@@ -1154,6 +1165,7 @@ public final class MacSession {
                 id = selected.id
                 source = selected.selectedVersionID
                 resume = selected.resumePosition
+                versionItem = selected
             } else {
                 id = item.id
                 source = nil
@@ -1162,15 +1174,55 @@ public final class MacSession {
             if quality != .original {
                 guard let provider = library.provider as? any StreamingQualityProviding else { throw AppError.invalidResponse }
                 var options = StreamingPlaybackOptions(quality: quality)
-                options.startPosition = restart ? 0 : resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
+                options.rememberedSeriesAudio = continuation?.audio
+                options.startPosition = restart ? 0 : continuation?.position
+                    ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
             } else {
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
                 request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
             }
+            if let continuation { request.startPosition = continuation.position }
             if restart || item.isTrailer || item.isExtra { request.startPosition = 0 }
             if item.isTrailer || item.isExtra { request.suppressOrdinaryWatchReporting = true }
             return .video(request)
+        }
+    }
+
+    private func configureStreamMenu(for player: MacPlayer, item: MediaItem, quality: StreamingQuality,
+                                     owner: MacLibrary, request: PlaybackRequest) {
+        guard [.movie, .episode, .video].contains(item.kind), !item.isExtra, !item.isTrailer,
+              item.sourceAccountID == owner.account.id, request.item.id == item.id else { return }
+        let versions = owner.supportsVersionSelection && item.kind != .video ? PlayerVersionSelection.versions(for: item) : []
+        let support = (owner.provider as? any StreamingQualityProviding)?.streamingQualitySupport
+        let qualities = support?.supportedPresets ?? []
+        guard versions.count > 1 || qualities.count > 1 else { return }
+        let sourceID: String?
+        if case .authenticatedHTTP(let locator) = request.playbackSource {
+            sourceID = locator.mediaSourceID ?? item.selectedVersionID
+        } else {
+            sourceID = item.selectedVersionID
+        }
+        let current = versions.first { PlayerVersionSelection.isSelected($0, item: item, mediaSourceID: sourceID) }?.id
+        player.streamMenu = .init(versions: versions, selectedID: current, qualities: qualities, quality: quality, hideText: { [weak self] in
+            self?.spoilers.shouldHideText(for: item) ?? true
+        }) { [weak self, weak player, weak owner] change in
+            guard let self, let player, self.player === player, !self.busy,
+                  let owner, self.library?.source(owner.account.id) === owner, owner.authorized,
+                  let continuation = player.continuationForStreamChange() else { return }
+            switch change {
+            case .version(let id):
+                guard id != current, let version = versions.first(where: { $0.id == id }),
+                      let target = PlayerVersionSelection.selecting(id, in: item),
+                      target.sourceAccountID == owner.account.id, target.locallyValidatedPlayableSource,
+                      !target.opensExternalSource else { return }
+                self.stopPlayer()
+                self.play(target, version: version, quality: quality, continuation: continuation)
+            case .quality(let choice):
+                guard choice != quality, qualities.contains(choice) else { return }
+                self.stopPlayer()
+                self.play(item.selectingVersion(sourceID), quality: choice, continuation: continuation)
+            }
         }
     }
 
@@ -1266,13 +1318,21 @@ public final class MacSession {
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
                          liveRoute: HomeLiveTVRoute? = nil,
+                         replacingStream: Bool = false,
+                         configureVideo: (@MainActor (MacPlayer, MacLibrary, PlaybackRequest) -> Void)? = nil,
                          negotiate: @escaping @MainActor (MacLibrary) async throws -> MacPlaybackRequest) {
         guard player == nil, !busy else { return }
         guard let library = library?.source(accountID) else { failure = AppError.accessRestricted.userMessage; return }
         busy = true
         let previous = closing
         preparing = Task {
-            defer { if !Task.isCancelled { busy = false; preparing = nil } }
+            defer {
+                if !Task.isCancelled { busy = false; preparing = nil }
+                // A successful stream change stays in the player. Refresh Home only on exit.
+                if replacingStream, player == nil, self.library?.source(library.account.id) === library {
+                    self.library?.revision = UUID()
+                }
+            }
             var pending: MacPlaybackRequest?
             do {
                 await previous?.value
@@ -1320,13 +1380,15 @@ public final class MacSession {
                     player.liveBuffer = liveBuffer
                     player.onLivePresentation { [weak catalog] in catalog?.watched(liveRoute) }
                 }
+                if case .video(let video) = request { configureVideo?(player, library, video) }
                 present(player, selectedItem: selectedItem)
             } catch {
                 if let pending { await pending.release(on: library.provider) }
                 if !Task.isCancelled {
                     episode = nil
                     queue = []
-                    failure = (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
+                    failure = (error as? StreamingQualityError)?.userMessage
+                        ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
                 }
             }
         }
@@ -1347,19 +1409,23 @@ public final class MacSession {
 
     func closePlayer() {
         guard let player else { return }
-        playingLiveRoute = nil
-        volume = player.volume
-        episode = nil
-        queue = []
-        let stopped = player.stop()
-        closing = stopped
-        self.player = nil
-        if let library, let stopped, !player.isMusic, !player.isLive {
+        stopPlayer()
+        if let library, let stopped = closing, !player.isMusic, !player.isLive {
             Task {
                 await stopped.value
                 if self.library === library { library.revision = UUID() }
             }
         }
+    }
+
+    private func stopPlayer() {
+        guard let player else { return }
+        playingLiveRoute = nil
+        volume = player.volume
+        episode = nil
+        queue = []
+        closing = player.stop()
+        self.player = nil
     }
 }
 
@@ -1382,12 +1448,12 @@ public struct MacRootView: View {
                         MacBrowser(library: library)
                     }
                 }
-                    .id(ObjectIdentifier(library))
                     .task(id: library.homeRequest) { await library.refresh() }
                     .task { await library.downloads?.observe() }
                     .onChange(of: library.downloads?.failure) { _, error in
                         if let error { session.failure = error; library.downloads?.failure = nil }
                     }
+                    .id(ObjectIdentifier(library))
                     .disabled(session.player?.isMusic == false || session.busy)
                     .accessibilityHidden(session.player?.isMusic == false)
                     .toolbar(session.player?.isMusic == false ? .hidden : .automatic, for: .windowToolbar)

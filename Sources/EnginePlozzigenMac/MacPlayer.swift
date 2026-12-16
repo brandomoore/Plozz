@@ -52,9 +52,13 @@ package enum MacPlaybackRequest {
         switch self {
         case .live(let lease): await lease.close()
         case .video(let video):
-            if !reportedStop, let sessionID = video.playSessionID, let source = provider as? any VideoPlaybackSessionReleasing {
-                do { try await source.releaseVideoPlaybackSession(itemID: video.item.id, sessionID: sessionID) }
-                catch { PlozzLog.playback.error("Couldn’t release the Mac video session.") }
+            if let sessionID = video.playSessionID, let source = provider as? any VideoPlaybackSessionReleasing {
+                if !reportedStop {
+                    do { try await source.releaseVideoPlaybackSession(itemID: video.item.id, sessionID: sessionID) }
+                    catch { PlozzLog.playback.error("Couldn’t release the Mac video session.") }
+                }
+                // A stop report or explicit video release already closes this same encoding.
+                if sessionID == video.streamingSessionID { return }
             }
             if let source = provider as? any StreamingQualityProviding, video.streamingSessionID != nil {
                 await source.releaseStreamingSession(video)
@@ -71,6 +75,101 @@ package final class MacPlayer {
     private let originalTitle: String
     package var episodeTitle: (@MainActor () -> String)?
     package var title: String { episodeTitle?() ?? originalTitle }
+
+    package struct StreamMenu {
+        package enum Change {
+            case version(String)
+            case quality(StreamingQuality)
+        }
+
+        let versions: [MediaVersion]
+        let selectedID: String?
+        let qualities: [StreamingQuality]
+        let quality: StreamingQuality
+        let hideText: @MainActor () -> Bool
+        package let select: @MainActor (Change) -> Void
+
+        package init(versions: [MediaVersion], selectedID: String?, qualities: [StreamingQuality], quality: StreamingQuality,
+                     hideText: @escaping @MainActor () -> Bool, select: @escaping @MainActor (Change) -> Void) {
+            self.versions = versions
+            self.selectedID = selectedID
+            self.qualities = qualities
+            self.quality = quality
+            self.hideText = hideText
+            self.select = select
+        }
+    }
+    package var streamMenu: StreamMenu?
+
+    package struct StreamContinuation {
+        package let position: Double
+        fileprivate let autoplay: Bool
+        fileprivate let speed: Float
+        fileprivate let delay: Double
+        package let audio: RememberedSeriesAudio?
+        fileprivate let primary: MediaTrack?
+        fileprivate let secondary: MediaTrack?
+    }
+
+    private var embeddedSubtitles: [MediaTrack] {
+        DecoderTracks.subtitles(engine.subtitleTracks.filter { !$0.isExternal }, route: engine.videoRoute)
+    }
+
+    var canChangeStream: Bool {
+        !stopped && streamContinuation == nil && !isLive && !isMusic && !pip.active && !pip.transitioning
+            && (state == .playing || state == .paused || state == .seeking)
+    }
+
+    package func continuationForStreamChange() -> StreamContinuation? {
+        let position = pendingPosition ?? engine.currentTime
+        guard canChangeStream, position.isFinite else { return nil }
+        let audio = DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute)
+        let subtitles = embeddedSubtitles
+        return StreamContinuation(
+            position: max(0, position), autoplay: playing, speed: speed, delay: subtitleDelay,
+            audio: audio.first { $0.id == engine.activeAudioTrackIndex }.flatMap(RememberedSeriesAudio.init(track:)),
+            primary: subtitles.first { $0.id == engine.activeSubtitleTrackIndex },
+            secondary: subtitles.first { $0.id == engine.activeSecondarySubtitleTrackIndex }
+        )
+    }
+
+    package var streamContinuation: StreamContinuation?
+
+    static func matchingSubtitle(_ track: MediaTrack?, in tracks: [MediaTrack]) -> Int? {
+        guard let track else { return nil }
+        func language(_ track: MediaTrack) -> String? {
+            let code = LanguageMatch.normalized(track.language)
+            return code == "und" ? nil : code
+        }
+        let originalLanguage = language(track)
+        let candidates = tracks.filter {
+            $0.isForced == track.isForced && $0.isSDHSubtitle == track.isSDHSubtitle
+                && $0.isCommentary == track.isCommentary
+                && language($0) == originalLanguage
+                && (originalLanguage != nil || ($0.sourceTitle != nil && $0.sourceTitle == track.sourceTitle))
+        }
+        if candidates.count == 1 { return candidates[0].id }
+        let named = candidates.filter { $0.sourceTitle != nil && $0.sourceTitle == track.sourceTitle }
+        return named.count == 1 ? named[0].id : nil
+    }
+
+    private func restoreTracks(_ previous: StreamContinuation) {
+        let audio = DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute)
+        if let selected = previous.audio?.match(in: audio), selected.id != engine.activeAudioTrackIndex {
+            engine.selectAudioTrack(index: selected.id)
+        }
+        let subtitles = embeddedSubtitles
+        let primary = Self.matchingSubtitle(previous.primary, in: subtitles)
+        if primary != engine.activeSubtitleTrackIndex { chooseSubtitle(primary) }
+        let secondary = Self.matchingSubtitle(previous.secondary, in: subtitles)
+        let distinct = secondary == primary ? nil : secondary
+        if distinct != engine.activeSecondarySubtitleTrackIndex {
+            chooseSubtitle(distinct, secondary: true)
+        }
+        subtitleDelay = previous.delay
+        speed = min(previous.speed, engine.maxSupportedRate)
+    }
+
     private enum Input {
         case url(URL)
         case networkFile(NetworkFileLocator, any MediaTransportNetworkFileResolving)
@@ -306,6 +405,7 @@ package final class MacPlayer {
             } else {
                 options = LoadOptions(audioOnly: isMusic)
             }
+            if let streamContinuation { options.autoplay = streamContinuation.autoplay }
             options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
             switch input {
@@ -362,6 +462,15 @@ package final class MacPlayer {
             return
         default: break
         }
+        if streamContinuation != nil, next == .playing || next == .paused {
+            // A rate write before the engine commits its published pause would start playback.
+            Task { @MainActor [weak self] in
+                guard let self, !stopped, let previous = streamContinuation,
+                      engine.state == .paused || engine.state == .playing else { return }
+                streamContinuation = nil
+                restoreTracks(previous)
+            }
+        }
         if next != .seeking { reveal() }
     }
 
@@ -395,7 +504,13 @@ package final class MacPlayer {
                 if music { try await provider.reportPlayback(progress, event: event) }
                 else { try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: permitsHistory) }
             }
-            catch { PlozzLog.playback.error("Couldn’t report Mac playback progress.") }
+            catch {
+                PlozzLog.playback.error("Couldn’t report Mac playback progress.")
+                if !music, event == .stop, let sessionID, let source = provider as? any VideoPlaybackSessionReleasing {
+                    do { try await source.releaseVideoPlaybackSession(itemID: itemID, sessionID: sessionID) }
+                    catch { PlozzLog.playback.error("Couldn’t release the Mac video session.") }
+                }
+            }
         }
     }
 
@@ -403,6 +518,8 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        streamMenu = nil
+        streamContinuation = nil
         livePresentation = nil
         pip.detach()
         endActivity()
@@ -822,6 +939,31 @@ private struct MacTracks: View {
 
     var body: some View {
         Menu("Playback Options", systemImage: "ellipsis.circle") {
+            if let menu = player.streamMenu, menu.versions.count > 1 {
+                Section {
+                    Picker("Version", selection: Binding(get: { menu.selectedID }, set: { id in
+                        if let id { menu.select(.version(id)) }
+                    })) {
+                        ForEach(Array(menu.versions.enumerated()), id: \.element.id) { index, version in
+                            if !menu.hideText(), let label = version.displayLabel {
+                                Text(verbatim: label).tag(Optional(version.id))
+                            } else if let resolution = version.resolutionLabel {
+                                Text("Version \(index + 1) · \(resolution)").tag(Optional(version.id))
+                            } else {
+                                Text("Version \(index + 1)").tag(Optional(version.id))
+                            }
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .disabled(!player.canChangeStream)
+                }
+            }
+            if let menu = player.streamMenu, menu.qualities.count > 1 {
+                Picker("Quality", selection: Binding(get: { menu.quality }, set: { menu.select(.quality($0)) })) {
+                    ForEach(menu.qualities) { Text($0.title).tag($0) }
+                }
+                .disabled(!player.canChangeStream)
+            }
             Picker("Playback Speed", selection: $player.speed) {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 1.75, 2].filter { $0 <= engine.maxSupportedRate }, id: \.self) { rate in
                     Text(verbatim: rate.formatted() + "×").tag(rate)
@@ -872,6 +1014,7 @@ private struct MacTracks: View {
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("Playback Options")
+        .accessibilityLabel("Playback Options")
         .onReceive(engine.$mediaChapters) { chapters = $0 }
         .onReceive(engine.$discChapters) { discChapters = $0 }
         .onReceive(engine.$discTitles) { titles = $0 }

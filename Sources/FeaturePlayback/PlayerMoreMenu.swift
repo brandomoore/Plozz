@@ -306,7 +306,7 @@ public enum PlayerMoreMenu {
         }
         if let quality = availability.quality {
             let support = availability.qualitySupport
-            var presets = StreamingQuality.allCases.filter { support.validationMessage(for: $0) == nil }
+            var presets = support.supportedPresets
             if !presets.contains(quality) { presets.append(quality) }
             let choices = presets.map { preset in
                 UIAction(title: localized(preset.title),

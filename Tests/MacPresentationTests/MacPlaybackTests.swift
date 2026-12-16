@@ -11,6 +11,32 @@ import XCTest
 
 @MainActor
 final class MacPlaybackTests: XCTestCase {
+    func testVersionSwitchMatchesSubtitlesByRoleAndRejectsAmbiguousTracks() {
+        let original = MediaTrack(id: 2, kind: .subtitle, displayTitle: "English", language: "eng")
+        let reused = MediaTrack(id: 2, kind: .subtitle, displayTitle: "English", language: "en", isForced: true)
+        let alternate = MediaTrack(id: 4, kind: .subtitle, displayTitle: "English", language: "en", isHearingImpaired: true)
+        let match = MediaTrack(id: 7, kind: .subtitle, displayTitle: "English", language: "en")
+        let other = MediaTrack(id: 8, kind: .subtitle, displayTitle: "Other", language: "en")
+        XCTAssertEqual(MacPlayer.matchingSubtitle(original, in: [reused, alternate, match]), 7)
+        XCTAssertNil(MacPlayer.matchingSubtitle(original, in: [reused, alternate]))
+        XCTAssertNil(MacPlayer.matchingSubtitle(original, in: [match, other]))
+        XCTAssertNil(MacPlayer.matchingSubtitle(nil, in: [match]))
+        let french = MediaTrack(id: 2, kind: .subtitle, displayTitle: "French", language: "fr")
+        let commentary = MediaTrack(id: 9, kind: .subtitle, displayTitle: "English", language: "eng", isCommentary: true)
+        XCTAssertNil(MacPlayer.matchingSubtitle(original, in: [french, commentary]))
+        var named = original
+        named.sourceTitle = "Dialogue"
+        var dialogue = match
+        dialogue.sourceTitle = "Dialogue"
+        XCTAssertEqual(MacPlayer.matchingSubtitle(named, in: [other, dialogue]), 7)
+        named.language = "und"
+        var unknown = other
+        unknown.language = "und"
+        XCTAssertNil(MacPlayer.matchingSubtitle(named, in: [unknown]))
+        dialogue.language = nil
+        XCTAssertEqual(MacPlayer.matchingSubtitle(named, in: [unknown, dialogue]), 7)
+    }
+
     func testPartialResultsRespectCancellationAndLibraryRetirement() async throws {
         let store = AccountStore(secureStore: InMemorySecureStore())
         let accounts = try [ProviderKind.jellyfin, .emby].map { kind in

@@ -39,7 +39,13 @@ advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
-episodes. Local files, downloads and share playback keep their own routes.
+episodes. **Playback Options** can switch files or change the server’s quality
+limit at the current position, including while paused. Changing quality keeps
+the same file without asking again. A limit can still use direct playback if
+the file fits. The player keeps its speed and subtitle delay and matches
+embedded tracks by language and role, not by file-local stream numbers.
+Imported sidecars do not transfer to the replacement stream. Local files,
+downloads and share playback keep their own routes.
 
 | Area | Current scope |
 | --- | --- |

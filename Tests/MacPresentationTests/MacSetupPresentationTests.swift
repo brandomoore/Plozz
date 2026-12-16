@@ -835,7 +835,8 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
-    private func choose(_ item: String, open: () throws -> Void) async throws {
+    private func choose(_ item: String, in submenu: String? = nil, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in },
+                        open: () throws -> Void) async throws {
         let chosen = expectation(description: "Selected \(item)")
         let ended = expectation(description: "Closed the menu")
         var dismissed: AnyCancellable?
@@ -846,10 +847,18 @@ final class MacSetupPresentationTests: XCTestCase {
                     .first().sink { _ in ended.fulfill() }
                 let select: @MainActor @Sendable () -> Void = {
                     defer { chosen.fulfill(); menu.cancelTrackingWithoutAnimation() }
-                    guard let entry = menu.item(withTitle: item), entry.isEnabled else {
-                        return XCTFail("Missing \(item) in \(menu.items.map(\.title))")
+                    let target: NSMenu
+                    if let submenu {
+                        guard let child = menu.item(withTitle: submenu)?.submenu else {
+                            return XCTFail("Missing \(submenu) in \(menu.items.map(\.title))")
+                        }
+                        target = child
+                    } else { target = menu }
+                    inspect(target)
+                    guard let entry = target.item(withTitle: item), entry.isEnabled else {
+                        return XCTFail("Missing \(item) in \(target.items.map(\.title))")
                     }
-                    menu.performActionForItem(at: menu.index(of: entry))
+                    target.performActionForItem(at: target.index(of: entry))
                 }
                 // AppKit can enter its nested tracking loop before the next main-queue turn.
                 RunLoop.main.perform(inModes: [.eventTracking, .default]) {
@@ -2087,7 +2096,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 {"MediaSources":[
                   {"Id":"\(id)-hd","Name":"Hidden file HD","Container":"mp4","SupportsDirectPlay":true,
                    "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]},
-                  {"Id":"\(id)-full","Name":"Hidden file Full","Container":"mp4","SupportsDirectPlay":true,
+                  {"Id":"\(id)-full","Name":"Hidden file Full","Container":"mp4","SupportsDirectPlay":true,"Bitrate":5200000,
                    "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
                 ]}
                 """)
@@ -2151,6 +2160,213 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(source.itemID, "b")
         XCTAssertEqual(source.mediaSourceID, "b-full")
         XCTAssertEqual(source.accountID, library.account.id)
+        next.toggle()
+        try await waitFor("Could not pause the next episode") { next.state == .paused && next.engine.duration > 20 }
+        next.speed = 1.25
+        next.subtitleDelay = 0.75
+        let pausedSeek = try XCTUnwrap(next.seek(16))
+        await pausedSeek.value
+        try await waitFor("Paused seek did not land") { next.state == .paused && abs(next.engine.currentTime - 16) < 0.5 }
+        let previousMenu = try XCTUnwrap(next.streamMenu)
+        let initialID = try XCTUnwrap(previousMenu.selectedID)
+        XCTAssertEqual(previousMenu.versions.first { $0.id == initialID }?.playbackMediaSourceID, "b-full")
+        previousMenu.select(.version(initialID))
+        previousMenu.select(.quality(.original))
+        XCTAssertTrue(session.player === next)
+        let host = try XCTUnwrap(window.contentView)
+        next.reveal()
+        try await waitFor("Playback options unavailable") { firstView(NSPopUpButton.self, in: host) != nil }
+        let menu = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
+        var menuCapture: NSBitmapImageRep?
+        try await choose("Version 1 · 720p", inspect: { menu in
+            XCTAssertFalse(menu.items.contains { $0.title.contains("Hidden") })
+            XCTAssertEqual(menu.items.filter { $0.title == "Version" }.count, 1)
+            XCTAssertEqual(menu.item(withTitle: "Version 2 · 1080p")?.state, .on)
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }),
+               let frame = window.contentView?.superview, let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                frame.cacheDisplay(in: frame.bounds, to: bitmap)
+                menuCapture = bitmap
+            }
+        }) { menu.performClick(nil) }
+        if let menuCapture { try attach(menuCapture, name: "VersionMenu-dark-760") }
+        try await waitFor("Changing the paused version did not finish") { !session.busy && session.player !== next }
+        let replacement = try XCTUnwrap(session.player)
+        try await waitFor("New version did not stay paused at the current position") {
+            replacement.state == .paused && replacement.engine.hasFirstFrameReadyForDisplay &&
+                abs(replacement.engine.currentTime - 16) < 0.5 && replacement.speed == 1.25
+        }
+        XCTAssertEqual(replacement.engine.volume, 0)
+        XCTAssertEqual(replacement.subtitleDelay, 0.75)
+        XCTAssertNil(session.versionChoice.prompt)
+        previousMenu.select(.version(try XCTUnwrap(previousMenu.versions.first { $0.playbackMediaSourceID == "b-hd" }).id))
+        XCTAssertTrue(session.player === replacement)
+        replacement.toggle()
+        try await waitFor("New file failed to resume") { replacement.state == .playing && replacement.engine.currentTime > 16.5 }
+        let position = replacement.engine.currentTime
+        let replacementMenu = try XCTUnwrap(replacement.streamMenu)
+        XCTAssertEqual(replacementMenu.versions.first { $0.id == replacementMenu.selectedID }?.playbackMediaSourceID, "b-hd")
+        replacementMenu.select(.version(try XCTUnwrap(replacementMenu.versions.first { $0.playbackMediaSourceID == "b-full" }).id))
+        try await waitFor("Playing handoff did not finish") { !session.busy && session.player !== replacement }
+        let resumed = try XCTUnwrap(session.player)
+        XCTAssertEqual(resumed.engine.volume, 0)
+        try await waitFor("Playing handoff lost the timeline") {
+            resumed.state == .playing && resumed.engine.hasFirstFrameReadyForDisplay && resumed.engine.currentTime > position + 0.25
+        }
+        XCTAssertLessThan(resumed.engine.currentTime, position + 2)
+        resumed.toggle()
+        try await waitFor("Pause before quality change failed") { resumed.state == .paused }
+        let paused = resumed.engine.currentTime
+        resumed.reveal()
+        try await waitFor("Missing quality controls") { firstView(NSPopUpButton.self, in: host) != nil }
+        let options = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
+        try await choose("1080p · 8 Mbps", in: "Quality", inspect: { menu in
+            XCTAssertEqual(menu.item(withTitle: "Maximum")?.state, .on)
+        }) { options.performClick(nil) }
+        try await waitFor("Quality change reopened the version chooser or stalled") { !session.busy && session.player !== resumed }
+        let limited = try XCTUnwrap(session.player)
+        guard case .video(let video) = limited.request else { return XCTFail("Missing constrained request") }
+        XCTAssertEqual(video.streamingOptions?.quality, .hd1080)
+        XCTAssertEqual(try XCTUnwrap(video.streamingOptions?.startPosition), paused, accuracy: 0.5)
+        XCTAssertFalse(video.isTranscoding)
+        try await waitFor("Quality change lost paused position") {
+            limited.state == .paused && limited.engine.hasFirstFrameReadyForDisplay &&
+                abs(limited.engine.currentTime - paused) < 0.5 && limited.speed == 1.25
+        }
+        XCTAssertEqual(limited.engine.volume, 0)
+        XCTAssertEqual(limited.streamMenu?.quality, .hd1080)
+        XCTAssertNil(session.versionChoice.prompt)
+        let requests = await listener.requests.filter { $0.method == "POST" && $0.target.hasPrefix("/Items/b/PlaybackInfo") }
+        XCTAssertEqual(requests.count, 4)
+        for (request, id) in zip(requests, ["b-full", "b-hd", "b-full", "b-full"]) {
+            XCTAssertTrue(request.target.contains("MediaSourceId=\(id)"))
+        }
+    }
+
+    func testQualityChangePlaysBoundedHLSAndReleasesItBeforeReturningToOriginal() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func fixture(_ name: String, _ ext: String) throws -> Data {
+            try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext)))
+        }
+        let original = try fixture("glow-hd", "mp4")
+        let initialization = try fixture("iptv-init", "mp4")
+        let segment = try fixture("iptv-segment-0", "m4s")
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/Users/u/Items/film":
+                return .json(#"{"Id":"film","Name":"Golden hour","Type":"Movie","RunTimeTicks":350000000}"#)
+            case "/Items/film/PlaybackInfo":
+                struct Limits: Decodable { let MaxStreamingBitrate: Int? }
+                guard let options = try? JSONDecoder().decode(Limits.self, from: request.body) else { return .init(status: 400) }
+                let bitrate = options.MaxStreamingBitrate
+                let conversion = bitrate == 2_000_000
+                let decision = conversion
+                    ? #""PlaySessionId":"limited","#
+                    : #""PlaySessionId":"direct","#
+                let offer = conversion
+                    ? #""TranscodingUrl":"/Videos/film/master.m3u8?VideoCodec=h264&AudioCodec=aac","#
+                    : ""
+                return .json("""
+                {\(decision)"MediaSources":[{"Id":"cut","Container":"mp4","Bitrate":5200000,
+                \(offer)"SupportsDirectPlay":true,"SupportsTranscoding":\(bitrate != 500_000),
+                "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                """)
+            case "/Videos/film/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: original, type: "video/mp4", etag: "original")
+            case "/Videos/film/master.m3u8":
+                let playlist = """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:12
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="init.mp4"
+                #EXTINF:12,
+                segment.m4s
+                #EXT-X-ENDLIST
+
+                """
+                return .init(headers: ["Content-Type": "application/vnd.apple.mpegurl"], body: Data(playlist.utf8))
+            case "/Videos/film/init.mp4", "/Videos/film/segment.m4s":
+                return MacPlaybackTests.mediaResponse(request, media: path.hasSuffix("init.mp4") ? initialization : segment,
+                                                      type: "video/mp4", etag: "\"\(path)\"")
+            case "/Sessions/Playing/Stopped" where String(decoding: request.body, as: UTF8.self).contains("direct"):
+                return .init(status: 400)
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped", "/Videos/ActiveEncodings":
+                return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 760, height: 480))
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        session.play(MediaItem(id: "film", title: "Golden hour", kind: .movie), version: MediaVersion(id: "cut"))
+        try await waitFor("Original negotiation stalled") { !session.busy }
+        let first = try XCTUnwrap(session.player)
+        try await waitFor("Original file did not play") {
+            first.state == .playing && first.engine.hasFirstFrameReadyForDisplay && first.engine.currentTime > 1
+        }
+        XCTAssertEqual(first.engine.volume, 0)
+        try await waitFor("Initial Home refresh did not finish") { library.loaded }
+        let revision = library.revision
+        let before = await listener.requests.count
+        let position = first.engine.currentTime
+        try XCTUnwrap(first.streamMenu).select(.quality(.hd720))
+        try await waitFor("Quality limit did not negotiate") { !session.busy && session.player !== first }
+        let limited = try XCTUnwrap(session.player)
+        guard case .video(let video) = limited.request else { return XCTFail("Missing rendition") }
+        XCTAssertTrue(video.isTranscoding)
+        XCTAssertEqual(video.startPosition, position, accuracy: 0.5)
+        XCTAssertEqual(limited.engine.volume, 0)
+        try await waitFor("Converted stream did not play") {
+            limited.state == .playing && limited.engine.hasFirstFrameReadyForDisplay && limited.engine.currentTime > position + 0.5
+        }
+        let returnPosition = limited.engine.currentTime
+        try XCTUnwrap(limited.streamMenu).select(.quality(.original))
+        try await waitFor("Returning to Maximum did not finish") { !session.busy && session.player !== limited }
+        let resumed = try XCTUnwrap(session.player)
+        try await waitFor("Maximum did not resume") {
+            resumed.state == .playing && resumed.engine.hasFirstFrameReadyForDisplay && resumed.engine.currentTime > returnPosition
+        }
+        XCTAssertEqual(resumed.engine.volume, 0)
+        XCTAssertEqual(try XCTUnwrap(resumed.request?.startPosition), returnPosition, accuracy: 0.5)
+        let requests = await listener.requests
+        let homeRequests = requests.dropFirst(before).filter {
+            $0.target.hasPrefix("/Users/u/Views") || $0.target.hasPrefix("/Users/u/Items/Resume")
+                || $0.target.hasPrefix("/Users/u/Items/Latest") || $0.target.hasPrefix("/Shows/NextUp")
+        }
+        XCTAssertEqual(homeRequests.count, 0)
+        XCTAssertEqual(library.revision, revision)
+        let playlist = try XCTUnwrap(requests.first { $0.target.hasPrefix("/Videos/film/master.m3u8") })
+        XCTAssertTrue(playlist.target.contains("MaxHeight=720"))
+        XCTAssertTrue(playlist.target.contains("MaxStreamingBitrate=2000000"))
+        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Videos/film/segment.m4s") })
+        let rejectedStop = try XCTUnwrap(requests.firstIndex {
+            $0.target.hasPrefix("/Sessions/Playing/Stopped") && String(decoding: $0.body, as: UTF8.self).contains("direct")
+        })
+        let fallback = requests.indices.filter { requests[$0].method == "DELETE" && requests[$0].target.contains("playSessionId=direct") }
+        XCTAssertEqual(fallback.count, 1)
+        XCTAssertLessThan(rejectedStop, try XCTUnwrap(fallback.first))
+        XCTAssertLessThan(try XCTUnwrap(fallback.first), try XCTUnwrap(requests.firstIndex { $0.target.hasPrefix("/Videos/film/master.m3u8") }))
+        let releases = requests.indices.filter { requests[$0].method == "DELETE" && requests[$0].target.contains("playSessionId=limited") }
+        XCTAssertEqual(releases.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(releases.first), try XCTUnwrap(requests.lastIndex { $0.target.hasPrefix("/Items/film/PlaybackInfo") }))
+        try XCTUnwrap(resumed.streamMenu).select(.quality(.low))
+        try await waitFor("Refused quality did not surface a failure") { !session.busy && session.failure != nil }
+        XCTAssertNil(session.player)
+        try await waitFor("Returning to the library did not refresh watch history") { library.revision != revision }
+        let remaining = await listener.requests.dropFirst(requests.count)
+        XCTAssertFalse(remaining.contains { $0.target.hasPrefix("/Videos/film/") })
     }
 
     func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {

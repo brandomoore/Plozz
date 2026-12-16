@@ -5,6 +5,8 @@ final class StreamingQualitySupportTests: XCTestCase {
     func testSiloExposesNativeLimitsWithoutChangingOtherProviders() throws {
         XCTAssertNotNil(StreamingQualitySupport.silo.validationMessage(for: .low))
         XCTAssertNil(StreamingQualitySupport.standard.validationMessage(for: .low))
+        XCTAssertEqual(StreamingQualitySupport.silo.supportedPresets, StreamingQuality.allCases.filter { $0 != .low })
+        XCTAssertEqual(StreamingQualitySupport.standard.supportedPresets, StreamingQuality.allCases)
         for quality in StreamingQuality.allCases where quality != .low {
             XCTAssertNil(StreamingQualitySupport.silo.validationMessage(for: quality))
         }

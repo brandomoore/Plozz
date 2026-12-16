@@ -4,6 +4,7 @@ import CoreNetworking
 import FeatureLiveTVCore
 import HeroKit
 import MetadataKit
+import PlaybackSelectionKit
 import SharedRendering
 import SwiftUI
 
@@ -1733,7 +1734,7 @@ private struct MacDetail: View {
     @State private var failure: LocalizedStringResource?
     @State private var updating = false
     @State private var versionID: String?
-    @State private var inventory: [MediaVersion]?
+    @State private var inventory: MediaItem?
     @State private var loadingVersions = false
     @State private var versionError = false
     @State private var quality: StreamingQuality = .original
@@ -1741,15 +1742,17 @@ private struct MacDetail: View {
     @Environment(MacSession.self) private var session
 
     private var versions: [MediaVersion] {
-        inventory ?? (resolved ?? item).versions.filter {
-            !$0.isExternalSource && ($0.sourceAccountID == nil || $0.sourceAccountID == library.account.id)
-        }
+        PlayerVersionSelection.versions(for: heroItem)
+    }
+
+    private var heroItem: MediaItem {
+        PlayerVersionSelection.item(opened: resolved ?? item, resolved: inventory, authoritativeVersions: true)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                MacHero(item: resolved ?? item, detail: true, version: versions.first { $0.id == versionID }, quality: quality)
+                MacHero(item: heroItem, detail: true, version: versions.first { $0.id == versionID }, quality: quality)
                     .disabled(resolved == nil && item.explicitSourceSelection)
                 if let resolved {
                     if resolved.locallyValidatedPlayableSource, [.movie, .episode, .video].contains(resolved.kind) {
@@ -1780,7 +1783,7 @@ private struct MacDetail: View {
                             }
                             if let source = provider as? any StreamingQualityProviding {
                                 Picker("Quality", selection: $quality) {
-                                    ForEach(StreamingQuality.allCases.filter { source.streamingQualitySupport.validationMessage(for: $0) == nil }) {
+                                    ForEach(source.streamingQualitySupport.supportedPresets) {
                                         Text($0.title).tag($0)
                                     }
                                 }
@@ -1796,7 +1799,7 @@ private struct MacDetail: View {
                                 }
                                 // A validated single source has no alternate versions.
                                 guard full.versions.isEmpty || !available.isEmpty else { throw AppError.invalidResponse }
-                                inventory = available
+                                inventory = full
                                 versionID = nil
                             } catch {
                                 guard !Task.isCancelled else { return }
@@ -1811,7 +1814,7 @@ private struct MacDetail: View {
                            resolved.locallyValidatedPlayableSource, !resolved.opensExternalSource, !resolved.isMetadataOnlyEpisode {
                             Button("Download Original", systemImage: "arrow.down.circle") {
                                 let version = versions.first { $0.id == versionID }
-                                    ?? (inventory?.count == 1 ? inventory?.first : resolved.selectedVersion)
+                                    ?? (inventory != nil && versions.count == 1 ? versions.first : resolved.selectedVersion)
                                 Task { await downloads.save(resolved, version: version) }
                             }
                         }

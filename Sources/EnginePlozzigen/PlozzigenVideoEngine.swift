@@ -5,6 +5,7 @@ import Combine
 import os
 import CoreModels
 import CoreNetworking
+import EngineTransport
 import FeaturePlayback
 import MetadataKit
 #if canImport(UIKit)
@@ -3065,55 +3066,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     nonisolated static func selectableAudioTracks(from tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
-        // Aether 7.22 publishes bypass tracks for diagnostics, not selection.
-        guard route != .remoteBypass else { return [] }
-        return tracks.map { track in
-            MediaTrack(
-                id: track.id,
-                kind: .audio,
-                displayTitle: track.name,
-                sourceTitle: containerTrackTitle(track),
-                language: track.language,
-                codec: track.codec,
-                profile: track.profile,
-                isDefault: track.isDefault,
-                isForced: track.isForced,
-                channels: track.channels > 0 ? track.channels : nil,
-                isAtmos: track.isAtmos,
-                isDTSX: track.isDTSX,
-                isHearingImpaired: track.isHearingImpaired,
-                isCommentary: track.isCommentary,
-                isVisualImpaired: track.isVisualImpaired
-            )
-        }
+        DecoderTracks.audio(tracks, route: route)
     }
 
     nonisolated static func selectableSubtitleTracks(from tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
-        tracks.map { track in
-            MediaTrack(
-                id: track.id,
-                kind: .subtitle,
-                displayTitle: track.name,
-                sourceTitle: route == .remoteBypass ? nil : containerTrackTitle(track),
-                language: track.language,
-                codec: track.codec,
-                isDefault: track.isDefault,
-                isForced: track.isForced,
-                isHearingImpaired: track.isHearingImpaired,
-                isCommentary: track.isCommentary
-                // Keep isImageBasedSubtitle false: the engine can render bitmap
-                // tracks. isBitmapSubtitle still derives their format from codec.
-            )
-        }
-    }
-
-    nonisolated private static func containerTrackTitle(_ track: TrackInfo) -> String? {
-        let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Aether's demuxer uses these exact fallbacks when the container has no title.
-        guard !title.isEmpty,
-              title != "Track \(track.id) (\(track.codec))",
-              title != track.language.map({ "\($0.uppercased()) (\(track.codec))" }) else { return nil }
-        return title
+        DecoderTracks.subtitles(tracks, route: route)
     }
 
     static func discAudioTrackID(pid: Int, tracks: [TrackInfo], activeTrackID: Int?) -> Int? {
