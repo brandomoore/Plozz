@@ -11,6 +11,13 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
+Onboarding opens directly on the provider list. After sign-in, choose
+libraries, edit the profile name and picture, and select an appearance.
+Library choices affect browsing, search and Recently Added, not watch history.
+Settings can change those choices and the gradient. The Mac's **Plozz logo**
+preference changes the single onboarding mark (the wordmark by default),
+not the installed Finder icon.
+
 | Area | Current scope |
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
@@ -29,6 +36,12 @@ the Mac shell refuses these profiles rather than bypassing their restrictions.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
 
+Home and search publish results as servers respond. Home keeps the visible
+hero while its title remains in an enabled row. Repeated skips update the
+timeline immediately and combine pending requests behind one engine seek.
+Video playback prevents display sleep until paused or stopped. Original-file
+downloads show progress when the server supplies a length.
+
 The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
@@ -42,6 +55,13 @@ silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,
 a ten-second seek and player release. These are in-process measurements,
 not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
+
+`PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
+on Mac, iOS and tvOS. Each cycle seeks to 11, 3, 24 and 7 seconds. `seek` ends
+at a ready position within half a second of the target; `advancing` measures
+from the same command until the clock advances another quarter second.
+The hosts mount different platform controls. Compare first and subsequent
+starts separately; simulator numbers do not represent physical devices.
 
 Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
 fixture supplying dedicated, authorized test identities. Never put account

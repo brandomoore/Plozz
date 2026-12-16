@@ -8,7 +8,9 @@ struct MacProfilePicker: View {
 
     var body: some View {
         Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
-            ForEach(session.roster, id: \.id) { Text($0.name).tag($0.id) }
+            ForEach(session.roster, id: \.id) { profile in
+                Label(profile.name, systemImage: profile.avatarSymbol).tag(profile.id)
+            }
         }
     }
 }
@@ -35,6 +37,7 @@ struct MacBrowser: View {
     @State private var selection: Destination? = .home
     @State private var paths: [Destination: [MacTitleRoute]] = [:]
     @State private var addingProfile = false
+    @State private var editingProfile: Profile?
     private enum PINAction: Int, Identifiable {
         case create, change, remove
         var id: Int { rawValue }
@@ -62,7 +65,7 @@ struct MacBrowser: View {
                 }
                 ForEach([library] + library.additional, id: \.account.id) { owner in
                     Section {
-                        ForEach(owner.libraries) { section in
+                        ForEach(library.visibleLibraries(of: owner)) { section in
                             Label(section.title, systemImage: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
                                 .tag(Destination.library(owner.account.id, section.id))
                         }
@@ -80,14 +83,17 @@ struct MacBrowser: View {
                     if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
                 }
             }
-            .onChange(of: library.libraries) { _, sections in
+            .onChange(of: library.visibleLibraries(of: library), initial: true) { _, sections in
                 if library.provider.kind == .subsonic, library.additional.isEmpty, let first = sections.first {
                     selection = .library(library.account.id, first.id)
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Menu(library.account.userName, systemImage: "person.crop.circle") {
+                let profile = session.roster.first { $0.id == session.profileID }
+                Menu(profile?.name ?? library.account.userName, systemImage: profile?.avatarSymbol ?? "person.crop.circle") {
                     MacProfilePicker()
+                        .disabled(session.player != nil)
+                    Button("Edit Profile…") { editingProfile = session.roster.first { $0.id == session.profileID } }
                         .disabled(session.player != nil)
                     Button("Add Profile…") { profileName = ""; addingProfile = true }
                         .disabled(session.player != nil)
@@ -124,6 +130,10 @@ struct MacBrowser: View {
                     MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
                         .environment(session)
                 }
+                .sheet(item: $editingProfile) { profile in
+                    MacProfileEditor(profile: profile) { editingProfile = nil }
+                        .environment(session).padding(32).frame(width: 520)
+                }
                 .alert("Add Profile", isPresented: $addingProfile) {
                     TextField("Name", text: $profileName)
                     Button("Cancel", role: .cancel) {}
@@ -152,7 +162,7 @@ struct MacBrowser: View {
                             MacLiveTV(source: source, guide: liveTV.supportsGuide)
                         }
                     case .library(let accountID, let id):
-                        if let owner = library.source(accountID), let section = owner.libraries.first(where: { $0.id == id }) {
+                        if let owner = library.source(accountID), let section = library.visibleLibraries(of: owner).first(where: { $0.id == id }) {
                             if section.isMusic, let music = owner.provider as? any MusicProvider {
                                 MacMusic(provider: music, accountID: accountID, section: section)
                             } else {
@@ -173,6 +183,14 @@ struct MacBrowser: View {
                 }
             }
             .id(current)
+        }
+        .background { MacPageBackground() }
+        .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
+            paths[.search] = nil
+            if case .library(let account, let id) = selection, disabled.contains("\(account):\(id)") {
+                paths[.library(account, id)] = nil
+                selection = .home
+            }
         }
     }
 }
@@ -258,6 +276,7 @@ private struct MacLiveTV: View {
 
 private struct MacHome: View {
     let library: MacLibrary
+    @State private var heroID: String?
     private let choices = HomeRowChoice.shared.filter {
         $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
     }
@@ -266,8 +285,11 @@ private struct MacHome: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 let rows = library.home.visibility.rowSections(choices: choices).enabled
-                if let item = rows.lazy.compactMap({ items(for: $0).first }).first {
+                let titles = rows.lazy.flatMap { items(for: $0) }
+                if let item = titles.first(where: { $0.stablePresentationID == heroID }) ?? titles.first {
                     MacHero(item: item, detail: false)
+                        .onChange(of: item.stablePresentationID, initial: true) { _, id in heroID = id }
+                        .onChange(of: rows) { heroID = nil }
                 }
                 ForEach(rows, id: \.self) { row in
                     if case .global(let kind) = row, !items(for: row).isEmpty {
@@ -526,31 +548,45 @@ private struct MacSectionPage: View {
 private struct MacSearch: View {
     let library: MacLibrary
     @State private var query = ""
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        MacSearchResults(library: library, term: term)
+            .id(term)
+            .id(library.home.visibility.disabledKeys)
+            .searchable(text: $query, placement: .toolbar)
+    }
+}
+
+private struct MacSearchResults: View {
+    let library: MacLibrary
+    let term: String
     @State private var items: [MediaItem] = []
-    @State private var loading = false
+    @State private var loading = true
     @State private var failure: LocalizedStringResource?
 
     var body: some View {
         ScrollView {
-            if loading { ProgressView() }
+            if loading && !term.isEmpty && items.isEmpty { ProgressView() }
             else {
                 if let failure { Text(failure) }
-                if items.isEmpty && !query.isEmpty && failure == nil { ContentUnavailableView.search(text: query) }
+                if items.isEmpty && !term.isEmpty && failure == nil { ContentUnavailableView.search(text: term) }
                 else { MacGrid(items: items).padding(.vertical, 24) }
             }
         }
-        .searchable(text: $query, placement: .toolbar)
-        .task(id: query) {
-            items = []
+        .task {
+            guard !term.isEmpty else { return }
+            loading = true
             failure = nil
-            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            loading = !term.isEmpty
-            guard loading else { return }
             do {
-                try await Task.sleep(for: .milliseconds(250))
-                let results = try await library.combined { try await $0.search(query: term, limit: 100) }
+                try await Task.sleep(for: .milliseconds(120))
+                let scope = library.discoveryScope
+                let results = try await library.combined(onResults: { matches in
+                    items = matches
+                }) { provider, id in
+                    try await provider.search(query: term, limit: 100, excludingLibraries: scope.disabledLibraryIDs(for: id))
+                }
                 try Task.checkCancellation()
-                items = results.value
                 if !results.failures.isEmpty { failure = "Some servers couldn’t be searched." }
             } catch {
                 guard !Task.isCancelled else { return }

@@ -1,5 +1,17 @@
 import Foundation
 
+public enum PlozzLogoChoice: String, CaseIterable, Identifiable, Sendable {
+    case standard = "Default", mascot = "Mascot", classic = "Classic"
+    public var id: Self { self }
+    public var title: LocalizedStringResource {
+        switch self {
+        case .standard: "Default"
+        case .mascot: "Plozzy"
+        case .classic: "Classic"
+        }
+    }
+}
+
 /// User-selectable app appearance (pure data model).
 ///
 /// Mirrors the `AppTheme` in my Strozz app for structural parity, but the chosen

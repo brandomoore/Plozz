@@ -102,12 +102,21 @@ package final class MacPlayer {
     private let scoped: Bool
     @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    @ObservationIgnored private var inactivity = PlaybackControlsInactivity()
     @ObservationIgnored private var seekTask: Task<Void, Never>?
+    private(set) var pendingPosition: Double?
     @ObservationIgnored private var lastReport: Task<Void, Never>?
-    private var stopped = false
-    private var started = false
+    @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var started = false
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
+    @ObservationIgnored private var displayActivity: DisplayActivity?
+    private(set) var playing = false
     private(set) var segments: [MediaSegment] = []
+
+    private final class DisplayActivity {
+        private let token = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Video playback")
+        deinit { ProcessInfo.processInfo.endActivity(token) }
+    }
 
     func loadSegments() async {
         guard settings.skipMarkersEnabled, case .video(let video) = request,
@@ -187,13 +196,18 @@ package final class MacPlayer {
 
     func startPlayback() {
         guard playbackTask == nil, !stopped else { return }
-        playbackTask = Task { [weak self] in
+        let start: @MainActor @Sendable () async -> Void = { [weak self] in
             await self?.load()
             while !Task.isCancelled, self?.provider != nil, self?.stopped == false {
                 do { try await Task.sleep(for: .seconds(10)) }
                 catch { return }
                 await self?.maintainPlayback()
             }
+        }
+        if #available(macOS 26, *) {
+            playbackTask = Task.immediate(priority: .userInitiated) { await start() }
+        } else {
+            playbackTask = Task(priority: .userInitiated) { await start() }
         }
     }
 
@@ -211,8 +225,9 @@ package final class MacPlayer {
         do {
             try Task.checkCancellation()
             guard !stopped else { return }
-            try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition,
-                                  options: .init(isLive: isLive, audioOnly: isMusic))
+            var options = LoadOptions(isLive: isLive, audioOnly: isMusic)
+            options.generatesBackgroundScrubPreviews = false
+            try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition, options: options)
         } catch {
             guard !stopped, !Task.isCancelled else { return }
             failed = true
@@ -223,15 +238,21 @@ package final class MacPlayer {
 
     func update(_ next: PlaybackState) {
         guard !stopped else { return }
-        let old = state
+        guard state != next else { return }
         state = next
+        let wasPlaying = playing
         switch next {
         case .playing:
+            playing = true
+            if !isMusic && displayActivity == nil { displayActivity = DisplayActivity() }
             if !started {
                 started = true
                 report(.start)
-            } else if old == .paused { report(.unpause) }
-        case .paused where started: report(.pause)
+            } else if !wasPlaying { report(.unpause) }
+        case .paused:
+            endActivity()
+            if started && wasPlaying { report(.pause) }
+        case .ended, .idle: endActivity()
         case .error:
             failed = true
             controls = true
@@ -239,7 +260,12 @@ package final class MacPlayer {
             return
         default: break
         }
-        reveal()
+        if next != .seeking { reveal() }
+    }
+
+    private func endActivity() {
+        playing = false
+        displayActivity = nil
     }
 
     private func report(_ event: PlaybackEvent) {
@@ -275,11 +301,13 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        endActivity()
         playbackTask?.cancel()
         playbackTask = nil
         subtitleTask?.cancel()
         hideTask?.cancel()
         seekTask?.cancel()
+        pendingPosition = nil
         if started { report(.stop) }
         engine.stop()
         scopedFiles.forEach { $0.stopAccessingSecurityScopedResource() }
@@ -297,15 +325,34 @@ package final class MacPlayer {
     }
 
     func reveal() {
-        hideTask?.cancel()
-        controls = true
-        guard !stopped, !isMusic, state == .playing, !scrubbing, !pointerOverControls else { return }
-        hideTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds())) }
-            catch { return }
-            guard !Task.isCancelled, let self, !stopped else { return }
-            controls = false
+        if !controls { controls = true }
+        guard canHideControls else {
+            hideTask?.cancel()
+            hideTask = nil
+            return
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        inactivity.recordInteraction(at: now)
+        guard hideTask == nil else { return }
+        hideTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let remaining = self?.inactivity.remainingDelay(
+                    startedAt: now, now: ProcessInfo.processInfo.systemUptime, grace: PlaybackControlsDelay.seconds()
+                ) else { return }
+                if remaining <= 0 {
+                    self?.hideTask = nil
+                    if self?.canHideControls == true { self?.controls = false }
+                    return
+                }
+                do { try await Task.sleep(for: .seconds(remaining)) }
+                catch { return }
+            }
+        }
+    }
+
+    private var canHideControls: Bool {
+        !stopped && !isMusic && !scrubbing && !pointerOverControls &&
+            (state == .playing || state == .paused) && settings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
     package func toggle() {
@@ -314,18 +361,27 @@ package final class MacPlayer {
         reveal()
     }
 
-    package func skip(_ offset: Double) { seek(engine.currentTime + offset) }
+    package func skip(_ offset: Double) { seek((pendingPosition ?? engine.currentTime) + offset) }
     package func skipBackward() { skip(-backward.seconds) }
     package func skipForward() { skip(forward.seconds) }
 
-    func seek(_ time: Double) {
-        guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return }
-        seekTask?.cancel()
-        seekTask = Task { [engine] in
-            guard !Task.isCancelled else { return }
-            await engine.seek(to: min(max(time, 0), engine.duration))
-        }
+    @discardableResult
+    func seek(_ time: Double) -> Task<Void, Never>? {
+        guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return nil }
+        let target = min(max(time, 0), engine.duration)
+        pendingPosition = target
         reveal()
+        if let seekTask { return seekTask }
+        // Repeated keys move the thumb immediately, but only one decoder seek may be in flight.
+        let operation = Task(priority: .userInitiated) { [weak self, engine] in
+            while !Task.isCancelled, let next = self?.pendingPosition {
+                await engine.seek(to: next)
+                if self?.pendingPosition == next { self?.pendingPosition = nil }
+            }
+            self?.seekTask = nil
+        }
+        seekTask = operation
+        return operation
     }
 
     package func toggleFullscreen() {
@@ -382,8 +438,8 @@ package struct MacPlayerView: View {
             }
             if player.failed {
                 ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")
-            } else if player.state == .loading || player.state == .seeking {
-                ProgressView()
+            } else {
+                MacPlaybackStatus(engine: player.engine)
             }
             if player.controls {
                 VStack {
@@ -424,6 +480,24 @@ package struct MacPlayerView: View {
     }
 }
 
+private struct MacPlaybackStatus: View {
+    let engine: AetherEngine
+    @State private var waiting = false
+
+    var body: some View {
+        ZStack {
+            if waiting { ProgressView() }
+        }
+        .allowsHitTesting(false)
+        .onReceive(engine.$playbackPhase) { phase in
+            switch phase {
+            case .loading, .seeking, .rebuffering, .stalled: waiting = true
+            default: waiting = false
+            }
+        }
+    }
+}
+
 private struct MacSkipAction: View {
     let player: MacPlayer
     @State private var marker: MediaSegment?
@@ -442,26 +516,46 @@ private struct MacSkipAction: View {
     }
 }
 
-private struct MacTransport: View {
-    @Bindable var player: MacPlayer
+private struct MacTimeline: View {
+    let player: MacPlayer
     @State private var time: Double = 0
     @State private var duration: Double = 0
 
     var body: some View {
+        HStack {
+            Text(Duration.seconds(time), format: .time(pattern: .hourMinuteSecond))
+            Slider(value: $time, in: 0...max(1, duration)) { editing in
+                player.scrubbing = editing
+                if !editing { player.seek(time) }
+                player.reveal()
+            }
+            .accessibilityLabel("Playback position").disabled(duration <= 0 || player.isLive)
+            if player.isLive { Text("Live") }
+            else { Text(Duration.seconds(duration), format: .time(pattern: .hourMinuteSecond)) }
+        }.monospacedDigit()
+        .onChange(of: player.pendingPosition, initial: true) { _, target in
+            guard !player.scrubbing else { return }
+            let position = target ?? player.engine.currentTime
+            if position.isFinite { time = max(0, position) }
+        }
+        .onReceive(player.engine.clock.$currentTime) { value in
+            guard !player.scrubbing, player.pendingPosition == nil, value.isFinite else { return }
+            if value.rounded(.down) != time.rounded(.down) || abs(value - time) >= 0.1 {
+                time = max(0, value)
+            }
+        }
+        .onReceive(player.engine.$duration) { duration = $0.isFinite ? max(0, $0) : 0 }
+    }
+}
+
+private struct MacTransport: View {
+    @Bindable var player: MacPlayer
+
+    var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                Text(Duration.seconds(time), format: .time(pattern: .hourMinuteSecond))
-                Slider(value: $time, in: 0...max(1, duration)) { editing in
-                    player.scrubbing = editing
-                    if !editing { player.seek(time) }
-                    player.reveal()
-                }
-                .accessibilityLabel("Playback position").disabled(duration <= 0 || player.isLive)
-                if player.isLive { Text("Live") }
-                else { Text(Duration.seconds(duration), format: .time(pattern: .hourMinuteSecond)) }
-            }.monospacedDigit()
+            MacTimeline(player: player)
             HStack(spacing: 20) {
-                Button("Play/Pause", systemImage: player.state == .playing ? "pause.fill" : "play.fill", action: player.toggle)
+                Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
                 if !player.isLive {
                     Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
                     Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
@@ -477,10 +571,6 @@ private struct MacTransport: View {
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
         }
         .padding(player.isMusic ? 8 : 20).background(.regularMaterial, in: .rect(cornerRadius: 22))
-        .onReceive(player.engine.clock.$currentTime) { value in
-            if !player.scrubbing && value.isFinite { time = max(0, value) }
-        }
-        .onReceive(player.engine.$duration) { duration = $0.isFinite ? max(0, $0) : 0 }
     }
 }
 
@@ -591,8 +681,14 @@ private struct MacCaptions: View {
         .onReceive(engine.$subtitleCues) { cues = $0; time = engine.clock.sourceTime }
         .onReceive(engine.$secondarySubtitleCues) { secondary = $0; time = engine.clock.sourceTime }
         .onReceive(engine.clock.$sourceTime) { now in
-            if !cues.isEmpty || !secondary.isEmpty { time = now }
+            let changed: (SubtitleCue) -> Bool = { cue in
+                let wasVisible = cue.startTime <= time - delay && time - delay < cue.endTime
+                let visible = cue.startTime <= now - delay && now - delay < cue.endTime
+                return wasVisible != visible
+            }
+            if cues.contains(where: changed) || secondary.contains(where: changed) { time = now }
         }
+        .onChange(of: delay) { time = engine.clock.sourceTime }
     }
 
     private func lines(_ track: [SubtitleCue]) -> some View {

@@ -6,6 +6,7 @@ import CryptoKit
 import EnginePlozzigenMac
 import MediaDownloads
 import SwiftUI
+import Synchronization
 
 @MainActor @Observable
 final class MacDownloads {
@@ -150,10 +151,15 @@ private final class MacOriginalTransfer: MediaDownloadEngine, Sendable {
         let config = URLSessionConfiguration.ephemeral
         config.allowsExpensiveNetworkAccess = false
         config.allowsConstrainedNetworkAccess = false
-        let client = URLSession(configuration: config)
+        let delegate = OriginalFileDelegate()
+        let client = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { client.invalidateAndCancel() }
-        let (temporary, response) = try await client.download(for: URLRequest(url: url), delegate: OriginalFileDelegate())
+        async let updates: Void = delegate.publish(to: onProgress)
+        defer { delegate.progress.continuation.finish() }
+        let (temporary, response) = try await client.download(for: URLRequest(url: url))
         defer { try? FileManager.default.removeItem(at: temporary) }
+        delegate.progress.continuation.finish()
+        await updates
         try Task.checkCancellation()
         let bytes = try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init) ?? 0
         guard (response as? HTTPURLResponse)?.statusCode == 200, bytes > 0,
@@ -172,6 +178,28 @@ private final class MacOriginalTransfer: MediaDownloadEngine, Sendable {
 }
 
 private final class OriginalFileDelegate: NSObject, URLSessionTaskDelegate {
+    let progress = AsyncStream.makeStream(of: (Int64, Int64).self, bufferingPolicy: .bufferingNewest(1))
+    private let observation = Mutex<NSKeyValueObservation?>(nil)
+
+    func publish(to onProgress: @Sendable (Int64, Int64) async -> Void) async {
+        var next = ContinuousClock.now
+        for await (bytes, total) in progress.stream where ContinuousClock.now >= next {
+            await onProgress(bytes, total)
+            next = .now + .milliseconds(250)
+        }
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        // Async downloads use a completion handler instead of download delegate callbacks.
+        observation.withLock { token in
+            token = task.progress.observe(\.completedUnitCount) { [continuation = progress.continuation] value, _ in
+                let bytes = value.completedUnitCount
+                let total = value.totalUnitCount
+                if bytes > 0 && bytes < total { continuation.yield((bytes, total)) }
+            }
+        }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -198,7 +226,13 @@ struct MacDownloadsView: View {
                     if record.pauseReason == .networkPolicy { Text("Waiting for Wi-Fi") }
                     else { Text("Download interrupted") }
                     Button("Restart") { Task { await downloads.queue.resume(identityKey: record.identityKey) } }
-                default: ProgressView().controlSize(.small)
+                default:
+                    if let fraction = record.fractionCompleted, record.status == .downloading {
+                        ProgressView(value: fraction).frame(width: 120)
+                        Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
                 }
                 Button("Remove", systemImage: "trash") { removal = record }.labelStyle(.iconOnly)
             }.padding(.vertical, 8)

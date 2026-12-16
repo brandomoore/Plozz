@@ -4,10 +4,51 @@ import MediaTransportCore
 import MediaDownloads
 import ProviderIPTV
 import XCTest
+import SwiftUI
 @testable import AppShellMac
 
 @MainActor
 final class MacLibraryTests: XCTestCase {
+    func testOnboardingUsesSingleSelectedLogo() throws {
+        for scheme in [ColorScheme.dark, .light] {
+            let variant = scheme == .light ? "Cobalt" : "Pastel"
+            for (brand, asset) in [(PlozzLogoChoice.standard, "BrandWordmark\(variant)"),
+                                   (.mascot, "BrandTvNeutral\(variant)"), (.classic, "PlozzWordmark")] {
+                XCTAssertNotNil(NSImage(named: asset))
+                let expected = Image(asset).renderingMode(.original).resizable()
+                    .interpolation(brand == .classic ? .none : .high).scaledToFit()
+                let actual = MacLogo(brand: brand).environment(\.colorScheme, scheme)
+                let image = try XCTUnwrap(ImageRenderer(content: actual.frame(width: 184, height: 88)).nsImage?.tiffRepresentation)
+                XCTAssertEqual(image, ImageRenderer(content: expected.frame(width: 184, height: 88)).nsImage?.tiffRepresentation)
+            }
+        }
+    }
+
+    func testFirstRunEditsSurviveRestoreAndRejectStaleProfile() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(profiles: profiles)
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Me", deviceID: "test", accessToken: "fixture"))
+        XCTAssertTrue(session.needsSetup)
+        let original = try XCTUnwrap(session.roster.first)
+        let owner = try XCTUnwrap(session.library)
+        try session.saveProfile(original, name: "  Movie Night  ", symbol: "film")
+        XCTAssertThrowsError(try session.saveProfile(original, name: "Stale", symbol: "tv"))
+        try session.finishSetup(for: owner)
+        let restored = MacSession(profiles: profiles)
+        restored.restore { store }
+        XCTAssertFalse(restored.needsSetup)
+        XCTAssertEqual(restored.roster.first?.name, "Movie Night")
+        XCTAssertEqual(restored.roster.first?.avatarSymbol, "film")
+        XCTAssertThrowsError(try restored.finishSetup(for: owner))
+    }
+
     func testLockedProfileRequiresCurrentPINAfterRestoreAndCancellation() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -97,7 +138,7 @@ final class MacLibraryTests: XCTestCase {
         let first = try XCTUnwrap(session.accounts.first { $0.userName == "one" })
         XCTAssertEqual(session.accounts.count, 2)
         let household = try XCTUnwrap(session.library)
-        let combined = try await household.combined { provider in
+        let combined = try await household.combined { provider, _ in
             [MediaItem(id: "same", title: "Fixture", kind: .movie)]
         }
         XCTAssertTrue(combined.failures.isEmpty)

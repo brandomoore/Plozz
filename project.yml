@@ -67,6 +67,8 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+      - path: Sources/CoreUI/Resources/BrandAssets.xcassets
+      - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: App/Resources/Fonts
         type: folder
       - path: App/Resources/Localizable.xcstrings
@@ -101,9 +103,18 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/glow-software.mkv
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/embedded.mp4
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/anamorphic.mp4
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/four-three.mp4
         buildPhase: resources
     settings:
       base:

@@ -9,6 +9,77 @@ import XCTest
 
 @MainActor
 final class MacPlaybackTests: XCTestCase {
+    func testPartialResultsRespectCancellationAndLibraryRetirement() async throws {
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let accounts = try [ProviderKind.jellyfin, .emby].map { kind in
+            let address = try XCTUnwrap(URL(string: "https://\(kind.rawValue).invalid"))
+            let server = MediaServer(id: kind.rawValue, name: "Fixture", baseURL: address, provider: kind)
+            let login = UserSession(server: server, userID: "fixture", userName: "Fixture", deviceID: "test", accessToken: "fixture")
+            return try store.registerAuthenticatedSession(login).account
+        }
+        let root = try MacLibrary(account: accounts[0], store: store)
+        root.include(accounts.dropFirst(), store: store, profileID: ProfileStore.defaultProfileID, localState: nil)
+        defer { root.deactivate() }
+        enum Action: CaseIterable { case complete, cancel, retire }
+        for action in Action.allCases {
+            let gate = AsyncStream.makeStream(of: Void.self)
+            var publications: [[String]] = []
+            let request = Task {
+                try await root.combined(onResults: { publications.append($0.map(\.id)) }) { provider, _ in
+                    if provider.kind == .jellyfin {
+                        for await _ in gate.stream { break }
+                    }
+                    return [MediaItem(id: provider.kind.rawValue, title: provider.kind.rawValue, kind: .movie)]
+                }
+            }
+            defer { gate.continuation.finish(); request.cancel() }
+            try await eventually("Fast source did not publish") { !publications.isEmpty }
+            XCTAssertEqual(publications, [["emby"]])
+            if action == .cancel { request.cancel() }
+            if action == .retire { root.deactivate() }
+            gate.continuation.finish()
+            do {
+                let result = try await request.value
+                XCTAssertEqual(action, .complete)
+                XCTAssertEqual(result.value.map(\.id), ["jellyfin", "emby"])
+                XCTAssertEqual(publications.last, ["jellyfin", "emby"])
+            } catch is CancellationError {
+                XCTAssertEqual(action, .cancel)
+            } catch AppError.unauthorized {
+                XCTAssertEqual(action, .retire)
+            }
+            if action != .complete { XCTAssertEqual(publications, [["emby"]]) }
+        }
+    }
+
+    func testHomeShowsReadyTitlesWhileSidebarIsPending() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.split(separator: "?").first ?? ""
+            if path.hasSuffix("/Views") {
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[{"Id":"lib","Name":"Movies","CollectionType":"movies"}]}"#)
+            }
+            if path.hasSuffix("/Latest") {
+                return .json(#"[{"Id":"title","Name":"Fixture","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { gate.continuation.finish(); await listener.stop() }
+        let address = try await listener.start()
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
+        let login = UserSession(server: server, userID: "fixture", userName: "Fixture", deviceID: "test", accessToken: "fixture")
+        let library = try MacLibrary(account: store.registerAuthenticatedSession(login).account, store: store)
+        let refresh = Task { await library.refresh() }
+        defer { gate.continuation.finish(); refresh.cancel(); library.deactivate() }
+        try await eventually("Home waited for the sidebar") { library.recent.first?.id == "title" }
+        XCTAssertTrue(library.libraries.isEmpty)
+        gate.continuation.finish()
+        await refresh.value
+        XCTAssertEqual(library.libraries.first?.id, "lib")
+    }
+
     #if DEBUG
     func testArtworkSharesWorkUntilLastReaderLeavesAndRetiresWithLibrary() async throws {
         let bytes = try XCTUnwrap(NSApp.applicationIconImage.tiffRepresentation)
@@ -105,6 +176,7 @@ final class MacPlaybackTests: XCTestCase {
         let file = try storage.pinnedFileURL(for: record)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         await endpoint.reconnect()
+        let events = await downloads.registry.events()
         await downloads.queue.resume(identityKey: record.identityKey)
         let retryDeadline = ContinuousClock.now + .seconds(12)
         while await downloads.registry.all().first?.status.isActive == true && ContinuousClock.now < retryDeadline {
@@ -113,6 +185,15 @@ final class MacPlaybackTests: XCTestCase {
         let saved = await downloads.registry.all().first
         let completed = try XCTUnwrap(saved)
         XCTAssertEqual(completed.status, .completed)
+        if completed.status == .completed {
+            var sawPartial = false
+            for await event in events {
+                guard case .item(let item) = event else { continue }
+                if item.status == .completed { break }
+                if let fraction = item.fractionCompleted, fraction > 0, fraction < 1 { sawPartial = true }
+            }
+            XCTAssertTrue(sawPartial, "Download completed without publishing intermediate progress")
+        }
         await listener.stop()
         XCTAssertTrue(FileManager.default.contentsEqual(atPath: file.path, andPath: fixture.path))
         let other = try MacDownloads(library: library, profileID: "other", store: state, storageOverride: storage)
@@ -160,6 +241,10 @@ final class MacPlaybackTests: XCTestCase {
         let player = try MacPlayer(url: url, title: "Live", request: .live(lease), provider: library.provider)
         player.volume = 0
         player.update(.playing)
+        player.update(.seeking)
+        player.update(.playing)
+        player.update(.paused)
+        player.update(.seeking)
         player.update(.paused)
         player.update(.playing)
         player.stop()
@@ -223,7 +308,13 @@ final class MacPlaybackTests: XCTestCase {
         }
         let root = try XCTUnwrap(session.library)
         XCTAssertEqual(root.additional.count, 2)
-        await root.refresh()
+        let startHome = ContinuousClock.now
+        let refresh = Task { await root.refresh() }
+        defer { refresh.cancel() }
+        try await eventually("No usable Home titles") { !root.recent.isEmpty || !root.continuing.isEmpty }
+        let first = startHome.duration(to: .now)
+        await refresh.value
+        print("MAC_HOME first=\(first) complete=\(startHome.duration(to: .now))")
         XCTAssertNil(root.failure)
         XCTAssertFalse(root.recent.isEmpty)
         XCTAssertTrue(root.recent.allSatisfy { $0.sourceAccountID != nil && root.source($0.sourceAccountID) != nil })
@@ -232,7 +323,7 @@ final class MacPlaybackTests: XCTestCase {
         let section = try XCTUnwrap(secondary.libraries.first { $0.kind == .movie })
         let page = try await secondary.provider.items(in: section.id, kind: .movie, page: .init(limit: 12))
         let item = try XCTUnwrap(page.items.first { $0.kind == .movie && ($0.runtime ?? 0) > 120 })
-        let hits = try await root.combined { try await $0.search(query: item.title, limit: 20) }
+        let hits = try await root.combined { provider, _ in try await provider.search(query: item.title, limit: 20) }
         XCTAssertTrue(hits.failures.isEmpty)
         let hit = try XCTUnwrap(hits.value.first {
             ($0.id == item.id && $0.sourceAccountID == secondary.account.id) ||
@@ -515,6 +606,12 @@ final class MacPlaybackTests: XCTestCase {
         try await eventually("Left arrow did not seek") {
             abs(player.engine.currentTime - pausedAt) < 1 && !player.engine.isSeeking && player.state == .paused
         }
+        try key("\u{f703}", code: 124, in: window)
+        try key("\u{f703}", code: 124, in: window, repeatKey: true)
+        XCTAssertEqual(try XCTUnwrap(player.pendingPosition), pausedAt + 20, accuracy: 1)
+        try await eventually("Repeated skips lost part of the requested distance") {
+            player.pendingPosition == nil && abs(player.engine.currentTime - pausedAt - 20) < 1 && player.state == .paused
+        }
         try key("f", code: 3, in: window, repeatKey: true)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
         let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
@@ -530,6 +627,32 @@ final class MacPlaybackTests: XCTestCase {
         try key("\u{1b}", code: 53, in: window)
         XCTAssertNil(session.player)
         XCTAssertEqual(player.engine.state, .idle)
+    }
+
+    func testLocalFormatChangesAndWindowResizing() async throws {
+        let session = MacSession()
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { session.closePlayer(); window.close() }
+        for (name, ext) in [("glow-software", "mkv"), ("embedded", "mp4"), ("anamorphic", "mp4"), ("four-three", "mp4")] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext))
+            session.open(url)
+            let player = try XCTUnwrap(session.player)
+            player.volume = 0
+            try await eventually("Missing \(name) frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
+            let initial = player.engine.currentTime
+            for width in [960, 1280, 1024] {
+                window.setContentSize(.init(width: width, height: 720))
+                window.contentView?.layoutSubtreeIfNeeded()
+            }
+            try await eventually("Stalled after resizing \(name)") { player.engine.currentTime > initial + 0.3 }
+            XCTAssertEqual(player.engine.volume, 0)
+            session.closePlayer()
+            await player.stop()?.value
+            XCTAssertEqual(player.engine.state, .idle)
+        }
     }
 
     func testSustainedPlaybackWithExternalCaptions() async throws {
@@ -565,6 +688,49 @@ final class MacPlaybackTests: XCTestCase {
         print("MAC_RUN sustained=20s wall=\(elapsed) cpu=\(used)")
         player.chooseSubtitle(nil)
         try await eventually("Subtitles remained active") { player.engine.activeSubtitleTrackIndex == nil }
+    }
+
+    func testPlaybackUnderRepeatedInputAndResizing() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: file, title: "Fixture")
+        player.volume = 0
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacPlayerView(player: player, close: {})))
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        defer { player.stop(); window.close() }
+        try await eventually("Player never became seekable") {
+            player.window === window && player.state == .playing && player.engine.duration > 27 && player.engine.currentTime > 0
+        }
+        let start = ContinuousClock.now
+        let cpu = clock()
+        for cycle in 0..<12 {
+            try key(" ", code: 49, in: window)
+            try await eventually("Pause failed") { player.state == .paused }
+            let target = cycle.isMultiple(of: 2) ? 3.0 : 17.0
+            player.seek(target)
+            try key("\u{f703}", code: 124, in: window, repeatKey: true)
+            try key("\u{f702}", code: 123, in: window, repeatKey: true)
+            XCTAssertEqual(player.pendingPosition, target)
+            window.setContentSize(.init(width: cycle.isMultiple(of: 2) ? 1280 : 960, height: 720))
+            try await eventually("Seek did not settle while paused") {
+                player.pendingPosition == nil && player.state == .paused && abs(player.engine.currentTime - target) < 0.5
+            }
+            try key(" ", code: 49, in: window)
+            try await eventually("Playback did not advance after resizing") {
+                player.state == .playing && player.engine.currentTime >= target + 5
+            }
+            XCTAssertEqual(player.engine.volume, 0)
+            if cycle % 4 == 3 {
+                var usage = rusage()
+                XCTAssertEqual(getrusage(RUSAGE_SELF, &usage), 0)
+                let used = Double(clock() - cpu) / Double(CLOCKS_PER_SEC)
+                print("MAC_INPUT cycles=\(cycle + 1) wall=\(start.duration(to: .now)) cpu=\(used) peakRSS=\(usage.ru_maxrss)")
+            }
+        }
+        player.skipForward()
+        player.stop()
+        XCTAssertNil(player.pendingPosition)
+        XCTAssertEqual(player.engine.state, .idle)
     }
 
     func testRepeatedMutedHDPlaybackAndTeardown() async throws {

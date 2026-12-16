@@ -25,6 +25,7 @@ final class MacLibrary {
     }
     let provider: any MediaProvider
     let home: HomeLibraryVisibilityModel
+    let appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
     let subtitles: SubtitleStyleModel
     let resolver = ManagedAuthenticatedHTTPResolver()
@@ -53,7 +54,9 @@ final class MacLibrary {
         return additional.first { $0.active && $0.account.id == id }
     }
 
-    func combined(favoritesOnly: Bool = false, _ fetch: @escaping @Sendable (any MediaProvider) async throws -> [MediaItem]) async throws -> FanoutResult<[MediaItem]> {
+    func combined(favoritesOnly: Bool = false,
+                  onResults: (@MainActor @Sendable ([MediaItem]) -> Void)? = nil,
+                  _ fetch: @escaping @Sendable (any MediaProvider, String) async throws -> [MediaItem]) async throws -> FanoutResult<[MediaItem]> {
         guard active else { throw AppError.unauthorized }
         let eligible = ([self] + additional).filter { $0.provider.kind != .subsonic && (!favoritesOnly || $0.supportsFavorites) }
         let sources = eligible.filter(\.authorized)
@@ -64,16 +67,23 @@ final class MacLibrary {
             return (account.id, SourceServerInfo(providerKind: account.server.provider, serverName: account.server.name,
                                                   accountName: account.userName, serverID: account.server.id))
         })
-        let result = await Fanout.run(sources: ids, publication: .completeOnly, fetch: { id -> Result<[MediaItem], AppError> in
+        let result = await Fanout.run(sources: ids, publication: onResults == nil ? .completeOnly : .progressive, fetch: { id -> Result<[MediaItem], AppError> in
             guard let provider = providers[id] else { return .failure(.unauthorized) }
-            do { return .success(try await fetch(provider).map { $0.taggingSource(id) }) }
+            do { return .success(try await fetch(provider, id).map { $0.taggingSource(id) }) }
             catch { return .failure((error as? AppError) ?? .invalidResponse) }
         }, merge: { rows in
             let items = rows.flatMap { $0 }
             return ids.count == 1 ? items : MediaItemMerger.merge(items, serverInfo: { info[$0] })
-        }, onProgress: { _ in })
+        }, onProgress: { snapshot in
+            guard let onResults, !snapshot.isComplete, !snapshot.value.isEmpty, !Task.isCancelled else { return }
+            await MainActor.run {
+                guard !Task.isCancelled, self.active, sources.allSatisfy(\.authorized) else { return }
+                onResults(snapshot.value)
+            }
+        })
         try Task.checkCancellation()
         guard active, sources.allSatisfy(\.authorized) else { throw AppError.unauthorized }
+        onResults?(result.value)
         var checked = result
         for source in eligible where !ids.contains(source.account.id) {
             checked.failures[source.account.id] = .unauthorized
@@ -94,6 +104,7 @@ final class MacLibrary {
         self.store = store
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(namespace: namespace))
+        appearance = ThemeSettingsModel(store: ThemeSettingsStore(namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(namespace: namespace))
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(namespace: namespace))
         let session = try Self.session(for: account, store: store)
@@ -158,7 +169,7 @@ final class MacLibrary {
     }
 
     func combinedWatchlist() async throws -> FanoutResult<[MediaItem]> {
-        var result = try await combined(favoritesOnly: true) { provider in
+        var result = try await combined(favoritesOnly: true) { provider, _ in
             guard let source = provider as? any WatchlistProviding else { throw AppError.accessRestricted }
             return try await source.watchlist()
         }
@@ -247,19 +258,44 @@ final class MacLibrary {
         }
     }
 
+    var discoveryScope: LibraryMatchScope {
+        LibraryMatchScope(accountIDs: nil, disabledKeys: home.visibility.disabledKeys)
+    }
+
+    func visibleLibraries(of owner: MacLibrary) -> [MediaLibrary] {
+        owner.libraries.filter { home.isEnabled("\(owner.account.id):\($0.id)") }
+    }
+
     func refresh() async {
         failure = nil
         do {
-            async let history = combined { try await $0.continueWatching(limit: 24) }
-            async let added = combined { try await $0.latest(limit: 36) }
-            let complete = try await refreshSections()
+            async let history = combined(onResults: { [weak self] items in
+                self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            }) { provider, _ in try await provider.continueWatching(limit: 24) }
+            let scope = discoveryScope
+            // Only restricted feeds need inventory before the first request.
+            let restricted = !home.visibility.disabledKeys.isEmpty
+            async let inventory = refreshSections()
+            if restricted { _ = try await inventory }
+            try Task.checkCancellation()
+            let allowed = Dictionary(uniqueKeysWithValues: ([self] + additional).map {
+                ($0.account.id, visibleLibraries(of: $0).filter { !$0.isMusic }.map(\.id))
+            })
+            async let added = combined(onResults: { [weak self] items in
+                self?.recent = items
+            }) { provider, id in
+                guard !scope.disabledLibraryIDs(for: id).isEmpty else { return try await provider.latest(limit: 36) }
+                guard let ids = allowed[id], !ids.isEmpty else { return [] }
+                return try await provider.latest(limit: 36, inLibraries: ids).filter { item in
+                    ids.contains { provider.contains(item, inLibrary: $0) }
+                }
+            }
+            let complete = try await inventory
             try Task.checkCancellation()
             guard active else { return }
             let rows = try await (history, added)
             try Task.checkCancellation()
             guard active else { return }
-            continuing = rows.0.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-            recent = rows.1.value
             if !complete || unavailableSource || !rows.0.failures.isEmpty || !rows.1.failures.isEmpty {
                 failure = "Some server rows couldn’t load."
             }
@@ -309,6 +345,8 @@ public final class MacSession {
     var failure: LocalizedStringResource?
     var importing = false
     var choosingServer = false
+    var initialProvider: ProviderKind?
+    private(set) var needsSetup = false
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
     private(set) var queue: [MusicTrack] = []
@@ -397,6 +435,33 @@ public final class MacSession {
         profiles.setActiveProfileID(id)
         if accountID != nil { profiles.setActiveAccountIDs(members.map(\.id), forProfile: id) }
         library = next
+        needsSetup = next != nil && !profiles.firstRunProfileSetupComplete()
+    }
+
+    func saveProfile(_ original: Profile, name: String, symbol: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var current = try profiles.readProfiles()
+        try validate(current)
+        guard !trimmed.isEmpty, original.id == profileID, library?.authorized == true,
+              let index = current.firstIndex(of: original) else { throw AppError.accessRestricted }
+        current[index].name = trimmed
+        if original.avatarSymbol != symbol {
+            current[index].avatarSymbol = symbol
+            current[index].avatarEmoji = nil
+            current[index].avatarImageURL = nil
+            current[index].avatarPhotoSource = nil
+            current[index].avatarPhotoFallbackURL = nil
+        }
+        profiles.saveProfiles(current)
+        roster = try profiles.readProfiles()
+        guard roster == current else { throw AppError.invalidResponse }
+    }
+
+    func finishSetup(for owner: MacLibrary) throws {
+        guard library === owner, owner.authorized else { throw AppError.accessRestricted }
+        profiles.setFirstRunProfileSetupComplete(true)
+        guard profiles.firstRunProfileSetupComplete() else { throw AppError.invalidResponse }
+        needsSetup = false
     }
 
     func select(profile: String, account: String? = nil) {
@@ -701,7 +766,13 @@ public struct MacRootView: View {
     public var body: some View {
         ZStack {
             if let library = session.library {
-                MacBrowser(library: library)
+                Group {
+                    if session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
+                        MacFirstRun(library: library, profile: profile)
+                    } else {
+                        MacBrowser(library: library)
+                    }
+                }
                     .id(ObjectIdentifier(library))
                     .task(id: library.revision) { await library.refresh() }
                     .task { await library.downloads?.observe() }
@@ -728,12 +799,15 @@ public struct MacRootView: View {
                 .background(.regularMaterial, in: .rect(cornerRadius: 18))
             }
             if let player = session.player, !player.isMusic {
-                MacPlayerView(player: player, close: session.closePlayer, ended: { session.finished(player) })
+                MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
+                    if let player { session.finished(player) }
+                })
                     .id(ObjectIdentifier(player))
                     .ignoresSafeArea()
             }
         }
         .environment(session)
+        .macAppearance(session.library?.appearance)
         .focusedSceneValue(\.macSession, session)
         .tint(.primary)
         .task { session.restore() }
@@ -747,8 +821,10 @@ public struct MacRootView: View {
             case .failure: session.failure = "Couldn’t open this file."
             }
         }
-        .sheet(isPresented: $session.choosingServer) {
-            if let store = session.store { MacSignIn(deviceID: store.deviceID(), connect: session.connect) }
+        .sheet(isPresented: $session.choosingServer, onDismiss: { session.initialProvider = nil }) {
+            if let store = session.store {
+                MacSignIn(deviceID: store.deviceID(), connect: session.connect, initialProvider: session.initialProvider)
+            }
         }
         .alert("Plozz", isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
             Button("OK") { session.failure = nil }
@@ -806,36 +882,6 @@ struct MacProfilePIN: View {
     }
 }
 
-private struct MacWelcome: View {
-    @Environment(MacSession.self) private var session
-
-    var body: some View {
-        VStack(spacing: 24) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().scaledToFit().frame(width: 110, height: 110)
-                .accessibilityHidden(true)
-            Text("Plozz").font(.largeTitle.bold())
-            HStack {
-                if session.store != nil {
-                    if session.roster.count > 1 { MacProfilePicker() }
-                    if session.needsUnlock {
-                        Button("Unlock Profile", systemImage: "lock") { session.select(profile: session.profileID) }
-                    } else {
-                        Button("Connect Server", systemImage: "externaldrive.connected.to.line.below") { session.choosingServer = true }
-                    }
-                } else {
-                    Button("Retry", action: session.restore)
-                }
-                Button("Open File", systemImage: "folder") { session.importing = true }
-            }
-            .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
-        .disabled(session.player != nil)
-        .accessibilityHidden(session.player != nil)
-    }
-}
 
 extension FocusedValues {
     @Entry var macSession: MacSession?
@@ -876,11 +922,19 @@ public struct MacPlaybackSettings: View {
 
     public var body: some View {
         Form {
+            Section("Appearance") {
+                MacLogoPicker()
+                if let library = session.library { MacThemeControls(model: library.appearance) }
+            }
             if let library = session.library {
                 @Bindable var playback = library.playback
                 @Bindable var subtitles = library.subtitles
+                Section("Libraries") { MacLibraryChoices(library: library) }
                 Section("Playback") {
                     Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
+                    Picker("Hide controls", selection: $playback.settings.controlsAutoHide) {
+                        ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                     Picker("Skip back", selection: $playback.settings.skipBackwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
@@ -918,7 +972,8 @@ public struct MacPlaybackSettings: View {
                     .monospacedDigit()
             }
         }
-        .formStyle(.grouped).frame(width: 510, height: session.library == nil ? 120 : 580)
+        .formStyle(.grouped).frame(width: 510, height: session.library == nil ? 230 : 580)
+        .macAppearance(session.library?.appearance)
     }
 }
 #endif

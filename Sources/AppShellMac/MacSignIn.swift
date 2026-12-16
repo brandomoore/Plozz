@@ -11,7 +11,7 @@ struct MacSignIn: View {
     let deviceID: String
     let connect: (UserSession) throws -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var kind = ProviderKind.jellyfin
+    @State private var kind: ProviderKind
     @State private var address = ""
     @State private var failure: LocalizedStringResource?
     @State private var password: PasswordSignInViewModel?
@@ -21,9 +21,47 @@ struct MacSignIn: View {
     @State private var subsonic: SubsonicAuthViewModel?
     @State private var iptv: IPTVAuthViewModel?
 
+    init(deviceID: String, connect: @escaping (UserSession) throws -> Void, initialProvider: ProviderKind?) {
+        self.deviceID = deviceID
+        self.connect = connect
+        _kind = State(initialValue: initialProvider ?? .jellyfin)
+        _selected = State(initialValue: initialProvider != nil)
+    }
+
+    @State private var selected: Bool
+
     var body: some View {
         VStack(spacing: 20) {
-            Text("Connect Server").font(.title.bold())
+            if !selected {
+                Text("Connect Server").font(.title.bold())
+                MacProviderChoices { kind = $0; selected = true }
+            } else {
+                Text(verbatim: kind.displayName).font(.title.bold())
+                form
+            }
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        .padding(32).frame(width: 460).controlSize(.large)
+        .onChange(of: selected, initial: true) { _, selected in
+            guard selected else { return }
+            if kind == .plex || kind == .iptv { start() }
+            #if DEBUG
+            if kind == .subsonic {
+                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: address, onAuthenticated: connect)
+            }
+            #endif
+        }
+        .onDisappear {
+            plex?.cancel()
+            password?.cancel()
+            quick?.cancel()
+            silo?.cancel()
+            subsonic?.cancel()
+            iptv?.cancel()
+        }
+    }
+
+    @ViewBuilder private var form: some View {
             if let iptv {
                 MacPlaylistForm(model: iptv)
             } else if let plex {
@@ -61,11 +99,6 @@ struct MacSignIn: View {
                 if let error = model.errorMessage { Text(error) }
                 Button("Sign In", action: model.signIn).disabled(!model.canSubmit).keyboardShortcut(.defaultAction)
             } else {
-                Picker("Server", selection: $kind) {
-                    ForEach([ProviderKind.jellyfin, .plex, .emby, .silo, .iptv], id: \.self) { kind in
-                        Text(kind.displayName).tag(kind)
-                    }
-                }.pickerStyle(.segmented).labelsHidden()
                 if kind != .plex && kind != .iptv {
                     TextField("Server URL", text: $address)
                         .textFieldStyle(.roundedBorder)
@@ -76,23 +109,7 @@ struct MacSignIn: View {
                     if kind == .jellyfin { Button("Quick Connect") { start(useCode: true) } }
                     Button("Continue") { start() }.keyboardShortcut(.defaultAction)
                 }
-                #if DEBUG
-                Button(ProviderKind.subsonic.displayName) {
-                    subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: address, onAuthenticated: connect)
-                }
-                #endif
             }
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        }
-        .padding(32).frame(width: 440).controlSize(.large)
-        .onDisappear {
-            plex?.cancel()
-            password?.cancel()
-            quick?.cancel()
-            silo?.cancel()
-            subsonic?.cancel()
-            iptv?.cancel()
-        }
     }
 
     private func start(useCode: Bool = false) {
