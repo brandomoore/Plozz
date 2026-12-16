@@ -9,7 +9,6 @@ struct MacShareForm: View {
     typealias Connect = (@escaping Prepare) throws -> Void
 
     let connectShare: Connect
-    @Environment(\.dismiss) private var dismiss
     @State private var model: UnifiedAddShareModel
     @State private var saveError: LocalizedStringResource?
     @State private var approving = false
@@ -20,8 +19,7 @@ struct MacShareForm: View {
     }
 
     var body: some View {
-        Text("Add Share").font(.title.bold())
-        Form {
+        MacProviderSheet(title: Text("Add Share"), height: 260, groupedForm: true) {
             switch model.step {
             case .chooseDevice, .connect:
                 MacShareConnection(model: model)
@@ -41,27 +39,20 @@ struct MacShareForm: View {
             case .comingSoon:
                 Text("This protocol isn’t available yet.")
             }
-        }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .controlSize(.regular)
-        .frame(minHeight: 220, idealHeight: 340, maxHeight: 340)
-        HStack {
+        } actions: {
             if model.step != .connect && model.step != .chooseDevice {
                 Button("Back") {
                     model.backToConnect()
                     model.rejectTrust()
                 }
             }
-            Spacer()
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             switch model.step {
             case .connect:
                 if model.detecting {
                     ProgressView().controlSize(.small)
                 } else {
                     Button("Connect", action: model.connect)
-                        .keyboardShortcut(.defaultAction)
+                        .macProviderPrimary()
                         .disabled(!model.canConnect || !hasDestination)
                 }
             case .verifyTrust:
@@ -72,10 +63,11 @@ struct MacShareForm: View {
                         approving = true
                         model.approveTrust()
                     }
+                    .macProviderPrimary(defaultAction: false)
                 }
             case .pickLocation where model.showsCurrentFolder && model.locationLoad == .loaded:
                 Button("Use This Folder", action: model.useCurrentFolder)
-                    .keyboardShortcut(.defaultAction)
+                    .macProviderPrimary()
             default:
                 EmptyView()
             }

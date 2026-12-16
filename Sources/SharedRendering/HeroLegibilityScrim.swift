@@ -5,10 +5,12 @@ extension EnvironmentValues {
     @Entry public var heroScrimHeightScale: CGFloat = 1
 }
 
-struct HeroScrimCoverage: ViewModifier {
+package struct HeroScrimCoverage: ViewModifier {
     @Environment(\.heroScrimHeightScale) private var heightScale
 
-    func body(content: Content) -> some View {
+    package init() {}
+
+    package func body(content: Content) -> some View {
         content
             .scaleEffect(x: 1, y: max(1, heightScale), anchor: .bottom)
             .clipped()
@@ -31,6 +33,11 @@ struct HeroScrimCoverage: ViewModifier {
 /// meant to live *under* the caller's dissolve mask so it melts away with the
 /// image at the bottom and never tints the revealed background.
 public struct HeroLegibilityScrim: View {
+    public static func landscape(isLight: Bool, extendsArtwork: Bool = false, wash: Double = 0.06) -> Self {
+        Self(tone: isLight ? .white : .black, edgePeak: extendsArtwork ? 0.62 : 0.55, wash: wash,
+             edges: [.leading, .bottom], sideDarkeningStart: 0.34, bottomFadeTop: 0.20)
+    }
+
     /// Which edges the vignette darkens.
     ///
     /// The vignette is symmetric by default, which is right for a hero whose

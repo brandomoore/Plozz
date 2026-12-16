@@ -347,7 +347,8 @@ let package = Package(
             dependencies: [
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
-                "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore"
+                "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
+                "SharedRendering", "FeatureDiscoveryCore"
             ]
         ),
         .target(
@@ -378,9 +379,13 @@ let package = Package(
 
         // MARK: Shared UI (design system + reusable tvOS components)
         .target(
+            name: "SharedRendering",
+            dependencies: ["CoreModels", "CoreNetworking"]
+        ),
+        .target(
             name: "CoreUI",
             dependencies: [
-                "CoreModels", "MetadataKit",
+                "CoreModels", "MetadataKit", "SharedRendering",
                 .target(name: "NavigationUpdateLink", condition: .when(platforms: [.iOS]))
             ],
             resources: [.process("Resources")]
@@ -564,7 +569,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureProfiles",
-            dependencies: ["CoreModels", "CoreUI"]
+            dependencies: ["CoreModels", "CoreUI", "SharedRendering"]
         ),
         .target(
             name: "FeatureWatchlistCore",
@@ -1123,7 +1128,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CoreUITests",
-            dependencies: ["CoreUI", "CoreModels", "TopShelfKit", "TestSupportPerformance"]
+            dependencies: ["CoreUI", "CoreModels", "TopShelfKit", "TestSupportPerformance", "SharedRendering"]
         ),
         .testTarget(
             name: "CoreNetworkingTests",

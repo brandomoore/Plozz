@@ -459,7 +459,7 @@ registry.
 
 The provider chooser shows one logo on Apple TV, iPhone, iPad and Mac. The
 default is the Plozz wordmark. Changing **Plozz logo** replaces it with
-Plozzy or the classic wordmark; it does not add another image.
+Plozzy or the Classic pixel TV; it does not add another image.
 
 On Apple TV, iPhone, and iPad, the app verifies the saved household before
 starting sign-in. The remembered viewer is resolved against that same roster.

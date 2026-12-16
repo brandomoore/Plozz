@@ -13,7 +13,7 @@ public enum QRCodeCorrectionLevel: String, Sendable {
 
 /// Renders a QR code for a string (typically a URL) so a user can scan it with a
 /// phone instead of typing a code. Generated on-device with Core Image; no
-/// network access.
+/// network access. Shared by desktop and mobile/TV setup.
 ///
 /// Draw it on a light background — QR scanners expect dark modules on a light
 /// field, so callers should place this over white (e.g. a white rounded card).

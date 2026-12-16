@@ -280,8 +280,18 @@ final class MacPlaybackTests: XCTestCase {
         let login = UserSession(server: server, userID: "u", userName: "Test", deviceID: "test", accessToken: "fixture")
         let account = try store.registerAuthenticatedSession(login).account
         let library = try MacLibrary(account: account, store: store)
-        let player = try MacPlayer(url: url, title: "Live", request: .live(lease), provider: library.provider)
+        let viewer = try XCTUnwrap(try localSession().viewer)
+        let player = try MacPlayer(url: url, title: "Live", request: .live(lease), provider: library.provider,
+                                   subtitles: viewer.subtitles)
         player.volume = 0
+        viewer.subtitles.style.textColor = .cyan
+        XCTAssertEqual(player.captionStyle.textColor, .cyan)
+        viewer.subtitles.usesSeparateLiveTVStyle = true
+        viewer.subtitles.resolvedLiveTVStyle.textColor = .yellow
+        XCTAssertEqual(player.captionStyle.textColor, .yellow)
+        XCTAssertEqual(viewer.subtitles.style.textColor, .cyan)
+        viewer.subtitles.usesSeparateLiveTVStyle = false
+        XCTAssertEqual(player.captionStyle.textColor, .cyan)
         player.update(.playing)
         player.update(.seeking)
         player.update(.playing)
@@ -604,7 +614,7 @@ final class MacPlaybackTests: XCTestCase {
                 let containers = candidate.versions.compactMap { format($0.container, $0.fileName) }
                     + [format(candidate.mediaInfo?.container, candidate.mediaInfo?.fileName)].compactMap { $0 }
                 guard !missing.isDisjoint(with: containers) else { continue }
-                let detail = try await owner.provider.playbackItem(id: candidate.id).taggingSource(owner.account.id)
+                let detail = try await owner.playbackInventory(for: candidate)
                 guard detail.id == candidate.id, !detail.opensExternalSource else { continue }
                 for target in missing.sorted() {
                     let version = detail.versions.first { format($0.container, $0.fileName) == target && !$0.isExternalSource }

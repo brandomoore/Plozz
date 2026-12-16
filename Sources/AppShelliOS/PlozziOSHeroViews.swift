@@ -1594,7 +1594,7 @@ struct PlozziOSHeroFadeMask: View {
     /// swallows the artwork's edge sooner; dark mode holds the image longer so
     /// it doesn't wash out against the background.
     private var meltStart: CGFloat {
-        colorScheme == .dark ? 0.62 : 0.38
+        HeroArtworkFade.start(isLight: colorScheme == .light)
     }
 
     /// The same idea against the mirror line rather than the whole stage: the
@@ -1613,7 +1613,7 @@ struct PlozziOSHeroFadeMask: View {
     /// narrow phone as a result.
     var body: some View {
         GeometryReader { proxy in
-            gradient(start: start(in: proxy.size))
+            HeroArtworkFade.gradient(isLight: colorScheme == .light, start: start(in: proxy.size))
         }
     }
 
@@ -1638,47 +1638,6 @@ struct PlozziOSHeroFadeMask: View {
         return max(0, baseStart - upwardExtension)
     }
 
-    private func gradient(start: CGFloat) -> some View {
-        let span = max(1 - start, 0.0001)
-        return LinearGradient(
-            stops: colorScheme == .light
-                ? lightModeStops(start: start, span: span)
-                : darkModeStops(start: start, span: span),
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private func lightModeStops(
-        start: CGFloat,
-        span: CGFloat
-    ) -> [Gradient.Stop] {
-        [
-            .init(color: .black, location: 0),
-            .init(color: .black, location: start),
-            .init(color: .black.opacity(0.98), location: start + span * 0.12),
-            .init(color: .black.opacity(0.90), location: start + span * 0.28),
-            .init(color: .black.opacity(0.72), location: start + span * 0.47),
-            .init(color: .black.opacity(0.46), location: start + span * 0.67),
-            .init(color: .black.opacity(0.22), location: start + span * 0.84),
-            .init(color: .black.opacity(0.07), location: start + span * 0.94),
-            .init(color: .clear, location: 1)
-        ]
-    }
-
-    private func darkModeStops(
-        start: CGFloat,
-        span: CGFloat
-    ) -> [Gradient.Stop] {
-        [
-            .init(color: .black, location: 0),
-            .init(color: .black, location: start),
-            .init(color: .black.opacity(0.72), location: start + span * 0.32),
-            .init(color: .black.opacity(0.36), location: start + span * 0.60),
-            .init(color: .black.opacity(0.10), location: start + span * 0.83),
-            .init(color: .clear, location: 1)
-        ]
-    }
 }
 
 /// The hero's legibility darkening, delegated to the SHARED
@@ -1712,22 +1671,15 @@ struct PlozziOSHeroLegibilityScrim: View {
     /// job undoes the effect the other two exist for.
     var extendsArtwork: Bool = false
 
-    private var tone: Color {
-        colorScheme == .dark ? .black : .white
-    }
-
     var body: some View {
-        HeroLegibilityScrim(
-            tone: tone,
-            edgePeak: extendsArtwork ? 0.62 : 0.55,
-            // A portrait hero has no room for a side wash; only the landscape
-            // layout puts the title in a left-hand column.
-            edges: style == .landscape ? [.leading, .bottom] : [.bottom],
-            sideDarkeningStart: 0.34,
-            // Preserve a small untouched band at the top, then protect every
-            // foreground element with one long, subtle ramp to the bottom.
-            bottomFadeTop: 0.20
-        )
+        if style == .landscape {
+            HeroLegibilityScrim.landscape(isLight: colorScheme == .light, extendsArtwork: extendsArtwork)
+        } else {
+            HeroLegibilityScrim(
+                tone: colorScheme == .dark ? .black : .white, edgePeak: extendsArtwork ? 0.62 : 0.55,
+                edges: [.bottom], sideDarkeningStart: 0.34, bottomFadeTop: 0.20
+            )
+        }
     }
 }
 

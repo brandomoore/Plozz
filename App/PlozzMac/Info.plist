@@ -31,7 +31,11 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_emby._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to media servers on your local network.</string>
+	<string>Find and connect to media servers on your local network.</string>
 </dict>
 </plist>

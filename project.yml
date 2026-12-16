@@ -79,7 +79,9 @@ targets:
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
-        NSLocalNetworkUsageDescription: "Connect to media servers on your local network."
+        NSLocalNetworkUsageDescription: "Find and connect to media servers on your local network."
+        NSBonjourServices:
+          - _emby._tcp
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -103,6 +105,8 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
+      - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift

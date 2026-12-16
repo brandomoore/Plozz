@@ -96,6 +96,10 @@ package final class MacPlayer {
         if case .live = request { return true }
         return false
     }
+    var captionStyle: SubtitleStyle {
+        guard let subtitles else { return .default }
+        return isLive ? subtitles.resolvedLiveTVStyle : subtitles.style
+    }
     var serverChapters: [MediaChapter] {
         if case .video(let video) = request { return video.chapters }
         return []
@@ -500,7 +504,7 @@ package struct MacPlayerView: View {
                 .onTapGesture(perform: player.toggle)
                 .pointerVisibility(inside && active && !player.controls ? .hidden : .automatic)
             if !player.pip.active {
-                MacCaptions(engine: player.engine, style: player.subtitles?.style ?? .default, delay: player.subtitleDelay)
+                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay)
                     .padding(.bottom, player.controls ? 115 : 36)
                     .allowsHitTesting(false)
             }
@@ -519,6 +523,7 @@ package struct MacPlayerView: View {
                     HStack {
                         Button("Close Player", systemImage: "xmark", action: close)
                             .labelStyle(.iconOnly)
+                            .help("Close Player")
                         Text(player.title).font(.headline).lineLimit(1)
                         Spacer()
                     }.padding(.top, 32).padding(.horizontal, 24)
@@ -632,9 +637,12 @@ private struct MacTransport: View {
             MacTimeline(player: player)
             HStack(spacing: 20) {
                 Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
+                    .help(player.playing ? "Pause" : "Play")
                 if !player.isLive {
                     Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
+                        .help("Skip Back \(player.backward.title)")
                     Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
+                        .help("Skip Forward \(player.forward.title)")
                 }
                 Spacer()
                 Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
@@ -648,8 +656,10 @@ private struct MacTransport: View {
                         Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
                                systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
                             .disabled(player.pip.transitioning)
+                            .help(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture")
                     }
                     Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
+                        .help("Toggle Full Screen")
                 }
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
@@ -666,6 +676,9 @@ private struct MacTracks: View {
     @State private var titles: [TitleInfo] = []
     @State private var audio: [TrackInfo] = []
     @State private var subtitles: [TrackInfo] = []
+    @State private var audioID: Int?
+    @State private var primaryID: Int?
+    @State private var secondaryID: Int?
 
     var body: some View {
         Menu("Playback Options", systemImage: "ellipsis.circle") {
@@ -697,13 +710,18 @@ private struct MacTracks: View {
                     ForEach(titles) { title in Button(title.name) { engine.selectTitle(id: title.id) } }
                 }
             }
-            Section("Audio") {
-                ForEach(audio) { track in Button(track.name) { engine.selectAudioTrack(index: track.id) } }
+            if !audio.isEmpty {
+                Picker("Audio", selection: Binding(get: { audioID }, set: { id in
+                    if let id { engine.selectAudioTrack(index: id) }
+                })) {
+                    ForEach(audio) { track in Text(track.name).tag(Optional(track.id)) }
+                }
             }
             Section("Subtitles") {
-                Button("Off") { player.chooseSubtitle(nil) }
-                ForEach(subtitles) { track in Button(track.name) { player.chooseSubtitle(track.id) } }
-                ForEach(player.sidecars) { track in Button(track.displayTitle) { player.chooseSidecar(track) } }
+                subtitleMenu(secondary: false)
+                if subtitles.count + player.sidecars.count > 1 {
+                    subtitleMenu(secondary: true)
+                }
                 Button("Open Subtitle File…") { player.importingSubtitle = true }
                 Menu("Subtitle Timing") {
                     Button("Earlier") { player.subtitleDelay = max(-60, player.subtitleDelay - 0.25) }
@@ -711,20 +729,34 @@ private struct MacTracks: View {
                     Button("Reset (\(player.subtitleDelay.formatted()) s)") { player.subtitleDelay = 0 }
                 }
             }
-            if subtitles.count + player.sidecars.count > 1 {
-                Menu("Secondary Subtitles") {
-                    Button("Off") { player.chooseSubtitle(nil, secondary: true) }
-                    ForEach(subtitles) { track in Button(track.name) { player.chooseSubtitle(track.id, secondary: true) } }
-                    ForEach(player.sidecars) { track in Button(track.displayTitle) { player.chooseSidecar(track, secondary: true) } }
-                }
-            }
         }
         .menuStyle(.borderlessButton).fixedSize()
+        .help("Playback Options")
         .onReceive(engine.$mediaChapters) { chapters = $0 }
         .onReceive(engine.$discChapters) { discChapters = $0 }
         .onReceive(engine.$discTitles) { titles = $0 }
         .onReceive(engine.$audioTracks) { audio = $0 }
         .onReceive(engine.$subtitleTracks) { subtitles = $0 }
+        .onReceive(engine.$activeAudioTrackIndex) { audioID = $0 }
+        .onReceive(engine.$activeSubtitleTrackIndex) { primaryID = $0 }
+        .onReceive(engine.$activeSecondarySubtitleTrackIndex) { secondaryID = $0 }
+    }
+
+    private func subtitleMenu(secondary: Bool) -> some View {
+        Menu(secondary ? "Secondary Subtitles" : "Primary Subtitles") {
+            Picker("Track", selection: Binding(get: { secondary ? secondaryID : primaryID }, set: {
+                player.chooseSubtitle($0, secondary: secondary)
+            })) {
+                Text("Off").tag(Int?.none)
+                ForEach(subtitles) { track in
+                    Text(track.name).tag(Optional(track.id))
+                        .disabled(track.id == (secondary ? primaryID : secondaryID))
+                }
+            }.pickerStyle(.inline)
+            ForEach(player.sidecars) { track in
+                Button(track.displayTitle) { player.chooseSidecar(track, secondary: secondary) }
+            }
+        }
     }
 }
 
@@ -744,56 +776,114 @@ extension SubtitleStyle {
     }
 }
 
+package struct MacCaptionStack: View {
+    package enum Line {
+        case text(Text)
+        case bitmap(CGImage)
+    }
+
+    let style: SubtitleStyle
+    let size: CGFloat
+    let dual: Bool
+    let primary: [Line]
+    let secondary: [Line]
+
+    package init(style: SubtitleStyle, size: CGFloat, dual: Bool, primary: [Line], secondary: [Line]) {
+        self.style = style
+        self.size = size
+        self.dual = dual
+        self.primary = primary
+        self.secondary = secondary
+    }
+
+    package var body: some View {
+        let second = style.secondary ?? .init()
+        VStack(spacing: second.gap) {
+            if dual && second.placement == .above { lane(secondary, second: second) }
+            lane(primary)
+            if dual && second.placement == .below { lane(secondary, second: second) }
+        }
+        .multilineTextAlignment(.center)
+        .shadow(radius: 3)
+        .opacity(style.opacity)
+    }
+
+    private func lane(_ lines: [Line], second: SubtitleStyle.Secondary? = nil) -> some View {
+        let distinct = second.flatMap { $0.differentiate ? $0 : nil }
+        let color = distinct?.textColor ?? style.textColor
+        let font = style.macCaptionFont(size: size * (distinct?.relativeScale ?? 1))
+        let box = style.background
+        let fill = box.color
+        return ZStack {
+            // Reserve a line for both tracks even when their cue boundaries differ.
+            if dual {
+                Text(verbatim: "M").hidden()
+                    .padding(.vertical, box.isEnabled ? box.verticalPadding : 0)
+            }
+            VStack {
+                ForEach(lines.indices, id: \.self) { index in
+                    switch lines[index] {
+                    case .bitmap(let image):
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    case .text(let text):
+                        text
+                            .foregroundStyle(Color(red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))
+                            .padding(.horizontal, box.isEnabled ? box.horizontalPadding : 0)
+                            .padding(.vertical, box.isEnabled ? box.verticalPadding : 0)
+                            .background {
+                                if box.isEnabled {
+                                    RoundedRectangle(cornerRadius: box.cornerRadius)
+                                        .fill(Color(red: fill.red, green: fill.green, blue: fill.blue, opacity: fill.alpha))
+                                }
+                            }
+                    }
+                }
+            }
+        }.font(font)
+    }
+}
+
 private struct MacCaptions: View {
     let engine: AetherEngine
     let style: SubtitleStyle
     let delay: Double
     @State private var cues: [SubtitleCue] = []
     @State private var secondary: [SubtitleCue] = []
+    @State private var dual = false
     @State private var time: Double = 0
 
     var body: some View {
-        VStack {
-            lines(secondary)
-            Spacer()
-            lines(cues)
+        ZStack {
+            if !cues.isEmpty || !secondary.isEmpty {
+                MacCaptionStack(style: style, size: 28, dual: dual || !secondary.isEmpty,
+                                primary: lines(cues), secondary: lines(secondary))
+                    .onReceive(engine.clock.$sourceTime) { now in
+                        let changed: (SubtitleCue) -> Bool = { cue in
+                            let wasVisible = cue.startTime <= time - delay && time - delay < cue.endTime
+                            let visible = cue.startTime <= now - delay && now - delay < cue.endTime
+                            return wasVisible != visible
+                        }
+                        if cues.contains(where: changed) || secondary.contains(where: changed) { time = now }
+                    }
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .padding(.top, 48)
-        .font(style.macCaptionFont(size: 28)).multilineTextAlignment(.center).shadow(radius: 3)
-        .foregroundStyle(Color(red: style.textColor.red, green: style.textColor.green, blue: style.textColor.blue,
-                               opacity: style.textColor.alpha * style.opacity))
+        .onReceive(engine.$isSecondarySubtitleActive) { dual = $0 }
         .onReceive(engine.$subtitleCues) { cues = $0; time = engine.clock.sourceTime }
         .onReceive(engine.$secondarySubtitleCues) { secondary = $0; time = engine.clock.sourceTime }
-        .onReceive(engine.clock.$sourceTime) { now in
-            let changed: (SubtitleCue) -> Bool = { cue in
-                let wasVisible = cue.startTime <= time - delay && time - delay < cue.endTime
-                let visible = cue.startTime <= now - delay && now - delay < cue.endTime
-                return wasVisible != visible
-            }
-            if cues.contains(where: changed) || secondary.contains(where: changed) { time = now }
-        }
         .onChange(of: delay) { time = engine.clock.sourceTime }
     }
 
-    private func lines(_ track: [SubtitleCue]) -> some View {
-        ForEach(track.filter { $0.startTime <= time - delay && time - delay < $0.endTime }) { cue in
+    private func lines(_ track: [SubtitleCue]) -> [MacCaptionStack.Line] {
+        track.compactMap { cue in
+            guard cue.startTime <= time - delay && time - delay < cue.endTime else { return nil }
             switch cue.body {
-            case .text(let text): caption(text)
-            case .richText(let runs): caption(runs.map(\.text).joined())
-            case .image(let image): Image(decorative: image.cgImage, scale: 1).resizable().scaledToFit()
+            case .text(let text): return .text(Text(verbatim: text))
+            case .richText(let runs): return .text(Text(verbatim: runs.map(\.text).joined()))
+            case .image(let image): return .bitmap(image.cgImage)
             }
         }
-
-    }
-
-    private func caption(_ text: String) -> some View {
-        let background = style.background
-        let color = background.color
-        return Text(text)
-            .padding(.horizontal, background.isEnabled ? background.horizontalPadding : 0)
-            .padding(.vertical, background.isEnabled ? background.verticalPadding : 0)
-            .background(Color(red: color.red, green: color.green, blue: color.blue, opacity: background.isEnabled ? color.alpha : 0),
-                        in: .rect(cornerRadius: background.cornerRadius))
     }
 }
 

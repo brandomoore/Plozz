@@ -17,7 +17,7 @@ final class OnboardingLogoTests: XCTestCase {
             var images = Set<Data>()
             for brand in PlozzBrand.allCases {
                 let actual = try render(PlozzOnboardingLogo().environment(\.plozzBrand, brand))
-                let expected = PlozzBrandArtwork(brand == .mascot ? .neutral : .wordmark)
+                let expected = PlozzBrandArtwork(brand == .standard ? .wordmark : .neutral)
                 XCTAssertEqual(actual, try render(expected.environment(\.plozzBrand, brand)))
                 XCTAssertNotEqual(actual, try render(Color.clear))
                 XCTAssertTrue(images.insert(actual).inserted)

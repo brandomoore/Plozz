@@ -329,20 +329,8 @@ public struct HomeHeroBackdrop: View {
     /// intermediate stops give an ease-out shape so the melt reads as a gentle,
     /// gradual dissolve rather than a hard linear band. Both dissolve layers use
     /// this same curve shape, so they never produce a mismatched-curve seam.
-    private func easedVerticalFade(start: CGFloat, peak: CGFloat = 1.0) -> LinearGradient {
-        let span = max(1 - start, 0.0001)
-        return LinearGradient(
-            stops: [
-                .init(color: .white.opacity(peak), location: 0.0),
-                .init(color: .white.opacity(peak), location: start),
-                .init(color: .white.opacity(peak * 0.72), location: start + span * 0.32),
-                .init(color: .white.opacity(peak * 0.36), location: start + span * 0.60),
-                .init(color: .white.opacity(peak * 0.10), location: start + span * 0.83),
-                .init(color: .clear, location: 1.0)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+    private func easedVerticalFade(start: CGFloat) -> LinearGradient {
+        HeroArtworkFade.gradient(isLight: false, start: start)
     }
 
     /// Bottom dissolve mask (alpha: white keeps the image, clear lets the app

@@ -17,7 +17,7 @@ public enum PlozzLogoChoice: String, CaseIterable, Identifiable, Sendable {
 /// Mirrors the `AppTheme` in my Strozz app for structural parity, but the chosen
 /// theme is persisted **locally** (standard `UserDefaults`) — there is no App
 /// Group or cross-app preference sharing. The concrete colours each theme paints
-/// with live in `CoreUI` (`ThemePalette`), so this stays Foundation-only and the
+/// with live in `SharedRendering` (`ThemePalette`), so this stays Foundation-only and the
 /// Settings screen can edit it without importing SwiftUI.
 public enum AppTheme: String, CaseIterable, Identifiable, Codable, Sendable {
     /// Follow the device's current light/dark appearance.

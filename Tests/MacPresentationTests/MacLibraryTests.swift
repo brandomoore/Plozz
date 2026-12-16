@@ -3,21 +3,80 @@ import FeatureAuthCore
 import MediaTransportCore
 import MediaDownloads
 import ProviderIPTV
+import SharedRendering
 import XCTest
 import SwiftUI
 @testable import AppShellMac
 
 @MainActor
 final class MacLibraryTests: XCTestCase {
+    func testPlexServerSelectionRestoresAllChosenServersAndRejectsStaleMembership() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults)
+        session.restore { store }
+        session.choosingServer = true
+        let users = try ["cinema", "family"].map { id in
+            let address = try XCTUnwrap(URL(string: "https://\(id).invalid"))
+            let server = MediaServer(id: id, name: id, baseURL: address, provider: .plex)
+            return UserSession(server: server, userID: "u", userName: "Test", deviceID: "test", accessToken: "fixture")
+        }
+        XCTAssertThrowsError(try session.connectServers([users[0], users[0]]))
+        XCTAssertTrue(store.loadAccounts().isEmpty)
+        try session.connectServers(users)
+        XCTAssertFalse(session.choosingServer)
+        XCTAssertEqual(session.viewer?.step, .libraries)
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        XCTAssertEqual(restored.accounts.map(\.server.id), ["cinema", "family"])
+        XCTAssertEqual(restored.library?.additional.count, 1)
+        restored.choosingServer = true
+        ProfileStore(defaults: defaults).setActiveAccountIDs([], forProfile: restored.profileID)
+        XCTAssertThrowsError(try restored.connectServers(users))
+        XCTAssertTrue(restored.choosingServer)
+    }
+
+    func testWelcomeReplacesLegacyDefaultEditorWithoutSkippingAddedProfileSetup() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
+        checkpoints.recordReached(.details, for: ProfileStore.defaultProfileID)
+        let first = MacSession(defaults: defaults)
+        first.restore { store }
+        XCTAssertEqual(first.viewer?.step, .source)
+        XCTAssertEqual(checkpoints.firstUnfinished(for: first.profileID), .source)
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        XCTAssertEqual(restored.roster.count, 1)
+        XCTAssertEqual(restored.viewer?.step, .source)
+        restored.choosingServer = true
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        try restored.connect(UserSession(server: server, userID: "u", userName: "Test", deviceID: "test", accessToken: "fixture"))
+        let owner = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(owner.step, .libraries)
+        try restored.moveSetup(owner, to: .source)
+        XCTAssertThrowsError(try restored.moveSetup(owner, to: .details))
+        restored.addProfile(named: "Second")
+        let added = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(added.step, .details)
+        try restored.moveSetup(added, to: .source)
+        try restored.moveSetup(added, to: .details)
+        XCTAssertEqual(added.step, .details)
+    }
+
     func testOnboardingUsesSingleSelectedLogo() throws {
         for scheme in [ColorScheme.dark, .light] {
             let variant = scheme == .light ? "Cobalt" : "Pastel"
             for (brand, asset) in [(PlozzLogoChoice.standard, "BrandWordmark\(variant)"),
-                                   (.mascot, "BrandTvNeutral\(variant)"), (.classic, "PlozzWordmark")] {
+                                   (.mascot, "BrandTvNeutral\(variant)"), (.classic, "PlozzLogo")] {
                 XCTAssertNotNil(NSImage(named: asset))
-                let expected = Image(asset).renderingMode(.original).resizable()
-                    .interpolation(brand == .classic ? .none : .high).scaledToFit()
-                let actual = MacLogo(brand: brand).environment(\.colorScheme, scheme)
+                let artwork = Image(asset).renderingMode(.original).resizable()
+                let expected = (brand == .classic ? artwork.interpolation(.none) : artwork).scaledToFit()
+                let actual = MacLogo(brand: brand).environment(\.themePalette, scheme == .light ? .light : .dark)
                 let image = try XCTUnwrap(ImageRenderer(content: actual.frame(width: 184, height: 88)).nsImage?.tiffRepresentation)
                 XCTAssertEqual(image, ImageRenderer(content: expected.frame(width: 184, height: 88)).nsImage?.tiffRepresentation)
             }
@@ -32,9 +91,9 @@ final class MacLibraryTests: XCTestCase {
         let session = MacSession(defaults: defaults)
         session.restore { store }
         let owner = try XCTUnwrap(session.viewer)
-        XCTAssertEqual(owner.step, .details)
+        XCTAssertEqual(owner.step, .source)
+        XCTAssertThrowsError(try session.moveSetup(owner, to: .details))
         try session.saveProfile(XCTUnwrap(session.roster.first), name: "Cinema", symbol: "film")
-        try session.moveSetup(owner, to: .source)
         XCTAssertThrowsError(try session.moveSetup(owner, to: .libraries))
         try session.moveSetup(owner, to: .theme)
         owner.appearance.theme = .light
@@ -420,8 +479,11 @@ final class MacLibraryTests: XCTestCase {
         """
         http.stub(pathSuffix: "/library/all", json: local)
         http.stub(pathSuffix: "/library/metadata/101", json: local)
-        let saved = try await library.savedItems()
+        async let home = library.combinedWatchlist()
+        async let sidebar = library.savedItems()
+        let (combined, saved) = try await (home, sidebar)
         let entry = try XCTUnwrap(saved.first)
+        XCTAssertEqual(combined.value.first?.id, entry.id)
         XCTAssertFalse(entry.locallyValidatedPlayableSource)
         let detail = try await library.detail(for: entry)
         let copy = try await library.resolvingFavorite(detail)
@@ -429,8 +491,75 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertTrue(copy.isFavorite)
         XCTAssertTrue(copy.locallyValidatedPlayableSource)
         XCTAssertTrue(library.canToggleFavorite(copy))
+        let path = "/library/sections/watchlist/all"
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix(path) }.count, 1)
+        library.revision = UUID()
+        XCTAssertFalse(library.canToggleFavorite(copy))
+        http.error = .invalidResponse
+        do {
+            _ = try await library.savedItems()
+            XCTFail("A failed refresh must not reuse the previous Watchlist.")
+        } catch { XCTAssertNotNil(error as? AppError) }
+        http.error = nil
+        http.stubSequence(pathSuffix: path, jsons: [#"{"MediaContainer":{"size":0,"Metadata":[]}}"#])
+        let refreshed = try await library.resolvingFavorite(detail)
+        XCTAssertFalse(refreshed.isFavorite)
+        XCTAssertTrue(library.canToggleFavorite(refreshed))
+        XCTAssertFalse(library.canToggleFavorite(copy))
         try store.remove(id: account.id)
+        do {
+            _ = try await library.savedItems()
+            XCTFail("A removed account must not return its cached Watchlist.")
+        } catch { XCTAssertEqual(error as? AppError, .accessRestricted) }
         XCTAssertThrowsError(try MacLibrary(account: account, store: store, http: http))
+    }
+
+    func testExplicitVersionCheckHydratesMissingFileChoicesOnTheOwningServer() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = StubHTTPClient()
+            http.stubPresentation("movie", user: "u", kind: kind, json: #"{"Id":"movie","Name":"Cinema","Type":"Movie"}"#)
+            http.stub(pathSuffix: "/Items/movie/PlaybackInfo", json: """
+            {"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true},
+                             {"Id":"uhd","Container":"mkv","SupportsDirectPlay":true}]}
+            """)
+            let store = AccountStore(secureStore: InMemorySecureStore())
+            let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: kind)
+            let session = UserSession(server: server, userID: "u", userName: "Test", deviceID: "test", accessToken: "fixture")
+            let account = try store.registerAuthenticatedSession(session).account
+            let library = try MacLibrary(account: account, store: store, http: http)
+            let title = MediaItem(id: "movie", title: "Cinema", kind: .movie)
+            let full = try await library.playbackInventory(for: title)
+            XCTAssertEqual(full.sourceAccountID, account.id)
+            XCTAssertEqual(full.versions.map(\.id), ["hd", "uhd"])
+            do {
+                _ = try await library.playbackInventory(for: title.taggingSource("other"))
+                XCTFail("A different account supplied the version inventory")
+            } catch AppError.accessRestricted {}
+        }
+    }
+
+    func testHomeWatchlistUsesTheSeriesOnTheOwningAccount() async throws {
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let http = StubHTTPClient()
+        http.stubPresentation("show", json: #"{"Id":"show","Type":"Series","Name":"Show","UserData":{"IsFavorite":true}}"#)
+        http.stub(pathSuffix: "/Users/u1/FavoriteItems/show", json: "{}")
+        let library = try MacLibrary(account: account, store: store, http: http)
+        defer { library.deactivate() }
+        var episode = MediaItem(id: "episode", title: "Pilot", kind: .episode)
+        episode.seriesID = "show"
+        do {
+            _ = try await library.heroWatchlistItem(episode.taggingSource("other"))
+            XCTFail("Accepted another account")
+        } catch AppError.accessRestricted {}
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        let subject = try await library.heroWatchlistItem(episode.taggingSource(account.id))
+        XCTAssertTrue(subject.isFavorite)
+        try await library.toggle(subject, favorite: true)
+        XCTAssertEqual(http.sentPaths.last, "/Users/u1/FavoriteItems/show")
+        XCTAssertEqual(http.sentMethods.last, .delete)
     }
 
     func testManagedHomeSearchResumeAndPlaybackGrant() async throws {

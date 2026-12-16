@@ -1,0 +1,33 @@
+#if canImport(SwiftUI)
+import SwiftUI
+
+/// Mask the artwork and its scrim together, leaving the real page surface visible underneath.
+public enum HeroArtworkFade {
+    public static func start(isLight: Bool) -> CGFloat {
+        isLight ? 0.38 : 0.62
+    }
+
+    public static func gradient(isLight: Bool, start: CGFloat) -> LinearGradient {
+        let span = max(1 - start, 0.0001)
+        let stops: [Gradient.Stop] = isLight ? [
+            .init(color: .black, location: 0),
+            .init(color: .black, location: start),
+            .init(color: .black.opacity(0.98), location: start + span * 0.12),
+            .init(color: .black.opacity(0.90), location: start + span * 0.28),
+            .init(color: .black.opacity(0.72), location: start + span * 0.47),
+            .init(color: .black.opacity(0.46), location: start + span * 0.67),
+            .init(color: .black.opacity(0.22), location: start + span * 0.84),
+            .init(color: .black.opacity(0.07), location: start + span * 0.94),
+            .init(color: .clear, location: 1)
+        ] : [
+            .init(color: .black, location: 0),
+            .init(color: .black, location: start),
+            .init(color: .black.opacity(0.72), location: start + span * 0.32),
+            .init(color: .black.opacity(0.36), location: start + span * 0.60),
+            .init(color: .black.opacity(0.10), location: start + span * 0.83),
+            .init(color: .clear, location: 1)
+        ]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+#endif

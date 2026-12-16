@@ -41,7 +41,7 @@ public struct ProfilePhotoCache: Sendable {
         }
         try Task.checkCancellation()
         guard !data.isEmpty, data.count <= ServerProfilePhoto.maximumBytes else { throw AppError.invalidResponse }
-        let owner = Self.digest(try JSONEncoder().encode([source.accountID, source.homeUserID]))
+        let owner = try Self.owner(source)
         let revision = Self.digest(data)
         let url = URL(string: "\(Self.scheme)://\(owner)/\(revision)")!
         if let thumbnail = try? read(url) { return Snapshot(url: url, thumbnail: thumbnail) }
@@ -65,6 +65,15 @@ public struct ProfilePhotoCache: Sendable {
         if let current = try? Data(contentsOf: file), current.starts(with: revision) { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try (revision + snapshot.thumbnail).write(to: file, options: .atomic)
+    }
+
+    public func read(_ url: URL, for source: ProfilePhotoSource) throws -> Data {
+        guard try url.host == Self.owner(source) else { throw AppError.accessRestricted }
+        return try read(url)
+    }
+
+    private static func owner(_ source: ProfilePhotoSource) throws -> String {
+        digest(try JSONEncoder().encode([source.accountID, source.homeUserID]))
     }
 
     public func read(_ url: URL) throws -> Data {

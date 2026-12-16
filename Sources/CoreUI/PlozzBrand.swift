@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import CoreNetworking
 import CoreModels
+import SharedRendering
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -22,8 +23,7 @@ public struct PlozzOnboardingLogo: View {
     public init() {}
 
     public var body: some View {
-        PlozzBrandArtwork(brand == .mascot ? .neutral : .wordmark)
-            .accessibilityLabel(Text(verbatim: "Plozz"))
+        OnboardingBrandMark(brand: brand, modernAssets: .module)
     }
 }
 

@@ -2,34 +2,33 @@
 import CoreModels
 import CoreNetworking
 import FeatureAuthCore
+import FeatureDiscoveryCore
 import ProviderPlex
 import ProviderSilo
+import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct MacSignIn: View {
     let deviceID: String
     let connect: (UserSession) throws -> Void
+    let connectMany: ([UserSession]) throws -> Void
     let connectShare: MacShareForm.Connect
-    @Environment(\.dismiss) private var dismiss
     @State private var kind: ProviderKind
-    @State private var address = ""
-    @State private var failure: LocalizedStringResource?
-    @State private var password: PasswordSignInViewModel?
     @State private var plex: PlexAuthViewModel?
-    @State private var quick: QuickConnectViewModel?
-    @State private var silo: SiloAuthViewModel?
     @State private var subsonic: SubsonicAuthViewModel?
     @State private var iptv: IPTVAuthViewModel?
 
     init(
         deviceID: String,
         connect: @escaping (UserSession) throws -> Void,
+        connectMany: @escaping ([UserSession]) throws -> Void,
         initialProvider: ProviderKind?,
         connectShare: @escaping MacShareForm.Connect
     ) {
         self.deviceID = deviceID
         self.connect = connect
+        self.connectMany = connectMany
         self.connectShare = connectShare
         _kind = State(initialValue: initialProvider ?? .jellyfin)
         _selected = State(initialValue: initialProvider != nil)
@@ -38,119 +37,508 @@ struct MacSignIn: View {
     @State private var selected: Bool
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 0) {
             if !selected {
-                Text("Connect Server").font(.title.bold())
-                ScrollView {
+                MacProviderSheet(title: Text("Connect Server"), height: 270, width: 660) {
                     MacProviderChoices { kind = $0; selected = true }
-                }
-                .frame(minHeight: 220, idealHeight: 366, maxHeight: 366)
+                } actions: {}
             } else if kind == .mediaShare {
                 MacShareForm(connectShare: connectShare)
             } else {
-                Text(verbatim: kind.displayName).font(.title.bold())
                 form
             }
-            if !selected || kind != .mediaShare {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
         }
-        .padding(32).frame(width: 460).controlSize(.large)
         .onChange(of: selected, initial: true) { _, selected in
             guard selected else { return }
-            if kind == .plex || kind == .iptv { start() }
+            if kind == .plex {
+                plex = PlexAuthViewModel(service: .init(deviceID: deviceID), onAuthenticated: connect,
+                                         onAuthenticatedMany: connectMany)
+                plex?.start()
+            } else if kind == .iptv {
+                iptv = IPTVAuthViewModel(deviceID: deviceID, onAuthenticated: connect)
+            }
             #if DEBUG
             if kind == .subsonic {
-                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: address, onAuthenticated: connect)
+                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: "", onAuthenticated: connect)
             }
             #endif
         }
         .onDisappear {
             plex?.cancel()
-            password?.cancel()
-            quick?.cancel()
-            silo?.cancel()
             subsonic?.cancel()
             iptv?.cancel()
         }
     }
 
     @ViewBuilder private var form: some View {
-            if let iptv {
-                MacPlaylistForm(model: iptv)
-            } else if let plex {
-                switch plex.phase {
-                case .awaitingLink(let code, let url, _):
-                    Link("Sign in with Plex", destination: url)
-                    Text("Or enter \(code) at plex.tv/link").textSelection(.enabled)
-                case .selectingServer(let servers):
-                    ScrollView {
-                        ForEach(servers) { server in
-                            Button(server.name) { plex.selectServer(server) }
-                        }
-                    }.frame(maxHeight: 220)
-                case .error(let message): Text(message)
-                default: ProgressView()
+        let title = Text(verbatim: kind.displayName)
+        if let iptv {
+            MacPlaylistForm(model: iptv)
+        } else if let plex {
+            switch plex.phase {
+            case .awaitingLink(let code, let url, let expiresAt):
+                MacAccountPairing(code: code, url: url, expiresAt: expiresAt, method: .plex)
+                    .id(expiresAt)
+            case .selectingServer(let servers):
+                MacPlexServers(servers: servers, submit: plex.selectServers)
+            case .error(let message):
+                MacProviderSheet(title: Text("Unable to link Plex")) {
+                    Text(message).multilineTextAlignment(.center)
+                } actions: {
+                    Button("Try Again", action: plex.retry).macProviderPrimary()
                 }
-            } else if let quick {
-                switch quick.phase {
-                case .awaitingApproval(let code, _):
-                    Text("Enter this code in Quick Connect.")
-                    Text(code).font(.largeTitle.monospacedDigit()).textSelection(.enabled)
-                case .error(let message): Text(message)
-                default: ProgressView()
-                }
-            } else if let password {
-                MacPasswordForm(model: password)
-            } else if let silo {
-                MacSiloForm(model: silo)
-            } else if let subsonic {
-                @Bindable var model = subsonic
+            case .loadingServers:
+                MacProviderSheet(title: title) { ProgressView("Finding your Plex servers…") } actions: {}
+            default:
+                MacProviderSheet(title: title) { ProgressView("Requesting a code…") } actions: {}
+            }
+        } else if let subsonic {
+            @Bindable var model = subsonic
+            MacProviderSheet(title: title, height: 216, provider: kind) {
                 TextField("Server URL", text: $model.address)
                 TextField("Username", text: $model.username)
                 SecureField(model.usesAPIKey ? "API Key" : "Password", text: $model.password)
                 Toggle("Use API Key", isOn: $model.usesAPIKey)
                 if let error = model.errorMessage { Text(error) }
-                Button("Sign In", action: model.signIn).disabled(!model.canSubmit).keyboardShortcut(.defaultAction)
-            } else {
-                if kind != .plex && kind != .iptv {
-                    TextField("Server URL", text: $address)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { start() }
-                }
-                if let failure { Text(failure) }
-                HStack {
-                    if kind == .jellyfin { Button("Quick Connect") { start(useCode: true) } }
-                    Button("Continue") { start() }.keyboardShortcut(.defaultAction)
-                }
+            } actions: {
+                Button("Sign In", action: model.signIn).macProviderPrimary().disabled(!model.canSubmit)
             }
+        } else if kind == .plex || kind == .iptv || kind == .subsonic {
+            MacProviderSheet(title: title) { ProgressView() } actions: {}
+        } else {
+            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect)
+        }
+    }
+}
+
+struct MacManagedSignIn: View {
+    let kind: ProviderKind
+    let deviceID: String
+    let connect: (UserSession) throws -> Void
+    @State private var picker: ServerPickerViewModel
+    @State private var server: MediaServer?
+    @State private var emby: EmbyConnectModel?
+    @State private var validating = false
+    @State private var searched = false
+
+    init(kind: ProviderKind, deviceID: String, connect: @escaping (UserSession) throws -> Void,
+         picker: ServerPickerViewModel? = nil) {
+        self.kind = kind
+        self.deviceID = deviceID
+        self.connect = connect
+        _picker = State(initialValue: picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore()))
     }
 
-    private func start(useCode: Bool = false) {
-        if kind == .iptv {
-            iptv = IPTVAuthViewModel(deviceID: deviceID, onAuthenticated: connect)
-            return
+    var body: some View {
+        VStack(spacing: 0) {
+            if let emby {
+                MacEmbyConnect(model: emby)
+                    .environment(\.macSignInBack, { emby.cancel(); self.emby = nil })
+            } else if let server {
+                MacServerLogin(server: server, deviceID: deviceID, connect: connect)
+                    .environment(\.macSignInBack, { self.server = nil })
+            } else {
+                addressForm
+            }
         }
-        if kind == .plex {
-            plex = PlexAuthViewModel(service: .init(deviceID: deviceID), onAuthenticated: connect)
-            plex?.start()
-            return
+        .onDisappear { picker.stopScan(); emby?.cancel() }
+    }
+
+    private var addressForm: some View {
+        @Bindable var picker = picker
+        return MacProviderSheet(title: Text(verbatim: kind.displayName), height: 212, width: 504, provider: kind) {
+            if kind == .emby {
+                Button("Sign in with Emby Connect") {
+                    picker.stopScan()
+                    let model = EmbyConnectModel(service: .init(deviceID: deviceID), onAuthenticated: connect)
+                    emby = model
+                    model.start()
+                }.disabled(validating)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Server address", text: $picker.manualURLText)
+                    .autocorrectionDisabled().disabled(validating)
+                    .accessibilityIdentifier("add-server-address")
+                if case .error(let message) = picker.phase {
+                    Label(message, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Use a hostname, IP address, or full URL.").foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            if picker.phase == .scanning {
+                ProgressView("Looking on your local network…").controlSize(.small)
+            } else {
+                Button(searched ? "Scan Again" : "Find Nearby Servers") {
+                    searched = true
+                    picker.startScan()
+                }.disabled(validating)
+                if searched && picker.phase == .idle && picker.discoveredServers.isEmpty {
+                    Text("No nearby servers found.").foregroundStyle(.secondary)
+                }
+            }
+            ForEach(picker.discoveredServers) { result in
+                MacDiscoveredServer(name: result.name, address: result.baseURL) {
+                    picker.manualURLText = result.baseURL.absoluteString
+                    validating = true
+                }.disabled(validating)
+            }
+        } actions: {
+            if validating { ProgressView().controlSize(.small) }
+            Button("Continue") { validating = true }.macProviderPrimary()
+                .disabled(!picker.canSubmitManualURL || validating)
         }
-        guard let url = ServerURLNormalizer.normalize(address, defaultPort: nil),
-              ["https", "http"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            failure = "Enter a valid server URL."
-            return
+        .task(id: validating) {
+            guard validating else { return }
+            let result = await picker.submitManualURL()
+            guard !Task.isCancelled else { return }
+            validating = false
+            server = result
         }
-        let server = MediaServer(id: "", name: kind.displayName, baseURL: url, provider: kind)
-        if kind == .silo {
-            silo = SiloAuthViewModel(server: server, deviceID: deviceID, onAuthenticated: connect)
-            silo?.start()
-        } else if useCode {
-            quick = QuickConnectViewModel(service: .init(server: server, deviceID: deviceID), onAuthenticated: connect)
-            quick?.start()
-        } else {
-            password = PasswordSignInViewModel(service: .init(server: server, deviceID: deviceID), onAuthenticated: connect)
+    }
+}
+
+private struct MacDiscoveredServer: View {
+    let name: String
+    let address: URL?
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(verbatim: name).font(.headline)
+                    if let address {
+                        Text(verbatim: address.formatted(.url.scheme(.never).port(.always).path(.always)))
+                            .foregroundStyle(.secondary).font(.subheadline)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+            }.padding(6).contentShape(.rect)
+        }.buttonStyle(.bordered)
+    }
+}
+
+struct MacEmbyConnect: View {
+    let model: EmbyConnectModel
+
+    var body: some View {
+        switch model.phase {
+        case .waiting(let code):
+            MacAccountPairing(code: code, url: EmbyConnectService.approvalURL, expiresAt: nil, method: .emby)
+        case .servers(let servers) where !servers.isEmpty:
+            MacProviderSheet(title: Text("Choose a server"), height: 210, provider: .emby) {
+                ForEach(servers) { server in
+                    MacDiscoveredServer(name: server.name, address: server.address) { model.select(server.id) }
+                }
+            } actions: {}
+        default:
+            MacProviderSheet(title: Text("Link your Emby account"), provider: .emby) {
+                switch model.phase {
+                case .failed(let message): Text(message)
+                case .servers: Text("No servers are linked to this Emby Connect account.")
+                default: ProgressView("Connecting…")
+                }
+            } actions: {
+                switch model.phase {
+                case .failed, .servers:
+                    Button("Try Again", action: model.retry).macProviderPrimary()
+                default: EmptyView()
+                }
+            }
+        }
+    }
+}
+
+struct MacServerLogin: View {
+    let server: MediaServer
+    let deviceID: String
+    let connect: (UserSession) throws -> Void
+    @State private var password: PasswordSignInViewModel?
+    @State private var quick: QuickConnectViewModel?
+    @State private var silo: SiloAuthViewModel?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let silo {
+                MacSiloForm(model: silo)
+            } else if let quick {
+                MacQuickConnect(model: quick, showPassword: showPassword)
+            } else if let password {
+                MacPasswordForm(server: server, model: password, showQuickConnect: showQuickConnect)
+            } else { ProgressView() }
+        }
+        .onAppear {
+            if server.provider == .silo {
+                silo = SiloAuthViewModel(server: server, deviceID: deviceID, onAuthenticated: connect)
+                silo?.start()
+            } else if server.provider == .jellyfin { showQuickConnect() }
+            else { showPassword() }
+        }
+        .onDisappear { password?.cancel(); quick?.cancel(); silo?.cancel() }
+    }
+
+    private func showQuickConnect() {
+        password?.cancel()
+        password = nil
+        quick = QuickConnectViewModel(service: .init(server: server, deviceID: deviceID), onAuthenticated: connect)
+        quick?.start()
+    }
+
+    private func showPassword() {
+        quick?.cancel()
+        quick = nil
+        password = PasswordSignInViewModel(service: .init(server: server, deviceID: deviceID), onAuthenticated: connect)
+    }
+}
+
+struct MacQuickConnect: View {
+    let model: QuickConnectViewModel
+    let showPassword: () -> Void
+
+    var body: some View {
+        MacProviderSheet(title: Text("Quick Connect"), height: 150, provider: .jellyfin) {
+            switch model.phase {
+            case .awaitingApproval(let code, let expiresAt):
+                MacPairingCode(code: code, instruction: Text("Enter this code in Jellyfin’s Quick Connect."))
+                MacCodeExpiry(expiresAt: expiresAt)
+            case .error(let message): Text(message)
+            default: ProgressView()
+            }
+        } actions: {
+            Button("Use Password", action: showPassword)
+            if case .error = model.phase {
+                Button("Try Again", action: model.retry).macProviderPrimary()
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var macSignInBack: (@MainActor () -> Void)?
+}
+
+struct MacProviderSheet<Content: View, Actions: View>: View {
+    let title: Text
+    var height: CGFloat = 128
+    var width: CGFloat = 460
+    var groupedForm = false
+    var provider: ProviderKind?
+    var onCancel: (() -> Void)?
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.macSignInBack) private var back
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                if let provider { MacProviderMark(kind: provider).accessibilityHidden(true) }
+                title.font(.title.bold()).accessibilityAddTraits(.isHeader)
+            }
+            if groupedForm {
+                Form { content }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .controlSize(.regular)
+                    .frame(height: height)
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) { content }
+                        .padding(6)
+                        .frame(maxWidth: .infinity, minHeight: height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .textFieldStyle(.roundedBorder)
+                .frame(height: height)
+            }
+            HStack(spacing: 12) {
+                Button(back == nil ? "Cancel" : "Back", role: .cancel) {
+                    if let onCancel { onCancel() } else if let back { back() } else { dismiss() }
+                }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("provider-cancel")
+                actions
+            }.frame(maxWidth: .infinity, alignment: .center)
+        }
+        .controlSize(.large)
+        .padding(24)
+        .frame(width: width)
+        .background { MacPageBackground() }
+    }
+}
+
+private struct MacProviderPrimary: ViewModifier {
+    @Environment(\.themePalette) private var palette
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent)
+            .tint(palette.accent)
+            .controlSize(.large)
+            .font(.headline)
+    }
+}
+
+extension View {
+    func macProviderPrimary(defaultAction: Bool = true) -> some View {
+        modifier(MacProviderPrimary())
+            .keyboardShortcut(defaultAction ? .defaultAction : nil)
+    }
+}
+
+struct MacAccountPairing: View {
+    enum Method {
+        case plex
+        case emby
+        case silo(address: URL?, match: String)
+
+        var address: String? {
+            switch self {
+            case .plex: "plex.tv/link"
+            case .emby: "emby.media/pin"
+            case .silo(let url, _): url?.formatted(.url.scheme(.never).port(.always).path(.always))
+            }
+        }
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .plex: "Link your Plex account"
+            case .emby: "Link your Emby account"
+            case .silo: "Link your Silo account"
+            }
+        }
+
+        var action: LocalizedStringResource {
+            switch self {
+            case .plex: "Sign in with Plex"
+            case .emby: "Open Emby Connect"
+            case .silo: "Sign in with Silo"
+            }
+        }
+    }
+
+    let code: String
+    let url: URL
+    let expiresAt: Date?
+    let method: Method
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
+    @State private var browserFailed = false
+
+    var body: some View {
+        let isPlex = if case .plex = method { true } else { false }
+        let isEmby = if case .emby = method { true } else { false }
+        MacProviderSheet(title: Text(method.title), height: browserFailed || (!isPlex && !isEmby) ? 258 : 220, width: 552) {
+            HStack(spacing: 20) {
+                VStack(spacing: 12) {
+                    Text("Scan with your phone").font(.headline)
+                    QRCodeView(url.absoluteString)
+                        .frame(width: 144, height: 144)
+                        .padding(12)
+                        .background(.white, in: .rect(cornerRadius: 14))
+                }
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 12) {
+                    Text(isEmby ? "Enter this code at" : method.address == nil ? "Sign-in code" : "Or enter a code at").font(.headline)
+                    VStack(spacing: 14) {
+                        if let address = method.address {
+                            Text(verbatim: address)
+                                .font(isPlex || isEmby ? .title2.bold() : .headline)
+                                .foregroundStyle(isPlex ? (scheme == .dark ? Color.orange : Color(red: 0.58, green: 0.32, blue: 0.02)) : Color.primary)
+                                .multilineTextAlignment(.center).textSelection(.enabled)
+                        }
+                        Text(verbatim: code)
+                            .font(.largeTitle.bold().monospaced())
+                            .tracking(5).lineLimit(1).minimumScaleFactor(0.6)
+                            .textSelection(.enabled).speechSpellsOutCharacters()
+                        if let expiresAt { MacCodeExpiry(expiresAt: expiresAt) }
+                        else { Text("Waiting for approval…").foregroundStyle(.secondary) }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 168)
+                    .background(.primary.opacity(0.055), in: .rect(cornerRadius: 16))
+                }.frame(maxWidth: .infinity)
+            }
+            if case .silo(_, let match) = method, !match.isEmpty {
+                Text("Before approving, check that Silo shows \(Text(verbatim: match).bold()).")
+                    .multilineTextAlignment(.center)
+            }
+            if browserFailed { Text("Couldn’t open the browser. Scan the code with your phone.") }
+        } actions: {
+            Button {
+                openURL(url) { browserFailed = !$0 }
+            } label: { Label { Text(method.action) } icon: { Image(systemName: "safari") } }
+            .macProviderPrimary()
+            .accessibilityIdentifier("provider-open-browser")
+        }
+    }
+}
+
+private struct MacCodeExpiry: View {
+    let expiresAt: Date
+
+    var body: some View {
+        let now = Date()
+        Text(timerInterval: now...max(now, expiresAt), countsDown: true)
+            .monospacedDigit().multilineTextAlignment(.center)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Time remaining")
+    }
+}
+
+struct MacPlexServers: View {
+    let servers: [PlexServerCandidate]
+    let submit: ([PlexServerCandidate]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = Set<String>()
+    @State private var confirming = false
+
+    var body: some View {
+        MacProviderSheet(title: Text("Choose your servers"), height: min(240, CGFloat(servers.count) * 62 + 12),
+                         onCancel: { confirming = true }) {
+            ForEach(servers) { server in
+                Toggle(isOn: Binding(
+                    get: { selected.contains(server.id) },
+                    set: { if $0 { selected.insert(server.id) } else { selected.remove(server.id) } }
+                )) {
+                    HStack {
+                        Text(verbatim: server.name).font(.headline)
+                        Spacer()
+                        Text(server.isOwned ? "Owned" : "Shared").foregroundStyle(.secondary)
+                    }.contentShape(.rect)
+                }
+                .toggleStyle(.checkbox)
+                .padding(12)
+                .background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
+            }
+        } actions: {
+            Button("Continue") { submit(servers.filter { selected.contains($0.id) }) }
+                .macProviderPrimary().disabled(selected.isEmpty)
+        }
+        .interactiveDismissDisabled()
+        .confirmationDialog("Start over?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Start Over", role: .destructive) { dismiss() }
+            Button("Keep Going", role: .cancel) {}
+        } message: {
+            Text("You'll go back to the start and no server will be added.")
+        }
+    }
+}
+
+private struct MacPairingCode: View {
+    let code: String
+    let instruction: Text
+
+    var body: some View {
+        VStack(spacing: 12) {
+            instruction.foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(verbatim: code)
+                .font(.largeTitle.monospaced().bold())
+                .textSelection(.enabled)
+                .speechSpellsOutCharacters()
         }
     }
 }
@@ -161,9 +549,21 @@ private struct MacPlaylistForm: View {
     @State private var fileError = false
 
     var body: some View {
-        if model.isConnecting {
-            ProgressView { Text(model.progressMessage) }
-        } else {
+        MacProviderSheet(title: Text(verbatim: ProviderKind.iptv.displayName), height: 260, provider: .iptv) {
+            if model.isConnecting {
+                ProgressView { Text(model.progressMessage) }
+            } else {
+                fields
+            }
+        } actions: {
+            if !model.isConnecting {
+                Button("Connect", action: model.connect).macProviderPrimary().disabled(!model.canConnect)
+            }
+        }
+    }
+
+    private var fields: some View {
+        VStack(spacing: 12) {
             Picker("Source", selection: $model.mode) {
                 Text("Playlist URL").tag(IPTVCredential.Mode.playlist)
                 Text("Xtream").tag(IPTVCredential.Mode.xtream)
@@ -177,7 +577,7 @@ private struct MacPlaylistForm: View {
                         catch { fileError = true }
                     }
                 if fileError { Text("Couldn’t open the playlist.") }
-                if let file = model.playlistFileURL { Text(file.lastPathComponent).lineLimit(1) }
+                if let file = model.playlistFileURL { Text(file.lastPathComponent) }
             } else {
                 SecureField("Source URL", text: $model.address)
             }
@@ -194,48 +594,82 @@ private struct MacPlaylistForm: View {
             }
             SecureField("Guide URL (optional)", text: $model.guideAddress)
             if let issue = model.issue { Text(issue) }
-            Button("Connect", action: model.connect).keyboardShortcut(.defaultAction).disabled(!model.canConnect)
         }
     }
 }
 
-private struct MacPasswordForm: View {
+struct MacPasswordForm: View {
+    let server: MediaServer
     @Bindable var model: PasswordSignInViewModel
+    let showQuickConnect: () -> Void
 
     var body: some View {
-        TextField("Username", text: $model.username)
-        SecureField("Password", text: $model.password)
-        if case .error(let message) = model.phase { Text(message) }
-        Button("Sign In", action: model.submit)
-            .keyboardShortcut(.defaultAction)
-            .disabled(!model.canSubmit)
+        MacProviderSheet(title: Text(verbatim: server.name), height: 162, width: 504, provider: server.provider) {
+            Text(verbatim: server.baseURL.formatted(.url.scheme(.never).port(.always).path(.always))).foregroundStyle(.secondary)
+            TextField("Username", text: $model.username)
+            SecureField("Password", text: $model.password)
+            if case .error(let message) = model.phase { Text(message) }
+        } actions: {
+            if server.provider == .jellyfin { Button("Quick Connect", action: showQuickConnect) }
+            if model.phase == .submitting { ProgressView().controlSize(.small) }
+            Button("Sign In", action: model.submit).macProviderPrimary().disabled(!model.canSubmit)
+        }
     }
 }
 
-private struct MacSiloForm: View {
+struct MacSiloForm: View {
     let model: SiloAuthViewModel
     @State private var pin = ""
 
     var body: some View {
+        let title = Text(verbatim: ProviderKind.silo.displayName)
         switch model.phase {
-        case .pairing(let code, let match, let url, _):
-            Link("Sign in with Silo", destination: url)
-            Text(code).font(.largeTitle.monospacedDigit()).textSelection(.enabled)
-            Text(match)
+        case .pairing(let code, let match, let url, let expiresAt):
+            MacAccountPairing(code: code, url: url, expiresAt: expiresAt,
+                              method: .silo(address: model.verificationURL, match: match))
+                .id(expiresAt)
         case .profiles(let profiles):
-            ForEach(profiles) { profile in
-                Button(profile.name) { model.select(profile) }
-            }
+            MacProviderSheet(title: Text("Choose a profile"), height: 220, provider: .silo) {
+                ForEach(profiles) { profile in
+                    Button { model.select(profile) } label: {
+                        HStack {
+                            Label { Text(verbatim: profile.name) } icon: {
+                                Image(systemName: profile.has_pin ? "lock.fill" : "person.fill")
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                        }.padding(6).contentShape(.rect)
+                    }.buttonStyle(.bordered)
+                }
+            } actions: {}
         case .pin(let profile):
-            SecureField("PIN", text: $pin)
-            if let error = model.pinError { Text(error) }
-            Button("Continue") {
-                model.submitPIN(pin, for: profile)
-                pin = ""
-            }.disabled(model.checkingPIN || pin.isEmpty)
-        case .error(let message): Text(message)
-        case .expired: Button("Try Again", action: model.retry)
-        default: ProgressView { Text(model.operation.message) }
+            MacProviderSheet(title: Text(verbatim: profile.name), provider: .silo) {
+                SecureField("PIN", text: $pin)
+                if let error = model.pinError { Text(error) }
+            } actions: {
+                Button("Choose Another Profile") {
+                    pin = ""
+                    model.chooseAnotherProfile()
+                }.disabled(model.checkingPIN)
+                Button("Continue") {
+                    model.submitPIN(pin, for: profile)
+                    pin = ""
+                }
+                .macProviderPrimary()
+                .disabled(model.checkingPIN || pin.isEmpty)
+            }
+        case .error(let message):
+            MacProviderSheet(title: title) { Text(message) } actions: {
+                Button("Try Again", action: model.retry).macProviderPrimary()
+            }
+        case .expired:
+            MacProviderSheet(title: title) {
+                Text("The pairing code expired.")
+            } actions: {
+                Button("Try Again", action: model.retry).macProviderPrimary()
+            }
+        default:
+            MacProviderSheet(title: title) { ProgressView { Text(model.operation.message) } } actions: {}
         }
     }
 }

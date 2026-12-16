@@ -4,7 +4,7 @@ import CoreModels
 
 /// Maps a `Profile.colorIndex` to a concrete tile accent color.
 ///
-/// Lives in the UI layer so `CoreModels` stays Foundation-only. The palette is
+/// Shared across platforms so `CoreModels` stays Foundation-only. The palette is
 /// deliberately vivid and high-contrast for the 10-foot tvOS experience, held as
 /// RGB triples so we can both build the `Color` and compute a legible foreground
 /// (dark glyph on light tiles, white glyph on dark tiles) — which is what lets

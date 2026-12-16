@@ -515,6 +515,12 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// `false` for older cached JSON.
     public var isFavorite: Bool
 
+    /// Saving an episode or season saves its show on the same account.
+    public var watchlistSubject: MediaItem {
+        guard kind == .episode || kind == .season, let seriesID else { return self }
+        return MediaItem(id: seriesID, title: parentTitle ?? title, kind: .series, sourceAccountID: sourceAccountID)
+    }
+
     /// The media-source id the user picked in the version picker, threaded into
     /// playback so `Play` targets the chosen file. **Transient UI state** — it is
     /// deliberately excluded from `Codable`/persistence (it's a per-play choice,

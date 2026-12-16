@@ -226,6 +226,12 @@ private struct MobileOnboardingDiscovery: ServerDiscovering {
 private struct MobileOnboardingRecents: LastServerStoring {
     var recentServers: [MediaServer] = []
 }
+#endif
+
+#if os(iOS) || os(macOS)
+import CoreModels
+import CoreNetworking
+import Foundation
 
 actor MobileOnboardingHTTP: HTTPClient {
     let plexLinked: Bool

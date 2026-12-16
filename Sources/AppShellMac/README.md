@@ -11,21 +11,35 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
-Onboarding starts with a profile name and picture. Connect a server and choose
+Onboarding opens the server chooser with a default profile created silently.
+Only added profiles start with the profile editor. Connect a server and choose
 libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
 the current profile's playback and subtitle preferences.
-Back keeps the connected source. Close returns to profile selection. Reopening
+Back keeps the connected source. When available, Close returns to profile selection. Reopening
 a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
 Settings can change those choices and the gradient. The Mac's **Plozz logo**
-preference changes the single onboarding mark (the wordmark by default),
-not the installed Finder icon.
+preference changes the single onboarding mark (the default wordmark, Plozzy
+or the Classic pixel TV), not the installed Finder icon. All platforms use
+the same theme palettes, mesh, preview swatches and onboarding renderer.
+Profile pictures can use categorized symbols, emoji, colors or photos from
+eligible connected accounts. Account photos are stored as local thumbnails.
+
+Plex and Silo offer browser and QR sign-in alongside the manual code. Plex
+can add several owned or shared servers from one sign-in. Jellyfin, Emby
+and Silo accept a server address or an explicit nearby-server search.
+Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
+page in a browser or by QR; enter the code there, then choose a linked server.
+
+On Jellyfin and Emby, **Check Versions** requests the file inventory when
+the detail page has no alternate versions. Browsing alone does not start
+playback preparation.
 
 | Area | Current scope |
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
-| Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Continue Watching and Recently Added can be hidden or reordered. |
+| Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Customize Home can hide or reorder Continue Watching, Watchlist and Recently Added. |
 | Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Selected server's channel list and guide where available. Opening the guide does not tune a channel. |
@@ -39,7 +53,7 @@ catalog and keeps progress separate for each profile and share. The player
 uses the shared range reader rather than downloading the file first.
 The hosted loopback test exercises WebDAV setup, browsing, streaming, seeking,
 profile switching, resume and removal. Other protocols still need live Mac
-coverage. Device discovery, network disc folders and network subtitle sidecars
+coverage. Share discovery, network disc folders and network subtitle sidecars
 are not supported on Mac yet.
 
 This is not yet an iPad replacement. Cloud sync, tracker
@@ -60,8 +74,13 @@ playback ends Picture in Picture rather than keeping a second player alive.
 
 Home and search publish results as servers respond. A server with hidden
 libraries waits only for its own inventory before fetching Recently Added.
-Home keeps the visible
-hero while its title remains in an enabled row. Repeated skips update the
+Home keeps the visible hero while its title remains in an enabled row.
+The artwork and shading dissolve together into the page. Click a dot to jump
+to its title; smaller edge dots reveal more titles. The Watchlist row, sidebar
+and Plex membership checks share one request per account until refresh.
+Subtitle settings preview the same primary and secondary lanes as video;
+Live TV inherits the library style unless a separate style is enabled.
+Repeated skips update the
 timeline immediately and combine pending requests behind one engine seek.
 Video playback prevents display sleep until paused or stopped. Original-file
 downloads show progress when the server supplies a length.
@@ -73,6 +92,11 @@ profiles or servers retires the cache and cancels outstanding requests.
 
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
+`MacSetupPresentationTests` captures AppKit-hosted onboarding at 760×480 and
+1240×800 in both appearances, plus the native Settings window. Inspect the
+XCTest image attachments for layout and contrast. The tests decode the
+fixture QR and measure the combined action bounds. Never use genuine pairing
+data, server addresses or account details in these attachments.
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,

@@ -1,5 +1,9 @@
 # CoreUI
 
+`SharedRendering` owns the portable theme palette, gradient mesh, swatches,
+hero scrim and fade curves, and onboarding mark. CoreUI keeps the public
+theme names, platform-specific gradient composition and dialog ownership.
+
 `SettingsAdjustmentFocusScope` optionally reports `onEditingEnded(cancelled:)`.
 Arrow release commits an adjustment; focus loss, disappearance, app deactivation
 and recognizer cancellation discard pending input. Swipes default to one step;
@@ -1181,7 +1185,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   continuous synopsis, including blurred captions. Provider metadata and
   expanded synopsis formatting remain unchanged; protected prose stays absent
   from presentation accessibility and debug output.
-- **QR images** — `QRCodeView` renders on a worker actor, including Core Image
+- **QR images** — `QRCodeView` from `SharedRendering` renders on a worker actor, including Core Image
   initialization. Settings, account authorization and device pairing share it.
   Payload/correction/mask changes replace the request; cancelled work cannot
   publish an old code. Theme tint is applied to a transparent mask without

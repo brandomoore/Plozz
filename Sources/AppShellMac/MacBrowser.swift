@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import CoreNetworking
+import SharedRendering
 import SwiftUI
 
 struct MacProfilePicker: View {
@@ -9,7 +10,9 @@ struct MacProfilePicker: View {
     var body: some View {
         Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
             ForEach(session.selectableProfiles, id: \.id) { profile in
-                Label(profile.name, systemImage: profile.avatarSymbol).tag(profile.id)
+                Label { Text(verbatim: profile.name) } icon: {
+                    MacProfileAvatar.menuImage(for: profile)
+                }.tag(profile.id)
             }
         }
     }
@@ -34,6 +37,7 @@ struct MacBrowser: View {
 
     let library: MacLibrary
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
     @State private var selection: Destination? = .home
     @State private var paths: [Destination: [MacTitleRoute]] = [:]
     @State private var addingProfile = false
@@ -45,7 +49,7 @@ struct MacBrowser: View {
     @State private var pinAction: PINAction?
     @State private var profileName = ""
     @State private var signingOut = false
-    @State private var liveTV: ServerLiveTVAvailability?
+    private var liveTV: ServerLiveTVAvailability? { library.liveTV }
 
     var body: some View {
         NavigationSplitView {
@@ -75,10 +79,21 @@ struct MacBrowser: View {
                     }
                 }
             }
+            .listStyle(.inset)
+            .foregroundStyle(palette.primaryText)
+            .tint(palette.accent)
+            .scrollContentBackground(.hidden)
+            .background { MacPageBackground() }
+            .controlSize(.large)
+            .environment(\.defaultMinListRowHeight, 34)
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
             .task {
-                guard let source = library.provider as? any ServerLiveTVProviding else { return }
-                do { liveTV = try await source.liveTVAvailability() }
+                guard library.liveTV == nil, let source = library.provider as? any ServerLiveTVProviding else { return }
+                do {
+                    let result = try await source.liveTVAvailability()
+                    guard !Task.isCancelled, library.authorized else { return }
+                    library.liveTV = result
+                }
                 catch {
                     if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
                 }
@@ -90,7 +105,7 @@ struct MacBrowser: View {
             }
             .safeAreaInset(edge: .bottom) {
                 let profile = session.roster.first { $0.id == session.profileID }
-                Menu(profile?.name ?? library.account.userName, systemImage: profile?.avatarSymbol ?? "person.crop.circle") {
+                Menu {
                     if session.selectableProfiles.count > 1 {
                         MacProfilePicker()
                             .disabled(session.player != nil)
@@ -127,6 +142,13 @@ struct MacBrowser: View {
                     SettingsLink()
                     Divider()
                     Button("Sign Out…") { signingOut = true }.disabled(session.player != nil)
+                } label: {
+                    Label {
+                        Text(verbatim: profile?.name ?? library.account.userName)
+                    } icon: {
+                        if let profile { MacProfileAvatar.menuImage(for: profile) }
+                        else { Image(systemName: "person.crop.circle") }
+                    }
                 }
                 .sheet(item: $pinAction) { action in
                     MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
@@ -134,7 +156,7 @@ struct MacBrowser: View {
                 }
                 .sheet(item: $editingProfile) { profile in
                     MacProfileEditor(profile: profile) { editingProfile = nil }
-                        .environment(session).padding(32).frame(width: 520)
+                        .environment(session).padding(24).frame(width: 648)
                 }
                 .alert("Add Profile", isPresented: $addingProfile) {
                     TextField("Name", text: $profileName)
@@ -185,8 +207,8 @@ struct MacBrowser: View {
                 }
             }
             .id(current)
+            .background { MacPageBackground() }
         }
-        .background { MacPageBackground() }
         .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
             paths[.search] = nil
             if case .library(let account, let id) = selection, disabled.contains("\(account):\(id)") {
@@ -276,27 +298,43 @@ private struct MacLiveTV: View {
     }
 }
 
-private struct MacHome: View {
+struct MacHome: View {
     let library: MacLibrary
     @State private var heroID: String?
-    private let choices = HomeRowChoice.shared.filter {
-        $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
+    @State private var saved: [MediaItem]?
+    @State private var savedFailed = false
+    @State private var customizing = false
+    private var choices: [HomeRowChoice] {
+        HomeRowChoice.shared.filter {
+            $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
+                || ($0.id == .global(.watchlist) && library.hasWatchlist)
+        }
     }
 
     var body: some View {
+        let rows = library.home.visibility.rowSections(choices: choices).enabled
+        let showsSaved = rows.contains(.global(.watchlist))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                let rows = library.home.visibility.rowSections(choices: choices).enabled
-                let titles = rows.lazy.flatMap { items(for: $0) }
+                let titles = featuredTitles(rows)
                 if let item = titles.first(where: { $0.stablePresentationID == heroID }) ?? titles.first {
-                    MacHero(item: item, detail: false)
+                    let index = titles.firstIndex { $0.stablePresentationID == item.stablePresentationID } ?? 0
+                    MacHero(item: item, detail: false, pager: titles.count > 1 ? MacHeroPager(index: index, titles: titles) {
+                        heroID = $0.stablePresentationID
+                    } : nil)
                         .onChange(of: item.stablePresentationID, initial: true) { _, id in heroID = id }
-                        .onChange(of: rows) { heroID = nil }
                 }
                 ForEach(rows, id: \.self) { row in
                     if case .global(let kind) = row, !items(for: row).isEmpty {
-                        MacRail(title: kind.title, items: items(for: row))
+                        MacRail(title: kind.title, items: items(for: row),
+                                customTitle: library.home.visibility.homeRowName(for: row))
                     }
+                }
+                if showsSaved && savedFailed {
+                    HStack {
+                        Text("Some Watchlists couldn’t load.")
+                        Button("Retry") { library.revision = UUID() }
+                    }.padding(.horizontal, 28)
                 }
                 if let failure = library.failure {
                     ContentUnavailableView {
@@ -304,38 +342,125 @@ private struct MacHome: View {
                     } actions: {
                         Button("Retry") { library.revision = UUID() }
                     }
-                } else if !library.loaded {
+                } else if !library.loaded || (showsSaved && saved == nil && !savedFailed && titles.isEmpty) {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 } else if rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
-                } else if rows.allSatisfy({ items(for: $0).isEmpty }) {
-                    ContentUnavailableView("No recent videos", systemImage: "film")
+                } else if !savedFailed && rows.allSatisfy({ items(for: $0).isEmpty }) {
+                    ContentUnavailableView("No videos to show", systemImage: "film")
                 }
             }.padding(.bottom, 32)
         }
-        .toolbar {
-            Menu("Customize Home", systemImage: "slider.horizontal.3") {
-                ForEach(choices, id: \.id) { choice in
-                    if case .global(let row) = choice.id {
-                        Toggle(isOn: Binding(get: { library.home.isGlobalRowEnabled(row) },
-                                             set: { library.home.setGlobalRowEnabled($0, for: row) })) {
-                            Text(row.title)
-                        }
-                    }
-                }
-                Button("Reverse Order") {
-                    var rows = library.home.visibility.rowSections(choices: choices)
-                    rows.enabled.reverse()
-                    library.home.applyRows(rows, choices: choices)
-                }.disabled(library.home.visibility.rowSections(choices: choices).enabled.count < 2)
+        .task(id: showsSaved ? library.revision : nil) {
+            savedFailed = false
+            guard showsSaved else { saved = nil; return }
+            do {
+                let result = try await library.combinedWatchlist()
+                try Task.checkCancellation()
+                saved = result.value
+                savedFailed = !result.failures.isEmpty
+            } catch {
+                if !Task.isCancelled { saved = nil; savedFailed = true }
             }
+        }
+        .sheet(isPresented: $customizing) { MacHomeRows(home: library.home, choices: choices) }
+        .toolbar {
+            Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
+                .help("Customize Home")
             Button("Refresh", systemImage: "arrow.clockwise") { library.revision = UUID() }
                 .keyboardShortcut("r")
         }
     }
 
     private func items(for row: HomeRowID) -> [MediaItem] {
-        row == .global(.continueWatching) ? library.continuing : library.recent
+        switch row {
+        case .global(.continueWatching): library.continuing
+        case .global(.recentlyAdded): library.recent
+        case .global(.watchlist): Array((saved ?? []).prefix(36))
+        default: []
+        }
+    }
+
+    struct MacHomeRows: View {
+        let home: HomeLibraryVisibilityModel
+        let choices: [HomeRowChoice]
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            let sections = home.visibility.rowSections(choices: choices)
+            VStack(spacing: 20) {
+                Text("Customize Home").font(.title.bold())
+                ForEach(sections.combined, id: \.self) { id in
+                    if case .global(let row) = id {
+                        let enabled = sections.enabled.contains(id)
+                        HStack(spacing: 12) {
+                            Toggle(isOn: Binding(get: { enabled }, set: { _ in
+                                move(id, enabled ? .hide : .show)
+                            })) { Text(row.title) }.toggleStyle(.switch)
+                            Spacer()
+                            Button("Move Up", systemImage: "chevron.up") { move(id, .moveUp) }
+                                .labelStyle(.iconOnly).help("Move Up").disabled(!enabled || id == sections.enabled.first)
+                            Button("Move Down", systemImage: "chevron.down") { move(id, .moveDown) }
+                                .labelStyle(.iconOnly).help("Move Down").disabled(!enabled || id == sections.enabled.last)
+                        }
+                    }
+                }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }.padding(28).frame(width: 430).background { MacPageBackground(settings: true) }
+        }
+
+        private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
+            let sections = home.visibility.rowSections(choices: choices)
+            if let change = OrderedVisibilityList.applying(action, to: id, in: sections) {
+                home.applyRows(change.sections, choices: choices)
+            }
+        }
+    }
+
+    private func featuredTitles(_ rows: [HomeRowID]) -> [MediaItem] {
+        var ids = Set<String>()
+        return rows.flatMap { items(for: $0) }.filter { ids.insert($0.stablePresentationID).inserted }
+    }
+}
+
+struct MacHeroPager: View {
+    private typealias Metrics = HeroPagingIndicatorMetrics
+    let index: Int
+    let titles: [MediaItem]
+    let select: (MediaItem) -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered: String?
+
+    var body: some View {
+        let dots = HeroPagingDots.layout(count: titles.count, index: index,
+                                         maxVisible: Metrics.maxVisible, edgeShrink: Metrics.edgeShrink)
+        HStack(spacing: 0) {
+            ForEach(dots) { dot in
+                let item = titles[dot.index]
+                let selected = dot.index == index
+                let width = selected ? Metrics.activeWidth : Metrics.dotSize
+                let label = Text("\(dot.index + 1) of \(titles.count): \(item.title)")
+                Button {
+                    select(item)
+                } label: {
+                    Capsule()
+                        .fill(palette.primaryText.opacity(selected ? 1 : hovered == item.stablePresentationID ? 0.85 : 0.55))
+                        .frame(width: width, height: Metrics.dotSize)
+                        .scaleEffect(Metrics.scale(for: dot.size))
+                        .frame(width: width + Metrics.dotSpacing, height: 32)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in hovered = inside ? item.stablePresentationID : nil }
+                .help(label)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: Metrics.morphDuration), value: index)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Featured titles")
     }
 }
 
@@ -344,66 +469,136 @@ private struct MacHero: View {
     let detail: Bool
     var version: MediaVersion?
     var quality: StreamingQuality = .original
+    var pager: MacHeroPager?
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Color.black.frame(height: 385)
+        Color.clear
+            .containerRelativeFrame(.vertical) { height, _ in min(440, max(270, height * 0.6)) }
             .overlay {
                 MacArtwork(url: item.heroBackdropURL ?? item.backdropURL, maxPixels: 2560) { image in
-                    image?.resizable().scaledToFill()
+                    if let image {
+                        Color.clear.overlay { image.resizable().scaledToFill() }
+                            .clipped()
+                            .overlay { HeroLegibilityScrim.landscape(isLight: palette.isLight, wash: 0.30) }
+                            .accessibilityHidden(true)
+                    }
                 }
             }
-            .clipped()
-            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
+            .mask {
+                HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
+            }
+            .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 12) {
                     MacArtwork(url: item.logoURL, maxPixels: 920) { image in
-                        if let image {
-                            image.resizable().scaledToFit().accessibilityLabel(item.title)
-                                .transition(.opacity)
-                        } else {
-                            Text(item.title).font(.largeTitle.bold()).lineLimit(2)
+                        ZStack(alignment: .bottomLeading) {
+                            if let image {
+                                image.resizable().scaledToFit().accessibilityLabel(item.title)
+                                    .transition(.opacity)
+                            } else {
+                                Text(item.title).font(.largeTitle.bold()).lineLimit(2).help(item.title)
+                            }
                         }
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: image != nil)
                     }
-                    .transaction { $0.animation = .easeInOut(duration: 0.2) }
-                    .frame(maxWidth: 410, maxHeight: 85, alignment: .bottomLeading)
-                    HStack {
+                    .frame(minWidth: 0, maxWidth: 410, maxHeight: 85, alignment: .bottomLeading)
+                    HStack(spacing: 12) {
                         if let year = item.productionYear { Text(verbatim: String(year)) }
                         if let label = item.seasonEpisodeLabel { Text(label) }
-                        if let rating = item.officialRating { Text(rating) }
+                        if let runtime = item.runtime, runtime.isFinite, runtime >= 60 {
+                            Text(Duration.seconds(runtime), format: .units(allowed: [.hours, .minutes], width: .abbreviated))
+                        }
+                        if let rating = item.officialRating {
+                            Text(rating).font(.subheadline.bold()).padding(.horizontal, 5).padding(.vertical, 2)
+                                .overlay { RoundedRectangle(cornerRadius: 4).stroke(palette.secondaryText) }
+                        }
                         Text(item.genres.prefix(3).joined(separator: " · "))
-                    }.font(.headline)
-                    if let summary = item.overview { Text(summary).lineLimit(3).frame(maxWidth: 515, alignment: .leading) }
-                    HStack {
+                    }.font(.headline).lineLimit(1)
+                    if let summary = item.overview {
+                        Text(summary).lineLimit(3).frame(maxWidth: 480, alignment: .leading).help(summary)
+                    }
+                    HStack(spacing: 12) {
                         if [.movie, .episode, .video].contains(item.kind), item.locallyValidatedPlayableSource, !item.opensExternalSource {
                             Button((item.resumePosition ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") {
                                 session.play(item, version: version, quality: quality)
-                            }.buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
+                            }.buttonStyle(.borderedProminent).fontWeight(.semibold)
                             if detail, (item.resumePosition ?? 0) > 0 {
                                 Button("Start Over") { session.play(item, version: version, quality: quality, restart: true) }
                             }
                         }
                         if !detail {
+                            if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
+                               [.movie, .series].contains(item.watchlistSubject.kind),
+                               owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
+                                MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
+                            }
                             NavigationLink(value: MacTitleRoute(item: item)) { Label("Details", systemImage: "info.circle") }
                         }
                     }.controlSize(.large)
                 }
-                .foregroundStyle(.white)
-                .padding(32)
+                .padding(.horizontal, 28).padding(.bottom, pager == nil ? 24 : 40)
             }
+            .overlay(alignment: .bottom) { pager }
+    }
+}
+
+private struct MacHeroWatchlist: View {
+    let owner: MacLibrary
+    let item: MediaItem
+    @Environment(MacSession.self) private var session
+    @State private var resolved: MediaItem?
+    @State private var updating = false
+    @State private var failed = false
+
+    var body: some View {
+        let saved = resolved?.isFavorite ?? false
+        let label: LocalizedStringKey = failed ? "Retry Watchlist" : saved ? "Remove from Watchlist" : "Add to Watchlist"
+        Button(label, systemImage: failed ? "arrow.clockwise" : saved ? "bookmark.fill" : "bookmark") {
+            if failed { failed = false } else { updating = true }
+        }
+        .labelStyle(.iconOnly).help(Text(label))
+        .disabled(updating || (!failed && resolved == nil))
+        .task(id: failed) {
+            guard !failed else { return }
+            do {
+                let result = try await owner.heroWatchlistItem(item)
+                try Task.checkCancellation()
+                resolved = result
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .task(id: updating) {
+            guard updating, let resolved else { return }
+            defer { updating = false }
+            do {
+                try await owner.toggle(resolved, favorite: true)
+                guard !Task.isCancelled, session.library?.source(owner.account.id) === owner else { return }
+                if session.library !== owner { session.library?.revision = UUID() }
+                var updated = resolved
+                updated.isFavorite.toggle()
+                self.resolved = try await owner.resolvingFavorite(updated)
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+                session.failure = "Couldn’t update the Watchlist."
+            }
+        }
     }
 }
 
 struct MacRail: View {
     let title: LocalizedStringResource
     let items: [MediaItem]
+    var customTitle: String?
     @State private var width: CGFloat = 900
 
     var body: some View {
         let count = max(2, (width / 170).rounded(.down))
         let cardWidth = max(1, (width - count * 16) / (count + 0.25))
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.title2.bold())
+            (customTitle.map { Text(verbatim: $0) } ?? Text(title)).font(.title2.bold())
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(items, id: \.stablePresentationID) { item in
@@ -668,12 +863,15 @@ private struct MacDetail: View {
     @State private var failure: LocalizedStringResource?
     @State private var updating = false
     @State private var versionID: String?
+    @State private var inventory: [MediaVersion]?
+    @State private var loadingVersions = false
+    @State private var versionError = false
     @State private var quality: StreamingQuality = .original
     @State private var extras: [MediaExtra] = []
     @Environment(MacSession.self) private var session
 
     private var versions: [MediaVersion] {
-        (resolved ?? item).versions.filter {
+        inventory ?? (resolved ?? item).versions.filter {
             !$0.isExternalSource && ($0.sourceAccountID == nil || $0.sourceAccountID == library.account.id)
         }
     }
@@ -693,6 +891,14 @@ private struct MacDetail: View {
                                         Text(version.menuTitle ?? version.id).tag(Optional(version.id))
                                     }
                                 }
+                            } else if [.jellyfin, .emby].contains(provider.kind), resolved.kind != .video {
+                                if loadingVersions {
+                                    ProgressView().controlSize(.small)
+                                } else if inventory == nil {
+                                    Button("Check Versions") { loadingVersions = true }
+                                } else {
+                                    Text("One version available").foregroundStyle(.secondary)
+                                }
                             }
                             if let source = provider as? any StreamingQualityProviding {
                                 Picker("Quality", selection: $quality) {
@@ -702,6 +908,25 @@ private struct MacDetail: View {
                                 }
                             }
                         }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
+                        .task(id: loadingVersions) {
+                            guard loadingVersions else { return }
+                            versionError = false
+                            do {
+                                let full = try await library.playbackInventory(for: resolved)
+                                let available = full.versions.filter {
+                                    !$0.isExternalSource && ($0.sourceAccountID == nil || $0.sourceAccountID == library.account.id)
+                                }
+                                // A validated single source has no alternate versions.
+                                guard full.versions.isEmpty || !available.isEmpty else { throw AppError.invalidResponse }
+                                inventory = available
+                                versionID = available.count == 1 ? available.first?.id : nil
+                            } catch {
+                                guard !Task.isCancelled else { return }
+                                versionError = true
+                            }
+                            loadingVersions = false
+                        }
+                        if versionError { Text("Couldn’t load versions.").padding(.horizontal, 28) }
                     }
                     HStack {
                         if let downloads = library.downloads, [.movie, .episode].contains(resolved.kind),
