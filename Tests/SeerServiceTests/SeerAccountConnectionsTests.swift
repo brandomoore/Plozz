@@ -390,8 +390,8 @@ final class SeerAccountConnectionsTests: XCTestCase {
         defer { request.cancel() }
         try await waitForDestination(service)
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
-        XCTAssertEqual(service.pendingQualities.map(\.serverName), [nil, "Main", "Main", "Other"])
-        XCTAssertEqual(service.pendingQualities.map(\.profileName), [nil, "Remux", "Compact", nil])
+        XCTAssertEqual(service.pendingQualities.map(\.serverName), ["Other", nil, "Main", "Main"])
+        XCTAssertEqual(service.pendingQualities.map(\.profileName), [nil, nil, "Compact", "Remux"])
         service.chooseDestination(try XCTUnwrap(service.pendingQualities.first { $0.profileName == "Compact" }?.id))
         let result = await request.value
         guard case .successElsewhere = result else { return XCTFail("4K must not overwrite standard status: \(result)") }
@@ -411,7 +411,7 @@ final class SeerAccountConnectionsTests: XCTestCase {
             let http = SeerRecordingHTTPClient()
             http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":2080}"#)
             http.stub(pathSuffix: "/service/radarr", json: """
-            [{"id":0,"isDefault":true},{"id":1,"is4k":true,"isDefault":true},{"id":2,"is4k":true}]
+            [{"id":1,"is4k":true,"isDefault":true},{"id":0,"isDefault":true},{"id":2,"is4k":true}]
             """)
             http.stub(pathSuffix: "/request", json: #"{"id":17}"#)
             let service = configuredService(profile: profile, http: http)
@@ -419,9 +419,9 @@ final class SeerAccountConnectionsTests: XCTestCase {
             let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
             defer { request.cancel() }
             try await waitForDestination(service)
-            XCTAssertEqual(service.pendingQualities.map(\.is4k), [false, true])
+            XCTAssertEqual(service.pendingQualities.map(\.is4k), [true, false])
             XCTAssertTrue(service.pendingQualities.allSatisfy { $0.server == nil })
-            let choice = try XCTUnwrap(service.pendingQualities.last?.id)
+            let choice = try XCTUnwrap(service.pendingQualities.first?.id)
             if action == "revoke" { http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#) }
             if action == "replace" {
                 try service.saveAccount(account(userID: 20), expectedProfileID: profile.id,

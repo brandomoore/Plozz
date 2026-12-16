@@ -356,7 +356,7 @@ private final class SeerDestinationController: UIViewController {
         let style: UIAlertController.Style = .actionSheet
         #endif
         let qualities = seer.pendingQualities
-        let title: LocalizedStringResource
+        let title: LocalizedStringResource?
         let message: String?
         let options: [(UUID, String)]
         if qualities.isEmpty {
@@ -368,8 +368,15 @@ private final class SeerDestinationController: UIViewController {
             let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
             options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
         } else {
-            title = LocalizedStringResource("Request quality", locale: locale)
+            let prompt = LocalizedStringResource("Request quality", locale: locale)
+            #if os(tvOS)
+            // The native title layout reserves extra space above the actions.
+            title = nil
+            message = String(localized: prompt)
+            #else
+            title = prompt
             message = nil
+            #endif
             let mixed = Set(qualities.map(\.is4k)).count > 1
             options = qualities.map { quality in
                 var parts = [quality.serverName, quality.profileName].compactMap { $0 }
@@ -380,7 +387,7 @@ private final class SeerDestinationController: UIViewController {
                 return (quality.id, parts.joined(separator: " · "))
             }
         }
-        let alert = UIAlertController(title: String(localized: title), message: message, preferredStyle: style)
+        let alert = UIAlertController(title: title.map { String(localized: $0) }, message: message, preferredStyle: style)
         alert.view.tintColor = .label
         for (id, label) in options {
             alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in

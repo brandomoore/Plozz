@@ -50,32 +50,29 @@ extension SeerClient {
         else { throw AppError.invalidResponse }
 
         var result: [SeerRequestQuality] = []
-        for is4k in [false, true] {
-            let tier = eligible.filter { ($0.is4k == true) == is4k }
+        for server in eligible {
+            let is4k = server.is4k == true
             if !permissions.advanced {
-                if tier.contains(where: { $0.isDefault == true }) {
+                if server.isDefault == true, !result.contains(where: { $0.is4k == is4k }) {
                     result.append(.init(is4k: is4k))
                 }
                 continue
             }
-            for server in tier.sorted(by: { $0.isDefault == true && $1.isDefault != true }) {
-                try Task.checkCancellation()
-                let details = try await serviceDetails(isTV: isTV, server: server)
-                let profiles = details.profiles.sorted {
-                    $0.id == details.server.activeProfileId && $1.id != details.server.activeProfileId
-                }
-                let name = server.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let uniqueName = !name.isEmpty && !tier.contains {
-                    $0.id != server.id && $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) == name
-                }
-                for profile in profiles {
-                    let duplicate = profiles.contains { $0.id != profile.id && $0.name == profile.name }
-                    result.append(.init(
-                        is4k: is4k, server: details.server, profileID: profile.id,
-                        serverName: tier.count > 1 ? (uniqueName ? name : "\(name) #\(server.id)") : nil,
-                        profileName: profiles.count > 1 ? (duplicate ? "\(profile.name) #\(profile.id)" : profile.name) : nil
-                    ))
-                }
+            try Task.checkCancellation()
+            let details = try await serviceDetails(isTV: isTV, server: server)
+            let profiles = details.profiles
+            let tier = eligible.filter { ($0.is4k == true) == is4k }
+            let name = server.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let uniqueName = !name.isEmpty && !tier.contains {
+                $0.id != server.id && $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) == name
+            }
+            for profile in profiles {
+                let duplicate = profiles.contains { $0.id != profile.id && $0.name == profile.name }
+                result.append(.init(
+                    is4k: is4k, server: details.server, profileID: profile.id,
+                    serverName: tier.count > 1 ? (uniqueName ? name : "\(name) #\(server.id)") : nil,
+                    profileName: profiles.count > 1 ? (duplicate ? "\(profile.name) #\(profile.id)" : profile.name) : nil
+                ))
             }
         }
         return result

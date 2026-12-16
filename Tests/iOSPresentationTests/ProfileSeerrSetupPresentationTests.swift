@@ -140,7 +140,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             let quality = try XCTUnwrap(root.presentedViewController as? UIAlertController)
             XCTAssertEqual(quality.title, "Request quality")
             XCTAssertNil(quality.message)
-            XCTAssertEqual(quality.actions.map(\.title), ["1080p", "720p", "Cancel"])
+            XCTAssertEqual(quality.actions.map(\.title), ["720p", "1080p", "Cancel"])
             service.chooseDestination(nil)
             let outcome = await request.value
             XCTAssertEqual(outcome, .failure(.cancelled))

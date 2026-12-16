@@ -152,7 +152,7 @@ eligible quality needs no confirmation. With multiple choices, **Request quality
 lists the available options in one native sheet or alert. Standard and 4K are
 separate Seerr request types. Only users with advanced or manage-request rights
 can choose a specific Radarr (movie) or Sonarr (series) server and quality profile.
-The picker omits redundant server and profile names and puts defaults first.
+The picker omits redundant names and keeps Seerr's server and profile order.
 It does not remember a quality or change Seerr settings.
 
 Ordinary users never send server or profile overrides. A single option retains
