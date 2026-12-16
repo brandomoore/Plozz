@@ -65,6 +65,21 @@ struct DiagnosticSubmissionStatus: View {
     }
 }
 
+private struct DiagnosticsActionRow: View {
+    @ViewBuilder let send: DiagnosticsSendButton
+
+    var body: some View {
+        HStack(spacing: 0) {
+            send
+            Spacer(minLength: 16)
+            DiagnosticsInfoButton()
+        }
+        #if os(iOS)
+        .accessibilityElement(children: .contain)
+        #endif
+    }
+}
+
 #if os(iOS)
 public struct MobileDiagnosticsSubmissionSection: View {
     @Binding private var sharingEnabled: Bool
@@ -84,7 +99,7 @@ public struct MobileDiagnosticsSubmissionSection: View {
     public var body: some View {
         let note = CrashDiagnostics.normalizedNote(message)
         let rowPadding = MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset
-        SettingsSectionGroup("Send Diagnostics", accessory: { DiagnosticsInfoButton() }) {
+        SettingsSectionGroup("Send Diagnostics") {
             TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt), axis: .vertical) {
                 Text(SettingsCopy.diagnosticsMessage)
             }
@@ -94,19 +109,21 @@ public struct MobileDiagnosticsSubmissionSection: View {
             .accessibilityIdentifier("diagnostics-message")
             .disabled(!isConfigured || isSending)
             .onChange(of: message) { if !message.isEmpty { status = nil } }
-            DiagnosticsSendButton(
-                sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
-                hasMessage: note != nil, isSending: isSending, isSubmitted: status?.isSent == true
-            ) {
-                guard !isSending, let note else { return }
-                editing = false
-                isSending = true
-                status = nil
-                Task {
-                    let sent = await submit(note)
-                    if sharingEnabled && sent.isSent { message = "" }
-                    status = sharingEnabled ? sent : nil
-                    isSending = false
+            DiagnosticsActionRow {
+                DiagnosticsSendButton(
+                    sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
+                    hasMessage: note != nil, isSending: isSending, isSubmitted: status?.isSent == true
+                ) {
+                    guard !isSending, let note else { return }
+                    editing = false
+                    isSending = true
+                    status = nil
+                    Task {
+                        let sent = await submit(note)
+                        if sharingEnabled && sent.isSent { message = "" }
+                        status = sharingEnabled ? sent : nil
+                        isSending = false
+                    }
                 }
             }
             .padding(.vertical, rowPadding)
@@ -178,7 +195,7 @@ struct SendDiagnosticsCard: View {
                 .disabled(!isConfigured || isSending)
                 #endif
 
-                HStack(spacing: 16) {
+                DiagnosticsActionRow {
                     DiagnosticsSendButton(
                         sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
                         hasMessage: note != nil,
@@ -200,7 +217,6 @@ struct SendDiagnosticsCard: View {
                             status = sharingEnabled ? result : nil
                         }
                     }
-                    DiagnosticsInfoButton()
                 }
 
                 if let status { DiagnosticSubmissionStatus(result: status) }

@@ -164,6 +164,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         let send = app.buttons["diagnostics-submit"]
         let confirmation = app.staticTexts["diagnostics-reference"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        assertInfoPlacement(beside: send)
         capture("error-expanded")
         for note in ["Missing episode", "Playback failed again"] {
             XCTAssertTrue(field.isEnabled)
@@ -314,12 +315,21 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         }
     }
 
+    private func assertInfoPlacement(beside action: XCUIElement) {
+        let info = app.buttons["diagnostics-information-button"]
+        XCTAssertLessThan(action.frame.maxX, info.frame.minX)
+        XCTAssertEqual(info.frame.midY, action.frame.midY, accuracy: 1)
+        XCTAssertEqual(info.frame.maxX, messageField.frame.maxX, accuracy: 2)
+    }
+
     func testInformationExplainsSharingWithoutEnablingOrSending() {
         launch()
         let info = app.buttons["diagnostics-information-button"]
         XCTAssertTrue(info.waitForExistence(timeout: 10))
-        XCTAssertEqual(info.frame.width, info.frame.height, accuracy: 1)
+        // The native circle can have a wider hit target than its visible glass.
+        XCTAssertGreaterThanOrEqual(info.frame.width, 44)
         XCTAssertGreaterThanOrEqual(info.frame.height, 44)
+        assertInfoPlacement(beside: app.buttons["diagnostics-enable-sharing"])
         let disclosures = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "through Sentry"))
         XCTAssertEqual(disclosures.count, 0, "Detailed disclosures should not crowd the settings page.")
         capture("sharing-standard-info")
@@ -342,8 +352,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             .tap()
     }
 
-    // Measure the glass, not its larger transparent tap target. In this dark fixture
-    // each button is lighter than the local background immediately above and below it.
+    // Native glass can be darker or lighter than the card, depending on the OS.
     private func visibleButtonHeight(_ button: XCUIElement, in screenshot: XCUIScreenshot) throws -> CGFloat {
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let scale = CGFloat(image.width) / app.frame.width
@@ -361,11 +370,15 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         // The target may include row dividers or extend well beyond the end of the pill.
         let middle = height / 2
         var tallest = 0
-        for x in stride(from: 0, to: width, by: max(1, Int(scale))) {
-            let threshold = Int(max(gray[x], gray[(height - 1) * width + x])) + 12
-            let above = (0..<middle).reversed().prefix { Int(gray[$0 * width + x]) > threshold }.count
-            let below = (middle..<height).prefix { Int(gray[$0 * width + x]) > threshold }.count
-            tallest = max(tallest, above + below)
+        for x in 0..<width {
+            let top = Int(gray[x])
+            let bottom = Int(gray[(height - 1) * width + x])
+            // Scan inward so the rim and the fill count together, even when they
+            // contrast with the background in opposite directions.
+            guard let first = (0..<middle).first(where: { abs(Int(gray[$0 * width + x]) - top) > 8 }),
+                  let last = (middle..<height).last(where: { abs(Int(gray[$0 * width + x]) - bottom) > 8 })
+            else { continue }
+            tallest = max(tallest, last - first + 1)
         }
         XCTAssertGreaterThan(tallest, 0, button.label)
         return CGFloat(tallest) / scale
