@@ -29,7 +29,7 @@ public final class AutomaticPictureInPictureHandoff {
         // decline silently, or deliver will-start after background entry.
         timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.timeout = nil
             self.candidate = nil
             onTimeout()

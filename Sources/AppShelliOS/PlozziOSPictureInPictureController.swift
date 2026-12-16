@@ -208,12 +208,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         finishPresentation()
         let built = AVPictureInPictureController(playerLayer: layer)
         built?.delegate = self
-        // The system decides when an inline player is eligible; asking for it
-        // means backgrounding the app continues playback in a window instead of
-        // stopping, which is the behaviour people expect from a video app. The
-        // controller exists from the moment the layer does, well before the app
-        // resigns active, so `isPictureInPicturePossible` is already settled
-        // when the user swipes away.
         controller = built
         applyAutomaticStart()
         observations.removeAll()
