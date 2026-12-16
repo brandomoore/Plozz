@@ -9,6 +9,9 @@ It participates alongside the other
 - `PlexProvider` — the `MediaProvider` conformer (libraries / hubs,
   continue-watching, latest, seasons/episodes, search, watched state,
   playback info / direct-play / transcode, progress reporting).
+  Tag browsing checks freeform `Tag` entries on paged section listings
+  without stream enrichment. `Label` and `Genre` are separate metadata;
+  sections that omit `Tag` cannot supply tag matches.
 - `PlexClient` — low-level Plex API wrapper built on the shared
   `CoreNetworking.HTTPClient`. Centralises Plex's quirky required headers
   (`X-Plex-Token`, `X-Plex-Client-Identifier`, product/version, …).

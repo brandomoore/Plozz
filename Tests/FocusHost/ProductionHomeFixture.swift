@@ -1282,11 +1282,8 @@ private struct ProductionHomeContent: View {
                                     )
                                 )
                             case let .row(browser):
-                                HomeRowBrowseView(model: browser, columns: PlozzMetrics.standard.posterColumns) { item in
-                                    PosterCardView(item: item, style: .poster) {
-                                        withCinematicDetailNavigation(for: item) { path.append(item) }
-                                    }
-                                    .navigationEntryFocus(.content)
+                                TVRowBrowser(browser: browser, spoilerSettings: .default, depth: fixture.detailDepth) { item in
+                                    withCinematicDetailNavigation(for: item) { path.append(item) }
                                 }
                             case .watchlist:
                                 WatchlistBrowseView(
@@ -1354,7 +1351,10 @@ private struct ProductionHomeContent: View {
                     }
                 }
             },
-            stackDepth: isLibrarySequence ? fixture.detailDepth : nil,
+            onSelectTag: { tag, subject in
+                HomeBrowseDestination.row(fixture.tagResults(tag, excluding: subject)).push(onto: $path, chrome: fixture.chrome)
+            },
+            stackDepth: isLibrarySequence || ProcessInfo.processInfo.arguments.contains("--tag-browse") ? fixture.detailDepth : nil,
             heroTrailerResolver: { [url = fixture.trailerURL] item in
                 url.map {
                     HeroTrailerSource(
@@ -1561,6 +1561,12 @@ private final class ProductionHomeState {
         }
     }
 
+    func tagResults(_ tag: String, excluding subject: MediaItem) -> HomeRowBrowseModel {
+        let account = Account(id: "home-fixture", from: provider.session)
+        return .tagged(tag, excluding: subject, accounts: [.init(account: account, provider: provider)],
+                       disabledKeys: [], isCurrent: { true })
+    }
+
     func detail(for item: MediaItem, asSeriesContext: Bool = false) -> ItemDetailViewModel {
         let key = asSeriesContext ? "series-context:\(item.id)" : item.id
         if let existing = details[key] { return existing }
@@ -1748,7 +1754,7 @@ private final class ProductionHomeState {
     }
 }
 
-private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
+private struct ProductionHomeProvider: MediaTagProviding, WatchlistProviding {
     let poster: URL
     let backdrop: URL
     let logo: URL
@@ -1819,6 +1825,9 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             posterURL: poster, backdropURL: backdrop
         )
         item.sourceAccountID = "home-fixture"
+        if ProcessInfo.processInfo.arguments.contains("--tag-browse") {
+            item.tags = ["Adventure", "Space travel", "宇宙", "رحلة", "First contact", "Retro", "Expedition"]
+        }
         if ProcessInfo.processInfo.arguments.contains("--unavailable-external-title") {
             let link = try! ExternalMediaLink(contents: Data("https://tv.apple.com/movie/fixture/id".utf8))
             item.versions = [.init(id: "Movie.strmlnk", container: "strmlnk", externalLink: link)]
@@ -1876,7 +1885,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
 
     func libraries() async throws -> [MediaLibrary] {
         if showsSeriesHubs { return [.init(id: "shows", title: "TV Shows", kind: .series)] }
-        if ProcessInfo.processInfo.arguments.contains("--native-sidebar-detail-fixture") {
+        if ProcessInfo.processInfo.arguments.contains("--native-sidebar-detail-fixture") || ProcessInfo.processInfo.arguments.contains("--tag-browse") {
             return [MediaLibrary(id: "detail-sequence-library", title: "Fixture movies", kind: .movie)]
         }
         let shortRows = ProcessInfo.processInfo.arguments.contains("--short-showcase-rows")

@@ -47,6 +47,7 @@ public struct DetailInformationSections: View {
     /// Only omit prose already accessible in the header. A focused episode
     /// can have a different synopsis from the series represented below.
     private let overviewAlreadyShown: String?
+    private let onSelectTag: ((String, MediaItem) -> Void)?
 
     @State private var showsFullOverview = false
     @State private var expandedGroup: InformationGroup?
@@ -67,7 +68,8 @@ public struct DetailInformationSections: View {
         selectedVersion: MediaVersion? = nil,
         externalAvailability: ExternalTitleAvailability? = nil,
         spoilerSettings: SpoilerSettings = .default,
-        overviewAlreadyShown: String? = nil
+        overviewAlreadyShown: String? = nil,
+        onSelectTag: ((String, MediaItem) -> Void)? = nil
     ) {
         self.item = item
         self.horizontalInset = horizontalInset
@@ -76,6 +78,7 @@ public struct DetailInformationSections: View {
         self.externalAvailability = externalAvailability
         self.spoilerSettings = spoilerSettings
         self.overviewAlreadyShown = overviewAlreadyShown
+        self.onSelectTag = onSelectTag
     }
 
     public var body: some View {
@@ -87,7 +90,7 @@ public struct DetailInformationSections: View {
                     .frame(maxWidth: .infinity)
             }
             if hasContent {
-                sectionBody
+                informationContent
                     .environment(\.plozzNativeInformationFocus, true)
                     .plozzAdaptiveCardSurface(fillOpacity: ThemePalette.detailGradientSurfaceFillOpacity)
                     .frame(maxWidth: maximumContentWidth, alignment: .leading)
@@ -165,6 +168,38 @@ public struct DetailInformationSections: View {
         #else
         horizontalSizeClass == .regular ? DetailInformationLayout.maximumMobileContentWidth : .infinity
         #endif
+    }
+
+    @ViewBuilder private var informationContent: some View {
+        let tags = browseTags
+        if let onSelectTag, !tags.isEmpty {
+            VStack(alignment: .leading, spacing: sectionSpacing) {
+                if hasAbout || hasRatings || !informationGroups.isEmpty { sectionBody }
+                detailSection(title: "Tags") {
+                    WrappingHStackLayout(spacing: tagSpacing, lineSpacing: tagSpacing) {
+                        ForEach(tags, id: \.self) { tag in
+                            Button {
+                                onSelectTag(tag, item)
+                            } label: {
+                                Label {
+                                    Text(verbatim: tag).fixedSize(horizontal: false, vertical: true)
+                                } icon: {
+                                    Image(systemName: "tag")
+                                }
+                            }
+                            .plozzInlineActionButton()
+                            .tint(palette.primaryText)
+                            .accessibilityLabel(Text(verbatim: tag))
+                        }
+                    }
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
+                }
+            }
+        } else {
+            sectionBody
+        }
     }
 
     @ViewBuilder
@@ -341,7 +376,20 @@ public struct DetailInformationSections: View {
         if hasRatings { result.append("ratings") }
         if isSingleRating, !detailFacts.isEmpty { result.append("details") }
         result += informationGroups.filter { !isSingleRating || $0.id != "details" }.map(\.id)
+        if !browseTags.isEmpty { result.append("tags") }
         return result
+    }
+
+    var browseTags: [String] {
+        onSelectTag == nil ? [] : orderedUnique(item.tags, options: .caseInsensitive)
+    }
+
+    private var tagSpacing: CGFloat {
+        #if os(tvOS)
+        PlozzTheme.Spacing.large
+        #else
+        PlozzTheme.Spacing.small
+        #endif
     }
 
     private var bandTopPadding: CGFloat {
@@ -391,7 +439,7 @@ public struct DetailInformationSections: View {
         spoilerSettings.shouldHideRatings(for: item)
     }
     private var hasContent: Bool {
-        hasAbout || hasRatings || !informationGroups.isEmpty
+        hasAbout || hasRatings || !informationGroups.isEmpty || !browseTags.isEmpty
     }
 
     var hasAbout: Bool {
@@ -725,7 +773,9 @@ public struct DetailInformationSections: View {
             facts.append(InformationFact(id: "original-title", label: "Original Title", value: originalTitle))
         }
         appendListFact(id: "genres", label: "Genres", values: item.genres, to: &facts)
-        appendListFact(id: "tags", label: "Tags", values: item.tags, to: &facts)
+        if onSelectTag == nil {
+            appendListFact(id: "tags", label: "Tags", values: item.tags, to: &facts)
+        }
         return facts
     }
 
@@ -909,12 +959,14 @@ public struct DetailInformationSections: View {
         }
     }
 
-    private func orderedUnique(_ values: [String]) -> [String] {
+    private func orderedUnique(
+        _ values: [String], options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    ) -> [String] {
         var seen = Set<String>()
         return values.compactMap { value in
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return nil }
-            let key = trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            let key = trimmed.folding(options: options, locale: .current)
             return seen.insert(key).inserted ? trimmed : nil
         }
     }

@@ -230,6 +230,42 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         }
     }
 
+    func testTagGridReturnsFocusToTheSelectedCardAndTag() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--immersive-home", "--tag-browse"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Production Home ready"].waitForExistence(timeout: 30))
+        let remote = XCUIRemote.shared
+        assertFocused("Fixture movie 0", in: app)
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Detail fixture Fixture movie 0"].waitForExistence(timeout: 10))
+        let adventure = app.buttons["Adventure"]
+        for _ in 0..<10 where !adventure.hasFocus { remote.press(.down) }
+        assertFocused("Adventure", in: app)
+        remote.press(.right)
+        assertFocused("Space travel", in: app)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "focused-tag"
+        image.lifetime = .keepAlways
+        add(image)
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["home-row-browser-title"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["home-row-browser-title"].label, "Space travel")
+        assertFocused("Fixture movie 1", in: app)
+        remote.press(.right)
+        assertFocused("Fixture movie 2", in: app)
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Detail fixture Fixture movie 2"].waitForExistence(timeout: 10))
+        remote.press(.menu)
+        assertFocused("Fixture movie 2", in: app)
+        remote.press(.menu)
+        assertFocused("Space travel", in: app)
+        remote.press(.left)
+        assertFocused("Adventure", in: app)
+    }
+
     func testRepeatedDetailVisitsReturnToTheSelectedHomeCard() {
         checkRepeatedDetailVisits(showcase: false)
     }

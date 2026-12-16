@@ -30,7 +30,9 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let loaders: [PageLoader]
     @ObservationIgnored private var completeShelves: [Int: ShelfLoader]
     @ObservationIgnored private let previewPositions: [String: Int]
-    @ObservationIgnored private let contentPager: HomeContentPager?
+    @ObservationIgnored private var contentPager: HomeContentPager?
+    @ObservationIgnored private var discoverPager: (@Sendable () async throws -> (HomeContentPager, AppError?))?
+    @ObservationIgnored private var discoveryError: AppError?
     @ObservationIgnored private let expandedContentPager: HomeContentPager?
     @ObservationIgnored private var usesExpandedPager = false
     @ObservationIgnored private let isCurrent: @MainActor () -> Bool
@@ -97,6 +99,67 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public var liveSnapshot: [MediaItem]? { isCurrent() ? snapshotProvider?() : nil }
     public var scopeIsCurrent: Bool { isCurrent() }
 
+    /// A detail can open before Home has discovered this viewer's libraries.
+    public static func tagged(
+        _ tag: String, excluding subject: MediaItem, accounts: [ResolvedAccount],
+        disabledKeys: Set<String>, identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
+        isCurrent: @escaping @MainActor @Sendable () -> Bool
+    ) -> HomeRowBrowseModel {
+        let model = HomeRowBrowseModel(title: tag, isCurrent: isCurrent)
+        let eligible = accounts.filter { $0.provider is any MediaTagProviding }
+        let scope = LibraryMatchScope(accountIDs: Set(eligible.map(\.account.id)), disabledKeys: disabledKeys)
+        let servers = eligible.sourceServerInfo()
+        let scopedIndex = scope.scopedIndex(identitySources)
+        model.hasMore = true
+        model.discoverPager = {
+            let discovery = await HomeAggregator().libraryDiscovery(from: eligible)
+            try Task.checkCancellation()
+            guard await isCurrent() else { throw CancellationError() }
+            let sources = discovery.libraries.compactMap { entry -> HomeContentSource? in
+                let library = entry.library
+                guard !library.isMusic, [.movie, .series, .mixedLibrary].contains(library.kind),
+                      !discovery.unreachableAccountIDs.contains(entry.accountID),
+                      scope.allows(accountID: entry.accountID, libraryID: library.id),
+                      let owner = eligible.first(where: { $0.account.id == entry.accountID }) else { return nil }
+                return .init(feed: .library(library.kind), accountID: entry.accountID,
+                             serverUserID: owner.plexHomeUserID ?? owner.provider.session.userID,
+                             libraryID: library.id, title: library.title)
+            }
+            let alternateIDs = Set((subject.sources + scopedIndex(subject)).filter { $0.kind == nil || $0.kind == subject.kind }.map(\.id))
+            let subjectIdentities = Set(MediaItemIdentity.identities(for: subject))
+            let subjectServer = subject.sourceAccountID.flatMap { servers[$0]?.serverID }
+            let pager = HomeContentPager(
+                sources: sources, serverInfo: servers, identitySources: scopedIndex,
+                filtersInventory: true
+            ) { source, start, limit in
+                guard await isCurrent() else { throw CancellationError() }
+                guard case let .library(kind) = source.feed, let libraryID = source.libraryID,
+                      let owner = eligible.first(where: source.matches),
+                      let provider = owner.provider as? any MediaTagProviding else { throw AppError.notFound }
+                let page = try await provider.taggedPage(tag, in: libraryID, kind: kind, start: start, limit: limit)
+                guard await isCurrent() else { throw CancellationError() }
+                let items = try page.items.compactMap { item -> MediaItem? in
+                    try Task.checkCancellation()
+                    let accountID = owner.account.id
+                    guard !item.id.isEmpty, item.sourceAccountID == nil || item.sourceAccountID == accountID,
+                          item.libraryID == nil || item.libraryID == libraryID else { return nil }
+                    let card = item.taggingSource(accountID).taggingLibrary(libraryID)
+                    if card.kind == subject.kind {
+                        if card.id == subject.id, accountID == subject.sourceAccountID { return nil }
+                        let sameServerItem = card.id == subject.id && subjectServer != nil && servers[accountID]?.serverID == subjectServer
+                        let possibleCopy = sameServerItem || alternateIDs.contains("\(accountID):\(card.id)")
+                            || !subjectIdentities.isDisjoint(with: MediaItemIdentity.identities(for: card))
+                        if possibleCopy, !MediaItemMerger.plausiblyContradicts(subject, card) { return nil }
+                    }
+                    return card
+                }
+                return HomeRowPage(items: items, nextOffset: page.nextOffset)
+            }
+            return (pager, eligible.compactMap { discovery.failures[$0.account.id] }.first)
+        }
+        return model
+    }
+
     @ObservationIgnored var rebuildForHistoryChange: (@MainActor () -> HomeRowBrowseModel?)?
 
     func refreshedForHistoryChange() -> HomeRowBrowseModel? {
@@ -162,6 +225,19 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         }
         defer { if token == generation { isLoading = false } }
         do {
+            if let discoverPager, contentPager == nil || !hasMore || !requested.isDefault {
+                let (pager, failure) = try await discoverPager()
+                try Task.checkCancellation()
+                guard token == generation, isCurrent() else { throw CancellationError() }
+                if !requested.isDefault, let failure { throw failure }
+                if let failure, let contentPager, pager.sources == contentPager.sources, !hasMore {
+                    throw failure
+                }
+                contentPager = pager
+                if failure == nil { self.discoverPager = nil }
+                discoveryError = failure
+                hasMore = true
+            }
             if !requested.isDefault {
                 for index in loaders.indices {
                     guard let load = completeShelves[index] else { continue }
@@ -185,6 +261,10 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             if !requested.isDefault, let error { throw error }
             try await project(query: requested, generation: token)
             appliedQuery = requested
+            // Finish paging reachable libraries before offering to rediscover a missing server.
+            if let discoveryError, !hasMore {
+                error = discoveryError
+            }
         } catch {
             guard token == generation else { return }
             if !isCurrent() { invalidate(); return }
@@ -274,6 +354,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
 
     public func invalidate() {
         generation += 1
+        discoverPager = nil
         openingPreview = nil
         completeShelves = [:]
         groups = []

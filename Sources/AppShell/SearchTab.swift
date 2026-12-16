@@ -206,6 +206,11 @@ struct SearchTab: View {
             searchRoot(access)
             .modifier(NavigationRailSearchRootInset())
             .youTubeTrailerOpeningFailures(trailerOpening)
+            .navigationDestination(for: HomeRowBrowseModel.self) { browser in
+                TVRowBrowser(browser: browser, spoilerSettings: spoilerSettings, depth: detailStackDepth, onSelect: open)
+                    .toolbar(.hidden, for: .tabBar)
+                    .environment(\.plozzTopNavigationScroll, nil)
+            }
             .navigationDestination(for: MediaItem.self) { item in
                 let provider = try? resolveProvider(item.sourceAccountID, in: accounts)
                 if let provider, let route = CollectionBrowseRoute(
@@ -246,6 +251,7 @@ struct SearchTab: View {
                         onSelectPerson: { person, accountID in
                             path.append(PersonRoute(person: person, sourceAccountID: accountID))
                         },
+                        onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         initialSeasonID: item.seasonID,
@@ -341,6 +347,7 @@ struct SearchTab: View {
                         onSelectPerson: { person, accountID in
                             path.append(PersonRoute(person: person, sourceAccountID: accountID))
                         },
+                        onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         seerConnected: allowsDiscovery && seer.isConfigured,
@@ -370,6 +377,7 @@ struct SearchTab: View {
                         onSelectPerson: { person, accountID in
                             path.append(PersonRoute(person: person, sourceAccountID: accountID))
                         },
+                        onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         initialSeasonID: route.season.id,
@@ -467,6 +475,16 @@ struct SearchTab: View {
             },
             snapshotCache: detailSnapshotCache
         )
+    }
+
+    private func openTag(_ tag: String, subject: MediaItem) {
+        guard let browser = TVRowBrowser.tagResults(
+            tag, excluding: subject, accounts: upcomingAccounts, visibility: homeVisibility,
+            identitySources: identitySources, authorized: { [profilesModel, profileID, isProfileAuthorized] in
+                isProfileAuthorized() && profilesModel?.activeProfileID == profileID
+            }
+        ) else { return }
+        path.append(browser)
     }
 
     private func open(_ item: MediaItem) {
