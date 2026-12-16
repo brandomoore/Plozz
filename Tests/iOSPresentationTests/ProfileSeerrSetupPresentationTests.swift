@@ -116,7 +116,6 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                                           "Request choice must not be hidden behind the detail sheet")
                 let choice = host.rootView.step
                 XCTAssertEqual(choice.heading, String(localized: LocalizedStringResource("Request as", locale: locale)))
-                XCTAssertEqual(choice.cancel, String(localized: LocalizedStringResource("Cancel", locale: locale)))
                 if language == "fr" { XCTAssertNotEqual(choice.heading, "Request as") }
                 XCTAssertEqual(choice.options.count, 2)
                 XCTAssertTrue(choice.options.first?.label.contains("Alex") == true)
@@ -133,8 +132,6 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             let root = try XCTUnwrap(window.rootViewController)
             let accountID = try XCTUnwrap(service.profileConnections.defaultID)
             try await self.addSecondAccount(service)
-            try service.setRequestDefaults(.init(server: .ask, quality: .ask), connectionID: accountID, isTV: false,
-                                           expectedRevision: service.connectionRevision)
             try XCTUnwrap(trigger.press)()
             let request = try XCTUnwrap(trigger.request)
             defer { request.cancel(); service.chooseDestination(nil) }
@@ -164,18 +161,22 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 XCTAssertTrue(account.popoverPresentationController?.sourceView === source)
                 return account.rootView.step
             }
-            let server = try await advance(accountID)
+            let introduction = try await advance(accountID)
+            XCTAssertEqual(introduction.heading, "How should movie requests be handled?")
+            XCTAssertEqual(introduction.options.map(\.label), ["Ask every time", "Use Seerr default", "Choose a default"])
+            let server = try await advance(XCTUnwrap(service.pendingIntroduction?.ask))
             XCTAssertEqual(server.heading, "Choose a server")
             XCTAssertEqual(server.options.map(\.label), ["Main", "Archive"])
             let quality = try await advance(XCTUnwrap(server.options.first?.id))
             XCTAssertEqual(quality.heading, "Request quality")
-            XCTAssertNil(quality.serverAddress)
+            XCTAssertNil(quality.message)
             XCTAssertEqual(quality.options.map(\.label), ["720p", "1080p"])
             try await Task.sleep(for: .milliseconds(450))
             let image = try self.capture(window)
             self.attach(image, name: "Seerr quality step")
             let visible = try self.recognize(image, size: window.bounds.size).map(\.text).joined(separator: " ")
             XCTAssertTrue(visible.contains("720p") && visible.contains("1080p"), visible)
+            XCTAssertFalse(visible.contains("Cancel"), visible)
             service.chooseDestination(nil)
             let outcome = await request.value
             XCTAssertEqual(outcome, .failure(.cancelled))

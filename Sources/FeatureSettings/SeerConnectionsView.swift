@@ -534,7 +534,7 @@ private final class SeerDestinationController: UIViewController {
         #else
         let compact = !seer.pendingQualities.isEmpty
         let alert = UIAlertController(title: compact ? nil : step.heading,
-                                      message: compact ? step.heading : step.serverAddress, preferredStyle: .alert)
+                                      message: compact ? step.heading : step.message, preferredStyle: .alert)
         for (id, label) in step.options {
             alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
                 guard let self, seer.pendingDestination == requestID else { return }
@@ -564,7 +564,7 @@ private final class SeerDestinationController: UIViewController {
 struct SeerChoiceStep: Identifiable {
     let id: UUID
     let heading: String
-    let serverAddress: String?
+    let message: String?
     let options: [(id: UUID, label: String)]
     let cancel: String
 
@@ -572,19 +572,35 @@ struct SeerChoiceStep: Identifiable {
         self.id = id
         let qualities = seer.pendingQualities
         let prompt: LocalizedStringResource
-        if qualities.isEmpty {
+        if let introduction = seer.pendingIntroduction {
+            prompt = introduction.isTV
+                ? LocalizedStringResource("How should TV requests be handled?", locale: locale)
+                : LocalizedStringResource("How should movie requests be handled?", locale: locale)
+            message = String(localized: LocalizedStringResource("Change this in Settings > Seerr.", locale: locale)) // l10n:content - Profile-language picker.
+            options = [
+                (introduction.ask, String(localized: LocalizedStringResource("Ask every time", locale: locale))),
+                (introduction.seerr, String(localized: LocalizedStringResource("Use Seerr default", locale: locale))),
+                (introduction.chooseDefault, String(localized: LocalizedStringResource("Choose a default", locale: locale)))
+            ]
+        } else if qualities.isEmpty {
             let connections = seer.profileConnections.connections
             let servers = Set(connections.map(\.baseURL))
             prompt = LocalizedStringResource("Request as", locale: locale)
-            serverAddress = servers.count == 1 ? servers.first?.absoluteString : nil
+            message = servers.count == 1 ? servers.first?.absoluteString : nil
             let selected = seer.profileConnections.selected
             let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
             options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
         } else {
-            prompt = qualities.contains { $0.serverName != nil }
-                ? LocalizedStringResource("Choose a server", locale: locale)
-                : LocalizedStringResource("Request quality", locale: locale)
-            serverAddress = nil
+            if seer.choosingRequestDefault {
+                prompt = qualities.contains { $0.serverName != nil }
+                    ? LocalizedStringResource("Default server", locale: locale)
+                    : LocalizedStringResource("Default quality", locale: locale)
+            } else {
+                prompt = qualities.contains { $0.serverName != nil }
+                    ? LocalizedStringResource("Choose a server", locale: locale)
+                    : LocalizedStringResource("Request quality", locale: locale)
+            }
+            message = nil
             let mixed = Set(qualities.map(\.is4k)).count > 1
             options = qualities.map { ($0.id, $0.choiceLabel(mixed: mixed, locale: locale)) }
         }
@@ -619,35 +635,30 @@ struct SeerChoicePopover: View {
     var body: some View {
         // Measure the stable viewport: an incoming page can have zero width on its first layout.
         let distance = (pageWidth + 16) * (direction == .rightToLeft ? -1 : 1)
-        VStack(spacing: 12) {
-            ZStack {
-                ViewThatFits(in: .vertical) {
-                    choices.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { choices }
-                }
-                .geometryGroup()
-                .id(step.id)
-                .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .offset(x: distance), removal: .offset(x: -distance)
-                ))
+        ZStack {
+            ViewThatFits(in: .vertical) {
+                choices.fixedSize(horizontal: false, vertical: true)
+                ScrollView { choices }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
-            .clipped()
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: step.id)
-            Divider()
-            Button(role: .cancel) {
-                if seer.requestPickerID == pickerID { seer.chooseDestination(nil) }
-            } label: {
-                Text(verbatim: step.cancel).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
+            .geometryGroup()
+            .id(step.id)
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .offset(x: distance), removal: .offset(x: -distance)
+            ))
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 18)
-        .padding(.bottom, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+        .clipped()
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: step.id)
+        .padding(16)
         .frame(minWidth: 240, idealWidth: 300, maxWidth: 380, maxHeight: 480)
         .tint(Color.primary)
         .onChange(of: step.id) { headingFocused = true }
+        .accessibilityAction(.escape) { cancel() }
+        .onKeyPress(.escape) { cancel(); return .handled }
+    }
+
+    private func cancel() {
+        if seer.requestPickerID == pickerID { seer.chooseDestination(nil) }
     }
 
     private var choices: some View {
@@ -656,8 +667,8 @@ struct SeerChoicePopover: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
-            if let address = step.serverAddress {
-                Text(verbatim: address).font(.footnote).foregroundStyle(.secondary)
+            if let message = step.message {
+                Text(verbatim: message).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(step.options, id: \.id) { option in
                 Button {

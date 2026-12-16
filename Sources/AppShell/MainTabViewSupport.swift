@@ -126,7 +126,7 @@ func seerRequestResult(_ outcome: SeerRequestOutcome, actingName: String?) -> Me
             return .init()
         case .signInRequired:
             return .failure(title: "Sign in again", message: .copy(reason.userMessage))
-        case .unavailableSelection:
+        case .unavailableSelection, .preferenceSaveFailed:
             return .failure(title: "Request unavailable", message: .copy(reason.userMessage))
         case .noDefaults:
             return .failure(

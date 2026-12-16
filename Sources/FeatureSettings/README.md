@@ -358,7 +358,8 @@ existing download model. It remains hidden for Kids profiles and unavailable on 
 Seerr account, server and quality choices use the visible controller in the
 requesting scene, including over season sheets. `MediaRequestButton` supplies
 the popover anchor on mobile. A single native popover slides between choices
-without dismissing between steps. Reduce Motion switches in place. tvOS
+without dismissing between steps. Tap outside or use Escape to cancel.
+Reduce Motion switches in place. tvOS
 retains native alerts. Opening Settings prepares the selected account's
 request controls; see [Seerr connections](../SeerService/README.md).
 

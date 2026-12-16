@@ -369,6 +369,33 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["No Downloads Available"].exists)
     }
 
+    func testFirstMovieRequestDismissesOutsideAndCanChooseADefault() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--unowned-movie", "--request-preferences"]
+        app.launch()
+        let request = app.buttons["Request Movie"]
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        request.tap()
+        let choose = app.buttons["Choose a default"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Cancel"].exists)
+        let introduction = XCTAttachment(screenshot: app.screenshot())
+        introduction.name = "First movie request"
+        introduction.lifetime = .keepAlways
+        add(introduction)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(choose.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(request.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        request.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+        XCTAssertTrue(app.staticTexts["Default server"].waitForExistence(timeout: 5))
+        app.buttons["Main"].tap()
+        XCTAssertTrue(app.staticTexts["Default quality"].waitForExistence(timeout: 5))
+        app.buttons["1080p"].tap()
+        XCTAssertTrue(app.buttons["Requested"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testMovieHeroRequestsDirectlyAndKeepsDownloadsSeparate() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie"]

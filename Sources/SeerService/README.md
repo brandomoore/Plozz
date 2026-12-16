@@ -147,7 +147,16 @@ browsing default is not an automatic request destination. Removing or replacing
 the chosen identity restores the prompt if multiple accounts remain. A failed
 request never switches to another account.
 
-Movie and TV server and quality preferences belong to each saved connection.
+The first request with a real server, tier or quality choice asks once per
+Plozz profile for movies and separately for TV. **Ask every time** prompts
+for available choices, **Use Seerr default** keeps Seerr's rules, and
+**Choose a default** remembers the selected options. The answer applies across
+accounts, but fixed server and quality IDs belong only to the connection that
+supplied them. Another connection can choose its own defaults without repeating
+the introduction. Existing per-connection preferences take precedence.
+Dismissal before completing the choices neither saves nor submits a request.
+
+Movie and TV server and quality overrides belong to each saved connection.
 When asking for the account, configure its preferences from that account's
 detail page. **Seerr default** preserves one-tap requests without profile discovery.
 **Ask each time** prompts only at the chosen steps with multiple eligible options.

@@ -3,6 +3,7 @@ import CoreNetworking
 @testable import CoreUI
 import FeatureAuth
 import FeatureHomeCore
+import FeatureSettings
 import MediaDownloads
 import MediaTransportCore
 import SeerService
@@ -137,6 +138,7 @@ struct DownloadsInteractionFixture: View {
         .environment(appModel)
         .environment(trailer)
         .environment(sidebar)
+        .seerRequestDestination(appModel.seerService)
         .transientStatusOverlay(presenter: appModel.transientStatusPresenter, palette: .dark)
         .tint(ThemePalette.dark.primaryText)
         .environment(\.locale, Locale(identifier: "en"))
@@ -376,7 +378,11 @@ private actor SeasonActionsHTTP: HTTPClient {
              {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"\(secondAirDate)","stillPath":"\(Self.stillPath)"}]}
             """
         case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":\#(movieRequested ? 2 : 1)}}"#
-        case "/api/v1/service/radarr": json = "[]"
+        case "/api/v1/service/radarr" where ProcessInfo.processInfo.arguments.contains("--request-preferences"):
+            json = #"[{"id":0,"name":"Main","isDefault":true},{"id":1,"name":"Archive"}]"#
+        case "/api/v1/service/radarr/0":
+            json = #"{"server":{"id":0,"activeProfileId":2},"profiles":[{"id":1,"name":"720p"},{"id":2,"name":"1080p"}]}"#
+        case "/api/v1/service/radarr", "/api/v1/service/sonarr": json = "[]"
         case "/api/v1/auth/me": json = #"{"id":1,"permissions":2}"#
         case "/api/v1/request" where endpoint.method == .post:
             struct Body: Decodable { let mediaType: String; let mediaId: Int; let seasons: [Int]? }
