@@ -111,7 +111,8 @@ private struct SeerRequestSettings: ViewModifier {
     let seer: SeerService
     var editingID: UUID?
     @Environment(\.locale) private var locale
-    @State private var options: (movies: SeerRequestOptions, tv: SeerRequestOptions)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var options: SeerService.RequestOptions?
     @State private var loadedRevision: UUID?
     @State private var error: LocalizedStringResource?
     @State private var retry = UUID()
@@ -124,7 +125,7 @@ private struct SeerRequestSettings: ViewModifier {
         let targetID = editingID == accountID ? nil : editingID ?? accountID
         let connection = state.connections.first { $0.id == targetID && !$0.requiresRelink }
         let revision = seer.connectionRevision
-        let loaded = loadedRevision == revision ? options : nil
+        let loaded = loadedRevision == revision ? options : connection.flatMap { seer.preparedRequestOptions(for: $0.id) }
         let failed = loaded?.movies.failed == true || loaded?.tv.failed == true
         content.task(id: [revision, retry]) {
             error = nil
@@ -132,8 +133,10 @@ private struct SeerRequestSettings: ViewModifier {
             do {
                 let result = try await seer.requestOptions(for: connection.id)
                 guard !Task.isCancelled, revision == seer.connectionRevision else { return }
-                loadedRevision = revision
-                options = result
+                withAnimation(loaded == nil && !reduceMotion ? .smooth(duration: 0.25) : nil) {
+                    loadedRevision = revision
+                    options = result
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -176,8 +179,7 @@ private struct SeerRequestSettings: ViewModifier {
         }
     }
 
-    private func hasChoices(_ connection: SeerAccountConnection?,
-                            _ loaded: (movies: SeerRequestOptions, tv: SeerRequestOptions)?) -> Bool {
+    private func hasChoices(_ connection: SeerAccountConnection?, _ loaded: SeerService.RequestOptions?) -> Bool {
         guard let connection, let loaded else { return false }
         return [false, true].contains { isTV in
             let options = isTV ? loaded.tv : loaded.movies
@@ -415,7 +417,7 @@ private struct SeerDestinationHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            SeerDestinationPresenter(seer: seer, requestID: seer.pendingDestination)
+            SeerDestinationPresenter(seer: seer, pickerID: seer.requestPickerID, requestID: seer.pendingDestination)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
         }
@@ -427,6 +429,7 @@ private struct SeerDestinationHost: ViewModifier {
 
 private struct SeerDestinationPresenter: UIViewControllerRepresentable {
     let seer: SeerService
+    let pickerID: UUID?
     let requestID: UUID?
 
     func makeUIViewController(context: Context) -> SeerDestinationController {
@@ -452,7 +455,7 @@ private final class SeerDestinationController: UIViewController {
     let seer: SeerService
     var locale: Locale
     private var presentedRequestID: UUID?
-    private weak var choice: UIAlertController?
+    private weak var choice: UIViewController?
     #if os(iOS)
     var anchor: MediaRequestAnchor?
     #endif
@@ -476,7 +479,22 @@ private final class SeerDestinationController: UIViewController {
     }
 
     private func synchronizeChoice() {
-        guard presentedRequestID != seer.pendingDestination,
+        #if os(iOS)
+        let presentationID = seer.requestPickerID
+        if presentationID == presentedRequestID, let id = seer.pendingDestination,
+           let host = choice as? UIHostingController<SeerChoicePopover> {
+            if host.rootView.step.id != id {
+                host.rootView = SeerChoicePopover(
+                    seer: seer, pickerID: host.rootView.pickerID,
+                    step: SeerChoiceStep(seer: seer, locale: locale, id: id)
+                )
+            }
+            return
+        }
+        #else
+        let presentationID = seer.pendingDestination
+        #endif
+        guard presentedRequestID != presentationID,
               var presenter = view.window?.rootViewController else { return }
         while let presented = presenter.presentedViewController { presenter = presented }
         if let transition = presenter.transitionCoordinator, transition.isAnimated {
@@ -491,16 +509,69 @@ private final class SeerDestinationController: UIViewController {
             return
         }
         presentedRequestID = nil
-        guard let requestID = seer.pendingDestination else { return }
-        #if os(tvOS)
-        let style: UIAlertController.Style = .alert
+        guard let presentationID, let requestID = seer.pendingDestination else { return }
+        let step = SeerChoiceStep(seer: seer, locale: locale, id: requestID)
+        #if os(iOS)
+        let alert = UIHostingController(rootView: SeerChoicePopover(
+            seer: seer, pickerID: presentationID, step: step
+        ))
+        alert.overrideUserInterfaceStyle = presenter.traitCollection.userInterfaceStyle
+        alert.modalPresentationStyle = .popover
+        alert.sizingOptions = .preferredContentSize
+        alert.view.backgroundColor = .clear
+        if let popover = alert.popoverPresentationController {
+            popover.delegate = self
+            if let source = anchor?.view, source.window === view.window, source.isDescendant(of: presenter.view),
+               !source.bounds.isEmpty, presenter.view.bounds.intersects(source.convert(source.bounds, to: presenter.view)) {
+                popover.sourceView = source
+                popover.sourceRect = .null
+            } else {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+            }
+        }
         #else
-        let style: UIAlertController.Style = .actionSheet
+        let compact = !seer.pendingQualities.isEmpty
+        let alert = UIAlertController(title: compact ? nil : step.heading,
+                                      message: compact ? step.heading : step.serverAddress, preferredStyle: .alert)
+        for (id, label) in step.options {
+            alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+                guard let self, seer.pendingDestination == requestID else { return }
+                seer.chooseDestination(id)
+            })
+        }
+        alert.addAction(UIAlertAction(title: step.cancel, style: .cancel) { [weak self] _ in
+            guard let self, seer.pendingDestination == requestID else { return }
+            seer.chooseDestination(nil)
+        })
         #endif
+        alert.view.tintColor = .label
+        presentedRequestID = presentationID
+        choice = alert
+        presenter.present(alert, animated: true)
+    }
+
+    func cancel() {
+        choice?.dismiss(animated: false)
+        if let presentedRequestID, seer.requestPickerID == presentedRequestID || seer.pendingDestination == presentedRequestID {
+            seer.chooseDestination(nil)
+        }
+    }
+}
+
+@MainActor
+struct SeerChoiceStep: Identifiable {
+    let id: UUID
+    let heading: String
+    let serverAddress: String?
+    let options: [(id: UUID, label: String)]
+    let cancel: String
+
+    init(seer: SeerService, locale: Locale, id: UUID) {
+        self.id = id
         let qualities = seer.pendingQualities
         let prompt: LocalizedStringResource
-        let serverAddress: String?
-        let options: [(UUID, String)]
         if qualities.isEmpty {
             let connections = seer.profileConnections.connections
             let servers = Set(connections.map(\.baseURL))
@@ -517,43 +588,100 @@ private final class SeerDestinationController: UIViewController {
             let mixed = Set(qualities.map(\.is4k)).count > 1
             options = qualities.map { ($0.id, $0.choiceLabel(mixed: mixed, locale: locale)) }
         }
-        let heading = String(localized: prompt) // l10n:content - Resolve the profile language when presenting the UIKit alert.
-        // The native tvOS title layout reserves extra space above quality choices.
-        let compact = style == .alert && !qualities.isEmpty
-        let alert = UIAlertController(title: compact ? nil : heading, message: compact ? heading : serverAddress, preferredStyle: style)
-        alert.view.tintColor = .label
-        for (id, label) in options {
-            alert.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
-                guard let self, seer.pendingDestination == requestID else { return }
-                seer.chooseDestination(id)
-            })
-        }
-        alert.addAction(UIAlertAction(title: String(localized: LocalizedStringResource("Cancel", locale: locale)), style: .cancel) { [weak self] _ in // l10n:content - UIKit action resolved for the current profile language on presentation.
-            guard let self, seer.pendingDestination == requestID else { return }
-            seer.chooseDestination(nil)
-        })
-        #if os(iOS)
-        if let popover = alert.popoverPresentationController {
-            if let source = anchor?.view, source.window === view.window, source.isDescendant(of: presenter.view),
-               !source.bounds.isEmpty, presenter.view.bounds.intersects(source.convert(source.bounds, to: presenter.view)) {
-                popover.sourceView = source
-                popover.sourceRect = .null
-            } else {
-                popover.sourceView = presenter.view
-                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
-                popover.permittedArrowDirections = []
-            }
-        }
-        #endif
-        presentedRequestID = requestID
-        choice = alert
-        presenter.present(alert, animated: true)
-    }
-
-    func cancel() {
-        choice?.dismiss(animated: false)
-        if let presentedRequestID, seer.pendingDestination == presentedRequestID { seer.chooseDestination(nil) }
+        heading = String(localized: prompt) // l10n:content - Resolve request options in the profile language.
+        cancel = String(localized: LocalizedStringResource("Cancel", locale: locale)) // l10n:content - Shared native choice label.
     }
 }
+
+#if os(iOS)
+extension SeerDestinationController: UIPopoverPresentationControllerDelegate {
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard presentationController.presentedViewController === choice,
+              seer.requestPickerID == presentedRequestID else { return }
+        seer.chooseDestination(nil)
+    }
+}
+
+struct SeerChoicePopover: View {
+    let seer: SeerService
+    let pickerID: UUID
+    let step: SeerChoiceStep
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @State private var pageWidth: CGFloat = 0
+    @State private var selected: UUID?
+    @AccessibilityFocusState private var headingFocused: Bool
+
+    var body: some View {
+        // Measure the stable viewport: an incoming page can have zero width on its first layout.
+        let distance = (pageWidth + 16) * (direction == .rightToLeft ? -1 : 1)
+        VStack(spacing: 12) {
+            ZStack {
+                ViewThatFits(in: .vertical) {
+                    choices.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { choices }
+                }
+                .geometryGroup()
+                .id(step.id)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .offset(x: distance), removal: .offset(x: -distance)
+                ))
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            .clipped()
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: step.id)
+            Divider()
+            Button(role: .cancel) {
+                if seer.requestPickerID == pickerID { seer.chooseDestination(nil) }
+            } label: {
+                Text(verbatim: step.cancel).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 6)
+        .frame(minWidth: 240, idealWidth: 300, maxWidth: 380, maxHeight: 480)
+        .tint(Color.primary)
+        .onChange(of: step.id) { headingFocused = true }
+    }
+
+    private var choices: some View {
+        VStack(spacing: 8) {
+            Text(verbatim: step.heading)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($headingFocused)
+            if let address = step.serverAddress {
+                Text(verbatim: address).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(step.options, id: \.id) { option in
+                Button {
+                    guard seer.requestPickerID == pickerID, seer.pendingDestination == step.id else { return }
+                    selected = option.id
+                    seer.chooseDestination(option.id)
+                } label: {
+                    Text(verbatim: option.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 22)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .overlay(alignment: .trailing) {
+                            if selected == option.id { ProgressView().controlSize(.small).accessibilityHidden(true) }
+                        }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityValue(Text("Loading"), isEnabled: selected == option.id)
+                .allowsHitTesting(seer.pendingDestination == step.id)
+                .accessibilityRespondsToUserInteraction(seer.pendingDestination == step.id)
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+}
+#endif
 
 #endif

@@ -157,6 +157,17 @@ servers clears it. When asking for the server, quality can follow that server's
 default or prompt after selection. A missing saved choice blocks submission
 rather than silently switching. Plozz never changes Seerr's configuration.
 
+Opening Settings prepares request options for the selected connection only, not
+for Kids profiles or accounts set to Ask each time. The Seerr page joins any
+in-flight lookup and can immediately display complete results for 60 seconds.
+These in-memory results are discarded on profile, connection or preference
+changes. Failed or partial lookups are not reused. Submission never relies on
+the Settings cache for authorization or server selection.
+
+On mobile, the picker keeps one presentation identity while Seerr checks the
+selected server. Each step has its own selection ID. Dismissing the picker
+while the next step is loading cancels the request before submission.
+
 Standard and 4K are separate Seerr request types. Only users with advanced or
 manage-request rights can choose a specific Radarr (movie) or Sonarr (series)
 server and quality profile.

@@ -112,13 +112,14 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 while sheet.presentedViewController == nil, ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                let choice = try XCTUnwrap(sheet.presentedViewController as? UIAlertController,
+                let host = try XCTUnwrap(sheet.presentedViewController as? UIHostingController<SeerChoicePopover>,
                                           "Request choice must not be hidden behind the detail sheet")
-                XCTAssertEqual(choice.title, String(localized: LocalizedStringResource("Request as", locale: locale)))
-                XCTAssertEqual(choice.actions.last?.title, String(localized: LocalizedStringResource("Cancel", locale: locale)))
-                if language == "fr" { XCTAssertNotEqual(choice.title, "Request as") }
-                XCTAssertEqual(choice.actions.count, 3)
-                XCTAssertTrue(choice.actions.first?.title?.contains("Alex") == true)
+                let choice = host.rootView.step
+                XCTAssertEqual(choice.heading, String(localized: LocalizedStringResource("Request as", locale: locale)))
+                XCTAssertEqual(choice.cancel, String(localized: LocalizedStringResource("Cancel", locale: locale)))
+                if language == "fr" { XCTAssertNotEqual(choice.heading, "Request as") }
+                XCTAssertEqual(choice.options.count, 2)
+                XCTAssertTrue(choice.options.first?.label.contains("Alex") == true)
                 service.chooseDestination(nil)
                 let outcome = await request.value
                 XCTAssertEqual(outcome, .failure(.cancelled))
@@ -132,7 +133,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             let root = try XCTUnwrap(window.rootViewController)
             let accountID = try XCTUnwrap(service.profileConnections.defaultID)
             try await self.addSecondAccount(service)
-            try service.setRequestDefaults(.init(quality: .ask), connectionID: accountID, isTV: false,
+            try service.setRequestDefaults(.init(server: .ask, quality: .ask), connectionID: accountID, isTV: false,
                                            expectedRevision: service.connectionRevision)
             try XCTUnwrap(trigger.press)()
             let request = try XCTUnwrap(trigger.request)
@@ -141,8 +142,8 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             while root.presentedViewController == nil, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let account = try XCTUnwrap(root.presentedViewController as? UIAlertController)
-            XCTAssertEqual(account.title, "Request as")
+            let account = try XCTUnwrap(root.presentedViewController as? UIHostingController<SeerChoicePopover>)
+            XCTAssertEqual(account.rootView.step.heading, "Request as")
             if !UIAccessibility.isReduceMotionEnabled {
                 XCTAssertTrue(account.transitionCoordinator?.isAnimated == true)
             }
@@ -150,22 +151,51 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             XCTAssertEqual(source.bounds.width, 160, accuracy: 1)
             XCTAssertEqual(source.bounds.height, 48, accuracy: 1)
             XCTAssertLessThan(source.convert(source.bounds, to: window).midY, window.bounds.midY)
-            service.chooseDestination(accountID)
-            while root.presentedViewController == nil || root.presentedViewController === account {
-                guard ContinuousClock.now < deadline else { return XCTFail("Quality choice did not replace account choice") }
-                try await Task.sleep(for: .milliseconds(20))
+            @MainActor func advance(_ id: UUID) async throws -> SeerChoiceStep {
+                let previous = account.rootView.step.id
+                service.chooseDestination(id)
+                while account.rootView.step.id == previous, ContinuousClock.now < deadline {
+                    XCTAssertTrue(root.presentedViewController === account)
+                    XCTAssertFalse(account.isBeingDismissed)
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTAssertNotEqual(previous, account.rootView.step.id)
+                XCTAssertTrue(root.presentedViewController === account)
+                XCTAssertTrue(account.popoverPresentationController?.sourceView === source)
+                return account.rootView.step
             }
-            let quality = try XCTUnwrap(root.presentedViewController as? UIAlertController)
-            if !UIAccessibility.isReduceMotionEnabled {
-                XCTAssertTrue(quality.transitionCoordinator?.isAnimated == true)
-            }
-            XCTAssertTrue(quality.popoverPresentationController?.sourceView === source)
-            XCTAssertEqual(quality.title, "Request quality")
-            XCTAssertNil(quality.message)
-            XCTAssertEqual(quality.actions.map(\.title), ["720p", "1080p", "Cancel"])
+            let server = try await advance(accountID)
+            XCTAssertEqual(server.heading, "Choose a server")
+            XCTAssertEqual(server.options.map(\.label), ["Main", "Archive"])
+            let quality = try await advance(XCTUnwrap(server.options.first?.id))
+            XCTAssertEqual(quality.heading, "Request quality")
+            XCTAssertNil(quality.serverAddress)
+            XCTAssertEqual(quality.options.map(\.label), ["720p", "1080p"])
+            try await Task.sleep(for: .milliseconds(450))
+            let image = try self.capture(window)
+            self.attach(image, name: "Seerr quality step")
+            let visible = try self.recognize(image, size: window.bounds.size).map(\.text).joined(separator: " ")
+            XCTAssertTrue(visible.contains("720p") && visible.contains("1080p"), visible)
             service.chooseDestination(nil)
             let outcome = await request.value
             XCTAssertEqual(outcome, .failure(.cancelled))
+        }
+    }
+
+    func testPreparedRequestPreferencesAppearOnFirstSettingsFrame() async throws {
+        try await render(size: .init(width: 390, height: 844)) { window, _, service in
+            await service.prepareRequestSettings()
+            let host = UIHostingController(rootView: SeerConnectionsView(seer: service)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(\.themePalette, .dark)
+                .environment(\.colorScheme, .dark)
+                .tint(ThemePalette.dark.primaryText))
+            window.rootViewController = host
+            window.layoutIfNeeded()
+            let image = try self.capture(window)
+            self.attach(image, name: "Seerr settings first frame")
+            let visible = try self.recognize(image, size: window.bounds.size).map(\.text).joined(separator: " ")
+            XCTAssertTrue(visible.contains("Movie server") && visible.contains("Movie quality"), visible)
         }
     }
 
@@ -903,7 +933,9 @@ private actor SeerrSetupHTTP: HTTPClient {
             if state == .failed { throw AppError.serverUnreachable }
             json = #"{"id":2,"displayName":"Alex","permissions":8224}"#
         } else if endpoint.path.hasSuffix("/service/radarr") {
-            json = #"[{"id":0,"name":"Main","isDefault":true}]"#
+            json = #"[{"id":0,"name":"Main","isDefault":true},{"id":1,"name":"Archive"}]"#
+        } else if endpoint.path.hasSuffix("/service/sonarr") {
+            json = "[]"
         } else if endpoint.path.hasSuffix("/service/radarr/0") {
             json = #"{"server":{"id":0,"activeProfileId":2},"profiles":[{"id":1,"name":"720p"},{"id":2,"name":"1080p"}]}"#
         } else if endpoint.path.hasSuffix("/auth/jellyfin") {

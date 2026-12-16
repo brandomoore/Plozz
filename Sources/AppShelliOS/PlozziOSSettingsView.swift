@@ -68,6 +68,10 @@ struct PlozziOSSettingsView: View {
         }
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
+        .task(id: appModel.seerService.connectionRevision) {
+            guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }
+            await appModel.seerService.prepareRequestSettings()
+        }
         .modifier(MobileProfileSourceRoutes(appModel: appModel, onAdd: showAddServer, onAddUser: showAddUser(on:)))
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
         .plozzSheet(item: $providerSetupRouter.addressAccount) { account in
