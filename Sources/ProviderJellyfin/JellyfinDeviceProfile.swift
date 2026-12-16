@@ -11,9 +11,17 @@ public struct JellyfinDeviceProfile: Sendable, Hashable {
     public var deviceID: String
     public var version: String
 
+    public static var defaultDevice: String {
+        #if os(macOS)
+        "Mac"
+        #else
+        "Apple TV"
+        #endif
+    }
+
     public init(
         client: String = "Plozz",
-        device: String = "Apple TV",
+        device: String = JellyfinDeviceProfile.defaultDevice,
         deviceID: String,
         version: String = "1.0"
     ) {

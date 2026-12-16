@@ -187,6 +187,8 @@ open Plozz.xcodeproj
 ```
 
 Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
+For the experimental native desktop build, run **PlozzMac** on My Mac
+(macOS 15 or later). See [Mac support and testing](../Sources/AppShellMac/README.md).
 `project.yml` and `Package.swift` are authoritative: use the wrapper, not bare
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
@@ -309,7 +311,7 @@ stay thin. Start with the relevant owner:
 | --- | --- |
 | Models, provider contracts, networking | [CoreModels](../Sources/CoreModels/README.md), [CoreNetworking](../Sources/CoreNetworking/README.md) |
 | Shared behavior and runtime composition | `Feature*Core` modules, [AppRuntime](../Sources/AppRuntime), [state management](../docs/state-management.md) |
-| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [CoreUI](../Sources/CoreUI/README.md) |
+| Platform UI and shared components | [AppShell](../Sources/AppShell/README.md) (TV), [AppShelliOS](../Sources/AppShelliOS), [AppShellMac](../Sources/AppShellMac/README.md), [CoreUI](../Sources/CoreUI/README.md) |
 | Providers | [Jellyfin/Emby](../Sources/ProviderJellyfin/README.md), [Plex](../Sources/ProviderPlex/README.md), [Silo](../Sources/ProviderSilo/README.md), [Subsonic](../Sources/ProviderSubsonic/README.md), [shares](../Sources/ProviderShare) |
 | Home, playback, music, Live TV | [FeatureHome](../Sources/FeatureHome/README.md), [FeaturePlayback](../Sources/FeaturePlayback/README.md), [FeatureMusic](../Sources/FeatureMusic/README.md), [FeatureLiveTV](../Sources/FeatureLiveTV) |
 | Discovery, accounts, profiles | [FeatureDiscovery](../Sources/FeatureDiscovery/README.md), [FeatureAuth](../Sources/FeatureAuth/README.md), [FeatureProfiles](../Sources/FeatureProfiles/README.md) |

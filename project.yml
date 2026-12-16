@@ -61,6 +61,58 @@ packages:
     path: .
 
 targets:
+  PlozzMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: App/PlozzMac
+      - path: App/Resources/Localizable.xcstrings
+    info:
+      path: App/PlozzMac/Info.plist
+      properties:
+        CFBundleIconFile: Plozz.icns
+        CFBundleDisplayName: Plozz
+        LSApplicationCategoryType: public.app-category.entertainment
+        NSLocalNetworkUsageDescription: "Connect to media servers on your local network."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac
+        PRODUCT_NAME: PlozzMac
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: ""
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_USER_SELECTED_FILES: readonly
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        ENABLE_INCOMING_NETWORK_CONNECTIONS: YES
+    dependencies:
+      - package: Plozz
+        product: AppShellMac
+
+  PlozzMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Tests/MacPresentationTests
+      - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
+      - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacTests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PlozzMac.app/Contents/MacOS/PlozzMac"
+        OTHER_LDFLAGS: "$(inherited) -framework AetherEngine"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"
+    dependencies:
+      - target: PlozzMac
+
   Plozz:
     type: application
     platform: tvOS
@@ -874,6 +926,18 @@ targets:
         link: false
 
 schemes:
+  PlozzMac:
+    build:
+      targets:
+        PlozzMac: all
+        PlozzMacTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PlozzMacTests
+
   PlozzTrackerConnectionTests:
     build:
       targets:

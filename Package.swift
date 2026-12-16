@@ -38,10 +38,12 @@ let package = Package(
     // when `.stringsdata` files are being written. See docs/localization.md.
     defaultLocalization: "en",
     platforms: [
+        .macOS(.v15),
         .iOS(.v18),
         .tvOS(.v18)
     ],
     products: [
+        .library(name: "AppShellMac", targets: ["AppShellMac"]),
         .library(name: "CoreModels", targets: ["CoreModels"]),
         .library(name: "CoreNetworking", targets: ["CoreNetworking"]),
         .library(name: "CoreUI", targets: ["CoreUI"]),
@@ -340,6 +342,20 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0" ..< "5.0.0"),
     ],
     targets: [
+        .target(
+            name: "AppShellMac",
+            dependencies: [
+                "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
+                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic"
+            ]
+        ),
+        .target(
+            name: "EnginePlozzigenMac",
+            dependencies: [
+                "CoreModels", "CoreNetworking",
+                .product(name: "AetherEngine", package: "AetherEngine")
+            ]
+        ),
         // MARK: Core
         .target(
             name: "CoreModels",
