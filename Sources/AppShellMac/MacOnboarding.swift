@@ -293,6 +293,7 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     let appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
+    let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
     let home: HomeLibraryVisibilityModel
     let hero: HeroSettingsModel
@@ -307,6 +308,7 @@ final class MacViewer {
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))

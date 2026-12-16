@@ -34,7 +34,12 @@ page in a browser or by QR; enter the code there, then choose a linked server.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
 the detail page has no alternate versions. Browsing alone does not start
-playback preparation.
+playback preparation. For Jellyfin, Emby, Plex and Silo, Play and episode
+advance use the same `PlaybackSelectionKit` inventory and version chooser as
+mobile and TV. Set **Version selection** in Settings > Playback or choose on
+first play. Explicit file picks override automatic selection. Remembered choices
+are scoped to the profile and account; series can match similar files across
+episodes. Local files, downloads and share playback keep their own routes.
 
 | Area | Current scope |
 | --- | --- |

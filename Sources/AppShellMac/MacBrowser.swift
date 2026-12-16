@@ -1747,16 +1747,20 @@ private struct MacDetail: View {
                         HStack {
                             if versions.count > 1 {
                                 Picker("Version", selection: $versionID) {
-                                    Text("Automatic").tag(String?.none)
+                                    if let mode = library.playback.settings.versionSelectionMode {
+                                        Text(mode.title).tag(String?.none)
+                                    } else {
+                                        Text("Choose on first play").tag(String?.none)
+                                    }
                                     ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
-                                        if session.spoilers.shouldHideText(for: resolved) {
-                                            Text("Version \(index + 1)").tag(Optional(version.id))
+                                        if !session.spoilers.shouldHideText(for: resolved), let label = version.displayLabel {
+                                            Text(verbatim: label).tag(Optional(version.id))
                                         } else {
-                                            Text(version.menuTitle ?? version.id).tag(Optional(version.id))
+                                            Text("Version \(index + 1)").tag(Optional(version.id))
                                         }
                                     }
                                 }
-                            } else if [.jellyfin, .emby].contains(provider.kind), resolved.kind != .video {
+                            } else if provider.playbackInventoryRequiresEnrichment, resolved.kind != .video {
                                 if loadingVersions {
                                     ProgressView().controlSize(.small)
                                 } else if inventory == nil {
@@ -1784,7 +1788,7 @@ private struct MacDetail: View {
                                 // A validated single source has no alternate versions.
                                 guard full.versions.isEmpty || !available.isEmpty else { throw AppError.invalidResponse }
                                 inventory = available
-                                versionID = available.count == 1 ? available.first?.id : nil
+                                versionID = nil
                             } catch {
                                 guard !Task.isCancelled else { return }
                                 versionError = true
@@ -1797,7 +1801,8 @@ private struct MacDetail: View {
                         if let downloads = library.downloads, [.movie, .episode].contains(resolved.kind),
                            resolved.locallyValidatedPlayableSource, !resolved.opensExternalSource, !resolved.isMetadataOnlyEpisode {
                             Button("Download Original", systemImage: "arrow.down.circle") {
-                                let version = versions.first { $0.id == versionID } ?? resolved.selectedVersion
+                                let version = versions.first { $0.id == versionID }
+                                    ?? (inventory?.count == 1 ? inventory?.first : resolved.selectedVersion)
                                 Task { await downloads.save(resolved, version: version) }
                             }
                         }

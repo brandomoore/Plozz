@@ -9,6 +9,7 @@ import FeatureLiveTVCore
 import HeroKit
 import IPTVGuideRuntime
 import MediaTransportCore
+import PlaybackSelectionKit
 import ProviderIPTV
 import ProviderJellyfin
 import ProviderPlex
@@ -406,6 +407,10 @@ final class MacLibrary {
         if let retiring = provider as? any ProviderTeardown { Task { await retiring.teardown() } }
     }
 
+    var supportsVersionSelection: Bool {
+        [.jellyfin, .emby, .plex, .silo].contains(provider.kind)
+    }
+
     var supportsFavorites: Bool {
         provider is any WatchlistProviding
     }
@@ -708,6 +713,7 @@ public final class MacSession {
     var canOpenFile: Bool { viewer != nil && unlockRequest == nil && !choosingServer }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
+    let versionChoice = PlaybackVersionChoiceModel()
     private var playingLiveRoute: HomeLiveTVRoute?
     var failure: LocalizedStringResource?
     var importing = false
@@ -1096,6 +1102,7 @@ public final class MacSession {
     func cancelPreparation() {
         guard let preparing else { return }
         preparing.cancel()
+        versionChoice.cancel()
         closing = preparing
         self.preparing = nil
         busy = false
@@ -1107,7 +1114,7 @@ public final class MacSession {
 
     func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false) {
         guard !busy, player == nil || player?.isMusic == true else { return }
-        guard library?.source(item.sourceAccountID) != nil else { failure = AppError.accessRestricted.userMessage; return }
+        guard let viewer, library?.source(item.sourceAccountID) != nil else { failure = AppError.accessRestricted.userMessage; return }
         guard item.locallyValidatedPlayableSource, !item.opensExternalSource else {
             failure = "This title isn’t available on this server."
             return
@@ -1122,13 +1129,40 @@ public final class MacSession {
                 throw AppError.accessRestricted
             }
 
-            let id = version?.sourceItemID ?? item.id
-            let source = version?.playbackMediaSourceID
+            let opened = item.taggingSource(library.account.id)
+            let id: String
+            let source: String?
+            var resume = item.resumePosition
+            if let version {
+                id = version.sourceItemID ?? item.id
+                source = version.playbackMediaSourceID
+                if viewer.versionPreferences.shouldRememberVersion(for: opened) {
+                    viewer.versionPreferences.rememberVersion(version, forTitle: DetailPlaybackSelection.versionPreferenceKey(for: opened))
+                }
+            } else if !item.isExtra, !item.isTrailer, [.movie, .episode].contains(item.kind), library.supportsVersionSelection {
+                let selected = try await self.versionChoice.prepare(
+                    opened, provider: library.provider, settings: viewer.playback, preferences: viewer.versionPreferences,
+                    isCurrent: { [weak self, weak library] in
+                        guard let self, let library else { return false }
+                        return self.viewer === viewer && self.library?.source(library.account.id) === library && library.authorized
+                    }
+                )
+                try Task.checkCancellation()
+                guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
+                      selected.sourceAccountID == library.account.id, !selected.opensExternalSource,
+                      selected.locallyValidatedPlayableSource else { throw AppError.accessRestricted }
+                id = selected.id
+                source = selected.selectedVersionID
+                resume = selected.resumePosition
+            } else {
+                id = item.id
+                source = nil
+            }
             var request: PlaybackRequest
             if quality != .original {
                 guard let provider = library.provider as? any StreamingQualityProviding else { throw AppError.invalidResponse }
                 var options = StreamingPlaybackOptions(quality: quality)
-                options.startPosition = restart ? 0 : item.resumePosition.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
+                options.startPosition = restart ? 0 : resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
             } else {
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
@@ -1369,7 +1403,7 @@ public struct MacRootView: View {
             } else {
                 MacWelcome()
             }
-            if session.busy {
+            if session.busy && session.versionChoice.prompt == nil {
                 VStack {
                     ProgressView()
                     Button("Cancel", action: session.cancelPreparation)
@@ -1391,6 +1425,14 @@ public struct MacRootView: View {
             if session.player == nil { session.restore() }
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
+        .sheet(isPresented: Binding(
+            get: { session.versionChoice.prompt != nil },
+            set: { if !$0 && session.versionChoice.prompt != nil { session.cancelPreparation() } }
+        )) {
+            MacVersionChoice(session: session)
+                .macAppearance(session.appearance)
+                .interactiveDismissDisabled()
+        }
         .sheet(item: $session.unlockRequest) { request in
             MacProfilePIN(request: request).id(request.id).environment(session)
         }
@@ -1420,6 +1462,66 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
+    }
+}
+
+struct MacVersionChoice: View {
+    let session: MacSession
+    @Environment(\.locale) private var locale
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        if let prompt = session.versionChoice.prompt {
+            MacProviderSheet(
+                title: prompt.needsIntroduction ? Text("How should versions be selected?") : Text("Choose a version"),
+                height: prompt.needsIntroduction ? 168 : 234, width: 500, onCancel: session.cancelPreparation
+            ) {
+                if prompt.needsIntroduction {
+                    ForEach(PlaybackVersionSelectionMode.allCases, id: \.self) { mode in
+                        Button {
+                            session.versionChoice.chooseMode(mode, promptID: prompt.id)
+                        } label: {
+                            Text(mode.title).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                } else {
+                    let protected = session.spoilers.shouldHideText(for: prompt.item)
+                    if !protected {
+                        Text(verbatim: prompt.item.title).font(.headline)
+                    }
+                    ForEach(Array(prompt.versions.enumerated()), id: \.element.id) { index, version in
+                        let facts = protected ? nil : MediaVersion.PickerPresentation(version, locale: locale)
+                        let details = facts?.supplementalFacts ?? [version.resolutionLabel, version.hdrLabel, version.bitrateLabel].compactMap { $0 }
+                        Button {
+                            session.versionChoice.chooseVersion(version.id, promptID: prompt.id)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    if let title = facts?.title {
+                                        Text(verbatim: title).font(.headline)
+                                    } else {
+                                        Text("Version \(index + 1)").font(.headline)
+                                    }
+                                    if !details.isEmpty {
+                                        Text(verbatim: details.joined(separator: " · "))
+                                            .foregroundStyle(.secondary).font(.subheadline)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                if prompt.selectedVersionID == version.id {
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
+                                }
+                            }.padding(.vertical, 4).contentShape(.rect)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityAddTraits(prompt.selectedVersionID == version.id ? .isSelected : [])
+                    }
+                }
+            } actions: {
+                if prompt.needsIntroduction { AutomaticVersionInfoButton() }
+            }
+            .tint(palette.primaryText)
+        }
     }
 }
 
@@ -1626,6 +1728,14 @@ public struct MacPlaybackSettings: View {
                             ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                     }
+                }
+            }
+            if let viewer = session.viewer, let library = session.library,
+               library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
+                @Bindable var playback = viewer.playback
+                Section {
+                    PlaybackVersionPreferencePicker(model: playback)
+                    Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
                 }
             }
             LabeledContent("Hide controls after") {

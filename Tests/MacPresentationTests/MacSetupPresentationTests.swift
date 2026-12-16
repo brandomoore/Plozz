@@ -1930,6 +1930,229 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testVersionChoiceGatesNegotiationAndRemembersOnlyTheOwningAccount() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let movie = #"{"Id":"film","Name":"Golden hour","Type":"Movie","RunTimeTicks":350000000}"#
+        let files = """
+        {"MediaSources":[
+          {"Id":"first","Name":"Theatrical","Container":"mp4","SupportsDirectPlay":true,
+           "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]},
+          {"Id":"second","Name":"Extended","Container":"mp4","SupportsDirectPlay":true,
+           "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
+        ]}
+        """
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/Users/u/Items", "/Users/v/Items":
+                guard request.target.contains("Ids=film") else { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+                return .json(#"{"Items":[\#(movie)],"TotalRecordCount":1}"#)
+            case "/Users/u/Items/film", "/Users/v/Items/film": return .json(movie)
+            case "/Items/film/PlaybackInfo": return .json(files)
+            case "/Videos/film/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: "film")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "v", userName: "Other", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        let library = try XCTUnwrap(session.library)
+        let item = MediaItem(id: "film", title: "Golden hour", kind: .movie).taggingSource(library.account.id)
+        let other = item.taggingSource(try XCTUnwrap(library.additional.first?.account.id))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 760, height: 480))
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        func negotiations() async -> [String] {
+            await listener.requests.filter { $0.method == "POST" && $0.target.hasPrefix("/Items/film/PlaybackInfo") }.map(\.target)
+        }
+        session.play(item)
+        try await waitFor("Missing first-use version prompt") {
+            session.versionChoice.prompt?.needsIntroduction == true && window.attachedSheet?.contentView != nil
+        }
+        let intro = try XCTUnwrap(session.versionChoice.prompt)
+        XCTAssertEqual(intro.versions.map(\.playbackMediaSourceID), ["first", "second"])
+        for scheme in [ColorScheme.light, .dark] {
+            try await render("VersionMode-\(scheme == .light ? "light" : "dark")-500",
+                             size: .init(width: 500, height: 320), scheme: scheme) { MacVersionChoice(session: session) }
+        }
+        func clickChoice(offsetFromCenter: CGFloat) throws {
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: XCTUnwrap(sheet.contentView)))
+            let frame = scroll.convert(scroll.bounds, to: nil)
+            try click(sheet, at: CGPoint(x: frame.midX, y: frame.midY + offsetFromCenter))
+        }
+        try clickChoice(offsetFromCenter: 40)
+        try await waitFor("Version list not presented") { session.versionChoice.prompt?.needsIntroduction == false }
+        for scheme in [ColorScheme.light, .dark] {
+            try await render("Versions-\(scheme == .light ? "light" : "dark")-500",
+                             size: .init(width: 500, height: 380), scheme: scheme) { MacVersionChoice(session: session) }
+        }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        sheet.sendEvent(escape)
+        try await waitFor("Escape did not cancel version selection") { !session.busy && window.attachedSheet == nil }
+        let cancelled = await negotiations()
+        XCTAssertTrue(cancelled.isEmpty)
+        XCTAssertNil(session.failure)
+        XCTAssertNil(session.player)
+        XCTAssertEqual(PlaybackSettingsStore(defaults: defaults).load().versionSelectionMode, .askEveryTime)
+        session.play(item)
+        try await waitFor("Ask every time did not reopen") { session.versionChoice.prompt != nil && window.attachedSheet != nil }
+        let prompt = try XCTUnwrap(session.versionChoice.prompt)
+        XCTAssertFalse(prompt.needsIntroduction)
+        session.versionChoice.chooseVersion("first", promptID: intro.id)
+        XCTAssertEqual(session.versionChoice.prompt?.id, prompt.id)
+        XCTAssertEqual(prompt.selectedVersionID, "second")
+        try clickChoice(offsetFromCenter: 18)
+        try await waitFor("Chosen version never played") { !session.busy }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        try await waitFor("Selected file did not advance") {
+            player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 0.5 && player.state == .playing
+        }
+        session.closePlayer()
+        try await waitFor("Version sheet did not close") { window.attachedSheet == nil }
+        viewer.playback.settings.versionSelectionMode = .automatic
+        session.play(item)
+        try await waitFor("Automatic selection did not resolve") { !session.busy }
+        XCTAssertNotNil(session.player)
+        session.closePlayer()
+        session.play(other)
+        try await waitFor("Secondary account did not resolve") { !session.busy }
+        XCTAssertNotNil(session.player)
+        session.closePlayer()
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        session.play(other)
+        try await waitFor("Server order did not resolve") { !session.busy }
+        XCTAssertNotNil(session.player)
+        session.closePlayer()
+        let paths = await negotiations()
+        XCTAssertEqual(paths.count, 4)
+        for (path, expected) in zip(paths, [("u", "first"), ("u", "first"), ("v", "second"), ("v", "first")]) {
+            XCTAssertTrue(path.contains("UserId=\(expected.0)"))
+            XCTAssertTrue(path.contains("MediaSourceId=\(expected.1)"))
+        }
+        viewer.playback.settings.versionSelectionMode = .askEveryTime
+        session.play(item)
+        try await waitFor("Remembered version was not offered") { session.versionChoice.prompt != nil }
+        let stale = try XCTUnwrap(session.versionChoice.prompt)
+        XCTAssertEqual(stale.selectedVersionID, "first")
+        session.addProfile(named: "Second viewer")
+        XCTAssertNotEqual(session.viewer?.profileID, viewer.profileID)
+        session.versionChoice.chooseVersion("second", promptID: stale.id)
+        XCTAssertNil(session.versionChoice.prompt)
+        XCTAssertNil(session.viewer?.playback.settings.versionSelectionMode)
+        XCTAssertFalse(session.busy)
+        let afterSwitch = await negotiations()
+        XCTAssertEqual(afterSwitch, paths)
+        XCTAssertNil(session.failure)
+    }
+
+    func testAutoplayAsksBeforeOpeningNextEpisodeAndMatchesSeriesFormat() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let episodes = ["a", "b"].enumerated().map { index, id in
+            """
+            {"Id":"\(id)","Name":"Hidden plot \(index)","Type":"Episode","SeriesId":"show","SeasonId":"season",
+             "SeriesName":"Golden hour","ParentIndexNumber":1,"IndexNumber":\(index + 1),"RunTimeTicks":350000000}
+            """
+        }
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/Shows/show/Episodes": return .json(#"{"Items":[\#(episodes.joined(separator: ","))]}"#)
+            case "/Users/u/Items" where request.target.contains("Ids=b"): return .json(#"{"Items":[\#(episodes[1])]}"#)
+            case "/Users/u/Items/a": return .json(episodes[0])
+            case "/Users/u/Items/b": return .json(episodes[1])
+            case "/Items/a/PlaybackInfo", "/Items/b/PlaybackInfo":
+                let id = path.contains("/a/") ? "a" : "b"
+                return .json("""
+                {"MediaSources":[
+                  {"Id":"\(id)-hd","Name":"Hidden file HD","Container":"mp4","SupportsDirectPlay":true,
+                   "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]},
+                  {"Id":"\(id)-full","Name":"Hidden file Full","Container":"mp4","SupportsDirectPlay":true,
+                   "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
+                ]}
+                """)
+            case "/Videos/a/stream.mp4", "/Videos/b/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: "episode")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.playback.settings.autoPlayNextEpisode = true
+        viewer.playback.settings.versionSelectionMode = .askEveryTime
+        viewer.spoilers.settings.isEnabled = true
+        let library = try XCTUnwrap(session.library)
+        let season = try await library.provider.episodes(inSeason: "season", ofSeries: "show")
+        let first = try XCTUnwrap(season.first).taggingSource(library.account.id)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 760, height: 480))
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        session.play(first, version: MediaVersion(id: "a-hd", height: 720, container: "mp4"))
+        try await waitFor("Explicit episode pick did not start") { !session.busy }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        try await waitFor("First episode never became seekable") {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing && player.engine.duration > 30
+        }
+        let seek = try XCTUnwrap(player.seek(player.engine.duration - 1))
+        await seek.value
+        try await waitFor("EOF did not open the next episode’s file list") {
+            session.versionChoice.prompt?.item.id == "b" && window.attachedSheet != nil
+        }
+        XCTAssertNil(session.player)
+        let prompt = try XCTUnwrap(session.versionChoice.prompt)
+        XCTAssertEqual(prompt.selectedVersionID, "b-hd")
+        XCTAssertTrue(session.spoilers.shouldHideText(for: prompt.item))
+        let premature = await listener.requests.filter {
+            ($0.method == "POST" && $0.target.hasPrefix("/Items/b/PlaybackInfo")) || $0.target.hasPrefix("/Videos/b/")
+        }
+        XCTAssertTrue(premature.isEmpty)
+        try await render("ProtectedVersions-dark-500", size: .init(width: 500, height: 380), scheme: .dark) {
+            MacVersionChoice(session: session)
+        }
+        session.versionChoice.chooseVersion("b-full", promptID: prompt.id)
+        try await waitFor("Second episode negotiation failed") { !session.busy }
+        let next = try XCTUnwrap(session.player)
+        XCTAssertEqual(next.engine.volume, 0)
+        try await waitFor("Second episode did not advance") {
+            next.state == .playing && next.engine.hasFirstFrameReadyForDisplay && next.engine.currentTime > 0.5
+        }
+        guard case .authenticatedHTTP(let source) = next.request?.playbackSource else {
+            return XCTFail("Missing selected episode")
+        }
+        XCTAssertEqual(source.itemID, "b")
+        XCTAssertEqual(source.mediaSourceID, "b-full")
+        XCTAssertEqual(source.accountID, library.account.id)
+    }
+
     func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -188,7 +188,7 @@ public final class PlaybackVersionChoiceModel {
         }
     }
 
-    static func resolvingAlternateInventories(
+    package static func resolvingAlternateInventories(
         in opened: MediaItem, provider: any MediaProvider, isCurrent: () -> Bool
     ) async throws -> MediaItem {
         var item = opened
@@ -286,7 +286,7 @@ public final class PlaybackVersionChoiceModel {
         cancel(owner: owner)
     }
 
-    func cancelPrompt(_ id: UUID) {
+    package func cancelPrompt(_ id: UUID) {
         guard prompt?.id == id else { return }
         if isCurrent() { lastPromptCancelledByViewer = id }
         cancel(owner: id)
