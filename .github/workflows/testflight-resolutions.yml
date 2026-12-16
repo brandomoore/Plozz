@@ -23,6 +23,7 @@ permissions:
 concurrency:
   group: discord-issue-bridge
   cancel-in-progress: false
+  queue: max
 
 jobs:
   test:
