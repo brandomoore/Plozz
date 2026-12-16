@@ -98,15 +98,25 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
 
     public var liveSnapshot: [MediaItem]? { isCurrent() ? snapshotProvider?() : nil }
     public var scopeIsCurrent: Bool { isCurrent() }
+    @ObservationIgnored private var tagHistory: HomeRowBrowseFactory.HistoryScope?
+    public var routeIsCurrent: Bool { tagHistory?.routeIsCurrent() ?? isCurrent() }
 
     /// A detail can open before Home has discovered this viewer's libraries.
     public static func tagged(
         _ tag: String, excluding subject: MediaItem, accounts: [ResolvedAccount],
         disabledKeys: Set<String>, identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
-        isCurrent: @escaping @MainActor @Sendable () -> Bool
+        isCurrent scopeIsCurrent: @escaping @MainActor @Sendable () -> Bool
     ) -> HomeRowBrowseModel {
-        let model = HomeRowBrowseModel(title: tag, isCurrent: isCurrent)
         let eligible = accounts.filter { $0.provider is any MediaTagProviding }
+        let history = HomeRowBrowseFactory.HistoryScope(accounts: eligible, scopeIsCurrent: scopeIsCurrent)
+        let isCurrent = history.isCurrent
+        let model = HomeRowBrowseModel(title: tag, trackerOnly: history.trackerOnly, isCurrent: isCurrent)
+        model.tagHistory = history
+        model.rebuildForHistoryChange = {
+            guard history.routeIsCurrent(), !isCurrent() else { return nil }
+            return tagged(tag, excluding: subject, accounts: eligible, disabledKeys: disabledKeys,
+                          identitySources: identitySources, isCurrent: scopeIsCurrent)
+        }
         let scope = LibraryMatchScope(accountIDs: Set(eligible.map(\.account.id)), disabledKeys: disabledKeys)
         let servers = eligible.sourceServerInfo()
         let scopedIndex = scope.scopedIndex(identitySources)
@@ -253,11 +263,14 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                     completeShelves[index] = nil
                 }
             }
+            // An empty inventory window is not a visible page. Keep the opening
+            // placeholder mounted instead of relying on a footer appearance to resume.
             repeat {
                 if hasMore { try await appendPage(generation: token, complete: !requested.isDefault) }
                 try Task.checkCancellation()
                 guard token == generation, isCurrent() else { throw CancellationError() }
-            } while hasMore && error == nil && !requested.isDefault
+            } while hasMore && error == nil && (!requested.isDefault
+                || (contentPager?.filtersInventory == true && groups.allSatisfy(\.isEmpty)))
             if !requested.isDefault, let error { throw error }
             try await project(query: requested, generation: token)
             appliedQuery = requested

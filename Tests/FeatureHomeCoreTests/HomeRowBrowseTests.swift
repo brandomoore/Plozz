@@ -71,17 +71,20 @@ final class HomeRowBrowseTests: XCTestCase {
 
     func testTagBrowserContinuesPastEmptyInventoryWindows() async {
         let origin = MediaItem(id: "original", title: "Origin", kind: .movie, tags: ["Night"])
-        let provider = BrowseFactoryProvider(items(850) + [MediaItem(id: "late", title: "Late", kind: .movie, tags: ["Night"])])
+        var inventory = items(1_100)
+        inventory[850].tags = ["Night"]
+        inventory[1_050].tags = ["Night"]
+        let provider = BrowseFactoryProvider(inventory)
         let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
         let browser = HomeRowBrowseModel.tagged("Night", excluding: origin, accounts: [account], disabledKeys: [], isCurrent: { true })
         await browser.load()
         XCTAssertTrue(browser.hasMore)
-        XCTAssertTrue(browser.items.isEmpty)
-        for _ in 0..<5 where browser.hasMore { await browser.load() }
-        XCTAssertEqual(browser.items.map(\.id), ["late"])
-        XCTAssertFalse(browser.hasMore)
+        XCTAssertEqual(browser.items.map(\.id), ["850"])
         let offsets = await provider.inventoryOffsets
         XCTAssertEqual(offsets, [0, 200, 400, 600, 800])
+        await browser.load()
+        XCTAssertEqual(browser.items.map(\.id), ["850", "1050"])
+        XCTAssertFalse(browser.hasMore)
     }
 
     func testTagBrowserRejectsAnInFlightPageAfterViewerChangeOrCancellation() async {
@@ -175,6 +178,32 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertEqual(browser.items.map(\.id), media.dropFirst().map(\.id))
         let offsets = await provider.inventoryOffsets
         XCTAssertEqual(offsets, [0, 200, 400])
+    }
+
+    func testTaggedBrowserKeepsTrackerFiltersCurrentWithoutDismissingTheRoute() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let movie = MediaItem(id: "tracked", title: "Movie", kind: .movie, tags: ["Night"])
+        let provider = BrowseFactoryProvider([movie], trackerWatchHistory: history)
+        let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
+        let browser = HomeRowBrowseModel.tagged("Night", excluding: .init(id: "other", title: "Other", kind: .movie),
+                                                accounts: [account], disabledKeys: [], isCurrent: { true })
+        browser.query.filters.filter = .unwatched
+        await browser.load()
+        await browser.applyMutation(.init(itemIDs: ["tracked"], played: true, favorite: true))
+        XCTAssertEqual(browser.items.map(\.id), ["tracked"])
+        XCTAssertEqual(browser.items.first?.isFavorite, true)
+        history.replace(snapshots: [try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+            observations: [.init(recordID: "resume", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                 fact: .pausedPercentage(percent: 50, updatedAt: nil))], expectedCount: 1)])
+        XCTAssertTrue(browser.items.isEmpty)
+        XCTAssertTrue(browser.routeIsCurrent)
+        let refreshed = try XCTUnwrap(browser.refreshedForHistoryChange())
+        XCTAssertEqual(refreshed.query, browser.query)
+        await refreshed.load()
+        XCTAssertEqual(refreshed.items.map(\.id), ["tracked"])
+        history.setEnabled(false)
+        XCTAssertFalse(browser.routeIsCurrent)
+        XCTAssertNil(refreshed.refreshedForHistoryChange())
     }
 
     func testTrackerHistoryBrowserRejectsServerPreviewAndServerWatchMutations() async throws {

@@ -25,7 +25,7 @@ public actor HomeContentPager {
     private let loader: Loader
     private let serverInfo: [String: SourceServerInfo]
     private let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
-    private let filtersInventory: Bool
+    package nonisolated let filtersInventory: Bool
     private var cursors: [Cursor]
     private var items: [MediaItem] = []
     private var turn = 0

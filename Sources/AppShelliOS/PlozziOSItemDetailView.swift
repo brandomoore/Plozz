@@ -425,7 +425,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .navigationDestination(item: $tagBrowser) { [appModel] browser in
             PlozziOSRowBrowser(browser: browser, appModel: appModel)
         }
-        .onChange(of: tagBrowser?.scopeIsCurrent) { _, current in
+        .onChange(of: tagBrowser?.routeIsCurrent) { _, current in
             if current == false {
                 tagBrowser?.invalidate()
                 tagBrowser = nil
