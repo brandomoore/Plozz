@@ -72,6 +72,31 @@ final class EmbyProviderParityTests: XCTestCase {
         XCTAssertTrue(provider.kind.usesMediaBrowserAPI)
     }
 
+    func testEmbyDetailReadsTagItemsWithoutFlatTags() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/u1/Items/movie", json: """
+        {"Id":"movie","Name":"Dune","Type":"Movie","TagItems":[
+          {"Name":"Based on a novel","Id":123},{"Name":"Space opera","Id":456},
+          {"Name":"Oscar winner","Id":789}
+        ]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: http)
+        let movie = try await provider.item(id: "movie")
+        XCTAssertEqual(movie.tags, ["Based on a novel", "Space opera", "Oscar winner"])
+    }
+
+    func testEmbyDetailKeepsFlatTagsAndAddsDistinctNamedReferences() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/u1/Items/show", json: """
+        {"Id":"show","Type":"Series","Tags":["Drama","Requested by Sam"],"TagItems":[
+          {"Name":" drama ","Id":"1"},{"Id":2},{"Name":"  "},{"Name":" Miniseries "},{"Name":"Miniseries"}
+        ]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: http)
+        let show = try await provider.item(id: "show")
+        XCTAssertEqual(show.tags, ["Drama", "Requested by Sam", "Miniseries"])
+    }
+
     func testReportedSeriesStatusIsIndependentOfLocalEpisodeCountsOnBothServers() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let http = StubHTTPClient()
