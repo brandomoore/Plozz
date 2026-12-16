@@ -90,13 +90,14 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
     private var scrubSeconds: TimeInterval { viewModel.controls.scrubSeconds }
 
-    var body: some View {
+    private var controlsLayer: some View {
         ZStack {
             PlayerTouchGestureSurface(
                 state: touchGestures,
                 shortcutsEnabled: touchShortcutsEnabled,
                 levelsEnabled: keyboardShortcutsEnabled && viewModel.volumeBrightnessGesturesEnabled,
                 isActive: !isPlayingElsewhere && scenePhase == .active,
+                hidesPointer: MacPlayback.available && acceptsPointerInput && !controlsVisible,
                 canSeek: viewModel.controls.duration.isFinite && viewModel.controls.duration > 0,
                 canBoost: !viewModel.controls.intendsPause
                     && viewModel.controls.engineCapabilities.contains(.playbackSpeed),
@@ -238,6 +239,19 @@ struct PlozziOSPlayerControlsOverlay: View {
             availableSize = $0
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: controlsVisible)
+    }
+
+    private var pointerControls: some View {
+        controlsLayer
+        .onContinuousHover { phase in
+            guard MacPlayback.available, case .active = phase, acceptsPointerInput else { return }
+            noteInteraction()
+        }
+        .onChange(of: touchGestures.isActive) { _, active in
+            if MacPlayback.available, !active, controlsVisible, acceptsPointerInput {
+                scheduleAutoHide()
+            }
+        }
         .onChange(of: controlsVisible) { _, visible in
             if !visible { viewModel.controls.timelineClock.isEnabled = false }
         }
@@ -263,6 +277,10 @@ struct PlozziOSPlayerControlsOverlay: View {
                 presentedSheet = nil
             }
         }
+    }
+
+    private var interactiveControls: some View {
+        pointerControls
         // No AirPlay equivalent yet, and not for want of trying: the engine
         // declares its native subtitle renditions in the master playlist, but the
         // wireless AirPlay path serves the media playlist so AVPlayer will not
@@ -318,6 +336,10 @@ struct PlozziOSPlayerControlsOverlay: View {
         .onChange(of: viewModel.showsDiscVideos) { _, presented in
             if presented { cancelAutoHide() } else { noteInteraction() }
         }
+    }
+
+    var body: some View {
+        interactiveControls
         .plozzSheet(item: $presentedSheet, onDismiss: scheduleAutoHide) { sheet in
             switch sheet {
             case .speed:
@@ -459,6 +481,10 @@ struct PlozziOSPlayerControlsOverlay: View {
         !isPlayingElsewhere && presentedSheet == nil && !nativeMenuPresented
             && !versionsPresented && !isCardOpen && !isScrubbing
             && scenePhase == .active
+    }
+
+    private var acceptsPointerInput: Bool {
+        touchShortcutsEnabled && !viewModel.showsDiscVideos && !viewModel.controls.diagnosticsEnabled
     }
 
     private var touchShortcutsEnabled: Bool {

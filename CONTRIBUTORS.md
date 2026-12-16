@@ -166,6 +166,15 @@ the published integration commit omitted it. Its history has not been rewritten.
   and explicit side-by-side Apple TV build names, adapted from
   [#588](https://github.com/brandomoore/Plozz/pull/588).
 
+## Fletcher-Alderton
+
+1 merged or adopted PR. [Profile](https://github.com/Fletcher-Alderton)
+
+- Mouse movement, cursor hiding and the F shortcut for the iPad player on Mac:
+  [#612](https://github.com/brandomoore/Plozz/pull/612), adapted from
+  [f02bfd3b39](https://github.com/brandomoore/Plozz/commit/f02bfd3b392f1380b4b744d6484e87c2334e7544)
+  to use UIKit's pointer and menu APIs.
+
 ## gbballpack
 
 1 merged or adopted PR. [Profile](https://github.com/gbballpack)

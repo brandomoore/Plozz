@@ -11,6 +11,54 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testFullScreenShortcutIsMacOnlyAndIndependentOfSeeking() throws {
+        let native = PlozziOSPlayerKeyboardControls.KeyboardViewController()
+        native.loadViewIfNeeded()
+        XCTAssertEqual(native.keyCommands?.contains { $0.input == "f" } == true, ProcessInfo.processInfo.isiOSAppOnMac)
+
+        let controller = PlozziOSPlayerKeyboardControls.KeyboardViewController()
+        controller.supportsMacShortcuts = true
+        var menu: UIMenu?
+        controller.fullScreenMenu = { menu }
+        controller.loadViewIfNeeded()
+        let commands = controller.keyCommands ?? []
+        let fullScreen = try XCTUnwrap(commands.first { $0.input == "f" })
+        let selector = try XCTUnwrap(fullScreen.action)
+        controller.isEnabled = true
+        controller.canSeek = false
+        let arrow = try XCTUnwrap(commands.first { $0.input == UIKeyCommand.inputRightArrow })
+        XCTAssertFalse(controller.canPerformAction(try XCTUnwrap(arrow.action), withSender: arrow))
+        XCTAssertEqual(fullScreen.modifierFlags, [])
+        XCTAssertFalse(controller.canPerformAction(selector, withSender: fullScreen))
+        var toggles = 0
+        let action = UIAction { _ in toggles += 1 }
+        menu = UIMenu(identifier: .fullscreen, children: [action])
+        XCTAssertTrue(controller.canPerformAction(selector, withSender: fullScreen))
+        XCTAssertTrue(UIApplication.shared.sendAction(selector, to: controller, from: fullScreen, for: nil))
+        XCTAssertEqual(toggles, 1)
+        controller.isEnabled = false
+        XCTAssertFalse(controller.canPerformAction(selector, withSender: fullScreen))
+        controller.isEnabled = true
+        menu = UIMenu(identifier: .fullscreen, children: [action, UIAction { _ in }])
+        XCTAssertFalse(controller.canPerformAction(selector, withSender: fullScreen))
+    }
+
+    func testFullScreenCommandUsesTheCurrentResponderAndRespectsDisabledItems() throws {
+        let target = FullScreenResponder()
+        let command = UICommand(title: "Toggle", action: #selector(FullScreenResponder.toggle(_:)))
+        let menu = UIMenu(identifier: .fullscreen, children: [command])
+        XCTAssertNil(MacPlayback.fullScreenAction(in: menu, from: UIResponder()))
+        try XCTUnwrap(MacPlayback.fullScreenAction(in: menu, from: target))()
+        XCTAssertEqual(target.toggles, 1)
+        command.attributes = .disabled
+        XCTAssertNil(MacPlayback.fullScreenAction(in: UIMenu(identifier: .fullscreen, children: [command]), from: target))
+    }
+
+    private final class FullScreenResponder: UIResponder {
+        var toggles = 0
+        @objc func toggle(_ sender: UICommand) { toggles += 1 }
+    }
+
     func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
         func wait(for condition: () -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)
