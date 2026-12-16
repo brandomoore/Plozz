@@ -23,6 +23,8 @@ private actor JellyfinFilePresentations {
     }
 }
 
+extension JellyfinProvider: MediaTagProviding {}
+
 extension JellyfinProvider: ServerProfilePhotoProviding {
     public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
         try await client.currentProfilePhoto(userID: session.userID)
@@ -1175,6 +1177,18 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             start: Double(startTicks) / ticksPerSecond,
             end: Double(endTicks) / ticksPerSecond
         )
+    }
+
+    public func tagCandidates(_ tag: String, in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        // A literal list separator must not turn one tag into a multi-tag query.
+        let singleTag = tag.contains("|") || tag.contains(",") ? nil : tag
+        let response = try await client.items(
+            userID: session.userID, parentID: libraryID, includeItemTypes: Self.query(forContainerKind: kind).includeItemTypes,
+            recursive: true, startIndex: page.startIndex, limit: page.limit, sort: page.sort,
+            fields: "PrimaryImageAspectRatio,ProviderIds,Genres,Tags", tag: singleTag
+        )
+        guard let total = response.TotalRecordCount else { throw AppError.invalidResponse }
+        return MediaPage(items: response.Items.map(map(item:)), startIndex: page.startIndex, totalCount: total)
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {

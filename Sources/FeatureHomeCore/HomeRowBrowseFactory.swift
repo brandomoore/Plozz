@@ -3,6 +3,25 @@ import Foundation
 
 @MainActor
 enum HomeRowBrowseFactory {
+    struct HistoryScope {
+        let trackerOnly: Bool
+        let isCurrent: @MainActor @Sendable () -> Bool
+        let routeIsCurrent: @MainActor () -> Bool
+
+        @MainActor init(accounts: [ResolvedAccount], scopeIsCurrent: @escaping @MainActor () -> Bool) {
+            let histories = accounts.compactMap { $0.provider.trackerWatchHistory }
+            let revisions = histories.map(\.revision)
+            let modes = histories.map(\.enabled)
+            trackerOnly = modes.contains(true)
+            isCurrent = { scopeIsCurrent() && histories.map(\.revision) == revisions }
+            routeIsCurrent = {
+                // Observe revisions even when the history mode is unchanged.
+                guard scopeIsCurrent() else { return false }
+                return histories.map(\.revision) == revisions || histories.map(\.enabled) == modes
+            }
+        }
+    }
+
     static func make(
         _ row: HomePresentationRow, accounts: [ResolvedAccount], visibility: HomeLibraryVisibility,
         libraries: [AggregatedLibrary] = [],
@@ -14,14 +33,12 @@ enum HomeRowBrowseFactory {
         allowHiddenSource: Bool = false,
         isCurrent scopeIsCurrent: @escaping @MainActor () -> Bool
     ) -> HomeRowBrowseModel {
-        let revisions = accounts.map { $0.provider.trackerWatchHistory?.revision }
-        let historyModes = accounts.map { $0.provider.trackerWatchHistory?.enabled == true }
-        let trackerOnly = historyModes.contains(true)
-        let isCurrent: @MainActor () -> Bool = { scopeIsCurrent() && accounts.map { $0.provider.trackerWatchHistory?.revision } == revisions }
+        let history = HistoryScope(accounts: accounts, scopeIsCurrent: scopeIsCurrent)
+        let trackerOnly = history.trackerOnly
+        let isCurrent = history.isCurrent
         func renewable(_ model: HomeRowBrowseModel) -> HomeRowBrowseModel {
             model.rebuildForHistoryChange = {
-                guard scopeIsCurrent(), !isCurrent(),
-                      accounts.map({ $0.provider.trackerWatchHistory?.enabled == true }) == historyModes else { return nil }
+                guard history.routeIsCurrent(), !isCurrent() else { return nil }
                 return make(row, accounts: accounts, visibility: visibility, libraries: libraries,
                             identitySources: identitySources, snapshotProvider: snapshotProvider,
                             pendingWatchMutations: pendingWatchMutations, recommendationScope: recommendationScope,

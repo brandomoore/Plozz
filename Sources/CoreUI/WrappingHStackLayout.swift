@@ -117,7 +117,10 @@ public struct WrappingHStackLayout: Layout {
         var height: CGFloat = 0
 
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let ideal = subviews[index].sizeThatFits(.unspecified)
+            let size = ideal.width > maxWidth
+                ? subviews[index].sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+                : ideal
             let gap = spacing(before: index, subviews: subviews)
             let candidateWidth = sizes.isEmpty
                 ? size.width

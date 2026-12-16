@@ -85,7 +85,7 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
                 "<movie><title>Arrival</title><plot>Exact stem plot.</plot></movie>"
             ),
             "Movies/Arrival (2016)/movie.nfo": Self.nfo(
-                "<movie><title>Should Not Win</title><plot>Generic plot.</plot><genre>Drama</genre></movie>"
+                "<movie><title>Should Not Win</title><plot>Generic plot.</plot><genre>Drama</genre><tag>First contact</tag></movie>"
             ),
         ]
         let localEnricher = makeLocalEnricher(store: store, files: files)
@@ -99,6 +99,7 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(item.title, "Arrival", "exact-stem title wins over movie.nfo")
         XCTAssertEqual(item.overview, "Exact stem plot.", "exact-stem overview wins")
         XCTAssertEqual(item.genres, ["Drama"], "movie.nfo fills the genre the exact-stem left unset")
+        XCTAssertEqual(item.tags, ["First contact"], "The paged catalog must expose NFO tags without fetching each detail")
         XCTAssertEqual(item.metadataProvenance[.title]?.source, .localNFO)
         XCTAssertNil(item.metadataProvenance[.title]?.sourceURL, "local provenance never carries a sourceURL")
         XCTAssertNil(item.metadataProvenance[.genres]?.sourceURL)

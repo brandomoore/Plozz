@@ -7,6 +7,18 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+## Browse by tag
+
+Select a tag on a title's details page to open the same sortable, filterable
+grid as **View All**. It shows other movies and series with that tag in the
+current profile's enabled libraries, combining matching copies across servers.
+Back returns to the title. Offline, tags remain visible as text.
+
+Matches use the whole tag name, ignoring case and surrounding whitespace.
+Jellyfin and Emby can filter on the server. Network shares use indexed NFO
+tags. Plex results depend on freeform tags supplied in library listings;
+genres and labels are not tags. Sparse catalogs may take longer to search.
+
 ## Open a title with a link
 
 Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,

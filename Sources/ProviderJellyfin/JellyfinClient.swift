@@ -1045,6 +1045,7 @@ public struct JellyfinClient: Sendable {
         sort: CoreModels.SortDescriptor,
         fields: String = "PrimaryImageAspectRatio,ProviderIds,Genres",
         filters: LibraryFilters = .all,
+        tag: String? = nil,
         useServerCollections: Bool = false
     ) async throws -> ItemsResponse {
         var queryItems = [
@@ -1068,6 +1069,7 @@ public struct JellyfinClient: Sendable {
             queryItems.append(URLQueryItem(name: "IncludeItemTypes", value: includeItemTypes.joined(separator: ",")))
         }
         queryItems += try Self.libraryFilterQuery(filters)
+        if let tag { queryItems.append(URLQueryItem(name: "Tags", value: tag)) }
         if !useServerCollections {
             queryItems.append(collectionGroupingDisabled)
         }

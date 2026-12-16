@@ -290,6 +290,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     /// inherits the STACK's environment — the router has to be read where the page
     /// itself is declared.
     @Environment(\.mediaItemArtworkNavigator) private var artworkItemNavigator
+    @State private var tagBrowser: HomeRowBrowseModel?
     @State private var viewModel: ItemDetailViewModel
     @State private var isPageVisible = false
     @State private var playbackPreparation = DetailPlaybackPreparationCoordinator()
@@ -421,6 +422,15 @@ private struct PlozziOSCanonicalItemDetailView: View {
             }
         }
         .artworkGradientBackground(scope: ObjectIdentifier(viewModel), isVisible: isPageVisible)
+        .navigationDestination(item: $tagBrowser) { [appModel] browser in
+            PlozziOSRowBrowser(browser: browser, appModel: appModel)
+        }
+        .onChange(of: tagBrowser?.routeIsCurrent) { _, current in
+            if current == false {
+                tagBrowser?.invalidate()
+                tagBrowser = nil
+            }
+        }
         .task(id: appModel.settings.heroBackground.settings.trailerSources) {
             await viewModel.refreshTrailerPolicy()
         }
@@ -794,7 +804,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     spoilerSettings: appModel.settings.spoilers.settings,
                     overviewAlreadyShown: heroStyle == .compactPortrait
                         ? HeroContentPolicy.detailDescription(focused: headerPresentation, root: rootPresentation)
-                        : nil
+                        : nil,
+                    onSelectTag: appModel.allowsHomeContentAccess && !appModel.isOfflineMode ? openTag : nil
                 ))
             }
             // No trailing padding here. The information band is the last thing in
@@ -873,6 +884,19 @@ private struct PlozziOSCanonicalItemDetailView: View {
             default: transitional = requestStatusOverride != nil
             }
             try? await Task.sleep(for: transitional ? .seconds(4) : .seconds(20))
+        }
+    }
+
+    private func openTag(_ tag: String, subject: MediaItem) {
+        guard appModel.allowsHomeContentAccess, !appModel.isOfflineMode else { return }
+        let owner = appModel.navigationLibrariesScopeKey
+        let disabled = appModel.settings.homeVisibility.visibility.disabledKeys
+        tagBrowser = .tagged(
+            tag, excluding: subject, accounts: appModel.accountsProviders.homeAccounts,
+            disabledKeys: disabled, identitySources: appModel.identityIndex.identitySourcesProvider
+        ) { [appModel] in
+            appModel.allowsHomeContentAccess && !appModel.isOfflineMode && appModel.navigationLibrariesScopeKey == owner
+                && appModel.settings.homeVisibility.visibility.disabledKeys == disabled
         }
     }
 

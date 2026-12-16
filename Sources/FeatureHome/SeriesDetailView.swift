@@ -36,6 +36,7 @@ struct SeriesDetailView: View {
     let onSelectServer: ((MediaSourceRef) -> Void)?
     /// Opens another title from the Related row.
     let onSelectRelated: (MediaItem) -> Void
+    let onSelectTag: ((String, MediaItem) -> Void)?
     /// When the page was opened targeting a specific season, that season's id.
     let initialSeasonID: String?
     /// When the page was opened by tapping a specific episode, that episode. The
@@ -179,6 +180,7 @@ struct SeriesDetailView: View {
         onRequestSeasons: (([Int]) -> Void)? = nil,
         onSelectServer: ((MediaSourceRef) -> Void)? = nil,
         onSelectRelated: @escaping (MediaItem) -> Void = { _ in },
+        onSelectTag: ((String, MediaItem) -> Void)? = nil,
         initialSeasonID: String? = nil,
         initialEpisode: MediaItem? = nil,
         capabilities: MediaCapabilities = .detected(),
@@ -200,6 +202,7 @@ struct SeriesDetailView: View {
         self.onRequestSeasons = onRequestSeasons
         self.onSelectServer = onSelectServer
         self.onSelectRelated = onSelectRelated
+        self.onSelectTag = onSelectTag
         self.initialSeasonID = initialSeasonID
         var initialEpisode = initialEpisode
         let isLocalEpisode = initialEpisode?.sourceAccountID == series.sourceAccountID
@@ -593,6 +596,7 @@ struct SeriesDetailView: View {
                         relatedEntries: viewModel.relatedTitlesLoader?.entries ?? [],
                         relatedHasResolved: viewModel.relatedTitlesLoader?.hasResolved ?? true,
                         onSelectRelated: onSelectRelated,
+                        onSelectTag: onSelectTag,
                         extrasState: viewModel.extrasState,
                         onSelectExtra: { onPlay($0.playbackItem) },
                         onRetryExtras: {

@@ -1,7 +1,7 @@
 import Foundation
 import CoreModels
 
-extension ShareProvider {
+extension ShareProvider: MediaTagProviding {
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
         guard ShareCatalogID.catalogLibrary(forID: containerID) != nil,
               libraryConfiguration?.contentType != .personalVideos else { return LibraryQueryCapabilities() }

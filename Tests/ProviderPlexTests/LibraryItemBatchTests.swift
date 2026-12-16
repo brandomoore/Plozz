@@ -11,6 +11,22 @@ final class LibraryItemBatchTests: XCTestCase {
         ), http: http)
     }
 
+    func testTagBrowseUsesFreeformTagsNotGenreOrLabelAndKeepsTheRawCursor() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/sections/4/all", json: """
+        {"MediaContainer":{"offset":20,"totalSize":24,"Metadata":[
+          {"ratingKey":"1","type":"movie","title":"Other","Label":[{"tag":"Space"}],"Genre":[{"tag":"Space"}]},
+          {"ratingKey":"2","type":"movie","title":"First","Tag":[{"tag":"SPACE"}]},
+          {"ratingKey":"3","type":"movie","title":"Other","Tag":[{"tag":"Spacesuit"}]}
+        ]}}
+        """)
+        let page = try await provider(http: http).taggedPage("Space", in: "4", kind: .movie, start: 20, limit: 3)
+        XCTAssertEqual(page.items.map(\.id), ["2"])
+        XCTAssertEqual(page.items.first?.libraryID, "4")
+        XCTAssertEqual(page.nextOffset, 23)
+        XCTAssertEqual(http.sentPaths, ["/library/sections/4/all"])
+    }
+
     func testBatchRetainsNativeTitlesArtworkIdentityAndWatchState() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/metadata/1,2", json: """
