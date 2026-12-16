@@ -42,6 +42,7 @@ struct DiagnosticSubmissionStatus: View {
                 } else if case .reportWithoutMessage = result {
                     InlineErrorMessage(Text("Diagnostics arrived, but your message wasn’t confirmed. Try again."))
                 }
+                Text("Include this code in your bug report.").settingsHelperText()
                 #if os(iOS)
                 Link(destination: reference.issueDraftURL) {
                     Label {
@@ -56,8 +57,6 @@ struct DiagnosticSubmissionStatus: View {
                 }
                 .plozzInlineActionButton()
                 .accessibilityHint("Opens a public bug report draft with only the report code.")
-                #else
-                Text("Include this code in your bug report.").settingsHelperText()
                 #endif
             }
             .padding(.vertical, 8)
@@ -84,13 +83,15 @@ public struct MobileDiagnosticsSubmissionSection: View {
     public var body: some View {
         let note = CrashDiagnostics.normalizedNote(message)
         SettingsSectionGroup("Send Diagnostics", accessory: { DiagnosticsInfoButton() }) {
-            TextField(text: $message, axis: .vertical) { Text(SettingsCopy.diagnosticsMessage) }
-                .lineLimit(2...4)
-                .padding(.vertical, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
-                .focused($editing)
-                .accessibilityIdentifier("diagnostics-message")
-                .disabled(!isConfigured || isSending)
-                .onChange(of: message) { if !message.isEmpty { status = nil } }
+            TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt), axis: .vertical) {
+                Text(SettingsCopy.diagnosticsMessage)
+            }
+            .lineLimit(2...4)
+            .padding(.vertical, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
+            .focused($editing)
+            .accessibilityIdentifier("diagnostics-message")
+            .disabled(!isConfigured || isSending)
+            .onChange(of: message) { if !message.isEmpty { status = nil } }
             DiagnosticsSendButton(
                 sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
                 hasMessage: note != nil, isSending: isSending, isSubmitted: status?.isSent == true
@@ -111,7 +112,6 @@ public struct MobileDiagnosticsSubmissionSection: View {
             if !isConfigured { Text(SettingsCopy.diagnosticSharingUnavailable) }
             else if !sharingEnabled { Text(SettingsCopy.diagnosticSharingRequired) }
             else if note == nil && !message.isEmpty { Text(SettingsCopy.diagnosticsDescriptionRequired) }
-            else if status == nil { Text(SettingsCopy.diagnosticsReportingSteps) }
         }
         .onChange(of: sharingEnabled) { status = nil }
     }
@@ -120,7 +120,7 @@ public struct MobileDiagnosticsSubmissionSection: View {
 
 public struct IssueDiagnosticSubmissionForm: DiagnosticSubmissionFormProviding {
     private let sharingEnabled: Binding<Bool>
-    private let isConfigured: Bool
+    public let isConfigured: Bool
     private let submit: @MainActor (String, PlaybackDiagnosticReport) async -> DiagnosticSubmission
 
     public init(
@@ -155,19 +155,18 @@ struct SendDiagnosticsCard: View {
 
     var body: some View {
         let note = CrashDiagnostics.normalizedNote(message)
-        SettingsPanel(title: "Send Diagnostics") {
+        SettingsPanel(title: submit == nil ? "Send Diagnostics" : nil) {
             VStack(alignment: .leading, spacing: 18) {
-                if isConfigured && status == nil {
-                    Text(SettingsCopy.diagnosticsReportingSteps).settingsHelperText()
-                }
                 #if os(iOS)
-                TextField(text: $message, axis: .vertical) { Text(SettingsCopy.diagnosticsMessage) }
-                    .lineLimit(2...4)
-                    .focused($editing)
-                    .accessibilityIdentifier("diagnostics-message")
-                    .disabled(!isConfigured || isSending)
+                TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt), axis: .vertical) {
+                    Text(SettingsCopy.diagnosticsMessage)
+                }
+                .lineLimit(2...4)
+                .focused($editing)
+                .accessibilityIdentifier("diagnostics-message")
+                .disabled(!isConfigured || isSending)
                 #else
-                TextField(text: $message) {
+                TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt)) {
                     Text(SettingsCopy.diagnosticsMessage)
                 }
                 .accessibilityIdentifier("diagnostics-message")

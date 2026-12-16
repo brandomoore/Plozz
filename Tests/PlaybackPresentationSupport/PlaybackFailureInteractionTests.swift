@@ -61,6 +61,23 @@ final class PlaybackFailureInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["failure-fixture-closed"].waitForExistence(timeout: 5))
     }
 
+    func testDiagnosticsExpandWithoutSendingAndRetryClosesDetails() {
+        launch([])
+        activate(app.buttons["playback-failure-details"])
+        let disclosure = app.buttons["diagnostics-disclosure"]
+        let message = app.descendants(matching: .any)["diagnostics-message"].firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertFalse(message.exists)
+        capture("collapsed")
+        activate(disclosure)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["diagnostics-submit"].isEnabled)
+        capture("expanded")
+        activate(app.buttons["content-failure-retry"])
+        XCTAssertTrue(app.staticTexts["Retried"].waitForExistence(timeout: 5))
+        XCTAssertFalse(disclosure.exists)
+    }
+
     func testLiveFailureUsesTheSameDetailsAndNativeActions() {
         launch(["--failure-live", "--failure-reduced"])
         capture("live")

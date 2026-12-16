@@ -1823,7 +1823,8 @@ private struct LiveChannelInterruptionView: View {
     var body: some View {
         PlaybackFailureView(
             title: interruption.title, message: report?.message ?? interruption.message,
-            systemImage: interruption.icon, report: report.map(PlaybackDiagnosticReport.playback)
+            systemImage: interruption.icon, report: report.map(PlaybackDiagnosticReport.playback),
+            onRetry: canRetry ? onRetry : nil
         ) {
             if canRetry {
                 Button("Retry", action: onRetry)

@@ -1663,8 +1663,9 @@ watch history and planning-list behavior are documented in
   auto-download) lives here; the subtitle *look* is now adjusted in the
   player while watching.
 - **Send Diagnostics** on TV and mobile uses the existing crash-reporting consent.
-  Error forms ask viewers to describe what happened, send diagnostics, then
-  include the resulting code in a separate bug report. Sending does not file an issue.
+  In error Details, **Send Diagnostics** reveals the form without submitting it.
+  Confirmation asks viewers to include the code in a separate bug report.
+  Sending does not file an issue.
   On mobile, the input gives the placeholder and draft the same inset. Successful
   submission clears the draft on both platforms and keeps the field editable.
   Starting a new message clears the confirmation without reopening the form.

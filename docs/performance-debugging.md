@@ -259,7 +259,7 @@ forms and terminal Live TV playback errors retain a small in-memory support repo
 even without crash-reporting consent, including in App Store builds. Error **Details**
 on Apple TV, iPhone and iPad show a user-facing explanation when available and
 offer the Settings diagnostic submission form, including for Home sections and
-library refresh failures. **Send Diagnostics**
+library refresh failures. **Send Diagnostics** reveals the form. **Send**
 requires a nonblank message and diagnostic-sharing consent. Opening Details or
 enabling sharing does not submit anything. Explicit submission adds the selected
 error's allowlisted support fields to the usual technical attachment; the message

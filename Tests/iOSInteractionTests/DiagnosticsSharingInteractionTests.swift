@@ -119,11 +119,13 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         launch(arguments: ["--diagnostics-error-details"])
         app.buttons["content-failure-details"].tap()
         let field = messageField
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let disclosure = app.buttons["diagnostics-disclosure"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Continue Watching"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS 'file a bug report with the report code'"
-        )).firstMatch.exists)
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(app.buttons["diagnostics-enable-sharing"].exists)
+        disclosure.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'format=plozz-'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["Share details"].exists)
         app.buttons["diagnostics-enable-sharing"].tap()
@@ -136,6 +138,11 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertFalse(send.isEnabled)
         field.typeText("The row never loaded")
         XCTAssertTrue(send.isEnabled)
+        disclosure.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        disclosure.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue((field.value as? String)?.contains("The row never loaded") == true)
         send.tap()
         // The fixture does not start Sentry. A rejected handoff must allow retry.
         XCTAssertTrue(app.staticTexts[
@@ -146,12 +153,18 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
     }
 
     func testTwoReportsCanBeSubmittedWithoutReopeningDetails() {
-        launch(arguments: ["--diagnostics-error-details", "--diagnostics-enabled", "--diagnostics-accept"])
+        launch(arguments: ["--diagnostics-error-details", "--diagnostics-enabled", "--diagnostics-accept", "--light"])
         app.buttons["content-failure-details"].tap()
+        let disclosure = app.buttons["diagnostics-disclosure"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertFalse(messageField.exists)
+        capture("error-summary")
+        disclosure.tap()
         let field = messageField
         let send = app.buttons["diagnostics-submit"]
         let confirmation = app.staticTexts["diagnostics-reference"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        capture("error-expanded")
         for note in ["Missing episode", "Playback failed again"] {
             XCTAssertTrue(field.isEnabled)
             XCTAssertFalse(send.isEnabled)
@@ -161,6 +174,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(send.isEnabled)
             send.tap()
             XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Include this code in your bug report."].exists)
             XCTAssertFalse((field.value as? String)?.contains(note) == true)
             XCTAssertFalse(send.isEnabled)
         }
