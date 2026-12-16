@@ -270,6 +270,39 @@ EDITABLE_VERSION_STATES = %w[
   INVALID_BINARY
 ].freeze
 
+# App Store approval can close a version on just one platform, even when
+# TestFlight still lists available builds for it. Never change versions implicitly.
+UNAPPROVED_VERSION_STATES = (EDITABLE_VERSION_STATES + %w[
+  READY_FOR_REVIEW WAITING_FOR_REVIEW IN_REVIEW
+]).freeze
+
+def require_open_testflight_version
+  app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+  UI.user_error!("Plozz App Store Connect record not found") unless app
+  versions = app.get_app_store_versions(includes: nil)
+  selected = Gem::Version.new(marketing_version)
+  RELEASE_TARGETS.each do |target|
+    records = versions.select { |record| record.platform == target.fetch(:asc_platform) }
+    name = target.fetch(:name)
+    UI.user_error!("#{name}: cannot verify App Store version history.") if records.empty?
+    records.each do |record|
+      version = record.version_string
+      unless version.to_s.match?(/\A\d+(?:\.\d+){0,2}\z/)
+        UI.user_error!("#{name}: invalid App Store version #{version.inspect}.")
+      end
+      next if Gem::Version.new(version) < selected
+
+      state = record.app_version_state || record.app_store_state
+      next if UNAPPROVED_VERSION_STATES.include?(state)
+
+      UI.user_error!(
+        "#{name}: cannot use TestFlight version #{marketing_version}; App Store version #{version} " \
+        "is #{state || 'unknown'}. Verify both platforms and approve a newer Apple version before uploading."
+      )
+    end
+  end
+end
+
 # Points each platform's App Store version record at `version`, creating one when
 # the platform has none yet.
 #
@@ -277,7 +310,7 @@ EDITABLE_VERSION_STATES = %w[
 # binary's CFBundleShortVersionString. A deliberate Apple-version change must
 # update those records too, so `release` does it as part of shipping.
 #
-# TestFlight ignores these records entirely, which is why `beta` doesn't call it.
+# TestFlight reads these records for eligibility but must never edit them.
 def sync_app_store_versions(version)
   key = asc_api_key
   Spaceship::ConnectAPI.auth(
@@ -658,6 +691,7 @@ lane :beta do
   ENV["PLOZZ_RELEASE_CHANNEL"] = "testflight"
   entry = release_notes_entry
   ENV["PLOZZ_RELEASE_ID"] = entry.fetch("id")
+  require_open_testflight_version
   notes_by_target = RELEASE_TARGETS.to_h do |target|
     authored = release_notes_text(entry, target[:notes_platform])
     if authored.nil?
@@ -679,6 +713,8 @@ lane :beta do
   # Check BOTH exported binaries before starting either irreversible upload.
   PlozzTestflightPipeline.validate_jobs!(jobs)
   upload_sentry_symbols
+  # Approval can land during the two archives. Recheck before starting either worker.
+  require_open_testflight_version
   begin
     outcomes = PlozzTestflightPipeline.upload_all(
       jobs: jobs,

@@ -3,6 +3,27 @@ import XCTest
 
 /// Flattening link markup for surfaces where links can't be tapped (tvOS).
 final class MarkdownOverviewTests: XCTestCase {
+    func testProviderItalicsKeepMarkdownAndOnlyStyleTheTaggedWords() throws {
+        let raw = "Before <i>GHOST</i> and <EM>**星** [link](https://example.org)</EM> after"
+        let overview = try XCTUnwrap(raw.overviewMarkdown)
+        XCTAssertEqual(String(overview.characters), "Before GHOST and 星 link after")
+        XCTAssertEqual(overview[try XCTUnwrap(overview.range(of: "GHOST"))].inlinePresentationIntent, .emphasized)
+        XCTAssertEqual(overview[try XCTUnwrap(overview.range(of: "星"))].inlinePresentationIntent, [.emphasized, .stronglyEmphasized])
+        XCTAssertNil(overview[try XCTUnwrap(overview.range(of: "after"))].inlinePresentationIntent)
+        XCTAssertEqual(overview[try XCTUnwrap(overview.range(of: "link"))].link?.host, "example.org")
+        let tv = raw.overviewWithoutLinks
+        XCTAssertFalse(tv.runs.contains { $0.link != nil })
+        XCTAssertEqual(tv[try XCTUnwrap(tv.range(of: "GHOST"))].inlinePresentationIntent, .emphasized)
+    }
+
+    func testAdjacentEmphasisAndLiteralTextDoNotLeakFormatting() throws {
+        let raw = "2 < 3 · <i>A</i><i>B</i>\n`<i>literal</i>` and <i>unfinished"
+        let overview = try XCTUnwrap(raw.overviewMarkdown)
+        XCTAssertEqual(raw.overviewPlainText, "2 < 3 · AB\n<i>literal</i> and unfinished")
+        XCTAssertEqual(overview[try XCTUnwrap(overview.range(of: "AB"))].inlinePresentationIntent, .emphasized)
+        XCTAssertNil(overview[try XCTUnwrap(overview.range(of: "unfinished"))].inlinePresentationIntent)
+    }
+
     func testFlattensAniDBRawLinksToTheirLabel() {
         // The form Jellyfin/Plex deliver from AniDB metadata agents: a bare URL
         // followed by the display name in brackets.

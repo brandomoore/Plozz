@@ -62,6 +62,11 @@ public enum CardArtworkPolicy: Hashable, Sendable {
         }
         switch self {
         case .standard:
+            if item.watchlistAliasID != nil, item.locallyValidatedPlayableSource {
+                let poster = item.posterURL.flatMap { item.artworkMetadataSource(for: $0) } == .server
+                let wide = (item.heroBackdropURL ?? item.backdropURL).flatMap { item.artworkMetadataSource(for: $0) } == .server
+                return "\(identity)|owned:\(poster):\(wide)"
+            }
             return identity
         case .extra:
             // A generic card may have pinned an online winner for the same item

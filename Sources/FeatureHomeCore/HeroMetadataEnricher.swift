@@ -99,7 +99,8 @@ public struct HeroMetadataEnricher: Sendable {
                         || item.overview?
                             .trimmingCharacters(in: .whitespacesAndNewlines)
                             .isEmpty != false
-                        || item.taglines.isEmpty else {
+                        || item.taglines.isEmpty
+                        || needsWatchlistArtwork(item, target: target, accountID: accountID, provider: provider) else {
                     return nil
                 }
                 return (index, target)
@@ -207,7 +208,13 @@ public struct HeroMetadataEnricher: Sendable {
                 enriched[index] = playTarget
             }
             let root = detail.root
-            if enriched[index].artworkReferences(for: .squareHero).isEmpty,
+            if enriched[index].watchlistAliasID != nil, enriched[index].kind != .episode {
+                if let target = targets[index], root.id == target.id, root.sourceAccountID == target.sourceAccountID,
+                   root.locallyValidatedPlayableSource, let accountID = root.sourceAccountID,
+                   enriched[index].canAdoptWatchlistArtwork(from: accountID, itemID: root.id, kind: root.kind) {
+                    enriched[index].preferWatchlistArtwork(from: root)
+                }
+            } else if enriched[index].artworkReferences(for: .squareHero).isEmpty,
                let square = root.artworkSelections.first(where: { $0.placement == .squareHero }) {
                 enriched[index].artworkSelections.removeAll { $0.placement == .squareHero }
                 enriched[index].artworkSelections.append(square)
@@ -378,6 +385,28 @@ public struct HeroMetadataEnricher: Sendable {
                 return true
             }
             return HeroDiscoveryIdentityVerification.matches(presentation, item)
+        }
+    }
+
+    private func needsWatchlistArtwork(
+        _ item: MediaItem, target: MediaItem, accountID: String, provider: any MediaProvider
+    ) -> Bool {
+        guard item.watchlistAliasID != nil,
+              item.canAdoptWatchlistArtwork(from: accountID, itemID: target.id, kind: target.kind) else { return false }
+        guard item.hasLibraryPrimary else { return true }
+        func verified(_ url: URL?) -> Bool {
+            guard let url, item.artworkSourceAccountID(for: url) == accountID else { return false }
+            if let source = item.artworkMetadataSource(for: url) { return source == .server }
+            return provider.ownsPersistedImageURL(url)
+        }
+        guard verified(item.heroBackdropURL), verified(item.logoURL) else { return true }
+        return item.artworkSelections.contains { selection in
+            switch selection.placement {
+            case .homeHero, .squareHero, .logo:
+                if case .remote(let url) = selection.references.first { return !verified(url) }
+                return false
+            default: return false
+            }
         }
     }
 

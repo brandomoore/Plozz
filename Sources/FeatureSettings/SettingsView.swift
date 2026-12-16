@@ -397,6 +397,10 @@ public struct SettingsView: View {
         .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
         .environment(themeMusic)
         .task { await reloadLibraries() }
+        .task(id: seer.connectionRevision) {
+            guard !activeProfile.isKids else { return }
+            await seer.prepareRequestSettings()
+        }
         .onAppear { MainThreadStallProbe.context = "settings" }
         .onChange(of: activeProfile.id) { _, _ in
             unlockedProfileID = nil

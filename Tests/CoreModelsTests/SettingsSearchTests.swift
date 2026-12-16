@@ -37,6 +37,7 @@ final class SettingsSearchTests: XCTestCase {
             "landscape lock": "player-orientation",
             "background playback": "background-audio",
             "floating window": "automatic-pip",
+            "start pip automatically": "automatic-pip",
             "forward skip": "skip-forward",
             "backward skip": "skip-backward",
             "hide player controls": "auto-hide-controls",

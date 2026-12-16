@@ -18,14 +18,22 @@ public struct ActionProgressIcon: View {
             .opacity(isLoading ? 0 : 1)
             .overlay {
                 if isLoading {
-                    Group {
-                        if let onLight {
-                            ProgressView().tint(onLight ? Color.black : Color.white)
-                        } else {
-                            ProgressView()
+                    GeometryReader { slot in
+                        let side = min(slot.size.width, slot.size.height)
+                        Group {
+                            if let onLight {
+                                ProgressView().tint(onLight ? Color.black : Color.white)
+                            } else {
+                                ProgressView()
+                            }
                         }
+                        .controlSize(.small)
+                        .fixedSize()
+                        .visualEffect { effect, geometry in
+                            effect.scaleEffect(min(1, side / max(1, geometry.size.width, geometry.size.height)))
+                        }
+                        .frame(width: slot.size.width, height: slot.size.height)
                     }
-                    .controlSize(.small)
                     .accessibilityHidden(true)
                 }
             }

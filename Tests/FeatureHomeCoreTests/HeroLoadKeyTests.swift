@@ -191,6 +191,23 @@ final class HeroLoadKeyTests: XCTestCase {
         }
     }
 
+    func testWatchlistBecomingPlayableRehydratesSameIDHeroOnlyOnce() {
+        var settings = HeroSettings.default
+        settings.sources = [.watchlist]
+        var row = MediaItem(id: "global", title: "Film", kind: .movie,
+                            watchlistAliasID: MediaAliasID(), locallyValidatedPlayableSource: false)
+        func key(_ item: MediaItem) -> HeroCurationLoadKey {
+            curation(settings, revision: 0, content: .init(watchlist: [item]))
+        }
+        let initial = key(row)
+        row.locallyValidatedPlayableSource = true
+        row.sources = [.init(accountID: "library", itemID: "42", kind: .movie)]
+        let owned = key(row)
+        XCTAssertNotEqual(initial, owned)
+        row.heroBackdropURL = URL(string: "https://library.example/new-revision")
+        XCTAssertEqual(owned, key(row))
+    }
+
     func testWatchlistIntentRollbackReloadsWithoutRowIDChanges() {
         var settings = featured
         settings.sources = [.watchlist]

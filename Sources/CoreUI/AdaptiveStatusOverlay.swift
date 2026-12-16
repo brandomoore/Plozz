@@ -35,11 +35,10 @@ private struct AdaptiveStatusOverlay<Status: View>: View {
             Color.clear
                 .allowsHitTesting(false)
                 .overlay(alignment: .top) {
-                    status
+                    toast(visible: isPresented && (bottomPadding != nil || measuredArea != nil))
                         .frame(width: area.width, alignment: alignment)
                         .alignmentGuide(.top) { $0[.bottom] }
                         .offset(x: area.midX - geometry.size.width / 2, y: area.maxY)
-                        .opacity(bottomPadding != nil || measuredArea != nil ? 1 : 0)
                 }
                 .background {
                     StatusControlsReader(isActive: isPresented && bottomPadding == nil) { area in
@@ -52,10 +51,21 @@ private struct AdaptiveStatusOverlay<Status: View>: View {
                 }
         }
         #else
-        status
+        toast(visible: isPresented)
             .padding(.bottom, bottomPadding ?? TransientStatusLayout.bottomPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         #endif
+    }
+
+    private func toast(visible: Bool) -> some View {
+        ZStack {
+            if visible {
+                status.transition(reduceMotion ? .identity : TransientStatusLayout.bottomTransition)
+            }
+        }
+        .animation(reduceMotion ? nil : (visible
+            ? .easeOut(duration: TransientStatusPresenter.presentationAnimationDuration)
+            : .easeIn(duration: TransientStatusPresenter.dismissalAnimationDuration)), value: visible)
     }
 }
 

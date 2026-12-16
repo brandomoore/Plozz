@@ -687,7 +687,8 @@ public struct LiveChannelPlayerView: View {
         #endif
         .task(id: autoHideRevision) {
             let startedAt = ProcessInfo.processInfo.systemUptime
-            let grace = isMultiview ? PlaybackControlsInactivity.defaultGrace : PlaybackControlsDelay.seconds()
+            let trigger: PlaybackControlsDelay.Trigger = hudInactivity.lastInteractionAt == nil ? .initialPresentation : .interaction
+            let grace = isMultiview ? PlaybackControlsInactivity.defaultGrace : PlaybackControlsDelay.seconds(after: trigger)
             while !Task.isCancelled {
                 guard hasInteractiveControls, controlsVisible, allowsAutoHide else { return }
                 let remaining = hudInactivity.remainingDelay(
@@ -825,8 +826,10 @@ public struct LiveChannelPlayerView: View {
             updateSource: updateSource,
             stopPlayback: stopPlayback
         ))
-        .onChange(of: focusedControl) { _, newValue in
+        .onChange(of: focusedControl) { oldValue, newValue in
             guard let newValue, newValue != .surface else { return }
+            // Initial focus placement isn't a remote navigation event.
+            guard isMultiview || oldValue != nil || hudInactivity.lastInteractionAt != nil else { return }
             noteInteraction()
         }
         .onChange(of: playbackFocusAvailability) { _, _ in
@@ -835,7 +838,8 @@ public struct LiveChannelPlayerView: View {
         .onChange(of: playbackStartedSource) { _, _ in
             reportPlaybackStartedIfNeeded()
         }
-        .onChange(of: model?.phase) { _, phase in
+        .onChange(of: model?.phase) { previous, phase in
+            if phase == .paused || previous == .paused { hudInactivity = .init() }
             playbackPhaseChanged(phase)
             updateDisplayTransition()
         }
@@ -901,6 +905,7 @@ public struct LiveChannelPlayerView: View {
         autoHideRevision &+= 1
         focusRevision &+= 1
         if expanded {
+            hudInactivity = .init()
             controlsVisible = true
             reportPlaybackStartedIfNeeded()
             if model == nil {
@@ -1054,6 +1059,7 @@ public struct LiveChannelPlayerView: View {
                     && model?.localRewind == localRewind) { return }
         }
         if changesSource {
+            hudInactivity = .init()
             playbackStartPolicy.resetViewing()
         }
         if changesSource || model?.localRewind != localRewind {

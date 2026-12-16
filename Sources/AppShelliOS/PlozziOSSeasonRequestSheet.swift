@@ -70,17 +70,18 @@ struct PlozziOSSeasonRequestRow: View {
 
     var body: some View {
         if row.canRequest, let number = row.number {
-            Button { onRequest([number]) } label: { label }
-                .buttonStyle(.plain)
-                .disabled(isRequesting)
-                .accessibilityLabel(Text("Request \(Text(row.title))"))
-                .accessibilityValue(Text(row.statusTitle))
+            MediaRequestButton(isSubmitting: isRequesting) { onRequest([number]) } label: { loading in
+                label(loading: loading)
+                    .accessibilityValue(Text(row.statusTitle), isEnabled: !loading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Request \(Text(row.title))"))
         } else {
-            label
+            label(loading: false)
         }
     }
 
-    private var label: some View {
+    private func label(loading: Bool) -> some View {
         let title: Text
         let status: LocalizedStringResource
         if let state = row.requestState, state.isAwaitingRelease(), let premiere = state.premiereDate {
@@ -93,7 +94,7 @@ struct PlozziOSSeasonRequestRow: View {
         return SeasonDownloadRowContent(
             title: title, status: status,
             statusSystemImage: row.statusSystemImage,
-            showsRequestAction: row.canRequest, completedDownloadCount: 0
+            showsRequestAction: row.canRequest, isRequesting: loading, completedDownloadCount: 0
         ) {
             PlozziOSSeasonRowArtwork(row: row, series: series)
         } accessory: {

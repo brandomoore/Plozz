@@ -319,8 +319,8 @@
       "kind": "input",
       "reason": "The Playback page anchors the device delay on each platform.",
       "controls": {
-        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|SettingsStepper|\"Auto-hide controls after\"": 1,
-        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|Stepper|<dynamic>": 1
+        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|SettingsStepper|\"Auto-hide delay\"": 1,
+        "Sources/FeatureSettings/PlaybackReadAheadControl.swift|PlaybackControlsDelayControl|body|Slider|<dynamic>": 1
       }
     },
     "PlaybackReadAheadControl": {
@@ -1646,7 +1646,7 @@
       "reason": "The described row owns the gesture anchor.",
       "covered_by": ["volume-brightness"]
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Start Picture in Picture automatically\"": {
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSPlaybackSettingsView|sectionView|Toggle|\"Automatic Picture in Picture\"": {
       "count": 1,
       "reason": "The described row owns the automatic Picture in Picture anchor.",
       "covered_by": ["automatic-pip"]

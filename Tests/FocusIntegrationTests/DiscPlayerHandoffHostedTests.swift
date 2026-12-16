@@ -110,6 +110,47 @@ final class DiscPlayerHandoffHostedTests: XCTestCase {
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: next.view)?.focusedItem)
     }
 
+    func testShortDelaysAllowRemoteInteractionButStillHideOnResume() async throws {
+        let scene = try await activeScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let defaults = UserDefaults.standard
+        let key = PlaybackControlsDelay.storageKey
+        let original = defaults.object(forKey: key)
+        defer {
+            defaults.set(original, forKey: key)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        for delay in [0.0, 0.25] {
+            defaults.set(delay, forKey: key)
+            let controls = PlayerControlsModel()
+            controls.controlsVisible = true
+            let input = controller(engine: DiscHandoffEngine(), controls: controls)
+            window.rootViewController = input
+            window.makeKeyAndVisible()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while controls.controlsVisible, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(controls.controlsVisible)
+            input.handleSurfaceTap()
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertTrue(controls.controlsVisible)
+            input.handleSurfaceTap()
+            XCTAssertTrue(controls.timelineClock.isEnabled, "The second tap must act on the visible timeline.")
+            controls.intendsPause = true
+            controls.isPaused = true
+            controls.remotePlayPause.onSystemCommand?()
+            controls.intendsPause = false
+            controls.isPaused = false
+            controls.remotePlayPause.onSystemCommand?()
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertFalse(controls.controlsVisible)
+        }
+    }
+
     private func controller(engine: DiscHandoffEngine, controls: PlayerControlsModel) -> PlayerInputViewController {
         let result = PlayerInputViewController(engine: engine, model: controls, actions: .init())
         result.loadViewIfNeeded()

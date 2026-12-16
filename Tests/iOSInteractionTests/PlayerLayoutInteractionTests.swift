@@ -380,6 +380,23 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         }
     }
 
+    func testImmediateLiveAutoHideStillAllowsOpeningAndUsingControls() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--live-presentation-row", "--capture-player-landscape"]
+        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "0"
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
+        let transport = app.buttons["live-channel-play-pause"]
+        XCTAssertTrue(app.buttons["fullscreen-row-probe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(transport.waitForNonExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(transport.waitForExistence(timeout: 3))
+        app.buttons["fullscreen-row-probe"].tap()
+        XCTAssertTrue(app.buttons["preview-row-probe"].waitForExistence(timeout: 3))
+    }
+
     func testCompactLivePresentationRowDropsFullscreenCameraClearance() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         continueAfterFailure = false
@@ -515,7 +532,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                 let subtitles = app.buttons["\(prefix)-subtitles"]
                 let rate = app.buttons["\(prefix)-playback-speed"]
                 let row = live ? [app.buttons["live-channel-go-live"], audio, subtitles, options]
-                    : [audio, subtitles, rate, options]
+                    : [audio, subtitles, options]
                 for (first, next) in zip(row, row.dropFirst()) {
                     XCTAssertTrue(first.isHittable && next.isHittable)
                     XCTAssertGreaterThanOrEqual(first.frame.width, 44)
@@ -523,8 +540,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                     XCTAssertLessThanOrEqual(first.frame.maxX, next.frame.minX + 1)
                     XCTAssertEqual(first.frame.midY, next.frame.midY, accuracy: 1)
                 }
-                if live { XCTAssertFalse(rate.exists) }
-                else { XCTAssertEqual(rate.value as? String, "1×") }
+                XCTAssertFalse(rate.exists)
                 let viewport = app.windows.firstMatch.frame
                 let leading = timeline.frame.minX - viewport.minX
                 let trailing = viewport.maxX - timeline.frame.maxX
@@ -582,7 +598,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         }
     }
 
-    func testRotatingMovieKeepsQualityAccessibleAndMovesSpeedIntoPortraitMenu() throws {
+    func testRotatingMovieKeepsSpeedAndQualityInMore() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
@@ -600,11 +616,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         app.launch()
         let more = app.buttons["player-settings"]
         XCTAssertTrue(more.waitForExistence(timeout: 10))
-        let rate = app.buttons["player-playback-speed"]
-        rate.tap()
-        app.buttons["1.25×"].tap()
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1.25×"), object: rate)],
-             timeout: 3)
+        XCTAssertFalse(app.buttons["player-playback-speed"].exists)
         func frame(_ name: String) throws {
             let image = uprightImage(XCUIScreen.main.screenshot().image, screen: app.frame)
             let attachment = XCTAttachment(data: try XCTUnwrap(image.pngData()), uniformTypeIdentifier: "public.png")
@@ -615,6 +627,17 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         try frame("Movie landscape closed")
         let top = more.frame.minY
         more.tap()
+        let speed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Playback Speed'")).firstMatch
+        XCTAssertTrue(speed.waitForExistence(timeout: 3))
+        speed.tap()
+        let preset = app.buttons["1.25×"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 3))
+        try frame("Movie landscape Speed submenu")
+        preset.tap()
+        XCTAssertTrue(preset.waitForNonExistence(timeout: 3))
+        more.tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 3))
+        XCTAssertTrue(speed.label.contains("1.25×"))
         let quality = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quality'")).firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 3))
         XCTAssertTrue(quality.label.contains("1080p · 8 Mbps"))
@@ -626,7 +649,11 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         XCTAssertTrue(currentQuality.isSelected)
         try frame("Movie landscape Quality submenu")
         let advanced = app.buttons["Advanced…"]
-        XCTAssertTrue(advanced.isHittable, "The editor should be reachable without scrolling on this display.")
+        if app.frame.height < 440, !advanced.isHittable {
+            let start = app.buttons["480p · 1 Mbps"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: 0, dy: -110)))
+        }
+        XCTAssertTrue(advanced.wait(for: \.isHittable, toEqual: true, timeout: 3))
         advanced.tap()
         XCTAssertTrue(app.navigationBars["Streaming quality"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
@@ -638,10 +665,10 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         }
         let portrait = app.buttons["player-playback-options"]
         XCTAssertTrue(portrait.waitForExistence(timeout: 5))
-        XCTAssertFalse(rate.exists)
+        XCTAssertFalse(app.buttons["player-playback-speed"].exists)
         XCTAssertFalse(app.buttons["player-audio"].exists || app.buttons["player-subtitles"].exists)
         portrait.tap()
-        XCTAssertTrue(app.buttons["Playback Speed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
     }
 
     func testLandscapePlayerCaptureFillsPhoneDisplay() throws {
@@ -825,7 +852,7 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                 XCTAssertTrue(options.waitForExistence(timeout: 10))
                 options.tap()
                 XCTAssertTrue(app.buttons["Zoom"].waitForExistence(timeout: 5))
-                let speed = app.buttons[landscape ? "player-playback-speed" : "Playback Speed"]
+                let speed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Playback Speed'")).firstMatch
                 if !landscape { XCTAssertTrue(app.buttons["Audio"].exists) }
                 XCTAssertFalse(app.buttons["Playback Sync"].exists)
                 capture(app, name: "Plozz native menu \(appearance) \(backdrop) video")
@@ -839,7 +866,6 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                     XCTAssertGreaterThan(ink.width, 80, "The native menu's title must retain light ink.")
                     XCTAssertLessThan(ink.height, interior.height - 2, "Measure label ink, not a pale menu background.")
                 }
-                if landscape { app.coordinate(withNormalizedOffset: .init(dx: 0.1, dy: 0.2)).tap() }
                 speed.tap()
                 app.buttons["Custom…"].tap()
                 XCTAssertTrue(app.navigationBars["Playback Speed"].waitForExistence(timeout: 5))

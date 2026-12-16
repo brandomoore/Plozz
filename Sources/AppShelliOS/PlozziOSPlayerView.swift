@@ -211,6 +211,9 @@ struct PlozziOSPlayerView: View {
         .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
         .seerRequestDestination(appModel.seerService)
+        .adaptiveStatusOverlay(isPresented: cinema.player != nil && appModel.transientStatusPresenter.message != nil) {
+            TransientStatusView(presenter: appModel.transientStatusPresenter)
+        }
         .statusBarHidden()
         .playerTouchLevelSession(isActive: displayedPlayer?.externalPlaybackRouteName == nil)
         .overlay(alignment: .top) {

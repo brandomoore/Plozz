@@ -738,14 +738,14 @@ public struct MediaRowView: View {
                             * (cardSlotWidth + layoutMetrics.cardSpacing)
                     )
                     #if os(tvOS)
-                    .ignoresSafeArea(.container, edges: .trailing)
-                    // This width already excludes the navigation safe area.
-                    // Observe size only; scrolling must not invalidate the row.
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        geometry.containerSize.width
+                    // On tvOS 26, an underfilled RTL scroll view can report its content
+                    // width as the container width, shrinking the cards on every layout.
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.width
                     } action: { _, width in
                         rowViewportWidth = width
                     }
+                    .ignoresSafeArea(.container, edges: .trailing)
                     #endif
                     #if os(tvOS)
                     .modifier(HomeRowPreviewScrollViewport())

@@ -2557,10 +2557,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         } ?? []
         if let maxWidth {
             query.removeAll { $0.name.lowercased() == "maxwidth" }
-            query.append(URLQueryItem(
-                name: "maxWidth",
-                value: String(maxWidth)
-            ))
+            // Match itemImageURL's order so re-signing a tagged image keeps
+            // its credential-free URL (and artwork provenance) stable.
+            query.insert(URLQueryItem(name: "maxWidth", value: String(maxWidth)), at: 0)
         }
         query.append(URLQueryItem(
             name: "api_key",
@@ -2577,6 +2576,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     private func artworkPath(_ url: URL) -> String? {
         let addresses = connectionAddresses
+        if addresses.count == 1, let base = addresses.first {
+            return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
+        }
         guard let base = MediaProviderURLIdentity.matchingBaseURL(for: url, among: addresses) else { return nil }
         return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
     }

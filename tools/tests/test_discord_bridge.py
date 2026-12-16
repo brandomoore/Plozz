@@ -15,6 +15,7 @@ import sys
 import textwrap
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
@@ -178,6 +179,76 @@ def records(github, kind):
         if obj.get("user", {}).get("login") == BRIDGE.GITHUB_BOT
         and (meta := BRIDGE.metadata(obj.get("body"))) and meta["kind"] == kind
     ]
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_public_human_changes_dispatch_and_bursts_coalesce(self):
+        spec = importlib.util.spec_from_file_location("gateway", ROOT / "tools/discord-gateway/gateway.py")
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
+        github = Mock()
+        changes = gateway.Changes(github)
+        target = SimpleNamespace(id=int(THREAD), guild=SimpleNamespace(id=int(BRIDGE.GUILD)),
+                                 type=SimpleNamespace(value=11), parent_id=int(FORUM))
+        for attribute, invalid in (("parent_id", 1), ("guild", SimpleNamespace(id=1)),
+                                   ("type", SimpleNamespace(value=12))):
+            with patch.object(target, attribute, invalid):
+                changes.record(target, bot=False, kind=0)
+        changes.record(target, bot=True, kind=0)
+        changes.record(target, bot=False, kind=6)
+        await changes.flush()
+        github.call.assert_not_called()
+        changes.record(target, bot=False, kind=0)
+        changes.record(target, bot=False, kind=19)
+        await changes.flush()
+        await changes.flush()
+        github.call.assert_called_once_with(
+            "POST", f"/repos/{BRIDGE.REPO}/actions/workflows/discord-bridge.yml/dispatches",
+            {"ref": "main", "inputs": {"mode": "sync-threads", "thread_ids": THREAD}},
+        )
+
+    def test_targeted_reply_and_edit_skip_all_other_threads_votes_and_matching(self):
+        discord, github = Discord([thread(), thread(SECOND)]), GitHub([issue()])
+        synchronize(discord, github, Mock(match=Mock(return_value=1)))
+        votes = copy.deepcopy(records(github, "votes"))
+        github.writes.clear()
+        reply = message(REPLY, "First version")
+        discord.messages[SECOND].append(reply)
+        matcher = Mock()
+        with (patch.object(BRIDGE, "discover_threads", side_effect=AssertionError("Full scan")),
+              patch.object(BRIDGE, "voters", side_effect=AssertionError("Partial votes")),
+              patch.object(discord, "call", wraps=discord.call) as calls):
+            for text in ("First version", "Edited", "Edited"):
+                reply["content"] = text
+                BRIDGE.sync(discord, github, matcher, {FORUM: {}}, SINCE, thread_ids=[SECOND])
+        matcher.match.assert_not_called()
+        self.assertTrue(all(c.args[1].startswith(f"/channels/{SECOND}") for c in calls.call_args_list))
+        self.assertEqual([w[0] for w in github.writes], ["POST", "PATCH"])
+        self.assertIn("Edited", records(github, "reply")[0]["body"])
+        self.assertEqual(records(github, "votes"), votes)
+
+    def test_new_target_uses_regular_matching_then_full_recovery_is_idempotent(self):
+        discord, github = Discord(), GitHub()
+        matcher = Mock(match=Mock(return_value=None))
+        BRIDGE.sync(discord, github, matcher, {FORUM: {}}, SINCE, thread_ids=[THREAD])
+        self.assertFalse(records(github, "votes"))
+        synchronize(discord, github, matcher)
+        matcher.match.assert_called_once()
+        self.assertEqual(len(github.issues), 1)
+        self.assertEqual(len(discord.writes), 1)
+        self.assertEqual(len(records(github, "votes")), 1)
+
+    def test_dispatch_cannot_expand_to_full_scan_or_override_forum_eligibility(self):
+        for value in (None, "", f"{THREAD},", "../private", ",".join([THREAD] * 26)):
+            with self.assertRaises(BRIDGE.BridgeError):
+                BRIDGE.event_thread_ids(value)
+        self.assertEqual(BRIDGE.event_thread_ids(f"{THREAD},{THREAD}"), [THREAD])
+        for changes, since in (({"type": 12}, SINCE), ({"guild_id": SECOND}, SINCE),
+                               ({"parent_id": SECOND}, SINCE), ({}, datetime(2999, 1, 1, tzinfo=timezone.utc))):
+            discord, github = Discord([thread(**changes)]), GitHub()
+            with self.assertRaisesRegex(BRIDGE.BridgeError, "eligible public support thread"):
+                BRIDGE.sync(discord, github, Mock(), {FORUM: {}}, since, thread_ids=[THREAD])
+            self.assertFalse(github.writes or discord.writes)
 
 
 class SynchronizationTests(unittest.TestCase):

@@ -2566,7 +2566,8 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(forward.staticTexts[sixty].exists)
     }
 
-    func testPlaybackGroupsPlayerSeekingAndAudioControlsByTopic() {
+    func testPlaybackGroupsPlayerSeekingAndAudioControlsByTopic() throws {
+        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "0.25"
         launchPlayback("--custom-zoom-fixture")
         XCTAssertTrue(app.switches["Autoplay next episode"].isHittable)
         capturePlaybackScreen("Playback-first-screen")
@@ -2581,14 +2582,28 @@ final class SettingsInteractionTests: XCTestCase {
         let player = app.cells.containing(.button, identifier: "default-video-zoom").firstMatch
         XCTAssertTrue(player.sliders["custom-video-zoom"].waitForExistence(timeout: 5))
         XCTAssertTrue(player.staticTexts["Auto-hide controls"].exists)
-        let delay = player.steppers["auto-hide-delay"]
+        let delay = player.sliders["auto-hide-delay"]
         XCTAssertTrue(delay.exists)
-        let increment = delay.buttons["auto-hide-delay-Increment"]
-        XCTAssertTrue(increment.label.contains("4 seconds"))
-        increment.tap()
-        XCTAssertTrue(increment.label.contains("4.25 seconds"))
-        delay.buttons["auto-hide-delay-Decrement"].tap()
-        XCTAssertTrue(increment.label.contains("4 seconds"))
+        XCTAssertEqual(delay.label, "Auto-hide delay")
+        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 4 seconds."].exists)
+        let initialHeight = player.frame.height
+        XCTAssertEqual(delay.value as? String, "0.25 seconds")
+        capturePlaybackScreen("Playback-short-delay")
+        let thumb = delay.coordinate(withNormalizedOffset: .init(dx: 0.08, dy: 0.5))
+        thumb.press(forDuration: 0.1, thenDragTo: delay.coordinate(withNormalizedOffset: .init(dx: 0.46, dy: 0.5)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        let value = try XCTUnwrap(delay.value as? String)
+        let seconds = try XCTUnwrap(Double(value.prefix { $0 != " " }))
+        XCTAssertEqual(seconds, 4.5, accuracy: 0.35)
+        XCTAssertEqual(seconds * 20, (seconds * 20).rounded(), accuracy: 0.000001)
+        capturePlaybackScreen("Playback-fractional-delay")
+        delay.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertEqual(delay.value as? String, "10 seconds")
+        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 10 seconds."].exists)
+        XCTAssertEqual(player.frame.height, initialHeight, accuracy: 1)
+        XCTAssertTrue(player.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "device’s Settings app", "Start PiP Automatically"
+        )).firstMatch.exists)
         XCTAssertTrue(player.switches["playback-volume-brightness-gestures"].exists)
         XCTAssertEqual(player.buttons["playback-orientation"].exists, UIDevice.current.userInterfaceIdiom == .phone)
 
@@ -2607,6 +2622,10 @@ final class SettingsInteractionTests: XCTestCase {
 
         reveal(app.switches["lossless-surround-toggle"].firstMatch, fullyVisible: true)
         let audio = app.cells.containing(.switch, identifier: "Background Audio").firstMatch
+        let language = audio.staticTexts["Preferred audio language"]
+        XCTAssertTrue(language.exists)
+        XCTAssertGreaterThanOrEqual(language.frame.minY - audio.frame.minY, 11)
+        capturePlaybackScreen("Playback-audio-language")
         XCTAssertTrue(audio.switches["Remember audio per series"].exists)
         XCTAssertTrue(audio.switches["lossless-surround-toggle"].exists)
         XCTAssertTrue(audio.switches["Identify songs"].exists)

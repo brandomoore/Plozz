@@ -130,6 +130,7 @@ public final class TransientStatusPresenter {
 }
 
 public struct TransientStatusView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let presenter: TransientStatusPresenter
     private let placement: TransientStatusPlacement
     private let palette: ThemePalette
@@ -167,7 +168,8 @@ public struct TransientStatusView: View {
                 .foregroundStyle(palette.primaryText)
                 .tint(palette.primaryText)
                 .transientStatusSurface(palette: palette)
-                .transition(.opacity)
+                .transition(reduceMotion ? .identity :
+                    (placement == .musicTransport ? TransientStatusLayout.bottomTransition : .opacity))
             }
         }
         .allowsHitTesting(false)
@@ -199,6 +201,7 @@ public extension EnvironmentValues {
 public enum TransientStatusLayout {
     public static let controlSpacing: CGFloat = 16
     public static let placementAnimationDuration: TimeInterval = 0.25
+    static var bottomTransition: AnyTransition { .offset(y: 20).combined(with: .opacity) }
 
     public static var bottomPadding: CGFloat {
         #if os(iOS)

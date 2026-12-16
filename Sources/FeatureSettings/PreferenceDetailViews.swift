@@ -729,8 +729,8 @@ struct PlaybackDetailView: View {
             .settingsSearchAnchor("auto-hide-controls", fallbackFor: playback.settings.controlsAutoHide == .never ? ["auto-hide-delay"] : [])
         }.labeledControl()]
         if playback.settings.controlsAutoHide != .never {
-            rows.append(SettingsSplitRow(id: "auto-hide-delay", title: "Auto-hide controls after") {
-                PlaybackControlsDelayControl()
+            rows.append(SettingsSplitRow(id: "auto-hide-delay", title: "Auto-hide delay") {
+                PlaybackControlsDelayControl(mode: playback.settings.controlsAutoHide)
                     .accessibilityIdentifier("auto-hide-delay")
                     .settingsSearchAnchor("auto-hide-delay")
             }.labeledControl())

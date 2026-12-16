@@ -56,18 +56,27 @@ public struct CinemaPreviewActionBar: View {
             HStack {
                 watchlistButton
                 if model.canRequest {
-                    Button {
+                    MediaRequestButton(isSubmitting: submission != nil) {
                         model.beginRequest()
-                    } label: {
-                        Label(model.requestTitle, systemImage: "plus.circle")
-                            .lineLimit(1)
+                    } label: { loading in
+                        Label {
+                            #if os(iOS)
+                            Text("Request")
+                            #else
+                            Text(model.requestTitle)
+                            #endif
+                        } icon: {
+                            ActionProgressIcon(systemName: "plus.circle", isLoading: loading)
+                        }
+                        .lineLimit(1)
                     }
                     .plozzInlineActionButton()
-                    .disabled(submission != nil)
+                    .accessibilityLabel(Text(model.requestTitle))
                     .accessibilityIdentifier("player-cinema-request")
                 }
             }
             .tint(palette.accent)
+            #if !os(iOS)
             .overlay(alignment: .top) {
                 if let status {
                     TransientStatusView(presenter: status, palette: palette)
@@ -76,6 +85,7 @@ public struct CinemaPreviewActionBar: View {
                         .alignmentGuide(.top) { $0[.bottom] }
                 }
             }
+            #endif
             .alert("Request as Administrator?", isPresented: Binding(
                 get: { model.confirmation != nil },
                 set: { if !$0, model.confirmation != nil { model.dismiss() } }

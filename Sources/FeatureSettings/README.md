@@ -223,13 +223,19 @@ uses a native date picker; TV currently uses native ISO-8601 text entry with
 explicit time-zone validation. Shared mutation state blocks double submission,
 cancels on exit and prevents immediate retries of uncertain writes.
 
-Settings search opens **Auto-hide controls** or **Auto-hide controls after**
+Settings search opens **Auto-hide controls** or **Auto-hide delay**
 under Playback → Player on TV, iPhone, and iPad. The profile mode defaults to
 **While playing**. **While playing or paused** also clears the paused picture
 without resuming playback. **Never** leaves dismissal to the viewer and hides
 the delay control. VoiceOver and Switch Control suspend automatic dismissal.
 The delay is local to the device, defaults to 4 seconds and adjusts from 0
-(immediate) to 10 seconds in quarter-second steps. Multiview is independent.
+(immediate) to 10 seconds. The mobile slider uses 0.05-second steps, with
+one guide mark per whole second. The TV stepper uses
+quarter-second steps. The delay applies when playback starts or resumes, and
+on pause only when paused controls can also hide.
+The helper shows how long manually opened controls stay up after the last
+input: the selected delay or 4 seconds, whichever is longer.
+Multiview is independent.
 Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
 independent of Seeking. It applies to the on-demand player.
 
@@ -365,6 +371,15 @@ connections; the existing Kids-profile restrictions still apply. The full-bleed
 mark is sized against the Language globe without changing the icon column.
 Downloads follows Libraries in the mobile profile card and uses that profile's
 existing download model. It remains hidden for Kids profiles and unavailable on tvOS.
+
+Seerr account, server and quality choices use the visible controller in the
+requesting scene, including over season sheets. `MediaRequestButton` supplies
+the popover anchor on mobile. A single native popover slides between choices
+without dismissing between steps. Tap outside or use Escape to cancel.
+Reduce Motion switches in place. tvOS
+retains native alerts. Opening Settings prepares the selected account's
+request controls; see [Seerr connections](../SeerService/README.md).
+
 On mobile, the active profile's avatar and name form the first row of this same
 settings card, matching the tvOS grouping. The household Profiles entry remains
 under Manage Plozz. The shared section has no scope footer; device and sync

@@ -68,6 +68,10 @@ struct PlozziOSSettingsView: View {
         }
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
+        .task(id: appModel.seerService.connectionRevision) {
+            guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }
+            await appModel.seerService.prepareRequestSettings()
+        }
         .modifier(MobileProfileSourceRoutes(appModel: appModel, onAdd: showAddServer, onAddUser: showAddUser(on:)))
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
         .plozzSheet(item: $providerSetupRouter.addressAccount) { account in
@@ -2526,7 +2530,7 @@ struct PlozziOSPlaybackSettingsView: View {
                 .settingsMenuPicker()
                 .settingsSearchAnchor("auto-hide-controls", fallbackFor: model.settings.controlsAutoHide == .never ? ["auto-hide-delay"] : [])
                 if model.settings.controlsAutoHide != .never {
-                    PlaybackControlsDelayControl()
+                    PlaybackControlsDelayControl(mode: model.settings.controlsAutoHide)
                         .accessibilityIdentifier("auto-hide-delay")
                         .settingsSearchAnchor("auto-hide-delay")
                 }
@@ -2538,10 +2542,10 @@ struct PlozziOSPlaybackSettingsView: View {
                 }
                 .settingsSearchAnchor("volume-brightness")
                 SettingsDescribedControl {
-                    Toggle("Start Picture in Picture automatically", isOn: $model.settings.automaticPictureInPicture)
+                    Toggle("Automatic Picture in Picture", isOn: $model.settings.automaticPictureInPicture)
                         .accessibilityIdentifier("playback-automatic-pip")
                 } description: {
-                    Text("Also turn on Start PiP Automatically in Settings → General → Picture in Picture.")
+                    Text("In your device’s Settings app, go to General → Picture in Picture and turn on Start PiP Automatically.")
                 }
                 .settingsSearchAnchor("automatic-pip")
                 Button { showsPlayerTabs = true } label: {
