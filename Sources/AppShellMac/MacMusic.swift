@@ -121,7 +121,7 @@ struct MacMiniPlayer: View {
                             }
                             .accessibilityAddTraits(index == session.queueIndex ? .isSelected : [])
                         }
-                    }.menuStyle(.borderlessButton).fixedSize().help("Queue")
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Queue")
                 }.labelStyle(.iconOnly)
             }.frame(minWidth: 205, idealWidth: 248, maxWidth: 304, alignment: .leading)
             MacPlayerView(player: player, close: session.closePlayer, ended: { session.advance(by: 1) })

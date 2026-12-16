@@ -1632,8 +1632,9 @@ struct MacProfilePIN: View {
                     .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
                               (!removing && (!ProfileLock.isValidPIN(pin) || (request == nil && pin != confirmation))))
             }
+            .controlSize(.large)
         }
-        .textFieldStyle(.roundedBorder).controlSize(.large)
+        .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
         .background { MacPageBackground() }
         .interactiveDismissDisabled(submitting)

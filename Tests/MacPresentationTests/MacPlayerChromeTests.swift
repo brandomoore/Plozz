@@ -59,6 +59,18 @@ final class MacPlayerChromeTests: XCTestCase {
                 let track = slider.convert(slider.bounds, to: nil)
                 XCTAssertLessThan(track.midY, size.height / 6)
                 let shown = try capture(host, name: name)
+                let cell = try XCTUnwrap(slider.cell as? NSSliderCell)
+                let native = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
+                native.controlSize = .regular
+                native.frame.size = track.size
+                let regular = try XCTUnwrap(native.cell as? NSSliderCell)
+                XCTAssertLessThanOrEqual(cell.barRect(flipped: slider.isFlipped).height, regular.barRect(flipped: native.isFlipped).height)
+                XCTAssertLessThan(cell.knobRect(flipped: slider.isFlipped).height, regular.knobRect(flipped: native.isFlipped).height)
+                for offset: CGFloat in [-13, 13] {
+                    let point = CGPoint(x: track.midX, y: track.midY + offset)
+                    XCTAssertTrue(host.hitTest(try XCTUnwrap(host.superview).convert(point, from: nil)) === slider,
+                                  "A thin timeline must keep its pointer target at \(name)")
+                }
                 try assertTransportContrast(shown, size: size, name: name)
                 if scheme == .dark && size == sizes.first {
                     XCTAssertTrue(window.makeFirstResponder(slider))

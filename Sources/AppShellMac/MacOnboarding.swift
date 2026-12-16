@@ -563,7 +563,7 @@ struct MacProfileEditor: View {
                         Text("Name").font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
                             .accessibilityHidden(true)
                         TextField("Name", text: $name).labelsHidden().textFieldStyle(.roundedBorder)
-                            .multilineTextAlignment(.center).controlSize(.large)
+                            .multilineTextAlignment(.center)
                             .focused($nameFocused)
                             .accessibilityIdentifier("profile-name")
                     }.frame(width: 166)

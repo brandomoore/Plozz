@@ -698,9 +698,11 @@ private struct MacVideoLayout {
 
     var margin: CGFloat { compact ? 24 : 40 }
     var bottom: CGFloat { compact ? 20 : 32 }
-    var title: Font { compact ? .title : .largeTitle }
-    var transportGap: CGFloat { compact ? 26 : 42 }
-    var volumeWidth: CGFloat { compact ? 90 : 118 }
+    static let accessory: CGFloat = 36
+    static let sliderTarget: CGFloat = 28
+    var transport: CGFloat { compact ? 56 : 64 }
+    var transportGap: CGFloat { compact ? 22 : 28 }
+    var volumeWidth: CGFloat { compact ? 88 : 104 }
     var captionInset: CGFloat { compact ? 112 : 124 }
 }
 
@@ -776,7 +778,7 @@ struct MacVideoChrome: View {
                             .onHover(perform: hover(.timeline))
                     }
                     .padding(.horizontal, layout.margin)
-                    .padding(.top, 36)
+                    .padding(.top, 32)
                     .padding(.bottom, layout.bottom)
                     .focused($focused)
                     .transition(.opacity)
@@ -803,21 +805,32 @@ struct MacVideoChrome: View {
     }
 }
 
-private struct MacVideoButtonStyle: ButtonStyle {
+private struct MacVideoControlFace: ViewModifier {
+    let diameter: CGFloat
+    var pressed = false
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        // Native tinted bezels turn translucent in inactive windows, even over white video.
+        content
+            .foregroundStyle(.white)
+            .frame(width: diameter, height: diameter)
+            .background(.black.opacity(opaque || contrast == .increased ? 1 : 0.63), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(pressed ? 0.9 : hovered ? 0.55 : 0.22)).allowsHitTesting(false) }
+            .contentShape(Circle())
+            .onHover { [hovered = $hovered] inside in hovered.wrappedValue = inside }
+            .opacity(enabled ? 1 : 0.6)
+    }
+}
+
+private struct MacVideoButtonStyle: ButtonStyle {
+    var diameter = MacVideoLayout.accessory
 
     func makeBody(configuration: Configuration) -> some View {
-        // Native tinted bezels turn translucent in inactive windows, even over white video.
-        configuration.label
-            .foregroundStyle(.white)
-            .padding(7)
-            .frame(minWidth: 32, minHeight: 32)
-            .background(.black.opacity(opaque || contrast == .increased ? 1 : 0.63), in: Circle())
-            .overlay { Circle().strokeBorder(.white.opacity(configuration.isPressed ? 0.9 : 0.22)) }
-            .contentShape(Circle())
-            .opacity(enabled ? 1 : 0.6)
+        configuration.label.modifier(MacVideoControlFace(diameter: diameter, pressed: configuration.isPressed))
     }
 }
 
@@ -843,7 +856,7 @@ private struct MacVideoWindowControls: View {
                 .help(fullScreen ? "Exit Full Screen" : "Enter Full Screen")
         }
         .labelStyle(.iconOnly)
-        .controlSize(.large)
+        .font(.title2.weight(.medium))
         .buttonStyle(MacVideoButtonStyle())
         .onAppear { fullScreen = player.window?.styleMask.contains(.fullScreen) == true }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)
@@ -884,18 +897,15 @@ private struct MacVideoTransport: View {
                 .help("Skip Forward \(player.forward.title)")
             }
         }
-        .controlSize(.large)
-        .buttonStyle(MacVideoButtonStyle())
+        .buttonStyle(MacVideoButtonStyle(diameter: layout.transport))
     }
 
     private func glyph(_ symbol: String, primary: Bool = false) -> some View {
-        let side: CGFloat = primary ? (layout.compact ? 46 : 62) : (layout.compact ? 32 : 42)
-        return Image(systemName: symbol)
+        Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
-            .font(primary ? layout.title : (layout.compact ? .title2 : .title))
-            .imageScale(primary ? .large : .medium)
-            .foregroundStyle(.white)
-            .frame(width: side, height: side)
+            .font(layout.compact ? .title : .largeTitle)
+            .fontWeight(primary ? .semibold : .medium)
+            .imageScale(.large)
     }
 }
 
@@ -915,7 +925,7 @@ private struct MacVideoTimeline: View {
                         .font(.headline).foregroundStyle(.white)
                 }
                 Text(player.title)
-                    .font(layout.title.bold())
+                    .font(.title2.bold())
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -924,10 +934,8 @@ private struct MacVideoTimeline: View {
                 Spacer(minLength: 0)
                 MacPlayerVolume(width: layout.volumeWidth, player: player)
                 MacTracks(player: player)
-                    .labelStyle(.iconOnly)
-                    .controlSize(.large)
             }
-            .padding(.bottom, player.isLive ? 0 : 36)
+            .padding(.bottom, player.isLive ? 0 : MacVideoLayout.sliderTarget + 6)
             .opacity(player.scrubbing ? 0 : 1)
             .allowsHitTesting(!player.scrubbing)
             .accessibilityHidden(player.scrubbing)
@@ -1076,23 +1084,25 @@ private struct MacTimeline: NSViewRepresentable {
         slider.setAccessibilityLabel(String(localized: "Playback position"))
         slider.setAccessibilityIdentifier("playback-position")
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        slider.controlSize = .small
+        // Keep the native thin track without shrinking the pointer target.
+        slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
         if !player.isMusic {
             slider.trackFillColor = .white
-            slider.controlSize = .large
             slider.toolTip = String(localized: "Playback position")
             slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
             slider.total.setAccessibilityLabel(String(localized: "Remaining time"))
         }
         for label in [slider.elapsed, slider.total] {
-            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize,
-                                                    weight: player.isMusic ? .regular : .semibold)
+            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize,
+                                                    weight: .medium)
             label.textColor = player.isMusic ? .labelColor : .white
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         let stack = NSStackView(views: [slider.elapsed, slider, slider.total])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        if !player.isMusic { stack.spacing = 12 }
+        stack.spacing = 8
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
         return stack
     }
@@ -1131,9 +1141,11 @@ private struct MacPlayerVolume: View {
             // A focused slider's key handler can outlive its presentation.
             Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
                                   set: { [weak player] in player?.volume = $0 }))
-                .frame(width: width).accessibilityLabel("Volume").help("Volume")
+                .controlSize(.small)
+                .frame(width: width, height: MacVideoLayout.sliderTarget)
+                .accessibilityLabel("Volume").help("Volume")
         }
-        .font(.title2)
+        .font(.headline)
     }
 }
 
@@ -1197,7 +1209,7 @@ private struct MacTracks: View {
     @State private var secondaryID: Int?
 
     var body: some View {
-        Menu("Playback Options", systemImage: "slider.horizontal.3") {
+        Menu {
             if let menu = player.streamMenu, menu.versions.count > 1 {
                 Section {
                     Picker("Version", selection: Binding(get: { menu.selectedID }, set: { id in
@@ -1272,10 +1284,16 @@ private struct MacTracks: View {
                     Button("Reset (\(player.subtitleDelay.formatted()) s)") { player.subtitleDelay = 0 }
                 }
             }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.title2.weight(.semibold))
         }
-        .menuStyle(.borderlessButton).fixedSize()
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(MacVideoButtonStyle())
         .help("Playback Options")
         .accessibilityLabel("Playback Options")
+        .accessibilityIdentifier("player-playback-options")
         .onReceive(engine.$mediaChapters) { chapters = $0 }
         .onReceive(engine.$discChapters) { discChapters = $0 }
         .onReceive(engine.$discTitles) { titles = $0 }

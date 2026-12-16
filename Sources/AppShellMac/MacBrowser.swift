@@ -127,7 +127,7 @@ struct MacBrowser: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 let profile = session.roster.first { $0.id == session.profileID }
-                Menu {
+                let profileMenu = Menu {
                     if session.selectableProfiles.count > 1 {
                         MacProfilePicker()
                             .disabled(session.player != nil)
@@ -192,14 +192,28 @@ struct MacBrowser: View {
                     Button("Sign Out", role: .destructive, action: session.disconnect)
                 }
                 .menuStyle(.borderlessButton)
-                .controlSize(.large)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .menuIndicator(.hidden)
+                .help("Profile and server")
+                HStack(spacing: 8) {
+                    profileMenu
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SettingsLink {
+                        Label("Settings", systemImage: "gearshape")
+                            .labelStyle(.iconOnly)
+                            .font(.title3)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Settings")
+                }
+                .controlSize(.regular)
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .padding(.vertical, 6)
                 .background(.bar)
                 .background(palette.backgroundBase)
                 .overlay(alignment: .top) { Divider() }
-                .help("Profile and server")
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {

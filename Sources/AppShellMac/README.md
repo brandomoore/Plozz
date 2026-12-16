@@ -39,7 +39,7 @@ advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
-episodes. **Playback Options** can switch files or change the server’s quality
+episodes. **Playback Options** (the ellipsis next to volume) can switch files or change the server’s quality
 limit at the current position, including while paused. **Quality > Custom**
 sets maximum resolution and total bitrate independently on Details or during
 playback. Changing quality keeps the same file without asking again. A limit
@@ -130,6 +130,8 @@ Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+The sidebar gear opens Settings (Command-comma). The profile picture opens
+profile and server actions.
 Page backgrounds extend behind compact native window controls. Home and detail
 artwork reaches the top edge; other pages keep interactive rows clear of the controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
@@ -150,7 +152,8 @@ opening the signed-in app behind the test.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
 Repeated skips update the timeline immediately and combine pending requests
-behind one engine seek. Dragging seeks on release. When the timeline has
+behind one engine seek. The timeline and volume use the small native slider
+style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 The mini-player's Repeat control lets Next and Previous wrap around the queue.
 Video playback prevents display sleep until paused or stopped. Original-file

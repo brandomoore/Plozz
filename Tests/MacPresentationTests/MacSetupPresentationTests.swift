@@ -2176,8 +2176,13 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === next)
         let host = try XCTUnwrap(window.contentView)
         next.reveal()
-        try await waitFor("Playback options unavailable") { firstView(NSPopUpButton.self, in: host) != nil }
-        let menu = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
+        // Click near the edges, not only on the dots in the middle of the button.
+        func openOptions(dx: CGFloat = 0, dy: CGFloat = 0) throws {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let bounds = host.convert(host.bounds, to: nil)
+            try queueClick(window, at: CGPoint(x: bounds.maxX - 42 + dx, y: bounds.minY + 72 + dy))
+        }
         var menuCapture: NSBitmapImageRep?
         try await choose("Version 1 · 720p", inspect: { menu in
             XCTAssertFalse(menu.items.contains { $0.title.contains("Hidden") })
@@ -2188,7 +2193,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 frame.cacheDisplay(in: frame.bounds, to: bitmap)
                 menuCapture = bitmap
             }
-        }) { menu.performClick(nil) }
+        }) { try openOptions(dy: 13) }
         if let menuCapture { try attach(menuCapture, name: "VersionMenu-dark-760") }
         try await waitFor("Changing the paused version did not finish") { !session.busy && session.player !== next }
         let replacement = try XCTUnwrap(session.player)
@@ -2218,11 +2223,9 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Pause before quality change failed") { resumed.state == .paused }
         let paused = resumed.engine.currentTime
         resumed.reveal()
-        try await waitFor("Missing quality controls") { firstView(NSPopUpButton.self, in: host) != nil }
-        let options = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
         try await choose("1080p · 8 Mbps", in: "Quality", inspect: { menu in
             XCTAssertEqual(menu.item(withTitle: "Maximum")?.state, .on)
-        }) { options.performClick(nil) }
+        }) { try openOptions(dx: 13) }
         try await waitFor("Quality change reopened the version chooser or stalled") { !session.busy && session.player !== resumed }
         let limited = try XCTUnwrap(session.player)
         guard case .video(let video) = limited.request else { return XCTFail("Missing constrained request") }
@@ -2238,9 +2241,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNil(session.versionChoice.prompt)
         func editLimit(_ text: String, cancel: Bool) async throws {
             limited.reveal()
-            try await waitFor("Missing options after quality change") { firstView(NSPopUpButton.self, in: host) != nil }
-            let button = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
-            try await choose("Custom…", in: "Quality") { button.performClick(nil) }
+            try await choose("Custom…", in: "Quality") { try openOptions() }
             try await waitFor("Custom bitrate field did not receive focus") { window.attachedSheet?.firstResponder is NSTextView }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)

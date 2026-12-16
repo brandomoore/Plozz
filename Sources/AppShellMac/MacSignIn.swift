@@ -391,7 +391,6 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 Form { content }
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
-                    .controlSize(.regular)
                     .frame(height: height)
             } else {
                 ScrollView {
@@ -415,8 +414,9 @@ struct MacProviderSheet<Content: View, Actions: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)
+            .controlSize(.large)
         }
-        .controlSize(.large)
+        .controlSize(.regular)
         .tint(palette.accent)
         .padding(24)
         .frame(width: width)
