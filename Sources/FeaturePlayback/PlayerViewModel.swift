@@ -2896,12 +2896,12 @@ public final class PlayerViewModel {
         endTemporarySpeedBoost()
         progressReporter.emitCheckpoint(includingPaused: true)
         guard pendingBackgroundPause == nil else { return }
-        pendingBackgroundPause = Task { [weak self, engineToken, dynamicRangeLoadGeneration] in
+        // The deadline belongs to the scene, even if the playing rendition changes.
+        pendingBackgroundPause = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.pendingBackgroundPause = nil
-            guard self.engineToken == engineToken, self.dynamicRangeLoadGeneration == dynamicRangeLoadGeneration,
-                  self.isInBackground, !self.didStop else { return }
+            guard self.isInBackground, !self.didStop else { return }
             self.suspendForBackground()
         }
     }

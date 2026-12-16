@@ -150,8 +150,10 @@ final class PlayerTransportPositionTests: XCTestCase {
         possible = true
         model.didBecomeInactive()
         model.didEnterBackground()
+        model.handoffPrepareMediaServicesRecovery()
         let deadline = ContinuousClock.now + .seconds(5)
-        while !engine.isPaused, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        while !model.controls.intendsPause, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(model.controls.intendsPause, "A reload must not cancel the fallback when iOS declines PiP")
         XCTAssertTrue(engine.isPaused, "iOS can decline automatic PiP without a delegate callback")
         await model.stop()
     }
