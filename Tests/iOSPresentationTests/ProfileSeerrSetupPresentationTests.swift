@@ -127,13 +127,15 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
     }
 
     func testQualityPickerFollowsAccountChoiceWithOnlyProfileNames() async throws {
-        try await render(size: .init(width: 390, height: 844)) { window, _, service in
+        let trigger = RequestTrigger()
+        try await render(size: .init(width: 390, height: 844), trigger: trigger) { window, _, service in
             let root = try XCTUnwrap(window.rootViewController)
             let accountID = try XCTUnwrap(service.profileConnections.defaultID)
             try await self.addSecondAccount(service)
             try service.setRequestDefaults(.init(quality: .ask), connectionID: accountID, isTV: false,
                                            expectedRevision: service.connectionRevision)
-            let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
+            try XCTUnwrap(trigger.press)()
+            let request = try XCTUnwrap(trigger.request)
             defer { request.cancel(); service.chooseDestination(nil) }
             let deadline = ContinuousClock.now + .seconds(5)
             while root.presentedViewController == nil, ContinuousClock.now < deadline {
@@ -141,18 +143,43 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
             }
             let account = try XCTUnwrap(root.presentedViewController as? UIAlertController)
             XCTAssertEqual(account.title, "Request as")
+            if !UIAccessibility.isReduceMotionEnabled {
+                XCTAssertTrue(account.transitionCoordinator?.isAnimated == true)
+            }
+            let source = try XCTUnwrap(account.popoverPresentationController?.sourceView)
+            XCTAssertEqual(source.bounds.width, 160, accuracy: 1)
+            XCTAssertEqual(source.bounds.height, 48, accuracy: 1)
+            XCTAssertLessThan(source.convert(source.bounds, to: window).midY, window.bounds.midY)
             service.chooseDestination(accountID)
             while root.presentedViewController == nil || root.presentedViewController === account {
                 guard ContinuousClock.now < deadline else { return XCTFail("Quality choice did not replace account choice") }
                 try await Task.sleep(for: .milliseconds(20))
             }
             let quality = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            if !UIAccessibility.isReduceMotionEnabled {
+                XCTAssertTrue(quality.transitionCoordinator?.isAnimated == true)
+            }
+            XCTAssertTrue(quality.popoverPresentationController?.sourceView === source)
             XCTAssertEqual(quality.title, "Request quality")
             XCTAssertNil(quality.message)
             XCTAssertEqual(quality.actions.map(\.title), ["720p", "1080p", "Cancel"])
             service.chooseDestination(nil)
             let outcome = await request.value
             XCTAssertEqual(outcome, .failure(.cancelled))
+        }
+    }
+
+    private final class RequestTrigger {
+        var press: (() -> Void)?
+        var request: Task<SeerRequestOutcome, Never>?
+    }
+
+    private struct TriggerStyle: PrimitiveButtonStyle {
+        let trigger: RequestTrigger
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.onAppear { trigger.press = { configuration.trigger() } }
+                .onDisappear { trigger.press = nil }
         }
     }
 
@@ -646,6 +673,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         inputMetrics: SignInInputMetrics? = nil,
         quickConnectAvailable: Bool = true,
         locale: Locale = Locale(identifier: "en"),
+        trigger: RequestTrigger? = nil,
         onConnected: @escaping () -> Void = {},
         configure: (SeerService) async throws -> Void = { _ in },
         inspect: (UIWindow, UIScrollView, SeerService) async throws -> Void
@@ -683,6 +711,18 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                     profile: profile,
                     onSelect: { _ in }, onContinue: {}
                 )
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let trigger {
+                MediaRequestButton(isSubmitting: false) {
+                    trigger.request = Task {
+                        await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie))
+                    }
+                } label: { _ in
+                    Text("Request").frame(width: 160, height: 48)
+                }
+                .buttonStyle(TriggerStyle(trigger: trigger))
             }
         }
         .seerRequestDestination(service)

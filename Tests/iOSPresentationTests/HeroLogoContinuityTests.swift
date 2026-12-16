@@ -12,6 +12,30 @@ import XCTest
 
 @MainActor
 final class HeroLogoContinuityTests: XCTestCase {
+    func testSeasonRequestIconAnimatesOnlyWhenItArrivesLate() async throws {
+        for (late, reduced) in [(true, false), (false, false), (true, true)] {
+            let fixture = try Fixture()
+            defer { fixture.close() }
+            fixture.host.rootView = AnyView(
+                SeasonRequestToolbarIcon(symbol: "plus.circle", progress: nil, animateEntrance: late)
+                    .font(.system(size: 32))
+                    .foregroundStyle(.red)
+                    .environment(\._accessibilityReduceMotion, reduced)
+                    .frame(width: 50, height: 48)
+                    .padding(.leading, 70).padding(.top, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(.black)
+            )
+            var partial = false
+            try await waitUntil {
+                let intensity = try fixture.playTextIntensity()
+                partial = partial || (20...170).contains(intensity)
+                return intensity > 180
+            }
+            XCTAssertEqual(partial, late && !reduced)
+        }
+    }
+
     func testPlayPlaceholderCrossfadeRendersAndRespectsReducedMotion() async throws {
         XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
         for reduced in [false, true] {

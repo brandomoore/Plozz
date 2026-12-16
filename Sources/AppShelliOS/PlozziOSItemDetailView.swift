@@ -976,13 +976,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
             Button {
                 seasonSheet = .requests
             } label: {
-                if let progress = availability.downloadProgress {
-                    Image(systemName: "plus.circle").hidden().overlay {
-                        PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2).padding(2)
-                    }
-                } else {
-                    Image(systemName: status.symbol)
-                }
+                SeasonRequestToolbarIcon(
+                    symbol: status.symbol, progress: availability.downloadProgress, animateEntrance: isPageVisible
+                )
             }
             .accessibilityLabel("Season Requests")
             .accessibilityValue(
@@ -1870,6 +1866,7 @@ struct PlozziOSVersionPickerPopover: View {
 }
 
 private struct PlozziOSRequestAction: View {
+    @Environment(\.themePalette) private var palette
     let item: MediaItem
     let availability: MediaAvailabilityStatus
     let isRequesting: Bool
@@ -1890,20 +1887,17 @@ private struct PlozziOSRequestAction: View {
         VStack(alignment: .leading, spacing: 8) {
             switch availability {
             case .unknown, .deleted:
-                Button {
+                MediaRequestButton(isSubmitting: isRequesting) {
                     onRequest(item)
-                } label: {
-                    if isRequesting {
-                        ProgressView()
-                    } else {
-                        Label(
-                            item.kind == .series ? "Request Series" : "Request Movie",
-                            systemImage: "plus.rectangle.on.folder"
-                        )
+                } label: { loading in
+                    Label {
+                        Text(item.kind == .series ? "Request Series" : "Request Movie")
+                    } icon: {
+                        ActionProgressIcon(systemName: "plus.rectangle.on.folder", isLoading: loading)
+                            .tint(palette.secondaryText)
                     }
                 }
                 .plozzActionButton(role: .primary)
-                .disabled(isRequesting)
                 if let actingName {
                     Text("Request as \(actingName)")
                         .font(.footnote)
@@ -3721,6 +3715,33 @@ struct PlozziOSDownloadControl: View {
         }
     }
 
+}
+
+struct SeasonRequestToolbarIcon: View {
+    let symbol: String
+    let progress: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared: Bool
+
+    init(symbol: String, progress: Double?, animateEntrance: Bool) {
+        self.symbol = symbol
+        self.progress = progress
+        _appeared = State(initialValue: !animateEntrance)
+    }
+
+    var body: some View {
+        Image(systemName: progress == nil ? symbol : "plus.circle")
+            .opacity(progress == nil ? 1 : 0)
+            .overlay {
+                if let progress {
+                    PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2).padding(2)
+                }
+            }
+            .opacity(appeared || reduceMotion ? 1 : 0)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.75)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: appeared)
+            .onAppear { appeared = true }
+    }
 }
 
 private struct PlozziOSTransferProgressRing: View {

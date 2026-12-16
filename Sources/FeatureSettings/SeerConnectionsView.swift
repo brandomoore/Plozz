@@ -403,11 +403,25 @@ struct SeerAccountPage<Content: View>: View {
 
 public extension View {
     func seerRequestDestination(_ seer: SeerService) -> some View {
-        background {
+        modifier(SeerDestinationHost(seer: seer))
+    }
+}
+
+private struct SeerDestinationHost: ViewModifier {
+    let seer: SeerService
+    #if os(iOS)
+    @State private var anchor = MediaRequestAnchor()
+    #endif
+
+    func body(content: Content) -> some View {
+        content.background {
             SeerDestinationPresenter(seer: seer, requestID: seer.pendingDestination)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
         }
+        #if os(iOS)
+        .environment(\.mediaRequestAnchor, anchor)
+        #endif
     }
 }
 
@@ -421,6 +435,9 @@ private struct SeerDestinationPresenter: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SeerDestinationController, context: Context) {
         controller.locale = context.environment.locale
+        #if os(iOS)
+        controller.anchor = context.environment.mediaRequestAnchor
+        #endif
         controller.update()
     }
 
@@ -436,6 +453,9 @@ private final class SeerDestinationController: UIViewController {
     var locale: Locale
     private var presentedRequestID: UUID?
     private weak var choice: UIAlertController?
+    #if os(iOS)
+    var anchor: MediaRequestAnchor?
+    #endif
 
     init(seer: SeerService, locale: Locale) {
         self.seer = seer
@@ -451,29 +471,27 @@ private final class SeerDestinationController: UIViewController {
     }
 
     func update() {
-        guard let requestID = seer.pendingDestination else {
-            choice?.dismiss(animated: false)
-            choice = nil
-            presentedRequestID = nil
-            return
-        }
-        guard presentedRequestID != requestID else { return }
-        Task { @MainActor [weak self] in self?.presentChoice(requestID) }
+        // Leave SwiftUI's update transaction before starting a UIKit transition.
+        DispatchQueue.main.async { [weak self] in self?.synchronizeChoice() }
     }
 
-    private func presentChoice(_ requestID: UUID) {
-        guard seer.pendingDestination == requestID, presentedRequestID != requestID,
+    private func synchronizeChoice() {
+        guard presentedRequestID != seer.pendingDestination,
               var presenter = view.window?.rootViewController else { return }
         while let presented = presenter.presentedViewController { presenter = presented }
-        if let transition = presenter.transitionCoordinator {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in self?.update() }
-            return
+        if let transition = presenter.transitionCoordinator, transition.isAnimated {
+            if transition.animate(alongsideTransition: nil, completion: { [weak self] _ in self?.update() }) {
+                return
+            }
         }
         // SwiftUI can coalesce dismissal of one choice and presentation of the next.
-        if presenter === choice {
-            presenter.dismiss(animated: false) { [weak self] in self?.update() }
+        if let choice, choice.presentingViewController != nil {
+            guard !choice.isBeingDismissed else { return }
+            choice.dismiss(animated: true) { [weak self] in self?.update() }
             return
         }
+        presentedRequestID = nil
+        guard let requestID = seer.pendingDestination else { return }
         #if os(tvOS)
         let style: UIAlertController.Style = .alert
         #else
@@ -516,9 +534,15 @@ private final class SeerDestinationController: UIViewController {
         })
         #if os(iOS)
         if let popover = alert.popoverPresentationController {
-            popover.sourceView = presenter.view
-            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
-            popover.permittedArrowDirections = []
+            if let source = anchor?.view, source.window === view.window, source.isDescendant(of: presenter.view),
+               !source.bounds.isEmpty, presenter.view.bounds.intersects(source.convert(source.bounds, to: presenter.view)) {
+                popover.sourceView = source
+                popover.sourceRect = .null
+            } else {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+            }
         }
         #endif
         presentedRequestID = requestID

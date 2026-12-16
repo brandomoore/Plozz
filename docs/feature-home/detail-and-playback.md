@@ -280,6 +280,11 @@ queue activity take precedence, including queue items with no measurable progres
 Release days use the viewer's local calendar day, and missing dates are not guessed.
 The UIKit and SwiftUI hero renderers share the localized status and calendar symbol.
 
+On iPhone and iPad the season request icon beside Downloads appears only after
+Seerr coverage and any required local episode checks resolve. These checks stay
+off the browsing path and never block the page. Late results fade and scale in
+once; an already available icon and Reduce Motion skip the entrance.
+
 ## Inventory failures
 
 Playback inventory failures on automatically selected TV sources use the existing

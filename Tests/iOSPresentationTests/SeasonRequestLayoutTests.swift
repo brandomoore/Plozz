@@ -145,7 +145,7 @@ final class SeasonRequestLayoutTests: XCTestCase {
                 XCTAssertEqual(actualSize.height, baselineSize.height + overflowSpacingAndWidth, accuracy: 1,
                                "The secondary icons must share one row below the primary request.")
             }
-            let image = try capture(actual, width: width, name: "actual-detail-overflow-\(Int(width))pt")
+            let image = try capture(actual, width: width, name: "actual-detail-overflow-\(Int(width))pt", scale: 3)
             if width < primary.width + overflowSpacingAndWidth {
                 try assertBottomIconCount(2, in: image)
             }
@@ -402,9 +402,9 @@ final class SeasonRequestLayoutTests: XCTestCase {
         return bounds
     }
 
-    private func capture(_ view: some View, width: CGFloat, name: String) throws -> UIImage {
+    private func capture(_ view: some View, width: CGFloat, name: String, scale: CGFloat = 2) throws -> UIImage {
         let renderer = ImageRenderer(content: view.frame(width: width).padding(16).background(.black))
-        renderer.scale = 2
+        renderer.scale = scale
         let image = try XCTUnwrap(renderer.uiImage)
         let attachment = XCTAttachment(image: image)
         attachment.name = name
