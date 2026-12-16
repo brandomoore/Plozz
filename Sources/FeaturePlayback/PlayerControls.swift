@@ -24,18 +24,27 @@ struct PlayerCinemaButtons: View {
     var body: some View {
         HStack(spacing: 12) {
             Button(action: session.skip) {
-                if session.current?.isTrailer == true { Text("Skip Preview") } else { Text("Skip Intro") }
+                Label {
+                    if session.current?.isTrailer == true { Text("Skip Preview") } else { Text("Skip Intro") }
+                } icon: {
+                    Image(systemName: "forward.end.fill")
+                }
             }
             .accessibilityIdentifier("player-cinema-skip")
             .focused(focus, equals: .skipPreview)
             .disabled(entryTarget != nil && entryTarget != .skipPreview)
             Button(action: session.playFeature) {
-                if session.isEpisode { Text("Play Episode") } else { Text("Play Movie") }
+                Label {
+                    if session.isEpisode { Text("Play Episode") } else { Text("Play Movie") }
+                } icon: {
+                    Image(systemName: "play.fill")
+                }
             }
             .accessibilityIdentifier("player-cinema-play-feature")
             .focused(focus, equals: .playFeature)
             .disabled(entryTarget != nil)
         }
+        .labelStyle(.titleAndIcon)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .playerGlassButton(prominent: false)
