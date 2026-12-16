@@ -44,9 +44,12 @@ are not supported on Mac yet.
 
 This is not yet an iPad replacement. Cloud sync, tracker
 integrations, universal Watchlist reconciliation and the
-full mobile customization and discovery surfaces are not implemented. Household
-restrictions, kids profiles and Plex Home profile bindings are not supported;
-the Mac shell refuses these profiles rather than bypassing their restrictions.
+full mobile customization and discovery surfaces are not implemented. Mixed
+households can open eligible profiles with explicit account selections. A
+remembered Kids or Plex Home profile stays closed at the picker. Leaving a
+protected Kids profile requires the household PIN before the destination
+profile's own lock. Neither approval survives a cancelled switch. Kids profiles,
+Plex Home identities and profiles awaiting identity setup cannot play on Mac yet.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
 

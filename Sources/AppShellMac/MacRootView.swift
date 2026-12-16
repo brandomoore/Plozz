@@ -389,15 +389,27 @@ public final class MacSession {
     private(set) var roster: [Profile] = []
     private(set) var profileID = ProfileStore.defaultProfileID
     private(set) var accounts: [Account] = []
+    struct Selection: Equatable {
+        let from: Profile?
+        let target: Profile
+        let membership: [String]?
+        let preferredAccount: String?
+        let parentalPIN: ParentalPIN?
+        let parentalRevision: ProfileLockRevision?
+    }
     struct UnlockRequest: Identifiable {
         let id = UUID()
-        let profile: Profile
+        let selection: Selection
+        let parental: Bool
+        var profile: Profile { selection.target }
     }
     var unlockRequest: UnlockRequest?
     private var unlockedProfile: Profile?
     var needsUnlock: Bool {
-        library == nil && roster.contains { $0.id == profileID && $0.lock != nil } && unlockedProfile == nil
+        viewer == nil && selectableProfiles.contains { $0.id == profileID && $0.lock != nil }
     }
+    var selectableProfiles: [Profile] { roster.filter(Self.supports) }
+    var canOpenFile: Bool { viewer != nil && unlockRequest == nil && !choosingServer }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
     var failure: LocalizedStringResource?
@@ -440,15 +452,21 @@ public final class MacSession {
             let store = try makeStore()
             self.store = store
             roster = try profiles.readProfiles()
-            try validate(roster)
+            try validateHousehold(roster)
             if roster.isEmpty {
-                guard store.loadAccounts().isEmpty else { throw AppError.accessRestricted }
+                guard store.loadAccounts().isEmpty, try profiles.householdPIN(in: roster) == nil else { throw AppError.accessRestricted }
                 roster = profiles.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
                 guard roster.count == 1, roster.first?.id == ProfileStore.defaultProfileID,
                       try profiles.readProfiles() == roster else { throw AppError.invalidResponse }
                 profiles.setActiveAccountIDs([], forProfile: ProfileStore.defaultProfileID)
             }
-            profileID = profiles.activeProfileID(in: roster) ?? ProfileStore.defaultProfileID
+            guard !selectableProfiles.isEmpty else { throw AppError.accessRestricted }
+            let remembered = profiles.activeProfileID(in: roster)
+            profileID = remembered ?? roster.first?.id ?? ProfileStore.defaultProfileID
+            if remembered == nil && roster.count > 1 { return }
+            guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
+            if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
+               try requiresExplicitMembership(roster) { return }
             try activate(profileID)
         } catch {
             store = nil
@@ -456,28 +474,62 @@ public final class MacSession {
         }
     }
 
-    private func validate(_ roster: [Profile]) throws {
-        guard profiles.parentalPIN() == nil, roster.allSatisfy({
-            $0.parentalPIN == nil && $0.isKidsProfile != true && !$0.playsAsPINProtectedPlexUser &&
-            $0.plexHomeUserID == nil && $0.plexHomeUserBindings?.isEmpty != false &&
-            $0.isAwaitingSetup != true && $0.accountsAwaitingIdentity?.isEmpty != false
-        }) else { throw AppError.accessRestricted }
+    private static func supports(_ profile: Profile) -> Bool {
+        !profile.isKids && !profile.playsAsPINProtectedPlexUser &&
+            profile.plexHomeUserID == nil && profile.plexHomeUserAccountID == nil &&
+            profile.plexHomeUserBindings?.isEmpty != false && profile.plexHomeImportIdentity == nil &&
+            !profile.needsSetup && profile.pendingIdentityAccountIDs.isEmpty
     }
 
-    private func activate(_ id: String, preferring accountID: String? = nil, verified: Profile? = nil) throws {
+    private func validateHousehold(_ current: [Profile]) throws {
+        guard Set(current.map(\.id)).count == current.count,
+              current.dropFirst().allSatisfy({ $0.parentalPIN == nil }) else { throw AppError.accessRestricted }
+    }
+
+    private func requiresExplicitMembership(_ current: [Profile]) throws -> Bool {
+        try profiles.householdPIN(in: current) != nil || current.contains { !Self.supports($0) || $0.isLocked }
+    }
+
+    private func validate(_ current: [Profile]) throws {
+        try validateHousehold(current)
+        guard viewer?.profileID == profileID, unlockRequest == nil,
+              profiles.activeProfileID(in: current) == profileID,
+              let active = current.first(where: { $0.id == profileID }), Self.supports(active),
+              active == roster.first(where: { $0.id == profileID }) else { throw AppError.accessRestricted }
+    }
+
+    private func activate(_ id: String, preferring accountID: String? = nil, verified: UnlockRequest? = nil) throws {
         guard let store, player == nil else { throw AppError.accessRestricted }
         let current = try profiles.readProfiles()
-        try validate(current)
-        guard let target = current.first(where: { $0.id == id }) else { throw AppError.accessRestricted }
-        if target.lock != nil {
-            let grant = verified ?? unlockedProfile
-            guard grant?.id == id, grant?.lock == target.lock, grant?.effectiveLockRevision == target.effectiveLockRevision else {
-                unlockRequest = UnlockRequest(profile: target)
-                return
-            }
-        }
+        try validateHousehold(current)
+        guard let target = current.first(where: { $0.id == id }), Self.supports(target) else { throw AppError.accessRestricted }
         let membership = try profiles.readActiveAccountIDs(forProfile: id)
-        guard membership != nil || !current.contains(where: { $0.lock != nil }) else { throw AppError.accessRestricted }
+        if membership == nil, try requiresExplicitMembership(current) {
+            throw AppError.accessRestricted
+        }
+        let pin = try profiles.householdPIN(in: current)
+        let remembered = profiles.activeProfileID(in: current)
+        let from = current.first { $0.id == remembered }
+        let selection = Selection(from: from, target: target, membership: membership, preferredAccount: accountID,
+                                  parentalPIN: pin, parentalRevision: current.first?.effectiveParentalPINRevision)
+        if let verified {
+            guard unlockRequest?.id == verified.id, selection == verified.selection else { throw AppError.accessRestricted }
+        }
+        // An absent selection in a protected household must not silently fall through to an adult.
+        let heldChild = roster.first { $0.id == profileID && $0.isKids }
+        let outgoing = heldChild ?? from ?? current.first(where: \.isKids)
+        if let outgoing, ProfilesModel.requiresParentalPIN(switchingFrom: outgoing, to: target, parentalPIN: pin),
+           verified == nil {
+            unlockRequest = UnlockRequest(selection: selection, parental: true)
+            return
+        }
+        let hasProfileGrant = verified.map { !$0.parental } ?? false
+        let alreadyUnlocked = unlockedProfile?.id == id && unlockedProfile?.lock == target.lock &&
+            unlockedProfile?.effectiveLockRevision == target.effectiveLockRevision
+        if target.isLocked && !hasProfileGrant && !alreadyUnlocked {
+            unlockRequest = UnlockRequest(selection: selection, parental: false)
+            return
+        }
         let ids = membership ?? store.activeAccountIDs()
         let stored = store.loadAccounts()
         var seen = Set<String>()
@@ -575,15 +627,16 @@ public final class MacSession {
     }
 
     func unlock(_ request: UnlockRequest, pin: String) async throws {
-        guard unlockRequest?.id == request.id, let lock = request.profile.lock,
-              await lock.matchesOffMainActor(pin: pin) else { throw AppError.accessRestricted }
+        guard unlockRequest?.id == request.id else { throw AppError.accessRestricted }
+        if request.parental {
+            guard let verifier = request.selection.parentalPIN,
+                  await Task.detached(operation: { verifier.matches(pin: pin) }).value else { throw AppError.accessRestricted }
+        } else {
+            guard let lock = request.profile.lock, await lock.matchesOffMainActor(pin: pin) else { throw AppError.accessRestricted }
+        }
         try Task.checkCancellation()
         guard unlockRequest?.id == request.id else { throw CancellationError() }
-        let current = try profiles.readProfiles().first { $0.id == request.profile.id }
-        guard current?.lock == lock, current?.effectiveLockRevision == request.profile.effectiveLockRevision else {
-            throw AppError.accessRestricted
-        }
-        try activate(request.profile.id, verified: request.profile)
+        try activate(request.profile.id, preferring: request.selection.preferredAccount, verified: request)
     }
 
     func lockCurrentProfile() {
@@ -691,6 +744,7 @@ public final class MacSession {
         guard let library, let store, player == nil else { return }
         cancelPreparation()
         do {
+            try validate(profiles.readProfiles())
             try store.remove(id: library.account.id)
             if library.account.server.provider == .mediaShare { shares?.retire(library.account, removed: true) }
             library.deactivate()
@@ -869,6 +923,7 @@ public final class MacSession {
     }
 
     func open(_ url: URL, title: String? = nil, offline: (PlaybackRequest, any MediaProvider)? = nil) {
+        guard canOpenFile else { failure = AppError.accessRestricted.userMessage; return }
         if player?.isMusic == true { closePlayer() }
         guard url.isFileURL, player == nil, !busy else { return }
         do {
@@ -962,7 +1017,7 @@ public struct MacRootView: View {
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
         .sheet(item: $session.unlockRequest) { request in
-            MacProfilePIN(request: request).environment(session)
+            MacProfilePIN(request: request).id(request.id).environment(session)
         }
         .fileImporter(isPresented: $session.importing, allowedContentTypes: [.movie, .audio, .data]) { result in
             switch result {
@@ -1000,7 +1055,10 @@ struct MacProfilePIN: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if let request { Text(request.profile.name).font(.title2) }
+            if let request {
+                if request.parental { Text("Parental PIN").font(.title2) }
+                Text(request.profile.name).font(.title2)
+            }
             else if removing { Text("Remove Profile PIN").font(.title2) }
             else if editing { Text("Change Profile PIN").font(.title2) }
             else { Text("Set Profile PIN").font(.title2) }
@@ -1048,7 +1106,7 @@ public struct MacMediaCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open File…") { session?.importing = true }
                 .keyboardShortcut("o")
-                .disabled(session == nil || session?.player != nil || session?.busy == true || session?.choosingServer == true)
+                .disabled(session?.canOpenFile != true || session?.player != nil || session?.busy == true)
         }
         CommandMenu("Playback") {
             Group {

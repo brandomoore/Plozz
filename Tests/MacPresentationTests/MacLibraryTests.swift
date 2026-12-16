@@ -242,6 +242,135 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(restored.library)
     }
 
+    func testMixedHouseholdRestoresOnlyExplicitAuthorizedAccounts() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let accounts = try ["adult", "other"].map { user in
+            try store.registerAuthenticatedSession(.init(server: server, userID: user, userName: user,
+                                                         deviceID: "test", accessToken: "fixture")).account
+        }
+        let adult = Profile(name: "Adult")
+        let other = Profile(name: "Other")
+        let home = Profile(name: "Plex", plexHomeUserID: "managed", plexHomeUserAccountID: "plex")
+        var pending = Profile(name: "Pending")
+        pending.accountsAwaitingIdentity = ["plex"]
+        let inherited = Profile(name: "Missing membership")
+        profiles.saveProfiles([adult, other, home, pending, inherited])
+        profiles.setActiveAccountIDs([accounts[0].id], forProfile: adult.id)
+        profiles.setActiveAccountIDs([accounts[1].id], forProfile: other.id)
+        profiles.setActiveProfileID(home.id)
+        let session = MacSession(defaults: defaults)
+        session.restore { store }
+        XCTAssertNil(session.failure)
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(session.library)
+        XCTAssertFalse(session.canOpenFile)
+        XCTAssertEqual(profiles.activeProfileID(), home.id)
+        session.select(profile: adult.id)
+        let library = try XCTUnwrap(session.library)
+        XCTAssertEqual(session.accounts.map(\.id), [accounts[0].id])
+        for blocked in [home, pending, inherited] {
+            session.select(profile: blocked.id)
+            XCTAssertNotNil(session.failure)
+            session.failure = nil
+            XCTAssertTrue(session.library === library)
+            XCTAssertEqual(profiles.activeProfileID(), adult.id)
+        }
+        session.select(profile: other.id)
+        XCTAssertFalse(library.active)
+        XCTAssertEqual(session.accounts.map(\.id), [accounts[1].id])
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        XCTAssertEqual(restored.library?.account.id, accounts[1].id)
+        XCTAssertNil(restored.library?.source(accounts[0].id))
+    }
+
+    func testLeavingKidsRequiresFreshParentalThenProfilePIN() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        var adult = Profile(name: "Adult")
+        adult.replaceParentalPIN(with: try XCTUnwrap(ParentalPIN.make(pin: "2345")))
+        adult.replaceLock(with: try XCTUnwrap(ProfileLock.make(pin: "6789")))
+        let child = Profile(name: "Child", isKidsProfile: true)
+        profiles.saveProfiles([adult, child])
+        profiles.setActiveAccountIDs([], forProfile: adult.id)
+        profiles.setActiveAccountIDs([], forProfile: child.id)
+        profiles.setActiveProfileID(child.id)
+        let session = MacSession(defaults: defaults)
+        session.restore { store }
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(session.unlockRequest)
+        XCTAssertEqual(session.selectableProfiles.map(\.id), [adult.id])
+        session.select(profile: adult.id)
+        let first = try XCTUnwrap(session.unlockRequest)
+        XCTAssertTrue(first.parental)
+        do { try await session.unlock(first, pin: "6789"); XCTFail("Profile PIN bypassed parental gate") }
+        catch AppError.accessRestricted {}
+        try await session.unlock(first, pin: "2345")
+        let second = try XCTUnwrap(session.unlockRequest)
+        XCTAssertFalse(second.parental)
+        XCTAssertNil(session.viewer)
+        XCTAssertEqual(profiles.activeProfileID(), child.id)
+        session.unlockRequest = nil
+        do { try await session.unlock(second, pin: "6789"); XCTFail("Cancelled switch succeeded") }
+        catch AppError.accessRestricted {}
+        session.select(profile: adult.id)
+        let retry = try XCTUnwrap(session.unlockRequest)
+        XCTAssertTrue(retry.parental)
+        try await session.unlock(retry, pin: "2345")
+        let stale = try XCTUnwrap(session.unlockRequest)
+        adult.replaceParentalPIN(with: try XCTUnwrap(ParentalPIN.make(pin: "3456")))
+        profiles.saveProfiles([adult, child])
+        do { try await session.unlock(stale, pin: "6789"); XCTFail("Stale parental approval was reused") }
+        catch AppError.accessRestricted {}
+        XCTAssertNil(session.viewer)
+        XCTAssertEqual(profiles.activeProfileID(), child.id)
+        session.select(profile: adult.id)
+        try await session.unlock(XCTUnwrap(session.unlockRequest), pin: "3456")
+        try await session.unlock(XCTUnwrap(session.unlockRequest), pin: "6789")
+        XCTAssertEqual(session.viewer?.profileID, adult.id)
+        XCTAssertEqual(profiles.activeProfileID(), adult.id)
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        XCTAssertFalse(try XCTUnwrap(restored.unlockRequest).parental)
+        XCTAssertNil(restored.viewer)
+    }
+
+    func testMissingSelectionHonorsLegacyParentalGateAndRejectsChangedMembership() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let adult = Profile(id: ProfileStore.defaultProfileID, name: "Adult")
+        let child = Profile(name: "Child", isKidsProfile: true)
+        profiles.saveProfiles([adult, child])
+        profiles.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "2345")))
+        profiles.setActiveAccountIDs([], forProfile: adult.id)
+        let session = MacSession(defaults: defaults)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(profiles.activeProfileID())
+        session.select(profile: adult.id)
+        let request = try XCTUnwrap(session.unlockRequest)
+        XCTAssertTrue(request.parental)
+        profiles.setActiveAccountIDs(["changed"], forProfile: adult.id)
+        do { try await session.unlock(request, pin: "2345"); XCTFail("Changed scope received stale approval") }
+        catch AppError.accessRestricted {}
+        XCTAssertNil(session.viewer)
+        XCTAssertNil(profiles.activeProfileID())
+        profiles.setActiveAccountIDs([], forProfile: adult.id)
+        session.select(profile: adult.id)
+        try await session.unlock(XCTUnwrap(session.unlockRequest), pin: "2345")
+        XCTAssertEqual(session.viewer?.profileID, adult.id)
+    }
+
     func testRestrictedRosterDoesNotRestoreAdultSession() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

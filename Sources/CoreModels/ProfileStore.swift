@@ -344,6 +344,11 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         try? readParentalPIN()
     }
 
+    package func householdPIN(in roster: [Profile]) throws -> ParentalPIN? {
+        if let anchor = roster.first, anchor.effectiveParentalPINRevision != nil { return anchor.parentalPIN }
+        return try readParentalPIN()
+    }
+
     fileprivate func readParentalPIN() throws -> ParentalPIN? {
         lock.lock(); defer { lock.unlock() }
         let data: Data?
@@ -872,8 +877,11 @@ public final class ProfilesModel {
     /// closing the one route that matters: the child walking out of their own
     /// profile into an unrestricted one.
     public func requiresParentalPIN(switchingFrom from: Profile, to: Profile) -> Bool {
-        guard enforcesKidsRestrictions else { return false }
-        return from.isKids && !to.isKids
+        Self.requiresParentalPIN(switchingFrom: from, to: to, parentalPIN: parentalPIN)
+    }
+
+    package static func requiresParentalPIN(switchingFrom from: Profile, to: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        parentalPIN != nil && from.isKids && !to.isKids
     }
 
     /// Whether `profile` is the default/primary one (drives `nil`-namespaced

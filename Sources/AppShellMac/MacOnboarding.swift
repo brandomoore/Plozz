@@ -69,26 +69,29 @@ struct MacWelcome: View {
             MacWelcomeHeader()
             if session.store == nil {
                 Button("Retry", action: session.restore)
-            } else {
-                if session.roster.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
-                if session.needsUnlock {
-                    Button("Unlock Profile", systemImage: "lock") { session.select(profile: session.profileID) }
-                } else {
-                    if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
-                        Menu(profile.name, systemImage: "lock.open") {
-                            Button("Lock Profile", action: session.lockCurrentProfile)
-                            Button("Change Profile PIN…") { editingPIN = true }
-                            Button("Remove Profile PIN…") { removingPIN = true }
-                        }
-                    }
-                    MacProviderChoices { provider in
-                        session.initialProvider = provider
-                        session.choosingServer = true
+            } else if session.viewer == nil {
+                Text("Choose a Profile").font(.title2)
+                ForEach(session.selectableProfiles) { profile in
+                    Button { session.select(profile: profile.id) } label: {
+                        Label(profile.name, systemImage: profile.isLocked ? "lock" : profile.avatarSymbol)
                     }
                 }
+            } else {
+                if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
+                if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
+                    Menu(profile.name, systemImage: "lock.open") {
+                        Button("Lock Profile", action: session.lockCurrentProfile)
+                        Button("Change Profile PIN…") { editingPIN = true }
+                        Button("Remove Profile PIN…") { removingPIN = true }
+                    }
+                }
+                MacProviderChoices { provider in
+                    session.initialProvider = provider
+                    session.choosingServer = true
+                }
+                Button("Open File", systemImage: "folder") { session.importing = true }
+                    .buttonBorderShape(.capsule)
             }
-            Button("Open File", systemImage: "folder") { session.importing = true }
-                .buttonBorderShape(.capsule)
         }
         .disabled(session.player != nil)
         .accessibilityHidden(session.player != nil)
@@ -257,7 +260,7 @@ struct MacFirstRun: View {
         MacSetupPage {
             if paused {
                 MacWelcomeHeader()
-                ForEach(session.roster, id: \.id) { viewer in
+                ForEach(session.selectableProfiles, id: \.id) { viewer in
                     Button { session.select(profile: viewer.id) } label: {
                         Label(viewer.name, systemImage: viewer.avatarSymbol)
                     }

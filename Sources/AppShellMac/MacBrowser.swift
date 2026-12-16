@@ -8,7 +8,7 @@ struct MacProfilePicker: View {
 
     var body: some View {
         Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
-            ForEach(session.roster, id: \.id) { profile in
+            ForEach(session.selectableProfiles, id: \.id) { profile in
                 Label(profile.name, systemImage: profile.avatarSymbol).tag(profile.id)
             }
         }
@@ -91,8 +91,10 @@ struct MacBrowser: View {
             .safeAreaInset(edge: .bottom) {
                 let profile = session.roster.first { $0.id == session.profileID }
                 Menu(profile?.name ?? library.account.userName, systemImage: profile?.avatarSymbol ?? "person.crop.circle") {
-                    MacProfilePicker()
-                        .disabled(session.player != nil)
+                    if session.selectableProfiles.count > 1 {
+                        MacProfilePicker()
+                            .disabled(session.player != nil)
+                    }
                     Button("Edit Profile…") { editingProfile = session.roster.first { $0.id == session.profileID } }
                         .disabled(session.player != nil)
                     Button("Add Profile…") { profileName = ""; addingProfile = true }
