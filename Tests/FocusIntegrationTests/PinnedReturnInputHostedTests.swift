@@ -272,6 +272,12 @@ final class PinnedReturnInputHostedTests: XCTestCase {
             swipeTowardNavigation()
             if index > 1 {
                 try await assertStaysOn(poster)
+                if destination == .home {
+                    let earlier = try XCTUnwrap(find(index - 1, in: window))
+                    let frame = poster.convert(poster.bounds, to: window)
+                    let previousFrame = earlier.convert(earlier.bounds, to: window)
+                    XCTAssertTrue(rtl ? frame.maxX <= previousFrame.minX : previousFrame.maxX <= frame.minX)
+                }
                 continue
             }
             try await wait { owner.isNavigationFocused && swipe.railHasFocus && !poster.isFocused }

@@ -1785,7 +1785,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   standard display size and ordinary system text. `PlozzMetrics.portraitRowSlotWidth` uses the actual
   navigation-safe viewport and visible card margins, shared by loaded cards,
   placeholders and pinned-sidebar scroll parking. Only viewport-width changes
-  update sizing; scrolling does not invalidate the row. Showcase's row viewport
+  update sizing; scrolling does not invalidate the row. Measure the laid-out
+  viewport including the trailing safe area: on tvOS 26, short right-to-left
+  rows can report their shrinking content width as the scroll container width.
+  Showcase's row viewport
   reaches the trailing screen edge with native navigation as well as pinned
   navigation. Showcase's nested motion surfaces expand their leading viewport
   with matching safe-area padding so SwiftUI does not cull native cards while

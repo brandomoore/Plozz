@@ -39,6 +39,7 @@
             "Some characters in biographies could display incorrectly.",
             {"text": "Pressing Back just as the controls disappeared could close the player.", "platforms": ["tvOS"]},
             {"text": "Short swipes could move focus to the pinned sidebar from the middle of a row.", "platforms": ["tvOS"]},
+            {"text": "Posters could overlap in short rows with right-to-left languages on tvOS 26.", "platforms": ["tvOS"]},
             {"text": "Continue Watching could show the wrong episode or bring back a title you removed when several servers had it.", "platforms": ["tvOS"]},
             {"text": "Watchlist additions from other apps could be missing, and Plex titles could appear in the wrong order.", "platforms": ["tvOS"]},
             {"text": "Discover posters could disappear near the edges of the screen while scrolling.", "platforms": ["tvOS"]},
