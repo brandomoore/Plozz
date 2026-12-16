@@ -126,22 +126,36 @@ struct SeerConnectionsContent: View {
                     Text("You’ll choose an account when requesting.")
                         .font(.footnote).plozzForeground(.secondary)
                 } else {
-                    Toggle("Ask each time", isOn: Binding(
+                    Toggle("Ask which account", isOn: Binding(
                         get: { seer.profileConnections.askEachTime },
                         set: { update(askEachTime: $0) }
                     ))
+                }
+                SettingsMenuRow(
+                    title: "Request quality",
+                    value: seer.profileConnections.asksForQuality ? Text("Ask each time") : Text("Server default")
+                ) {
+                    Picker("Request quality", selection: Binding(
+                        get: { seer.profileConnections.asksForQuality },
+                        set: { update(askForQuality: $0) }
+                    )) {
+                        Text("Server default").tag(false)
+                        Text("Ask each time").tag(true)
+                    }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
     }
 
-    private func update(defaultID: UUID? = nil, rememberLastUsed: Bool? = nil, askEachTime: Bool? = nil) {
+    private func update(defaultID: UUID? = nil, rememberLastUsed: Bool? = nil,
+                        askEachTime: Bool? = nil, askForQuality: Bool? = nil) {
         do {
             try seer.updateSelection(
                 defaultID: defaultID ?? seer.profileConnections.defaultID,
                 rememberLastUsed: rememberLastUsed ?? seer.profileConnections.rememberLastUsed,
-                askEachTime: askEachTime ?? seer.profileConnections.askEachTime
+                askEachTime: askEachTime ?? seer.profileConnections.askEachTime,
+                askForQuality: askForQuality
             )
             error = nil
         } catch { self.error = "Couldn’t save the Seerr preferences." }
@@ -345,7 +359,7 @@ private final class SeerDestinationController: UIViewController {
             transition.animate(alongsideTransition: nil) { [weak self] _ in self?.update() }
             return
         }
-        // SwiftUI can coalesce dismissal of the account sheet and a fast quality response.
+        // SwiftUI can coalesce dismissal of one choice and presentation of the next.
         if presenter === choice {
             presenter.dismiss(animated: false) { [weak self] in self?.update() }
             return
@@ -368,7 +382,9 @@ private final class SeerDestinationController: UIViewController {
             let ordered = (selected.map { [$0] } ?? []) + connections.filter { $0.id != selected?.id }
             options = ordered.map { ($0.id, $0.choiceLabel(in: connections, locale: locale)) }
         } else {
-            let prompt = LocalizedStringResource("Request quality", locale: locale)
+            let prompt = qualities.contains { $0.serverName != nil }
+                ? LocalizedStringResource("Choose a server", locale: locale)
+                : LocalizedStringResource("Request quality", locale: locale)
             #if os(tvOS)
             // The native title layout reserves extra space above the actions.
             title = nil

@@ -19,6 +19,16 @@ public struct SeerRequestQuality: Identifiable, Sendable {
         self.serverName = serverName
         self.profileName = profileName
     }
+
+    static func profiles(in details: SeerServiceDetails) -> [Self] {
+        details.profiles.map { profile in
+            let duplicate = details.profiles.contains { $0.id != profile.id && $0.name == profile.name }
+            return Self(
+                is4k: details.server.is4k == true, server: details.server, profileID: profile.id,
+                profileName: duplicate ? "\(profile.name) #\(profile.id)" : profile.name
+            )
+        }
+    }
 }
 
 /// Seerr checks request rights separately from the right to override a service.
@@ -37,7 +47,7 @@ struct SeerRequestPermissions: Equatable {
 }
 
 extension SeerClient {
-    func requestQualities(isTV: Bool, permissions: SeerRequestPermissions) async throws -> [SeerRequestQuality] {
+    func requestServers(isTV: Bool, permissions: SeerRequestPermissions) async throws -> [SeerRequestQuality] {
         // Ordinary requests keep Seerr's user defaults without querying any services.
         guard permissions.fourK || (permissions.standard && permissions.advanced) else {
             return [.init(is4k: false)]
@@ -58,22 +68,15 @@ extension SeerClient {
                 }
                 continue
             }
-            try Task.checkCancellation()
-            let details = try await serviceDetails(isTV: isTV, server: server)
-            let profiles = details.profiles
             let tier = eligible.filter { ($0.is4k == true) == is4k }
             let name = server.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let uniqueName = !name.isEmpty && !tier.contains {
                 $0.id != server.id && $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) == name
             }
-            for profile in profiles {
-                let duplicate = profiles.contains { $0.id != profile.id && $0.name == profile.name }
-                result.append(.init(
-                    is4k: is4k, server: details.server, profileID: profile.id,
-                    serverName: tier.count > 1 ? (uniqueName ? name : "\(name) #\(server.id)") : nil,
-                    profileName: profiles.count > 1 ? (duplicate ? "\(profile.name) #\(profile.id)" : profile.name) : nil
-                ))
-            }
+            result.append(.init(
+                is4k: is4k, server: server,
+                serverName: tier.count > 1 ? (uniqueName ? name : "\(name) #\(server.id)") : nil
+            ))
         }
         return result
     }

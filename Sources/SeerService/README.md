@@ -141,15 +141,16 @@ Later profiles do not inherit the household key. An unverified old user mapping
 remains blocked until explicitly relinked, including after replacing its API key.
 
 Only explicitly saved connections are choices, not users returned by Seerr's
-directory. One connection requests directly unless **Ask each time** is enabled.
+directory. One connection requests directly unless **Ask which account** is enabled.
 Multiple connections show a native destination choice, with the selected account
 first. **Use last account** remembers only a successful request. Removing a
 connection repairs the default; a network/authentication failure never selects
 another destination.
 
-After account selection, requests use the acting user's live permissions. One
-eligible quality needs no confirmation. With multiple choices, **Request quality**
-lists the available options in one native sheet or alert. Standard and 4K are
+**Request quality** is independent of account selection and defaults to **Server
+default** for new and existing Plozz profiles. Only **Ask each time** looks up
+quality profiles. It offers eligible servers first, then loads profiles for the
+selected server only. Each step skips the picker for a single choice. Standard and 4K are
 separate Seerr request types. Only users with advanced or manage-request rights
 can choose a specific Radarr (movie) or Sonarr (series) server and quality profile.
 The picker omits redundant names and keeps Seerr's server and profile order.
@@ -157,7 +158,7 @@ It does not remember a quality or change Seerr settings.
 
 Ordinary users never send server or profile overrides. A single option retains
 the user's defaults; an unmapped API key seeds the chosen service's defaults.
-Cancelling either picker sends nothing. A 4K receipt does not mark the standard
+Cancelling any picker sends nothing. A 4K receipt does not mark the standard
 copy or its seasons as requested. Quality selection applies to existing Request
 actions, not to upgrades of titles already in the library.
 

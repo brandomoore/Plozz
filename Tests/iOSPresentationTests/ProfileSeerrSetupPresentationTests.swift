@@ -29,7 +29,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 try self.assertPanelGutters(image, rowY: account.frame.midY)
                 XCTAssertFalse(text.contains { $0.text == "Sam" })
                 XCTAssertFalse(text.contains { $0.text.contains("Choose whose") })
-                XCTAssertFalse(text.contains { $0.text == "Add account" || $0.text == "Ask each time" })
+                XCTAssertFalse(text.contains { ["Add account", "Ask which account", "Request quality"].contains($0.text) })
                 try await self.scrollToBottom(scroll, window: window)
                 let bottom = try self.capture(window)
                 self.attach(bottom, name: "Seerr actions \(Int(size.width))x\(Int(size.height))")
@@ -123,7 +123,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         try await render(size: .init(width: 390, height: 844)) { window, _, service in
             let root = try XCTUnwrap(window.rootViewController)
             let accountID = try XCTUnwrap(service.profileConnections.defaultID)
-            try service.updateSelection(defaultID: accountID, rememberLastUsed: false, askEachTime: true)
+            try service.updateSelection(defaultID: accountID, rememberLastUsed: false, askEachTime: true, askForQuality: true)
             let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
             defer { request.cancel(); service.chooseDestination(nil) }
             let deadline = ContinuousClock.now + .seconds(5)

@@ -45,6 +45,12 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
     public var lastSuccessfulID: UUID?
     public var rememberLastUsed = false
     public var askEachTime = false
+    // Older ledgers omit this key. Absence keeps the server's defaults.
+    private var askForQuality: Bool?
+    public var asksForQuality: Bool {
+        get { askForQuality == true }
+        set { askForQuality = newValue ? true : nil }
+    }
     // A deliberate empty list must not re-adopt a legacy household key.
     public var configured = false
     /// Device-local, unauthenticated setup progress; never a request destination.
