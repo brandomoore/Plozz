@@ -1207,6 +1207,18 @@ def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=No
         except BridgeError as error:
             failures.append(f"Thread {thread['id']}: {error}")
             retryable |= isinstance(error, TransientBridgeError) or getattr(error, "retryable", False)
+    # Both attempts share the same step output file. Actions uses the last
+    # value, so include confirmed writes from before a transient failure.
+    if index.changed_sources and not dry_run and output_path:
+        with open(output_path, "a+", encoding="utf-8") as output:
+            output.seek(0)
+            changed = index.changed_sources.copy()
+            for line in output:
+                if match := re.fullmatch(r"changed_issues=([1-9]\d*(?:,[1-9]\d*)*)", line.strip()):
+                    changed.update(map(int, match[1].split(",")))
+            active = sorted(n for n in changed if n in index.issues and index.issues[n]["state"] == "open")
+            if active:
+                print("changed_issues=" + ",".join(map(str, active)), file=output)
     # A failed source must never make a partial voter set look like the complete count.
     if not failures and not dry_run:
         for number, aggregate in totals.items():
@@ -1217,12 +1229,6 @@ def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=No
                 f"### Discord votes: {len(aggregate['users'])}\n\n"
                 "Unique non-bot voters across all linked posts, counting the default forum reaction "
                 "(normal or burst) once per person. This is separate from GitHub reactions.\n\n" + links)
-    # A different thread may have failed. Still hand off confirmed writes;
-    # never emit an empty output that erases the first attempt on retry.
-    changed = sorted(n for n in index.changed_sources if index.issues[n]["state"] == "open")
-    if changed and not dry_run and output_path:
-        with open(output_path, "a", encoding="utf-8") as output:
-            print("changed_issues=" + ",".join(map(str, changed)), file=output)
     if failures:
         error_type = TransientBridgeError if retryable else BridgeError
         raise error_type("Available threads were processed, but some sources remain pending:\n" + "\n".join(failures))

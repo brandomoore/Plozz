@@ -261,6 +261,15 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             run()
             self.assertEqual(output.read_text(), "changed_issues=1\n" * 3)
 
+    def test_triage_retry_keeps_confirmed_changes_from_both_attempts(self):
+        discord, github = Discord([thread(), thread(SECOND)]), GitHub()
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "outputs"
+            for identifier in (THREAD, SECOND):
+                BRIDGE.sync(discord, github, Mock(match=Mock(return_value=None)), {FORUM: {}}, SINCE,
+                            thread_ids=[identifier], output_path=output)
+            self.assertEqual(output.read_text().splitlines(), ["changed_issues=1", "changed_issues=1,2"])
+
     def test_dispatch_cannot_expand_to_full_scan_or_override_forum_eligibility(self):
         for value in (None, "", f"{THREAD},", "../private", ",".join([THREAD] * 26)):
             with self.assertRaises(BRIDGE.BridgeError):
