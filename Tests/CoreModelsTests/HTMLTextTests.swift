@@ -36,6 +36,29 @@ final class HTMLTextTests: XCTestCase {
         XCTAssertEqual(HTMLText.plainText(from: "caf&#xE9;"), "café")
     }
 
+    func testDecodesOnlyEntitiesPresentInOriginalBiography() {
+        XCTAssertEqual(
+            HTMLText.plainText(
+                from: "<p>🎭 &#38;lt; &#x26;lt; &amp;lt; &#38;#x3C; &#x26;#60; &amp;#60;</p>"
+            ),
+            "🎭 &lt; &lt; &lt; &#x3C; &#60; &#60;"
+        )
+        XCTAssertEqual(
+            HTMLText.plainText(from: "&lt;b&gt;Acting&lt;/b&gt;"),
+            "<b>Acting</b>"
+        )
+        XCTAssertEqual(HTMLText.plainText(from: "caf&#101;&#x301;"), "café")
+    }
+
+    func testSinglePassPreservesUnknownEntitiesAndInvalidNumericScalars() {
+        XCTAssertEqual(
+            HTMLText.plainText(
+                from: "&#x1F3AD; &unknown; &AMP; &#xD800; &#1114112; &#12345678; &#x0000041; &amp;"
+            ),
+            "🎭 &unknown; &AMP; &#xD800; &#1114112; &#12345678; &#x0000041; &"
+        )
+    }
+
     func testListItemsGetBullets() {
         XCTAssertEqual(
             HTMLText.plainText(from: "<ul><li>Acting</li><li>Voice work</li></ul>"),

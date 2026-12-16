@@ -60,7 +60,7 @@ public struct HeroResolutionCacheEntry: Sendable {
 }
 
 /// Content-loading identity, independent of carousel presentation preferences.
-/// Keyed on title MEMBERSHIP, not full item values: re-aggregation folds
+/// Keyed on account/item MEMBERSHIP, not full item values: re-aggregation folds
 /// (`ContentRefresh` reloads Home ~every 15 s while foreground) re-fetch the
 /// same titles with volatile status fields (resume position, availability,
 /// artwork/copy). Those must NOT restart hero curation — otherwise the
@@ -70,9 +70,9 @@ public struct HeroResolutionCacheEntry: Sendable {
 /// their own lane, like `HeroStatusRefreshKey` documents below.
 public struct HeroCurationLoadKey: Equatable, Sendable {
     public let isAwaitingSources: Bool
-    private let continueWatchingIDs: [String]
-    private let watchlistIDs: [String]
-    private let recentlyAddedIDs: [String]
+    private let continueWatchingIDs: [Member]
+    private let watchlistIDs: [Member]
+    private let recentlyAddedIDs: [Member]
     private let libraries: [AggregatedLibrary]
     private let configuration: HeroConfigurationKey
     private let visibility: HomeLibraryVisibility
@@ -82,6 +82,16 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
     private let scopeID: ObjectIdentifier
     private let seerRevision: UUID
     private let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
+
+    private struct Member: Equatable, Sendable {
+        let accountID: String?
+        let id: String
+
+        init(_ item: MediaItem) {
+            accountID = item.sourceAccountID
+            id = item.id
+        }
+    }
 
     public init(
         content: HomeViewModel.Content,
@@ -96,9 +106,9 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
         loadingRows: Set<HomeRowKind> = [],
         language: String = "en"
     ) {
-        continueWatchingIDs = settings.isEnabled(.continueWatching) ? content.continueWatching.map(\.id) : []
-        watchlistIDs = settings.isEnabled(.watchlist) ? content.watchlist.map(\.id) : []
-        recentlyAddedIDs = settings.isEnabled(.recentlyAdded) ? content.latest.map(\.id) : []
+        continueWatchingIDs = settings.isEnabled(.continueWatching) ? content.continueWatching.map(Member.init) : []
+        watchlistIDs = settings.isEnabled(.watchlist) ? content.watchlist.map(Member.init) : []
+        recentlyAddedIDs = settings.isEnabled(.recentlyAdded) ? content.latest.map(Member.init) : []
         libraries = settings.isEnabled(.randomFromLibrary) || settings.isEnabled(.collection)
             ? content.libraries : []
         configuration = HeroConfigurationKey(settings: settings, language: language)

@@ -133,6 +133,64 @@ final class HeroLoadKeyTests: XCTestCase {
         )
     }
 
+    func testMergedSameIDAccountReplacementRestartsEnabledRows() throws {
+        // Plex rating keys are server-local; both active servers can use "42".
+        let movie = MediaItem(id: "42", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "42"])
+        let first = movie.taggingSource("account-a")
+        let second = movie.taggingSource("account-b")
+        let merged = MediaItemMerger.merge([first, second])
+        XCTAssertEqual(merged.count, 1)
+        let original = try XCTUnwrap(merged.first)
+        let replacement = try XCTUnwrap(MediaItemMerger.merge([second]).first)
+        XCTAssertEqual(original.id, replacement.id)
+        XCTAssertEqual(original.sourceAccountID, "account-a")
+        XCTAssertEqual(replacement.sourceAccountID, "account-b")
+        let before = HomeViewModel.Content(
+            continueWatching: [original], latest: [original], watchlist: [original]
+        )
+        let after = HomeViewModel.Content(
+            continueWatching: [replacement], latest: [replacement], watchlist: [replacement]
+        )
+        for source: HeroSourceKind in [.continueWatching, .recentlyAdded, .watchlist] {
+            var settings = HeroSettings.default
+            settings.sources = [source]
+            XCTAssertNotEqual(
+                curation(settings, revision: 0, content: before),
+                curation(settings, revision: 0, content: after),
+                "\(source) must reload when the primary account changes within the same Home scope."
+            )
+        }
+        var unrelated = HeroSettings.default
+        unrelated.sources = [.randomFromLibrary]
+        XCTAssertEqual(
+            curation(unrelated, revision: 0, content: before),
+            curation(unrelated, revision: 0, content: after)
+        )
+    }
+
+    func testRowProgressDoesNotRestartCuration() {
+        let original = item().taggingSource("account-a")
+        var updated = original
+        updated.resumePosition = 120
+        updated.playedPercentage = 0.25
+        updated.downloadProgress = 0.5
+        updated.availability = .processing
+        let before = HomeViewModel.Content(
+            continueWatching: [original], latest: [original], watchlist: [original]
+        )
+        let after = HomeViewModel.Content(
+            continueWatching: [updated], latest: [updated], watchlist: [updated]
+        )
+        for source: HeroSourceKind in [.continueWatching, .recentlyAdded, .watchlist] {
+            var settings = HeroSettings.default
+            settings.sources = [source]
+            XCTAssertEqual(
+                curation(settings, revision: 0, content: before),
+                curation(settings, revision: 0, content: after)
+            )
+        }
+    }
+
     func testWatchlistIntentRollbackReloadsWithoutRowIDChanges() {
         var settings = featured
         settings.sources = [.watchlist]

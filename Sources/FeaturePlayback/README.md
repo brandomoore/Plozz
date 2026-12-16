@@ -1443,6 +1443,10 @@ through loading and engine handoffs; the visible overlay supplies its current
 actions. Left/Right and Space have been confirmed on a physical iPad; simulated
 full-player key delivery remains an unresolved interaction-test limitation.
 
+When the iPad app runs on a Mac, moving the pointer over the on-demand player
+reveals the controls. The video surface requests a hidden pointer while the
+controls are hidden. Use the system window controls for full screen.
+
 Mobile Up Next uses a tappable card with spoiler-aware artwork, the series or video
 title and available metadata, plus a separate dismiss control. There is no separate
 Play button; selecting the card advances to the next video. With playback
