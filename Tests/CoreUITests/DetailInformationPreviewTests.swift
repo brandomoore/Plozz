@@ -91,6 +91,15 @@ final class DetailInformationPreviewTests: XCTestCase {
         XCTAssertTrue(fact.needsExpansion(textTruncated: true))
     }
 
+    func testBrowsableTagsStayOutOfTheDetailsReaderAndKeepEveryDistinctButton() {
+        let names = (1...45).map { "Tag \($0)" }
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, tags: [" ", " Tag 1 ", "TAG 1"] + names)
+        let sections = DetailInformationSections(item: item, horizontalInset: 24, onSelectTag: { _, _ in })
+        XCTAssertEqual(sections.sectionIDs, ["tags"])
+        XCTAssertEqual(sections.browseTags, names)
+        XCTAssertTrue(sections.informationGroups.isEmpty)
+    }
+
     func testShortValuesDoNotOfferRedundantExpansion() {
         let fact = InformationFact(id: "runtime", label: "Runtime", value: "2h")
         XCTAssertFalse(fact.needsExpansion(textTruncated: false))

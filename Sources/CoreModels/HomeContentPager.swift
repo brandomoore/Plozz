@@ -25,6 +25,7 @@ public actor HomeContentPager {
     private let loader: Loader
     private let serverInfo: [String: SourceServerInfo]
     private let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
+    package nonisolated let filtersInventory: Bool
     private var cursors: [Cursor]
     private var items: [MediaItem] = []
     private var turn = 0
@@ -33,12 +34,14 @@ public actor HomeContentPager {
     public init(
         sources: [HomeContentSource], serverInfo: [String: SourceServerInfo] = [:],
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
+        filtersInventory: Bool = false,
         loader: @escaping Loader
     ) {
         self.sources = HomeContentSource.normalized(sources)
         self.cursors = self.sources.map { _ in Cursor() }
         self.serverInfo = serverInfo
         self.identitySources = identitySources
+        self.filtersInventory = filtersInventory
         self.loader = loader
     }
 
@@ -244,9 +247,12 @@ public actor HomeContentPager {
                 let requests = needed.map { ($0, next[$0].offset ?? 0) }
                 let sources = sources
                 let loader = loader
+                let filtersInventory = filtersInventory
                 let fetch: @Sendable ((Int, Int)) async -> (Int, Result<HomeRowPage, AppError>) = { request in
                     do {
-                        return (request.0, .success(try await loader(sources[request.0], request.1, batchSize)))
+                        let source = sources[request.0]
+                        let size = filtersInventory ? source.inventoryPageLimit : batchSize
+                        return (request.0, .success(try await loader(source, request.1, size)))
                     } catch {
                         return (request.0, .failure(
                             error is CancellationError ? .cancelled : (error as? AppError) ?? .invalidResponse
@@ -277,14 +283,16 @@ public actor HomeContentPager {
                     case let .success(page):
                         guard let start = next[index].offset,
                               page.nextOffset.map({ $0 > start }) ?? true,
-                              page.items.count <= batchSize else { throw AppError.invalidResponse }
+                              page.items.count <= (filtersInventory ? sources[index].inventoryPageLimit : batchSize)
+                        else { throw AppError.invalidResponse }
                         var seen = next[index].seen
                         let fresh = page.items.filter { seen.insert($0.stablePresentationID).inserted }
                         next[index].seen = seen
                         next[index].offset = page.nextOffset
                         next[index].buffer = fresh
                         next[index].position = 0
-                        scanned += max(1, page.items.count)
+                        // Filtered pages advance over nonmatches, which still count toward the scan budget.
+                        scanned += filtersInventory ? sources[index].inventoryPageLimit : max(1, page.items.count)
                     case let .failure(error):
                         if error == .cancelled { throw CancellationError() }
                         failures[sources[index].id] = error
@@ -306,7 +314,7 @@ public actor HomeContentPager {
                     visited = 0
                     next[index].emitted.append(item)
                     next[index].position += 1
-                } else if next[index].offset != nil && failures[sources[index].id] == nil {
+                } else if !filtersInventory, next[index].offset != nil && failures[sources[index].id] == nil {
                     // This source's next item belongs before the following source.
                     nextTurn = index
                     reachedScanBoundary = scanned >= scanBudget
@@ -317,6 +325,8 @@ public actor HomeContentPager {
                 consumedTotal += consumed
                 merged = sources.count == 1 ? merged + emitted
                     : MediaItemMerger.merge(merged + emitted, serverInfo: { serverInfo[$0] }, identitySources: identitySources)
+                // Don't hold visible matches behind a full scan of another, possibly untagged, catalog.
+                if filtersInventory, merged.count > items.count { break }
             }
             if reachedScanBoundary { break }
             let canContinue = next.indices.contains {

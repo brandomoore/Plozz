@@ -38,6 +38,7 @@ struct DetailExtrasView: View {
     /// Whether related resolution has finished, so the row can hold its space while loading.
     var relatedHasResolved: Bool = true
     var onSelectRelated: ((MediaItem) -> Void)? = nil
+    var onSelectTag: ((String, MediaItem) -> Void)? = nil
     var extrasState: LoadState<[MediaExtra]> = .idle
     var onSelectExtra: ((MediaExtra) -> Void)? = nil
     var onRetryExtras: (() -> Void)? = nil
@@ -178,7 +179,8 @@ struct DetailExtrasView: View {
                     selectedSource: selectedSource,
                     selectedVersion: selectedVersion,
                     externalAvailability: externalAvailability,
-                    spoilerSettings: spoilerSettings
+                    spoilerSettings: spoilerSettings,
+                    onSelectTag: onSelectTag
                 )
                 .disabled(suppressesFocus || !seriesContentRevealed)
                 .id("detail-extras-info")

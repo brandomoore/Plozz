@@ -28,19 +28,20 @@ struct ContinueWatchingDetailsFixture: View {
         // UserDefaults suite per launch, so warm restarts never reproduced the phone's
         // persisted-store first paint. Fixed suite + persistent stores mirror the real wiring.
         let testsHorizontalBack = ProcessInfo.processInfo.arguments.contains("--back-interaction")
+        let testsTags = ProcessInfo.processInfo.arguments.contains("--tag-browse")
         let revisitID = ProcessInfo.processInfo.environment["PLOZZ_TEST_REVISIT_ID"]
         let resumeRun = ProcessInfo.processInfo.environment["PLOZZ_TEST_RESUMED_EPISODE"]
         let suite = revisitID.map { "DetailArtworkRevisit.\($0)" }
             ?? resumeRun
-            ?? (testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
+            ?? (testsTags ? "TagBrowseDetails" : testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
         let defaults = UserDefaults(suiteName: suite)!
-        if testsHorizontalBack {
+        if testsHorizontalBack || testsTags {
             // A previous launch's additional persona would require the launch
             // picker. This route starts at an already selected Home tab.
             defaults.removePersistentDomain(forName: suite)
         }
         let homeLayoutStore = HomeLayoutStore(defaults: defaults, namespace: "fixture")
-        let homeContentStore: any HomeContentStoring = resumeRun == nil
+        let homeContentStore: any HomeContentStoring = resumeRun == nil && !testsTags
             ? HomeContentStore(namespace: "fixture") : InMemoryHomeContentStore()
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
         let profile = revisitID != nil ? model.profiles.activeProfile : model.profiles.add(name: "Details", isAwaitingSetup: false)
@@ -59,7 +60,7 @@ struct ContinueWatchingDetailsFixture: View {
         model.profiles.setActiveAccountIDs([account.id], for: profile.id)
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
-        if ProcessInfo.processInfo.arguments.contains("--details-search") {
+        if ProcessInfo.processInfo.arguments.contains("--details-search") || ProcessInfo.processInfo.arguments.contains("--browse-library-movies") {
             model.profiles.markFirstRunProfileSetupComplete()
             model.selectProfile(profile.id)
             model.settings.navigation.showsDiscoverInSearch = false
@@ -220,10 +221,13 @@ private struct HarnessConfigurationChurnDriver: View {
     }
 }
 
-private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProviding {
+private struct ContinueWatchingDetailsProvider: MediaTagProviding, SeriesResumeProviding {
     let kind: ProviderKind
     private var serverFilms: Bool {
         ProcessInfo.processInfo.arguments.contains("--browse-server-films")
+    }
+    private var sparseTags: Bool {
+        ProcessInfo.processInfo.arguments.contains("--tag-browse") && ProcessInfo.processInfo.arguments.contains("--details-search")
     }
     private static let artworkURL = URL(string: "https://continue-details.example.invalid/artwork.png")!
 
@@ -320,9 +324,10 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         await slowPage()
         if containerID == "movies" {
+            let count = sparseTags ? 501 : 100
             return .init(
-                items: (0..<100).dropFirst(page.startIndex).prefix(page.limit).map(browseMovie),
-                startIndex: page.startIndex, totalCount: 100
+                items: (0..<count).dropFirst(page.startIndex).prefix(page.limit).map(browseMovie),
+                startIndex: page.startIndex, totalCount: count
             )
         }
         return .init(items: [], startIndex: 0, totalCount: 0)
@@ -331,6 +336,16 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
         var movie = MediaItem(id: "browse-\(index)", title: "Browse movie \(index)", kind: .movie)
         movie.sourceAccountID = "continue-details"
         movie.libraryID = "movies"
+        if ProcessInfo.processInfo.arguments.contains("--tag-browse") {
+            movie.overview = "Synopsis for movie \(index)."
+            if index == 0 && !sparseTags {
+                movie.tags = ["Only this title", "Space travel", "宇宙", "رحلة",
+                              "A long tag that should wrap within the available width without clipping the title"]
+                    + (1...32).map { "Mission \($0)" }
+            } else if !sparseTags || index >= 400 {
+                movie.tags = [index.isMultiple(of: 5) ? "Space travelogue" : "Space travel"]
+            }
+        }
         if serverFilms {
             movie.posterURL = Self.artworkURL
             movie.backdropURL = Self.artworkURL
@@ -371,8 +386,14 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
             item.backdropURL = item.posterURL
             item.logoURL = Self.revisitURL("logo")
             item.overview = "Revisited movie synopsis."
+        case let id where id.hasPrefix("browse-") && ProcessInfo.processInfo.arguments.contains("--tag-browse"):
+            guard let index = Int(id.dropFirst("browse-".count)) else { throw AppError.notFound }
+            item = browseMovie(index)
         case "series":
             item = .init(id: id, title: "Fixture show", kind: .series)
+            if ProcessInfo.processInfo.arguments.contains("--tag-browse") {
+                item.tags = ["A long tag that should wrap within the available width without clipping the title", "Space travel"]
+            }
             item.overview = ProcessInfo.processInfo.arguments.contains("--detail-route-parity")
                 ? "Description FR de la serie." : "Whole-show synopsis."
         case "season":

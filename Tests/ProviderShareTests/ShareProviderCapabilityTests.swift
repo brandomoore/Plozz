@@ -170,6 +170,22 @@ final class ShareProviderCapabilityTests: XCTestCase {
         )
     }
 
+    func testTagBrowseFiltersCatalogWithoutReadingIndividualFiles() async throws {
+        let reader = FakeCatalogReader()
+        reader.movieItems = [
+            MediaItem(id: "a", title: "A", kind: .movie, tags: ["First contact"]),
+            MediaItem(id: "b", title: "B", kind: .movie, tags: ["First contact sequel"])
+        ]
+        let provider = ShareProvider(
+            session: makeSession(configuration: .init(name: "Films", contentType: .movies)),
+            catalogCoordinator: FakeCatalogCoordinator(reader: reader)
+        )
+        let page = try await provider.taggedPage("First contact", in: ShareCatalogID.moviesLibrary, kind: .movie,
+                                                start: 0, limit: 200)
+        XCTAssertEqual(page.items.map(\.id), ["a"])
+        XCTAssertNil(page.nextOffset)
+    }
+
     func testExplicitMovieConfigurationExposesNamedLibraryBeforeScan() async throws {
         let reader = FakeCatalogReader()
         let coordinator = FakeCatalogCoordinator(reader: reader)

@@ -41,6 +41,50 @@ enum HomeTabRoot {
     case allLibraries([AggregatedLibrary])
 }
 
+struct TVRowBrowser: View {
+    @Environment(\.plozzMetrics) private var metrics
+    let browser: HomeRowBrowseModel
+    let spoilerSettings: SpoilerSettings
+    let depth: DetailStackDepth
+    let onSelect: (MediaItem) -> Void
+
+    static func tagResults(
+        _ tag: String, excluding subject: MediaItem,
+        accounts: @escaping @MainActor () -> [ResolvedAccount], visibility: HomeLibraryVisibilityModel,
+        identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
+        authorized: @escaping @MainActor () -> Bool
+    ) -> HomeRowBrowseModel? {
+        guard authorized() else { return nil }
+        let owners = accounts()
+        let disabled = visibility.visibility.disabledKeys
+        return .tagged(tag, excluding: subject, accounts: owners, disabledKeys: disabled, identitySources: identitySources) {
+            authorized() && visibility.visibility.disabledKeys == disabled && accounts().elementsEqual(owners) {
+                $0.account.id == $1.account.id && $0.credentialRevision == $1.credentialRevision
+                    && $0.plexHomeUserID == $1.plexHomeUserID && $0.provider.session.userID == $1.provider.session.userID
+            }
+        }
+    }
+
+    var body: some View {
+        HomeRowBrowseView(
+            model: browser,
+            columns: browser.style == .landscape
+                ? Array(metrics.posterColumns.prefix(max(1, metrics.posterColumns.count / 2)))
+                : metrics.posterColumns
+        ) { item in
+            PosterCardView(
+                item: item, style: browser.style == .landscape ? .landscape : .poster,
+                spoilerSettings: spoilerSettings
+            ) {
+                onSelect(item)
+            }
+            .navigationEntryFocus(.content)
+        }
+        .onAppear { depth.pageAppeared(browser.id) }
+        .onDisappear { depth.pageDismissed(browser.id) }
+    }
+}
+
 private struct PlaylistDetailRoute: Hashable {
     let origin: VideoPlaylistPlaybackOrigin
 }
@@ -58,7 +102,6 @@ struct HomeTab: View {
     /// another process, so its titles have to be resolved on this side.
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.detailPlaybackPreparationAllowed) private var playbackPreparationAllowed
     @Environment(LibraryPresentationSettingsModel.self) private var libraryPresentation
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -549,19 +592,8 @@ struct HomeTab: View {
                 Group {
                     switch destination {
                     case let .row(browser):
-                        HomeRowBrowseView(
-                            model: browser,
-                            columns: browser.style == .landscape
-                                ? Array(metrics.posterColumns.prefix(max(1, metrics.posterColumns.count / 2)))
-                                : metrics.posterColumns
-                        ) { item in
-                            PosterCardView(
-                                item: item, style: browser.style == .landscape ? .landscape : .poster,
-                                spoilerSettings: spoilerSettings
-                            ) {
-                                navigate(item)
-                            }
-                            .navigationEntryFocus(.content)
+                        TVRowBrowser(browser: browser, spoilerSettings: spoilerSettings, depth: detailStackDepth) {
+                            navigate($0)
                         }
                     case .watchlist:
                         watchlistRoot
@@ -702,6 +734,7 @@ struct HomeTab: View {
                         onSelectPerson: { person, accountID in
                             path.append(PersonRoute(person: person, sourceAccountID: accountID))
                         },
+                        onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
@@ -747,6 +780,7 @@ struct HomeTab: View {
                         onSelectPerson: { person, accountID in
                             path.append(PersonRoute(person: person, sourceAccountID: accountID))
                         },
+                        onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
@@ -1293,6 +1327,17 @@ struct HomeTab: View {
         }
     }
 
+    private func openTag(_ tag: String, subject: MediaItem) {
+        let profile = profilesModel?.activeProfileID
+        guard let browser = TVRowBrowser.tagResults(
+            tag, excluding: subject, accounts: upcomingAccounts, visibility: homeVisibility,
+            identitySources: identitySources, authorized: { [profilesModel, isProfileAuthorized] in
+                isProfileAuthorized() && profilesModel?.activeProfileID == profile
+            }
+        ) else { return }
+        HomeBrowseDestination.row(browser).push(onto: $path, chrome: navigationChrome)
+    }
+
     /// Pushes a detail page for any item — movies get a Movie Details page (with a
     /// Play button); series/seasons get their children list. A tapped episode is
     /// redirected to its *series* page so the user never
@@ -1477,6 +1522,7 @@ struct HomeTab: View {
                 onSelectPerson: { person, accountID in
                     path.append(PersonRoute(person: person, sourceAccountID: accountID))
                 },
+                onSelectTag: openTag,
                 stackDepth: detailStackDepth,
                 heroTrailerResolver: makeHeroTrailerResolver(),
                 preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
