@@ -5,6 +5,16 @@
   "retrievedOn": "2026-11-16",
   "images": [
     {
+      "file": "Fletcher-Alderton.png",
+      "label": "Fletcher-Alderton",
+      "profile": "https://github.com/Fletcher-Alderton",
+      "source": "https://avatars.githubusercontent.com/u/109054210?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "2d1a77614ce7da29c295c56f9e7fcd171cb1ed571cfe8c57d1a1c13ffab7e9c8",
+      "sha256": "45fe30357fca9933971817b6cbb9e43c77821946ddde8ad9bfc8b9dd4e0bc3e8",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "gbballpack.png",
       "label": "gbballpack",
       "profile": "https://github.com/gbballpack",
