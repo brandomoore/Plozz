@@ -1666,7 +1666,8 @@ watch history and planning-list behavior are documented in
   In error Details, **Send Diagnostics** reveals the form without submitting it.
   Confirmation asks viewers to include the code in a separate bug report.
   Sending does not file an issue.
-  On mobile, the input gives the placeholder and draft the same inset. Successful
+  Mobile Settings uses equal insets around the message, send action and confirmation.
+  The placeholder and draft share the same alignment. Successful
   submission clears the draft on both platforms and keeps the field editable.
   Starting a new message clears the confirmation without reopening the form.
   Failure keeps the draft available for retry.

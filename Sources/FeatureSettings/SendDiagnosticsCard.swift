@@ -10,6 +10,7 @@ import UIKit
 
 struct DiagnosticSubmissionStatus: View {
     let result: DiagnosticSubmission
+    var verticalPadding: CGFloat = 8
     @State private var copied = false
     @ScaledMetric(relativeTo: .body) private var markSize: CGFloat = 17
 
@@ -59,7 +60,7 @@ struct DiagnosticSubmissionStatus: View {
                 .accessibilityHint("Opens a public bug report draft with only the report code.")
                 #endif
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, verticalPadding)
         }
     }
 }
@@ -82,12 +83,13 @@ public struct MobileDiagnosticsSubmissionSection: View {
 
     public var body: some View {
         let note = CrashDiagnostics.normalizedNote(message)
+        let rowPadding = MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset
         SettingsSectionGroup("Send Diagnostics", accessory: { DiagnosticsInfoButton() }) {
             TextField(text: $message, prompt: Text(SettingsCopy.diagnosticsPrompt), axis: .vertical) {
                 Text(SettingsCopy.diagnosticsMessage)
             }
             .lineLimit(2...4)
-            .padding(.vertical, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
+            .padding(.vertical, rowPadding)
             .focused($editing)
             .accessibilityIdentifier("diagnostics-message")
             .disabled(!isConfigured || isSending)
@@ -107,7 +109,10 @@ public struct MobileDiagnosticsSubmissionSection: View {
                     isSending = false
                 }
             }
-            if let status { DiagnosticSubmissionStatus(result: status) }
+            .padding(.vertical, rowPadding)
+            if let status {
+                DiagnosticSubmissionStatus(result: status, verticalPadding: rowPadding)
+            }
         } footer: {
             if !isConfigured { Text(SettingsCopy.diagnosticSharingUnavailable) }
             else if !sharingEnabled { Text(SettingsCopy.diagnosticSharingRequired) }
