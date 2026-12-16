@@ -141,20 +141,25 @@ Later profiles do not inherit the household key. An unverified old user mapping
 remains blocked until explicitly relinked, including after replacing its API key.
 
 Only explicitly saved connections are choices, not users returned by Seerr's
-directory. One connection requests directly unless **Ask which account** is enabled.
-Multiple connections show a native destination choice, with the selected account
-first. **Use last account** remembers only a successful request. Removing a
-connection repairs the default; a network/authentication failure never selects
-another destination.
+directory. One connection requests directly. With multiple connections, **Account**
+starts at **Ask each time** until the user explicitly picks an account. An older
+browsing default is not an automatic request destination. Removing or replacing
+the chosen identity restores the prompt if multiple accounts remain. A failed
+request never switches to another account.
 
-**Request quality** is independent of account selection and defaults to **Server
-default** for new and existing Plozz profiles. Only **Ask each time** looks up
-quality profiles. It offers eligible servers first, then loads profiles for the
-selected server only. Each step skips the picker for a single choice. Standard and 4K are
-separate Seerr request types. Only users with advanced or manage-request rights
-can choose a specific Radarr (movie) or Sonarr (series) server and quality profile.
-The picker omits redundant names and keeps Seerr's server and profile order.
-It does not remember a quality or change Seerr settings.
+Movie and TV server and quality preferences belong to each saved connection.
+When asking for the account, configure its preferences from that account's
+detail page. **Seerr default** preserves one-tap requests without profile discovery.
+**Ask each time** prompts only at the chosen steps with multiple eligible options.
+Settings and requests preserve Seerr's order and look up profiles only for the
+resolved server. A fixed quality is scoped to its server and tier, so changing
+servers clears it. When asking for the server, quality can follow that server's
+default or prompt after selection. A missing saved choice blocks submission
+rather than silently switching. Plozz never changes Seerr's configuration.
+
+Standard and 4K are separate Seerr request types. Only users with advanced or
+manage-request rights can choose a specific Radarr (movie) or Sonarr (series)
+server and quality profile.
 
 Ordinary users never send server or profile overrides. A single option retains
 the user's defaults; an unmapped API key seeds the chosen service's defaults.

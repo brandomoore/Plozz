@@ -130,7 +130,12 @@ final class SeerAccountConnectionsTests: XCTestCase {
         XCTAssertEqual(service.profileConnections.defaultID, savedDefault)
         XCTAssertEqual(service.profileConnections.selected?.config.session?.userID, 10)
         XCTAssertTrue(service.profileConnections.offersChoice)
-        XCTAssertFalse(service.profileConnections.askEachTime)
+        let second = try XCTUnwrap(service.profileConnections.connections.last?.id)
+        try service.setRequestAccount(second, expectedRevision: service.connectionRevision)
+        XCTAssertFalse(service.profileConnections.offersChoice)
+        XCTAssertEqual(service.requestIdentity.userID, 20)
+        try service.setRequestAccount(nil, expectedRevision: service.connectionRevision)
+        XCTAssertTrue(service.profileConnections.offersChoice)
     }
 
     func testSessionStripsKeyAndActingUserAndRefusesCrossOriginRedirects() async throws {
@@ -307,8 +312,7 @@ final class SeerAccountConnectionsTests: XCTestCase {
     func testRequestQualityOptInIsProfileScopedAndIndependentOfAccountChoice() throws {
         let legacy = Data(#"{"connections":[],"rememberLastUsed":false,"askEachTime":true,"configured":true}"#.utf8)
         let decoded = try JSONDecoder().decode(SeerProfileConnections.self, from: legacy)
-        XCTAssertFalse(decoded.asksForQuality)
-        XCTAssertTrue(decoded.askEachTime)
+        XCTAssertFalse(decoded.offersChoice)
 
         let store = SeerAccountConnectionStore(secureStore: SeerFixtureSecureStore())
         let first = Profile(id: "first", name: "First")
@@ -317,19 +321,159 @@ final class SeerAccountConnectionsTests: XCTestCase {
         let service = SeerService(connectionStore: InMemorySeerConnectionStore())
         service.configureProfiles(store: store, profiles: [first, second], current: { current })
         try service.saveAccount(account(), expectedProfileID: first.id, expectedRevision: service.connectionRevision)
+        let firstAccount = try XCTUnwrap(service.profileConnections.selected)
+        XCTAssertEqual(decoded.requestDefaults(for: firstAccount, isTV: false), .init())
         try enableQualityChoice(service)
         XCTAssertFalse(service.profileConnections.offersChoice)
         current = second
         service.synchronizeProfile()
-        XCTAssertFalse(service.profileConnections.asksForQuality)
+        try service.saveAccount(account(), expectedProfileID: second.id, expectedRevision: service.connectionRevision)
+        XCTAssertEqual(service.profileConnections.requestDefaults(for: try XCTUnwrap(service.profileConnections.selected),
+                                                                  isTV: false), .init())
         current = first
         service.synchronizeProfile()
-        XCTAssertTrue(service.profileConnections.asksForQuality)
-        try service.updateSelection(defaultID: service.profileConnections.defaultID, rememberLastUsed: false,
-                                    askEachTime: true, askForQuality: false)
+        let restored = try XCTUnwrap(service.profileConnections.selected)
+        XCTAssertEqual(service.profileConnections.requestDefaults(for: restored, isTV: false), .init(server: .ask, quality: .ask))
+        try service.setRequestDefaults(.init(), connectionID: firstAccount.id, isTV: false,
+                                       expectedRevision: service.connectionRevision)
         let saved = try store.load(profileID: first.id)
-        XCTAssertFalse(saved.asksForQuality)
-        XCTAssertTrue(saved.offersChoice)
+        XCTAssertEqual(saved.requestDefaults(for: try XCTUnwrap(saved.selected), isTV: false), .init())
+        XCTAssertEqual(saved.requestDefaults(for: try XCTUnwrap(saved.selected), isTV: true), .init(server: .ask, quality: .ask))
+    }
+
+    @MainActor
+    func testSavedAccountAndMovieProfileSkipBothPickersAndCannotDriftToAnotherServer() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":20,"permissions":8224}"#)
+        http.stub(pathSuffix: "/service/radarr", json: #"[{"id":0,"name":"Home","isDefault":true},{"id":4,"name":"Archive"}]"#)
+        http.stub(pathSuffix: "/service/sonarr", json: "[]")
+        http.stub(pathSuffix: "/radarr/4", json: """
+        {"server":{"id":4,"activeProfileId":2},"profiles":[{"id":1,"name":"Remux"},{"id":2,"name":"1080p"}]}
+        """)
+        http.stub(pathSuffix: "/request", json: #"{"id":17}"#)
+        let store = SeerAccountConnectionStore(secureStore: SeerFixtureSecureStore())
+        let service = SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
+        service.configureProfiles(store: store, profiles: [profile], current: { profile })
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        try service.saveAccount(account(userID: 20), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let id = try XCTUnwrap(service.profileConnections.connections.last?.id)
+        try service.setRequestAccount(id, expectedRevision: service.connectionRevision)
+        let server = SeerRequestSelection.fixed(serverID: 4, is4k: false, profileID: nil)
+        try service.setRequestDefaults(.init(server: server), connectionID: id, isTV: false, expectedRevision: service.connectionRevision)
+        let options = try await service.requestOptions(for: id)
+        XCTAssertEqual(options.movies.servers.map(\.serverName), ["Home", "Archive"])
+        XCTAssertEqual(options.movies.profiles.map(\.profileName), ["Remux", "1080p"])
+        XCTAssertTrue(options.tv.servers.isEmpty)
+        XCTAssertFalse(http.sentPaths.contains("/api/v1/service/radarr/0"))
+        let quality = try XCTUnwrap(options.movies.profiles.first?.selection)
+        try service.setRequestDefaults(.init(server: server, quality: quality), connectionID: id, isTV: false,
+                                       expectedRevision: service.connectionRevision)
+        let restored = SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
+        restored.configureProfiles(store: store, profiles: [profile], current: { profile })
+        XCTAssertFalse(restored.profileConnections.offersChoice)
+        XCTAssertEqual(restored.requestIdentity.userID, 20)
+        let movie = MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)
+        let success = await restored.request(movie)
+        XCTAssertEqual(success, .success(.pending))
+        let body = try XCTUnwrap(http.lastSent(pathSuffix: "/request")?.json)
+        XCTAssertEqual(body["serverId"] as? Int, 4)
+        XCTAssertEqual(body["profileId"] as? Int, 1)
+        let tv = await restored.request(MediaItem(id: "seer:series:18", title: "Fixture", kind: .series))
+        XCTAssertEqual(tv, .success(.pending))
+        XCTAssertNil(http.lastSent(pathSuffix: "/request")?.json?["serverId"])
+        http.stub(pathSuffix: "/radarr/4", json: #"{"server":{"id":4},"profiles":[{"id":2,"name":"1080p"}]}"#)
+        let missingProfile = await restored.request(movie)
+        XCTAssertEqual(missingProfile, .failure(.unavailableSelection))
+        http.stub(pathSuffix: "/service/radarr", json: #"[{"id":0,"isDefault":true}]"#)
+        let missingServer = await restored.request(movie)
+        XCTAssertEqual(missingServer, .failure(.unavailableSelection))
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/request") }.count, 2)
+    }
+
+    @MainActor
+    func testRequestDefaultsStayWithAccountAndAreClearedWhenItsIdentityChanges() throws {
+        let profile = Profile(id: "first", name: "First")
+        let service = configuredService(profile: profile, http: SeerRecordingHTTPClient())
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let first = try XCTUnwrap(service.profileConnections.defaultID)
+        try service.saveAccount(account(userID: 20), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let second = try XCTUnwrap(service.profileConnections.connections.last?.id)
+        let defaults = SeerRequestDefaults(server: .fixed(serverID: 0, is4k: false, profileID: nil), quality: .ask)
+        try service.setRequestDefaults(defaults, connectionID: first, isTV: true, expectedRevision: service.connectionRevision)
+        try service.setRequestAccount(second, expectedRevision: service.connectionRevision)
+        XCTAssertEqual(service.profileConnections.requestDefaults(for: try XCTUnwrap(service.profileConnections.selected),
+                                                                  isTV: true), .init())
+        try service.setRequestAccount(first, expectedRevision: service.connectionRevision)
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision, replacing: first)
+        XCTAssertFalse(service.profileConnections.offersChoice)
+        XCTAssertEqual(service.profileConnections.requestDefaults(for: try XCTUnwrap(service.profileConnections.selected),
+                                                                  isTV: true), defaults)
+        let revision = service.connectionRevision
+        try service.saveAccount(account(userID: 30), expectedProfileID: profile.id, expectedRevision: revision, replacing: first)
+        XCTAssertTrue(service.profileConnections.offersChoice)
+        XCTAssertThrowsError(try service.setRequestDefaults(defaults, connectionID: first, isTV: true, expectedRevision: revision))
+        XCTAssertEqual(service.profileConnections.requestDefaults(for: try XCTUnwrap(service.profileConnections.selected),
+                                                                  isTV: true), .init())
+    }
+
+    @MainActor
+    func testSaved4KTierHonorsLivePermissionsWithoutSendingAnAdvancedOverride() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":2080}"#)
+        http.stub(pathSuffix: "/service/radarr", json: #"[{"id":0,"isDefault":true},{"id":4,"isDefault":true,"is4k":true}]"#)
+        http.stub(pathSuffix: "/request", json: #"{"id":17}"#)
+        let service = configuredService(profile: profile, http: http)
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let id = try XCTUnwrap(service.profileConnections.defaultID)
+        let options = try await service.requestOptions(for: id)
+        XCTAssertTrue(options.movies.tiersOnly)
+        let fourK = try XCTUnwrap(options.movies.servers.first(where: \.is4k))
+        try service.setRequestDefaults(.init(server: fourK.selection), connectionID: id, isTV: false,
+                                       expectedRevision: service.connectionRevision)
+        let movie = MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)
+        guard case .successElsewhere = await service.request(movie) else { return XCTFail("Expected 4K receipt") }
+        let body = try XCTUnwrap(http.lastSent(pathSuffix: "/request")?.json)
+        XCTAssertEqual(body["is4k"] as? Bool, true)
+        XCTAssertNil(body["serverId"])
+        XCTAssertNil(body["profileId"])
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        let revoked = await service.request(movie)
+        XCTAssertEqual(revoked, .failure(.unavailableSelection))
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/request") }.count, 1)
+    }
+
+    @MainActor
+    func testAskOnlyForServerUsesItsDefaultAndAskOnlyForQualityUsesDefaultServer() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":8224}"#)
+        http.stub(pathSuffix: "/service/radarr", json: #"[{"id":4,"name":"Archive"},{"id":0,"name":"Home","isDefault":true}]"#)
+        for id in [0, 4] {
+            http.stub(pathSuffix: "/radarr/\(id)", json: """
+            {"server":{"id":\(id),"activeProfileId":2},"profiles":[{"id":1,"name":"Remux"},{"id":2,"name":"1080p"}]}
+            """)
+        }
+        http.stub(pathSuffix: "/request", json: #"{"id":17}"#)
+        let service = configuredService(profile: profile, http: http)
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let id = try XCTUnwrap(service.profileConnections.defaultID)
+        for askServer in [true, false] {
+            let defaults = askServer ? SeerRequestDefaults(server: .ask) : .init(quality: .ask)
+            try service.setRequestDefaults(defaults, connectionID: id, isTV: false, expectedRevision: service.connectionRevision)
+            let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
+            defer { request.cancel() }
+            try await waitForDestination(service)
+            let choice = try XCTUnwrap(service.pendingQualities.first)
+            XCTAssertEqual(choice.serverName ?? choice.profileName, askServer ? "Archive" : "Remux")
+            service.chooseDestination(choice.id)
+            let outcome = await request.value
+            XCTAssertEqual(outcome, .success(.pending))
+            let body = try XCTUnwrap(http.lastSent(pathSuffix: "/request")?.json)
+            XCTAssertEqual(body["serverId"] as? Int, askServer ? 4 : 0)
+            XCTAssertEqual(body["profileId"] as? Int, askServer ? 2 : 1)
+        }
     }
 
     @MainActor
@@ -651,8 +795,8 @@ final class SeerAccountConnectionsTests: XCTestCase {
         try service.saveAccount(account(userID: 20), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
         XCTAssertEqual(service.profileConnections.connections.count, 1)
         XCTAssertFalse(service.profileConnections.offersChoice)
-        try service.updateSelection(defaultID: service.profileConnections.defaultID, rememberLastUsed: false, askEachTime: true)
-        XCTAssertTrue(service.profileConnections.offersChoice)
+        try service.setRequestAccount(nil, expectedRevision: service.connectionRevision)
+        XCTAssertFalse(service.profileConnections.offersChoice)
     }
 
     @MainActor
@@ -698,7 +842,7 @@ final class SeerAccountConnectionsTests: XCTestCase {
         let service = configuredService(profile: profile, http: http)
         try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
         let id = try XCTUnwrap(service.profileConnections.defaultID)
-        try service.updateSelection(defaultID: id, rememberLastUsed: false, askEachTime: true)
+        try service.saveAccount(account(userID: 30), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
         let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
         try await choose(id, service: service)
         try service.saveAccount(account(userID: 20), expectedProfileID: profile.id,
@@ -739,10 +883,14 @@ final class SeerAccountConnectionsTests: XCTestCase {
             http.stub(pathSuffix: "/auth/me", json: #"{"id":20,"permissions":8}"#)
             http.stub(pathSuffix: "/movie/17", json: #"{"mediaInfo":{"status":1}}"#)
             http.stub(pathSuffix: "/request", json: status == 200 ? #"{"id":17,"status":1}"# : #"{"message":"Already requested"}"#, status: status)
-            let service = configuredService(profile: profile, http: http)
+            let store = InMemorySeerAccountConnectionStore()
+            var legacy = SeerProfileConnections()
+            legacy.rememberLastUsed = true
+            try store.save(legacy, profileID: profile.id)
+            let service = SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
+            service.configureProfiles(store: store, profiles: [profile], current: { profile })
             try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
             try service.saveAccount(account(userID: 20), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
-            try service.updateSelection(defaultID: service.profileConnections.defaultID, rememberLastUsed: true, askEachTime: false)
             let alternate = try XCTUnwrap(service.profileConnections.connections.last?.id)
             let generation = service.requestAuthorizationGeneration
             let task = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
@@ -779,8 +927,11 @@ final class SeerAccountConnectionsTests: XCTestCase {
 
     @MainActor
     private func enableQualityChoice(_ service: SeerService) throws {
-        try service.updateSelection(defaultID: service.profileConnections.defaultID, rememberLastUsed: false,
-                                    askEachTime: false, askForQuality: true)
+        let id = try XCTUnwrap(service.profileConnections.defaultID)
+        for isTV in [false, true] {
+            try service.setRequestDefaults(.init(server: .ask, quality: .ask), connectionID: id, isTV: isTV,
+                                           expectedRevision: service.connectionRevision)
+        }
     }
 
     @MainActor

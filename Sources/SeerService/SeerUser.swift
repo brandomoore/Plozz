@@ -101,6 +101,7 @@ public enum SeerRequestFailure: Error, Equatable, Sendable {
     /// Overseerr couldn't resolve where to send the request. Recovery: set
     /// defaults in the Seerr web UI.
     case noDefaults
+    case unavailableSelection
     /// The acting user lacks permission to request (or to auto-request).
     case noPermission
     /// The acting user is over their request quota.
@@ -161,6 +162,8 @@ public enum SeerRequestFailure: Error, Equatable, Sendable {
             return "Sign in to Seerr again."
         case .noDefaults:
             return "No default server or quality profile is configured for this user."
+        case .unavailableSelection:
+            return "The saved server or quality is unavailable. Update your Seerr settings in Plozz."
         case .noPermission:
             return "This user doesn’t have permission to make that request."
         case .quotaExceeded:

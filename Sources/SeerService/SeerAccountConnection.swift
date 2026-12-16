@@ -16,6 +16,8 @@ public struct SeerAccountConnection: Codable, Identifiable, Hashable, Sendable {
     public var name: String
     public var credential: Credential
     public var requiresRelink = false
+    var movieRequests: SeerRequestDefaults?
+    var tvRequests: SeerRequestDefaults?
 
     public enum Credential: Codable, Hashable, Sendable {
         case session(SeerSessionCredential)
@@ -31,6 +33,12 @@ public struct SeerAccountConnection: Codable, Identifiable, Hashable, Sendable {
 
     public var label: String { "\(name.isEmpty ? baseURL.absoluteString : name) · \(accountName)" }
 
+    func hasSameIdentity(as other: Self) -> Bool {
+        SeerServerIdentity(baseURL: baseURL) == SeerServerIdentity(baseURL: other.baseURL)
+            && config.session?.userID == other.config.session?.userID
+            && config.userId == other.config.userId
+    }
+
     var config: SeerConfig {
         switch credential {
         case let .session(session): SeerConfig(baseURL: baseURL, session: session)
@@ -44,13 +52,11 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
     public var defaultID: UUID?
     public var lastSuccessfulID: UUID?
     public var rememberLastUsed = false
-    public var askEachTime = false
-    // Older ledgers omit this key. Absence keeps the server's defaults.
+    // Older clients require this key when decoding the shared ledger.
+    private var askEachTime = false
+    // A browsing default in an older ledger was never consent to skip the account picker.
+    var useDefaultForRequests: Bool?
     private var askForQuality: Bool?
-    public var asksForQuality: Bool {
-        get { askForQuality == true }
-        set { askForQuality = newValue ? true : nil }
-    }
     // A deliberate empty list must not re-adopt a legacy household key.
     public var configured = false
     /// Device-local, unauthenticated setup progress; never a request destination.
@@ -63,11 +69,20 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
         return connections.first { $0.id == id }
     }
 
-    public var offersChoice: Bool { askEachTime || connections.count > 1 }
+    public var offersChoice: Bool { connections.count > 1 && useDefaultForRequests != true }
+
+    public func requestDefaults(for connection: SeerAccountConnection, isTV: Bool) -> SeerRequestDefaults {
+        if let saved = isTV ? connection.tvRequests : connection.movieRequests { return saved }
+        return askForQuality == true ? .init(server: .ask, quality: .ask) : .init()
+    }
 
     mutating func repairSelection() {
         let ids = Set(connections.map(\.id))
-        if defaultID.map(ids.contains) != true { defaultID = connections.first?.id }
+        if defaultID.map(ids.contains) != true {
+            defaultID = connections.first?.id
+            useDefaultForRequests = nil
+        }
+        if connections.count < 2 { useDefaultForRequests = nil }
         if lastSuccessfulID.map(ids.contains) != true { lastSuccessfulID = nil }
     }
 }

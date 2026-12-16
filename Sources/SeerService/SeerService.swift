@@ -388,15 +388,18 @@ public final class SeerService {
         if case .apiKey = credential, let existing {
             saved.requiresRelink = existing.requiresRelink
         }
-        if replacing == nil, let duplicate = state.connections.first(where: {
-            SeerServerIdentity(baseURL: $0.baseURL) == SeerServerIdentity(baseURL: saved.baseURL)
-                && $0.config.session?.userID == saved.config.session?.userID
-                && $0.config.userId == saved.config.userId
-                && ($0.config.session != nil) == (saved.config.session != nil)
-        }) {
+        if replacing == nil, let duplicate = state.connections.first(where: { $0.hasSameIdentity(as: saved) }) {
             saved.id = duplicate.id
             saved.name = duplicate.name
             saved.requiresRelink = duplicate.requiresRelink
+        }
+        if let prior = state.connections.first(where: { $0.id == saved.id }) {
+            if prior.hasSameIdentity(as: saved) {
+                saved.movieRequests = prior.movieRequests
+                saved.tvRequests = prior.tvRequests
+            } else if state.defaultID == saved.id {
+                state.useDefaultForRequests = nil
+            }
         }
         state.connections.removeAll { $0.id == saved.id }
         state.connections.append(saved)
@@ -406,16 +409,73 @@ public final class SeerService {
         try persist(state)
     }
 
-    public func updateSelection(defaultID: UUID?, rememberLastUsed: Bool, askEachTime: Bool,
-                                askForQuality: Bool? = nil) throws {
+    public func setRequestAccount(_ id: UUID?, expectedRevision: UUID) throws {
         synchronizeProfile()
-        guard let defaultID, profileConnections.connections.contains(where: { $0.id == defaultID }) else { throw AppError.notFound }
+        guard connectionRevision == expectedRevision else { throw CancellationError() }
         var state = profileConnections
-        state.defaultID = defaultID
-        state.rememberLastUsed = rememberLastUsed
-        state.askEachTime = askEachTime
-        if let askForQuality { state.asksForQuality = askForQuality }
+        if let id {
+            guard state.connections.contains(where: { $0.id == id }) else { throw AppError.notFound }
+            state.defaultID = id
+        }
+        state.rememberLastUsed = false
+        state.useDefaultForRequests = id == nil ? nil : true
         try persist(state)
+    }
+
+    public func setRequestDefaults(_ defaults: SeerRequestDefaults, connectionID: UUID,
+                                   isTV: Bool, expectedRevision: UUID) throws {
+        synchronizeProfile()
+        guard connectionRevision == expectedRevision else { throw CancellationError() }
+        var state = profileConnections
+        guard let index = state.connections.firstIndex(where: { $0.id == connectionID }) else { throw AppError.notFound }
+        if isTV { state.connections[index].tvRequests = defaults }
+        else { state.connections[index].movieRequests = defaults }
+        try persist(state)
+    }
+
+    public func requestOptions(for connectionID: UUID) async throws -> (movies: SeerRequestOptions, tv: SeerRequestOptions) {
+        synchronizeProfile()
+        let revision = connectionRevision
+        guard let connection = profileConnections.connections.first(where: { $0.id == connectionID }),
+              !connection.requiresRelink else { throw AppError.unauthorized }
+        let config = connection.config
+        let client = SeerClient(config: config, http: http)
+        let me = try await client.currentUser()
+        let verify: @MainActor @Sendable () throws -> Void = {
+            self.synchronizeProfile()
+            guard !Task.isCancelled, revision == self.connectionRevision else { throw CancellationError() }
+            guard me.id == (config.session?.userID ?? config.userId ?? 1),
+                  !self.refusesAdminRequests() || me.permissions.map({ $0 & 2 == 0 }) == true
+            else { throw AppError.unauthorized }
+        }
+        try verify()
+        @MainActor @Sendable func load(isTV: Bool) async throws -> SeerRequestOptions {
+            try verify()
+            let preferences = self.profileConnections.requestDefaults(for: connection, isTV: isTV)
+            let permissions = SeerRequestPermissions(me.permissions, isTV: isTV)
+            var options = SeerRequestOptions()
+            do {
+                options.servers = try await client.requestServers(isTV: isTV, permissions: permissions)
+                try verify()
+                if let server = preferences.resolvedServer(in: options.servers)?.server {
+                    let details = try await client.serviceDetails(isTV: isTV, server: server)
+                    options.profiles = SeerRequestQuality.profiles(in: details)
+                } else if preferences.server == .ask && permissions.advanced && options.servers.count > 1 {
+                    options.canAskForProfile = true
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                options.failed = true
+            }
+            try verify()
+            return options
+        }
+        async let movies = load(isTV: false)
+        async let tv = load(isTV: true)
+        let result = try await (movies, tv)
+        try verify()
+        return result
     }
 
     public func removeConnection(_ id: UUID) throws {
@@ -446,6 +506,11 @@ public final class SeerService {
             guard user.serverIdentity == SeerServerIdentity(baseURL: state.connections[index].baseURL),
                   user.id > 0 else { throw AppError.unauthorized }
         } else if refusesAdminRequests() { throw AppError.unauthorized }
+        if state.connections[index].config.userId != user?.id {
+            state.connections[index].movieRequests = nil
+            state.connections[index].tvRequests = nil
+            if state.defaultID == connectionID { state.useDefaultForRequests = nil }
+        }
         state.connections[index].credential = .apiKey(key: key, userID: user?.id, userName: user?.name)
         state.connections[index].requiresRelink = false
         try persist(state)
@@ -1140,7 +1205,9 @@ public final class SeerService {
                     try verify(me)
                 }
                 let permissions = SeerRequestPermissions(me.permissions, isTV: isTV)
-                if profileConnections.asksForQuality {
+                let defaults = selected.map { profileConnections.requestDefaults(for: $0, isTV: isTV) } ?? .init()
+                if defaults != .init() {
+                    guard permissions.standard || permissions.fourK else { return .failure(.noPermission) }
                     func choose(_ options: [SeerRequestQuality]) async throws -> SeerRequestQuality {
                         try verify(me)
                         guard let first = options.first else { throw SeerRequestFailure.noDefaults }
@@ -1157,22 +1224,43 @@ public final class SeerService {
                     }
 
                     let servers = try await activeClient.requestServers(isTV: isTV, permissions: permissions)
-                    quality = try await choose(servers)
+                    try verify(me)
+                    if defaults.server == .ask {
+                        quality = try await choose(servers)
+                    } else if let match = defaults.resolvedServer(in: servers) {
+                        quality = match
+                    } else {
+                        return .failure(defaults.server == .seerr ? .noDefaults : .unavailableSelection)
+                    }
                     if let selectedServer = quality.server {
                         var details = try await activeClient.serviceDetails(isTV: isTV, server: selectedServer)
+                        try verify(me)
                         let profiles = SeerRequestQuality.profiles(in: details)
-                        quality = try await choose(profiles)
-                        if profiles.count > 1 {
-                            // Seerr can silently route a removed server ID to the default instead.
-                            details = try await activeClient.serviceDetails(isTV: isTV, server: selectedServer)
-                            try verify(me)
-                            guard details.profiles.contains(where: { $0.id == quality.profileID }) else {
-                                return .failure(.noDefaults)
+                        switch defaults.quality {
+                        case .seerr:
+                            break
+                        case .fixed:
+                            guard let match = profiles.first(where: { $0.selection == defaults.quality }) else {
+                                return .failure(.unavailableSelection)
+                            }
+                            quality = match
+                        case .ask:
+                            quality = try await choose(profiles)
+                            if profiles.count > 1 {
+                                // Recheck after the picker: Seerr may fall back if a server disappears.
+                                details = try await activeClient.serviceDetails(isTV: isTV, server: selectedServer)
+                                try verify(me)
+                                guard details.profiles.contains(where: { $0.id == quality.profileID }) else {
+                                    return .failure(.noDefaults)
+                                }
                             }
                         }
-                        if seedDefaults || servers.count > 1 || profiles.count > 1 {
+                        if seedDefaults || defaults.server.overridesDefault(choiceCount: servers.count)
+                            || defaults.quality.overridesDefault(choiceCount: profiles.count) {
                             server = details.server
                         }
+                    } else if case .fixed = defaults.quality {
+                        return .failure(.unavailableSelection)
                     }
                 } else {
                     if seedDefaults {

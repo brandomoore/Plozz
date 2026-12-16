@@ -1,8 +1,51 @@
 import CoreModels
 import Foundation
 
-/// A choice belongs only to the current request. Server and profile IDs are
-/// local to the selected Seerr connection and its Radarr or Sonarr service.
+public enum SeerRequestSelection: Codable, Hashable, Sendable {
+    case seerr
+    case ask
+    case fixed(serverID: Int?, is4k: Bool, profileID: Int?)
+
+    func overridesDefault(choiceCount: Int) -> Bool {
+        switch self {
+        case .seerr: false
+        case .ask: choiceCount > 1
+        case .fixed: true
+        }
+    }
+}
+
+public struct SeerRequestDefaults: Codable, Hashable, Sendable {
+    public var server: SeerRequestSelection
+    public var quality: SeerRequestSelection
+
+    public init(server: SeerRequestSelection = .seerr, quality: SeerRequestSelection = .seerr) {
+        self.server = server
+        self.quality = quality
+    }
+
+    func resolvedServer(in servers: [SeerRequestQuality]) -> SeerRequestQuality? {
+        switch server {
+        case .ask: return servers.count == 1 ? servers.first : nil
+        case .fixed: return servers.first { $0.selection == server }
+        case .seerr:
+            return servers.first { !$0.is4k && $0.server?.isDefault == true }
+                ?? servers.first { $0.server?.isDefault == true }
+                ?? (servers.count == 1 ? servers.first : nil)
+        }
+    }
+}
+
+public struct SeerRequestOptions: Sendable {
+    public internal(set) var servers: [SeerRequestQuality] = []
+    public var profiles: [SeerRequestQuality] = []
+    public internal(set) var canAskForProfile = false
+    public internal(set) var failed = false
+
+    public var tiersOnly: Bool { !servers.isEmpty && servers.allSatisfy { $0.server == nil } }
+}
+
+/// Presentation IDs are ephemeral. Persist only the connection-local selection.
 public struct SeerRequestQuality: Identifiable, Sendable {
     public let id = UUID()
     public let is4k: Bool
@@ -10,6 +53,10 @@ public struct SeerRequestQuality: Identifiable, Sendable {
     public let profileName: String?
     let server: SeerServiceServer?
     let profileID: Int?
+
+    public var selection: SeerRequestSelection {
+        .fixed(serverID: server?.id, is4k: is4k, profileID: profileID)
+    }
 
     init(is4k: Bool, server: SeerServiceServer? = nil, profileID: Int? = nil,
          serverName: String? = nil, profileName: String? = nil) {

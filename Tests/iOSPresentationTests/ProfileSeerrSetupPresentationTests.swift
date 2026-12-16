@@ -29,7 +29,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 try self.assertPanelGutters(image, rowY: account.frame.midY)
                 XCTAssertFalse(text.contains { $0.text == "Sam" })
                 XCTAssertFalse(text.contains { $0.text.contains("Choose whose") })
-                XCTAssertFalse(text.contains { ["Add account", "Ask which account", "Request quality"].contains($0.text) })
+                XCTAssertFalse(text.contains { ["Add account", "Movie server", "Movie quality", "TV quality"].contains($0.text) })
                 try await self.scrollToBottom(scroll, window: window)
                 let bottom = try self.capture(window)
                 self.attach(bottom, name: "Seerr actions \(Int(size.width))x\(Int(size.height))")
@@ -89,6 +89,13 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         }
     }
 
+    private func addSecondAccount(_ service: SeerService) async throws {
+        let url = try XCTUnwrap(service.profileConnections.selected?.baseURL)
+        let account = try await service.authentication(url).password(username: "Passwordless", password: "", local: false)
+        try service.saveAccount(account, expectedProfileID: XCTUnwrap(service.activeProfileID),
+                                expectedRevision: service.connectionRevision)
+    }
+
     func testRequestAccountChoiceCanPresentAboveAnExistingDetailSheet() async throws {
         for language in ["en", "fr"] {
             let locale = Locale(identifier: language)
@@ -98,7 +105,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 root.present(sheet, animated: false)
                 defer { sheet.dismiss(animated: false) }
                 try await Task.sleep(for: .milliseconds(150))
-                try service.updateSelection(defaultID: service.profileConnections.defaultID, rememberLastUsed: false, askEachTime: true)
+                try await self.addSecondAccount(service)
                 let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
                 defer { request.cancel(); service.chooseDestination(nil) }
                 let deadline = ContinuousClock.now + .seconds(3)
@@ -110,7 +117,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 XCTAssertEqual(choice.title, String(localized: LocalizedStringResource("Request as", locale: locale)))
                 XCTAssertEqual(choice.actions.last?.title, String(localized: LocalizedStringResource("Cancel", locale: locale)))
                 if language == "fr" { XCTAssertNotEqual(choice.title, "Request as") }
-                XCTAssertEqual(choice.actions.count, 2)
+                XCTAssertEqual(choice.actions.count, 3)
                 XCTAssertTrue(choice.actions.first?.title?.contains("Alex") == true)
                 service.chooseDestination(nil)
                 let outcome = await request.value
@@ -123,7 +130,9 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         try await render(size: .init(width: 390, height: 844)) { window, _, service in
             let root = try XCTUnwrap(window.rootViewController)
             let accountID = try XCTUnwrap(service.profileConnections.defaultID)
-            try service.updateSelection(defaultID: accountID, rememberLastUsed: false, askEachTime: true, askForQuality: true)
+            try await self.addSecondAccount(service)
+            try service.setRequestDefaults(.init(quality: .ask), connectionID: accountID, isTV: false,
+                                           expectedRevision: service.connectionRevision)
             let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
             defer { request.cancel(); service.chooseDestination(nil) }
             let deadline = ContinuousClock.now + .seconds(5)

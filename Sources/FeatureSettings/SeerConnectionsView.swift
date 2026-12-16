@@ -52,11 +52,9 @@ public struct SeerConnectionsView: View {
 
 struct SeerConnectionsContent: View {
     let seer: SeerService
-    @Environment(\.locale) private var locale
     @State private var adding = false
     @State private var reconnectID: UUID?
     @State private var editing: SeerAccountConnection?
-    @State private var error: LocalizedStringResource?
     @State private var statusRetryID = UUID()
 
     var body: some View {
@@ -104,61 +102,161 @@ struct SeerConnectionsContent: View {
             }
             .onChange(of: seer.activeProfileID) { adding = false; editing = nil }
             .task(id: [seer.connectionRevision, statusRetryID]) { await seer.refreshStatus() }
+            .modifier(SeerRequestSettings(seer: seer))
+        }
+    }
+}
+
+private struct SeerRequestSettings: ViewModifier {
+    let seer: SeerService
+    var editingID: UUID?
+    @Environment(\.locale) private var locale
+    @State private var options: (movies: SeerRequestOptions, tv: SeerRequestOptions)?
+    @State private var loadedRevision: UUID?
+    @State private var error: LocalizedStringResource?
+    @State private var retry = UUID()
+
+    func body(content: Content) -> some View {
+        let state = seer.profileConnections
+        let showAccount = editingID == nil && state.connections.count > 1
+        let accountID = state.offersChoice ? nil : state.selected?.id
+        // The selected account already has its controls on the main Seerr page.
+        let targetID = editingID == accountID ? nil : editingID ?? accountID
+        let connection = state.connections.first { $0.id == targetID && !$0.requiresRelink }
+        let revision = seer.connectionRevision
+        let loaded = loadedRevision == revision ? options : nil
+        let failed = loaded?.movies.failed == true || loaded?.tv.failed == true
+        content.task(id: [revision, retry]) {
+            error = nil
+            guard let connection else { options = nil; loadedRevision = nil; return }
+            do {
+                let result = try await seer.requestOptions(for: connection.id)
+                guard !Task.isCancelled, revision == seer.connectionRevision else { return }
+                loadedRevision = revision
+                options = result
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, revision == seer.connectionRevision else { return }
+                options = nil
+                self.error = "Couldn’t load request options."
+            }
+        }
+        if showAccount || failed || error != nil || hasChoices(connection, loaded) {
             SettingsSectionGroup("Requests") {
-                if seer.profileConnections.connections.count > 1 {
-                    SettingsMenuRow(title: "Default account", value: Text(
-                        seer.profileConnections.connections.first { $0.id == seer.profileConnections.defaultID }?.accountName ?? ""
-                    )) {
-                        Picker("Default account", selection: Binding(
-                            get: { seer.profileConnections.defaultID },
-                            set: { value in update(defaultID: value) }
+                if showAccount {
+                    let value = state.offersChoice ? Text("Ask each time") :
+                        Text(verbatim: state.selected?.choiceLabel(in: state.connections, locale: locale) ?? "")
+                    SettingsMenuRow(title: "Account", value: value,
+                                    subtitle: state.offersChoice ? "Select an account above to set its request options." : nil) {
+                        Picker("Account", selection: Binding(
+                            get: { accountID },
+                            set: { id in
+                                guard id != accountID else { return }
+                                do { try seer.setRequestAccount(id, expectedRevision: revision) }
+                                catch { self.error = "Couldn’t save the Seerr preferences." }
+                            }
                         )) {
-                            ForEach(seer.profileConnections.connections) { connection in
-                                Text(verbatim: connection.choiceLabel(in: seer.profileConnections.connections, locale: locale))
-                                    .tag(Optional(connection.id))
+                            Text("Ask each time").tag(Optional<UUID>.none)
+                            ForEach(state.connections) { account in
+                                Text(verbatim: account.choiceLabel(in: state.connections, locale: locale)).tag(Optional(account.id))
                             }
                         }
                     }
-                    Toggle("Use last account", isOn: Binding(
-                        get: { seer.profileConnections.rememberLastUsed },
-                        set: { update(rememberLastUsed: $0) }
-                    ))
-                    Text("You’ll choose an account when requesting.")
-                        .font(.footnote).plozzForeground(.secondary)
-                } else {
-                    Toggle("Ask which account", isOn: Binding(
-                        get: { seer.profileConnections.askEachTime },
-                        set: { update(askEachTime: $0) }
-                    ))
                 }
-                SettingsMenuRow(
-                    title: "Request quality",
-                    value: seer.profileConnections.asksForQuality ? Text("Ask each time") : Text("Server default")
-                ) {
-                    Picker("Request quality", selection: Binding(
-                        get: { seer.profileConnections.asksForQuality },
-                        set: { update(askForQuality: $0) }
-                    )) {
-                        Text("Server default").tag(false)
-                        Text("Ask each time").tag(true)
-                    }
+                if let connection, let loaded {
+                    rows(for: connection, isTV: false, options: loaded.movies, revision: revision)
+                    rows(for: connection, isTV: true, options: loaded.tv, revision: revision)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if failed || error != nil {
+                    Text(error ?? "Couldn’t load all request options.").foregroundStyle(.red)
+                    Button("Try again") { retry = UUID() }.settingsActionRow()
+                }
             }
         }
     }
 
-    private func update(defaultID: UUID? = nil, rememberLastUsed: Bool? = nil,
-                        askEachTime: Bool? = nil, askForQuality: Bool? = nil) {
+    private func hasChoices(_ connection: SeerAccountConnection?,
+                            _ loaded: (movies: SeerRequestOptions, tv: SeerRequestOptions)?) -> Bool {
+        guard let connection, let loaded else { return false }
+        return [false, true].contains { isTV in
+            let options = isTV ? loaded.tv : loaded.movies
+            let defaults = seer.profileConnections.requestDefaults(for: connection, isTV: isTV)
+            return options.showsServer(defaults) || options.showsQuality(defaults)
+        }
+    }
+
+    @ViewBuilder private func rows(for connection: SeerAccountConnection, isTV: Bool,
+                                   options: SeerRequestOptions, revision: UUID) -> some View {
+        let defaults = seer.profileConnections.requestDefaults(for: connection, isTV: isTV)
+        let qualityTitle: LocalizedStringResource = isTV ? "TV quality" : "Movie quality"
+        if options.showsServer(defaults) {
+            let serverTitle: LocalizedStringResource = isTV ? "TV server" : "Movie server"
+            let tiersOnly = options.tiersOnly && !options.showsQuality(defaults)
+            menu(tiersOnly ? qualityTitle : serverTitle, selection: defaults.server, options: options.servers) { server in
+                guard server != defaults.server else { return }
+                var updated = defaults
+                updated.server = server
+                if case .fixed = updated.quality { updated.quality = .seerr }
+                save(updated, connection: connection, isTV: isTV, revision: revision)
+            }
+        }
+        if options.showsQuality(defaults) {
+            menu(qualityTitle, selection: defaults.quality, options: options.profiles) { quality in
+                save(.init(server: defaults.server, quality: quality), connection: connection, isTV: isTV, revision: revision)
+            }
+        }
+    }
+
+    private func menu(_ title: LocalizedStringResource, selection: SeerRequestSelection,
+                      options: [SeerRequestQuality], set: @escaping (SeerRequestSelection) -> Void) -> some View {
+        let mixed = Set(options.map(\.is4k)).count > 1
+        let value: Text
+        switch selection {
+        case .seerr: value = Text("Seerr default")
+        case .ask: value = Text("Ask each time")
+        case .fixed:
+            value = options.first { $0.selection == selection }.map {
+                Text(verbatim: $0.choiceLabel(mixed: mixed, locale: locale))
+            } ?? Text("Unavailable")
+        }
+        return SettingsMenuRow(title: title, value: value) {
+            Picker(selection: Binding(get: { selection }, set: set)) {
+                Text("Seerr default").tag(SeerRequestSelection.seerr)
+                Text("Ask each time").tag(SeerRequestSelection.ask)
+                if case .fixed = selection, !options.contains(where: { $0.selection == selection }) {
+                    Text("Unavailable").tag(selection).disabled(true)
+                }
+                ForEach(options) { option in
+                    Text(verbatim: option.choiceLabel(mixed: mixed, locale: locale)).tag(option.selection)
+                }
+            } label: { Text(title) }
+        }
+    }
+
+    private func save(_ defaults: SeerRequestDefaults, connection: SeerAccountConnection, isTV: Bool, revision: UUID) {
+        let previous = seer.profileConnections.requestDefaults(for: connection, isTV: isTV)
+        guard defaults != previous else { return }
         do {
-            try seer.updateSelection(
-                defaultID: defaultID ?? seer.profileConnections.defaultID,
-                rememberLastUsed: rememberLastUsed ?? seer.profileConnections.rememberLastUsed,
-                askEachTime: askEachTime ?? seer.profileConnections.askEachTime,
-                askForQuality: askForQuality
-            )
-            error = nil
+            try seer.setRequestDefaults(defaults, connectionID: connection.id, isTV: isTV, expectedRevision: revision)
+            if previous.server != defaults.server {
+                if isTV { options?.tv.profiles = [] }
+                else { options?.movies.profiles = [] }
+            }
+            loadedRevision = seer.connectionRevision
         } catch { self.error = "Couldn’t save the Seerr preferences." }
+    }
+}
+
+private extension SeerRequestOptions {
+    func showsServer(_ defaults: SeerRequestDefaults) -> Bool {
+        if case .fixed = defaults.server { return true }
+        return servers.count > 1 || (defaults.server == .ask && (failed || servers.isEmpty))
+    }
+
+    func showsQuality(_ defaults: SeerRequestDefaults) -> Bool {
+        if case .fixed = defaults.quality { return true }
+        return profiles.count > 1 || canAskForProfile || (defaults.quality == .ask && (failed || profiles.isEmpty && !tiersOnly))
     }
 }
 
@@ -203,6 +301,7 @@ struct SeerConnectionDetail: View {
                     .settingsActionRow()
                     if let error { Text(error).foregroundStyle(.red) }
                 }
+                .modifier(SeerRequestSettings(seer: seer, editingID: connectionID))
             }
         }
         .sheet(isPresented: $reconnect) {
@@ -215,6 +314,17 @@ struct SeerConnectionDetail: View {
             catch is CancellationError { return }
             catch { self.error = "Couldn’t load Seerr users." }
         }
+    }
+}
+
+private extension SeerRequestQuality {
+    func choiceLabel(mixed: Bool, locale: Locale) -> String {
+        var parts = [serverName, profileName].compactMap { $0 }
+        if parts.isEmpty || mixed {
+            let tier = is4k ? "4K" : String(localized: LocalizedStringResource("Standard", locale: locale))
+            parts.insert(tier, at: 0)
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -394,14 +504,7 @@ private final class SeerDestinationController: UIViewController {
             message = nil
             #endif
             let mixed = Set(qualities.map(\.is4k)).count > 1
-            options = qualities.map { quality in
-                var parts = [quality.serverName, quality.profileName].compactMap { $0 }
-                if parts.isEmpty || mixed {
-                    let tier = quality.is4k ? "4K" : String(localized: LocalizedStringResource("Standard", locale: locale))
-                    parts.insert(tier, at: 0)
-                }
-                return (quality.id, parts.joined(separator: " · "))
-            }
+            options = qualities.map { ($0.id, $0.choiceLabel(mixed: mixed, locale: locale)) }
         }
         let alert = UIAlertController(title: title.map { String(localized: $0) }, message: message, preferredStyle: style)
         alert.view.tintColor = .label
