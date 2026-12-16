@@ -200,12 +200,15 @@ Use `--platform tvOS` with a TV simulator. Omit `--cases` to require **all**
 of the following. An explicit subset only verifies that subset:
 
 - `server-plex`, `server-jellyfin`: configure a server-managed queue with a
-  playable local trailer or intro. Empty queues and external-only references
+  playable trailer or intro. Empty queues and external-only references
   do not count. Server-managed Emby needs Premiere and is **deferred to
   TestFlight verification**, not counted as a pass.
 - `plozz-plex`, `plozz-jellyfin`, `plozz-emby`, `plozz-silo`, `plozz-smb`,
   `plozz-nfs`, `plozz-webdav`, `plozz-ftp`, `plozz-ftps`, `plozz-sftp`: keep a
-  second, unwatched movie with a local trailer among the most recent movies.
+  second, unwatched movie with a playable trailer among the most recent movies.
+  Both Plex cases can use local trailers or Plex Pass trailers streamed
+  through the server's HLS transcoder. Allow for startup within the queue
+  deadline (285 seconds for Plex, 210 seconds for other sources).
   FTP and FTPS are separate requirements.
 - `mixed`: the active Jellyfin account supplies the feature and the active
   SFTP account supplies the trailer. Use a Jellyfin library without another

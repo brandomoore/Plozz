@@ -2,6 +2,26 @@ import CoreModels
 import Foundation
 
 extension PlexProvider {
+    public func cinemaTrailers(for itemID: String) async throws -> [MediaItem] {
+        guard PlexMetadata.isLibraryKey(itemID) else { return [] }
+        let entries = try await client.extras(ratingKey: itemID)
+        var local: [MediaItem] = []
+        var hosted: [MediaItem] = []
+        for entry in entries {
+            guard entry.ratingKey != itemID, entry.isPlayableCinemaClip,
+                  (entry.parentRatingKey == nil && entry.parentKey == nil) || entry.cinemaParentID == itemID
+            else { continue }
+            let clip = map(metadata: entry)
+            guard clip.isTrailer else { continue }
+            if entry.isServerClip {
+                local.append(await stampExtra(clip))
+            } else {
+                hosted.append(await stampExtra(clip))
+            }
+        }
+        return local + hosted
+    }
+
     public func cinemaPreviews(for item: MediaItem, trailerCount: Int, requiresLibraryID _: Bool) async throws -> [CinemaPreview] {
         try Task.checkCancellation()
         guard item.kind == .movie, !item.isExtra, !item.isTrailer,
@@ -63,7 +83,22 @@ extension PlexMetadata {
     }
 
     var isPlayableCinemaClip: Bool {
-        guard isServerClip, hasLibraryKey, let media = Media, !media.isEmpty else { return false }
+        guard hasLibraryKey, let media = Media, !media.isEmpty else { return false }
+        if !isServerClip {
+            // A Plex Pass trailer is a PMS metadata item, not a playable file.
+            // Its IVA path identifies the asset but must never be requested directly.
+            guard type == "clip", subtype == "trailer", extraType == 1,
+                  guid?.hasPrefix("iva://") == true, key != nil else { return false }
+            return media.allSatisfy { rendition in
+                guard let parts = rendition.Part, parts.count == 1, let part = parts.first,
+                      part.file == nil, part.exists != false, part.accessible != false,
+                      let path = part.key.flatMap({ URLComponents(string: $0) }),
+                      path.scheme == nil, path.host == nil, path.fragment == nil,
+                      path.percentEncodedPath.wholeMatch(of: #//services/iva/assets/[0-9]+/video\.mp4/#) != nil
+                else { return false }
+                return rendition.videoCodec != nil
+            }
+        }
         // Playback selects a rendition, then its first part. Finding a local
         // file somewhere else in the response is not enough.
         return media.allSatisfy { rendition in

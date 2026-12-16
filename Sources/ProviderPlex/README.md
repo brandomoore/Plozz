@@ -128,10 +128,15 @@ can itself be a trailer; its queue ID is not a library rating key. A missing or
 different first feature yields no previews.
 
 Local trailers and custom clips need their own rating key and a playable
-`/library/parts/…` resource. Hosted IVA paths can redirect outside PMS and
-aren't passed to authenticated playback. A viewer with only hosted trailers
-may therefore have no eligible previews. Preview playback rechecks clip identity
-and part eligibility against fresh metadata. An explicit `parentRatingKey` or
+`/library/parts/…` resource. Both modes also accept Plex Pass trailers with
+a canonical library key and verified IVA video parts. Those parts redirect
+outside PMS, so Plozz requests a server transcode by rating key instead. It
+never uses the IVA path for direct playback, scrubbing or download. If PMS
+cannot transcode the clip, playback moves on. For an attached trailer, Plozz
+prefers a local file and knows the movie from its extras endpoint.
+
+Preview playback rechecks clip identity and part eligibility against fresh
+metadata. In a server queue, an explicit `parentRatingKey` or
 library `parentKey` can identify an advertised movie if the current viewer can
 read it. Titles, artwork and the requested feature are never substitutes for
 a missing parent.

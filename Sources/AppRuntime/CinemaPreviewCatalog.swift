@@ -121,16 +121,7 @@ actor CinemaPreviewCatalog {
             guard let account = accounts.first(where: { $0.account.id == movie.sourceAccountID }) else {
                 throw AppError.accessRestricted
             }
-            let clips: [MediaItem]
-            if account.provider.kind == .plex {
-                // Plex's general trailer feed includes hosted extras. Only the
-                // local extras endpoint verifies a file and its media parts.
-                clips = try await account.provider.extras(for: movie.id)
-                    .filter { $0.kind == .trailer && ($0.owner == nil || $0.owner?.id == movie.id) }
-                    .map(\.playbackItem)
-            } else {
-                clips = try await account.provider.trailers(for: movie.id)
-            }
+            let clips = try await account.provider.cinemaTrailers(for: movie.id)
             return clips.prefix(Self.probeLimit).compactMap {
                 guard $0.id != movie.id else { return nil }
                 return CinemaPreview(clip: $0, advertised: movie, isTrailer: true)

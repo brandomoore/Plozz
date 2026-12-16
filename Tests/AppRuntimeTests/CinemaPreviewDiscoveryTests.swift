@@ -155,8 +155,8 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         XCTAssertTrue(result.allSatisfy { $0.clip.isTrailer && $0.isTrailer && $0.clip.libraryID == "movies" })
         let primaryReads = await primary.requests
         let shareReads = await share.requests
-        XCTAssertTrue(primaryReads.contains("extras:saved"))
-        XCTAssertFalse(primaryReads.contains("extras:alias"))
+        XCTAssertTrue(primaryReads.contains("trailers:saved"))
+        XCTAssertFalse(primaryReads.contains("trailers:alias"))
         XCTAssertEqual(shareReads, ["latest", "trailers:recent"])
     }
 
@@ -229,6 +229,35 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         XCTAssertEqual(both.map(\.clip.id), ["a", "b"])
         let lookups = await peer.requests
         XCTAssertEqual(lookups, ["copies:hidden"])
+    }
+
+    func testManagedTrailersCanAdvertiseTheSameMovieAgainWhenANewClipArrives() async throws {
+        let suite = "CinemaPreviewDiscoveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let movie = MediaItem(id: "upcoming", title: "Upcoming", kind: .movie)
+        func service(_ clips: [MediaItem]) -> CinemaPreviewDiscovery {
+            let provider = PreviewProvider(.plex, latest: [movie], clips: [movie.id: clips])
+            return CinemaPreviewDiscovery(
+                settings: managed, accounts: [provider.resolved], profileID: "parent",
+                isKids: false, disabledLibraryKeys: [], defaults: defaults
+            )
+        }
+        let teaser = MediaItem(id: "teaser", title: "Preview", kind: .video, runtime: 20)
+        let full = MediaItem(id: "full", title: "Preview", kind: .video, runtime: 120)
+        let launch = service([teaser])
+        let first = try await launch.previews(for: feature, startPosition: 0)
+        launch.markWatched(try XCTUnwrap(first.first))
+
+        let later = service([teaser, full])
+        let next = try await later.previews(for: feature, startPosition: 0)
+        XCTAssertEqual(next.map(\.clip.id), ["full"])
+        let preview = try XCTUnwrap(next.first)
+        XCTAssertEqual(preview.advertised?.id, movie.id)
+        XCTAssertEqual(preview.advertised?.hasBeenPlayed, false)
+        later.markWatched(preview)
+        let exhausted = try await service([full, teaser]).previews(for: feature, startPosition: 0)
+        XCTAssertTrue(exhausted.isEmpty)
     }
 
     func testTrailerCompletionIsIndependentOfTheMovieProfileAccountAndPlexViewer() async throws {
@@ -355,11 +384,6 @@ private actor PreviewProvider: LibraryCatalogCandidateProviding {
         requests.append("trailers:\(itemID)")
         if itemID == denyTrailersFor { throw AppError.unauthorized }
         return clips[itemID] ?? []
-    }
-
-    func extras(for itemID: String) async throws -> [MediaExtra] {
-        requests.append("extras:\(itemID)")
-        return (clips[itemID] ?? []).map { MediaExtra(item: $0, kind: .trailer) }
     }
 
     func libraryCandidates(for items: [MediaItem], kind: MediaItemKind, excludingLibraries: [String]) async throws -> [MediaItem] {

@@ -124,7 +124,9 @@ final class LiveCinemaPreviewTests: XCTestCase {
         var sessions: [UUID] = []
         var expected = 0
         do {
-            let deadline = ContinuousClock.now + .seconds(210)
+            // Plex selects real trailers longer than 3:30. Leave time inside
+            // the 360-second XCTest allowance for feature frames and teardown.
+            let deadline = ContinuousClock.now + .seconds(preview.name == "plex" ? 285 : 210)
             while running {
                 guard ContinuousClock.now < deadline else { throw Failure.timeout }
                 if let player = session.player, let current = session.current, session.index == segments.count {

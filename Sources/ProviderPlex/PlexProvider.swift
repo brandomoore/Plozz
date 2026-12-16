@@ -1366,6 +1366,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         // validates Plex's decision before handing a transcode URL to the player.
         if streaming?.isCinemaPreview == true, !PlexMetadata.isLibraryKey(itemID) { throw AppError.invalidResponse }
         let detail = try await client.metadata(ratingKey: itemID, includeChapters: true)
+        let hostedPreview = streaming?.isCinemaPreview == true && !detail.isServerClip
         if streaming?.isCinemaPreview == true {
             guard detail.ratingKey == itemID, detail.isPlayableCinemaClip else {
                 throw StreamingQualityError.sourceUnavailable
@@ -1428,7 +1429,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             sessionID: playbackSessionID,
             mediaIndex: mediaIndex,
             partIndex: partIndex,
-            forceTranscode: forceTranscode,
+            forceTranscode: forceTranscode || hostedPreview,
             streaming: transcodeOptions
         ) else {
             throw AppError.notFound
@@ -1490,7 +1491,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             mediaIndex: mediaIndex,
             partIndex: partIndex
         ) ?? resolved.url
-        let originalFileSource = originalPartSource(
+        let originalFileSource = hostedPreview ? nil : originalPartSource(
             itemID: itemID,
             mediaSourceID: selectedMediaSourceID,
             client: client,
@@ -1498,7 +1499,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             container: media.container ?? part.container,
             forDownload: true
         )
-        let originalPlaybackSource = originalPartSource(
+        let originalPlaybackSource = hostedPreview ? nil : originalPartSource(
             itemID: itemID,
             mediaSourceID: selectedMediaSourceID,
             client: client,
@@ -1543,15 +1544,15 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             ),
             originalFileSource: originalFileSource,
             localRemuxSource: localRemuxSource,
-            scrubPreview: scrubPreview(
+            scrubPreview: hostedPreview ? nil : scrubPreview(
                 for: part,
                 itemID: itemID,
                 mediaSourceID: selectedMediaSourceID
             ),
             sourceProvider: .plex,
             serverName: session.server.name,
-            sourceFileName: PlaybackRequest.sourceFileName(from: part.file)
-                ?? PlaybackRequest.sourceFileName(from: part.key)
+            sourceFileName: hostedPreview ? nil : (PlaybackRequest.sourceFileName(from: part.file)
+                ?? PlaybackRequest.sourceFileName(from: part.key))
         )
         request.scrubStillSource = originalPlaybackSource
         request.audioSourceID = part.id.map(String.init)

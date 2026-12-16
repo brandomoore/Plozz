@@ -12,7 +12,10 @@ external handoff or in-player transition does not start a new pre-show.
 `CinemaPreviewSession` plays each existing clip through an isolated player.
 The transport projects clip clocks onto a single segmented timeline; it never
 adds preview time to the feature. Only a finished trailer goes into the
-profile's preview history. Actions require an identified advertised movie.
+profile's preview history. The history tracks the viewer's clip ID, not the
+movie: a later trailer with a different ID is eligible after a teaser. A file
+replaced under the same ID is not distinguished. Each identified movie appears
+at most once per queue. Actions require an identified advertised movie.
 Skip, failed clips and unavailable catalogs fall through to the next clip or
 feature; leaving playback cancels both. The feature's player isn't created
 until that session has finished.

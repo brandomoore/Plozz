@@ -112,6 +112,9 @@ public protocol MediaProvider: Sendable {
     /// backend has no (playable) trailer for the item.
     func trailers(for itemID: String) async throws -> [MediaItem]
 
+    /// Trailers attached to this movie that can play without leaving the player.
+    func cinemaTrailers(for itemID: String) async throws -> [MediaItem]
+
     /// Server-selected clips in presentation order, excluding the main feature.
     /// Resolve library membership when sparse trailer metadata would otherwise
     /// cross a profile's hidden-library boundary.
@@ -771,6 +774,9 @@ public extension MediaProvider {
     /// trailers, Plex extras) override this; test doubles and other conformers
     /// inherit the safe empty result, so adding the capability stays additive.
     func trailers(for itemID: String) async throws -> [MediaItem] { [] }
+    func cinemaTrailers(for itemID: String) async throws -> [MediaItem] {
+        try await trailers(for: itemID).filter { !$0.isYouTubeTrailer && !$0.opensExternalSource }
+    }
     func cinemaPreviews(for item: MediaItem, trailerCount: Int, requiresLibraryID: Bool) async throws -> [CinemaPreview] { [] }
 
     func cinemaPreviews(for item: MediaItem, trailerCount: Int) async throws -> [CinemaPreview] {

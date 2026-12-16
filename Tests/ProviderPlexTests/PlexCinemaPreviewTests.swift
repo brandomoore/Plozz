@@ -16,6 +16,12 @@ final class PlexCinemaPreviewTests: XCTestCase {
      "Media":[{"id":8,"container":"mp4","videoCodec":"h264","audioCodec":"aac",
                "Part":[{"id":501,"key":"/library/parts/501/123/file.mp4","file":"/media/local.mp4"}]}]}
     """
+    private let hostedTrailer = """
+    {"type":"clip","ratingKey":"21","key":"/library/metadata/21","guid":"iva://provider/123",
+     "subtype":"trailer","extraType":1,"title":"Preview",
+     "Media":[{"id":9,"container":"mp4","videoCodec":"h264","audioCodec":"aac",
+               "Part":[{"key":"/services/iva/assets/123/video.mp4?bitrate=1500&fmt=4"}]}]}
+    """
 
     private func provider(http: StubHTTPClient) -> PlexProvider {
         PlexProvider(session: .init(
@@ -103,7 +109,59 @@ final class PlexCinemaPreviewTests: XCTestCase {
         }
     }
 
-    func testRejectsHostedMissingAndAmbiguousPartsIncludingWhenMetadataChangesAtPlayback() async throws {
+    func testPlexPassTrailersUseOnlyTheViewerBoundServerTranscode() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/playQueues", json: #"{"MediaContainer":{"Metadata":[\#(hostedTrailer),\#(movie)]}}"#)
+        http.stub(pathSuffix: "/library/metadata/81/extras", json: """
+        {"MediaContainer":{"Metadata":[\(hostedTrailer),\(trailer)]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/21", json: #"{"MediaContainer":{"Metadata":[\#(hostedTrailer)]}}"#)
+        http.stub(pathSuffix: "/video/:/transcode/universal/decision", json: """
+        {"MediaContainer":{"transcodeDecisionCode":1001,"Metadata":[{"Media":[{"container":"mp4","videoCodec":"h264"}]}]}}
+        """)
+        http.stub(pathSuffix: "/video/:/transcode/universal/stop", json: "{}")
+        let provider = provider(http: http)
+        let queue = try await provider.cinemaPreviews(for: feature, trailerCount: 1)
+        XCTAssertEqual(queue.map(\.clip.id), ["21"])
+        XCTAssertNil(queue.first?.advertised)
+        let attached = try await (provider as any MediaProvider).cinemaTrailers(for: "81")
+        XCTAssertEqual(attached.map(\.id), ["11", "21"])
+
+        var options = StreamingPlaybackOptions(quality: .original)
+        options.isCinemaPreview = true
+        let request = try await provider.playbackInfo(
+            for: "21", mediaSourceID: nil, forceTranscode: false, streaming: options
+        )
+        guard case let .authenticatedHTTP(locator) = request.playbackSource else {
+            return XCTFail("Expected authenticated Plex streaming")
+        }
+        XCTAssertEqual(locator.resource.path, "video/:/transcode/universal/start.m3u8")
+        XCTAssertEqual(locator.deliveryMode, .serverTranscode)
+        XCTAssertEqual(locator.accountID, "account")
+        XCTAssertEqual(locator.itemID, "21")
+        XCTAssertNil(request.originalFileSource)
+        XCTAssertNil(request.localRemuxSource)
+        XCTAssertNil(request.scrubStillSource)
+        let decision = try XCTUnwrap(http.queryItems(forPathSuffix: "/decision"))
+        XCTAssertTrue(decision.contains(.init(name: "path", value: "/library/metadata/21")))
+        XCTAssertTrue(decision.contains(.init(name: "directPlay", value: "0")))
+        await provider.releaseStreamingSession(request)
+        XCTAssertEqual(http.sentPaths.last, "/video/:/transcode/universal/stop")
+        XCTAssertFalse(http.sentPaths.contains { $0.contains("/services/iva/") })
+    }
+
+    func testAttachedTrailersRejectWrongParentsAndMixedOrExternalRenditions() async throws {
+        let http = StubHTTPClient()
+        let external = hostedTrailer.replacingOccurrences(of: "/services/iva/", with: "https://outside.test/services/iva/")
+        let mixed = hostedTrailer.replacingOccurrences(of: #""Media":["#, with: #""Media":[{"Part":[{"key":"/library/parts/9/file.mp4"}]},"#)
+        http.stub(pathSuffix: "/library/metadata/82/extras", json: """
+        {"MediaContainer":{"Metadata":[\(trailer),\(external),\(mixed)]}}
+        """)
+        let attached = try await provider(http: http).cinemaTrailers(for: "82")
+        XCTAssertTrue(attached.isEmpty)
+    }
+
+    func testRejectsUnverifiedHostedMissingAndAmbiguousPartsIncludingWhenMetadataChangesAtPlayback() async throws {
         let http = StubHTTPClient()
         let hosted = """
         {"type":"clip","ratingKey":"11","guid":"iva://provider/123","subtype":"trailer",
