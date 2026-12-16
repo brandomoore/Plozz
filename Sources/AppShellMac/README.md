@@ -40,9 +40,12 @@ mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
 episodes. **Playback Options** can switch files or change the server’s quality
-limit at the current position, including while paused. Changing quality keeps
-the same file without asking again. A limit can still use direct playback if
-the file fits. The player keeps its speed and subtitle delay and matches
+limit at the current position, including while paused. **Quality > Custom**
+sets maximum resolution and total bitrate independently on Details or during
+playback. Changing quality keeps the same file without asking again. A limit
+can still use direct playback if the file fits. For Emby conversions the Mac
+requests H.264 because the URL player cannot apply the mobile player's HEVC
+initialization repair. The player keeps its speed and subtitle delay and matches
 embedded tracks by language and role, not by file-local stream numbers.
 Imported sidecars do not transfer to the replacement stream. Local files,
 downloads and share playback keep their own routes.
@@ -127,7 +130,7 @@ Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
-Page backgrounds extend behind the native window controls. Home and detail
+Page backgrounds extend behind compact native window controls. Home and detail
 artwork reaches the top edge; other pages keep interactive rows clear of the controls.
 Home shares the iPad-on-Mac top alignment, responsive height and mirrored
 slide motion, leaving the first row visible. Reduce Motion switches titles
@@ -136,6 +139,9 @@ Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
+Use the arrows beside a row heading to page by whole cards. Search can show
+Recently Added from visible libraries before typing. The Watchlist has its own
+sort and filter menu. Control-Tab and Control-Shift-Tab move between Settings pages.
 The Watchlist row, sidebar and hero actions share one request per account
 until refresh. When both Watchlist sources are off, non-Plex heroes use
 the individual title instead of downloading all favorites.
@@ -191,6 +197,8 @@ credentials in a scheme, test log or source file. Live playback updates test
 account history. The combined test keeps all three accounts connected and
 plays MP4 and MKV on each in turn. It checks the negotiated account, title,
 decoder container, pause, forward and backward seeks, resume and teardown.
+It also switches each file to a 480p limit and back to Maximum, checking the
+source, position, muted playback and advancing video after both changes.
 Each server needs both formats among the first 120 titles of its first three
 movie libraries. The scroll test needs a Jellyfin movie library with at
 least 90 posters. It drives a mounted grid and Home rail, reporting travel,

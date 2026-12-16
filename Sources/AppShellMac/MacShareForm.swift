@@ -18,8 +18,16 @@ struct MacShareForm: View {
         self.connectShare = connectShare
     }
 
+    private var title: Text {
+        switch model.step {
+        case .verifyTrust: Text("Verify Server")
+        case .pickLocation: Text("Choose a Folder")
+        default: Text("Add Share")
+        }
+    }
+
     var body: some View {
-        MacProviderSheet(title: Text("Add Share"), height: 260, groupedForm: true) {
+        MacProviderSheet(title: title, height: 276, groupedForm: true, provider: .mediaShare) {
             switch model.step {
             case .chooseDevice, .connect:
                 MacShareConnection(model: model)
@@ -31,8 +39,9 @@ struct MacShareForm: View {
                         .font(.body.monospaced())
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    Text("Approve only if the fingerprint matches your server. Changes require approval again.")
-                        .foregroundStyle(.secondary)
+                    Label("Approve only if the fingerprint matches your server. Changes require approval again.",
+                          systemImage: "exclamationmark.shield")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             case .pickLocation:
                 MacShareLocations(model: model)
@@ -49,7 +58,7 @@ struct MacShareForm: View {
             switch model.step {
             case .connect:
                 if model.detecting {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).accessibilityLabel("Connecting…")
                 } else {
                     Button("Connect", action: model.connect)
                         .macProviderPrimary()
@@ -172,6 +181,7 @@ private extension UnifiedAddShareModel {
 
 private struct MacShareConnection: View {
     @Bindable var model: UnifiedAddShareModel
+    @FocusState private var addressFocused: Bool
 
     var body: some View {
         Section {
@@ -182,16 +192,18 @@ private struct MacShareConnection: View {
                     Text(verbatim: kind.badgeLabel).tag(kind)
                 }
             }
-            if model.selectedTransport == .webDAV {
-                TextField("WebDAV URL", text: $model.address, prompt: Text(verbatim: "https://nas.local/media"))
-            } else {
-                TextField("Address", text: $model.address, prompt: Text(verbatim: "nas.local"))
-            }
+            let webDAV = model.selectedTransport == .webDAV
+            TextField(webDAV ? "WebDAV URL" : "Address", text: $model.address,
+                      prompt: Text(verbatim: webDAV ? "https://nas.local/media" : "nas.local"))
+                .autocorrectionDisabled()
+                .focused($addressFocused)
+                .accessibilityIdentifier("share-address")
             TextField("Port", text: $model.portText)
             if let issue = model.addressIssue {
-                Text(issue).foregroundStyle(.secondary)
+                MacSetupIssue(message: Text(issue))
             }
         }
+        .defaultFocus($addressFocused, true)
         if let descriptor = model.descriptor(model.selectedTransport), !descriptor.authModes.isEmpty {
             Section {
                 if descriptor.authModes.contains(.token) {
@@ -205,14 +217,16 @@ private struct MacShareConnection: View {
                 } else {
                     TextField("Username", text: $model.username,
                               prompt: descriptor.allowsBlankGuest ? Text("Blank for guest") : nil)
+                        .autocorrectionDisabled().textContentType(.username)
                     SecureField("Password", text: $model.password)
+                        .textContentType(.password)
                 }
                 if let warning = model.plaintextWarning {
                     Text(warning).foregroundStyle(.secondary)
                 }
             }
         }
-        if let error = model.connectError { Text(error).foregroundStyle(.red) }
+        if let error = model.connectError { MacSetupIssue(message: Text(error)) }
     }
 }
 

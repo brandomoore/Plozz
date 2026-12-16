@@ -17,6 +17,7 @@ struct PlozzMacApp: App {
         }
         .defaultSize(width: 1240, height: 800)
         .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands { MacMediaCommands() }
         Settings { MacPlaybackSettings(session: session) }
             .windowStyle(.hiddenTitleBar)

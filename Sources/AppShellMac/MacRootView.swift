@@ -1173,7 +1173,9 @@ public final class MacSession {
             var request: PlaybackRequest
             if quality != .original {
                 guard let provider = library.provider as? any StreamingQualityProviding else { throw AppError.invalidResponse }
-                var options = StreamingPlaybackOptions(quality: quality)
+                // Emby's HEVC conversions can need the iOS/tvOS AVAsset initialization
+                // repair. The Mac URL player cannot attach that loader.
+                var options = StreamingPlaybackOptions(quality: quality, codec: library.provider.kind == .emby ? .preferH264 : .automatic)
                 options.rememberedSeriesAudio = continuation?.audio
                 options.startPosition = restart ? 0 : continuation?.position
                     ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
@@ -1195,8 +1197,7 @@ public final class MacSession {
               item.sourceAccountID == owner.account.id, request.item.id == item.id else { return }
         let versions = owner.supportsVersionSelection && item.kind != .video ? PlayerVersionSelection.versions(for: item) : []
         let support = (owner.provider as? any StreamingQualityProviding)?.streamingQualitySupport
-        let qualities = support?.supportedPresets ?? []
-        guard versions.count > 1 || qualities.count > 1 else { return }
+        guard versions.count > 1 || support != nil else { return }
         let sourceID: String?
         if case .authenticatedHTTP(let locator) = request.playbackSource {
             sourceID = locator.mediaSourceID ?? item.selectedVersionID
@@ -1204,7 +1205,7 @@ public final class MacSession {
             sourceID = item.selectedVersionID
         }
         let current = versions.first { PlayerVersionSelection.isSelected($0, item: item, mediaSourceID: sourceID) }?.id
-        player.streamMenu = .init(versions: versions, selectedID: current, qualities: qualities, quality: quality, hideText: { [weak self] in
+        player.streamMenu = .init(versions: versions, selectedID: current, support: support, quality: quality, hideText: { [weak self] in
             self?.spoilers.shouldHideText(for: item) ?? true
         }) { [weak self, weak player, weak owner] change in
             guard let self, let player, self.player === player, !self.busy,
@@ -1219,7 +1220,7 @@ public final class MacSession {
                 self.stopPlayer()
                 self.play(target, version: version, quality: quality, continuation: continuation)
             case .quality(let choice):
-                guard choice != quality, qualities.contains(choice) else { return }
+                guard choice != quality, let support, support.validationMessage(for: choice) == nil else { return }
                 self.stopPlayer()
                 self.play(item.selectingVersion(sourceID), quality: choice, continuation: continuation)
             }
@@ -1481,6 +1482,12 @@ public struct MacRootView: View {
                 MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
                     if let player { session.finished(player) }
                 })
+                    .sheet(item: Bindable(player).editingQuality) { quality in
+                        if let menu = player.streamMenu, let support = menu.support {
+                            MacCustomQualityEditor(quality: quality, support: support) { menu.select(.quality($0)) }
+                                .macAppearance(session.appearance)
+                        }
+                    }
                     .id(ObjectIdentifier(player))
                     .ignoresSafeArea()
             }
@@ -1678,9 +1685,21 @@ public struct MacMediaCommands: Commands {
 
 public struct MacPlaybackSettings: View {
     let session: MacSession
-    enum Page { case appearance, home, libraries, playback, subtitles }
+    enum Page: CaseIterable {
+        case appearance, home, libraries, playback, subtitles
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .appearance: "Appearance"
+            case .home: "Home"
+            case .libraries: "Libraries"
+            case .playback: "Playback"
+            case .subtitles: "Subtitles"
+            }
+        }
+    }
+
     @State private var page: Page = .appearance
-    @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
 
     public init(session: MacSession) { self.session = session }
 
@@ -1690,66 +1709,32 @@ public struct MacPlaybackSettings: View {
     }
 
     public var body: some View {
+        let pages = Page.allCases.filter {
+            switch $0 {
+            case .appearance, .playback: true
+            case .home, .libraries: session.library != nil
+            case .subtitles: session.viewer != nil
+            }
+        }
         VStack(spacing: 0) {
-            Picker("Settings", selection: $page) {
-                Text("Appearance").tag(Page.appearance)
-                if session.library != nil {
-                    Text("Home").tag(Page.home)
-                    Text("Libraries").tag(Page.libraries)
-                }
-                Text("Playback").tag(Page.playback)
-                if session.viewer != nil { Text("Subtitles").tag(Page.subtitles) }
-            }.labelsHidden().pickerStyle(.segmented).padding([.horizontal, .top], 20)
+            let picker = Picker("Settings", selection: $page) {
+                ForEach(pages, id: \.self) { Text($0.title).tag($0) }
+            }
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                picker.pickerStyle(.menu)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .accessibilityIdentifier("settings-page-picker")
+            Divider()
             switch page {
-            case .appearance:
-                Form {
-                    Section("Plozz logo") { MacLogoPicker() }
-                    if let appearance = session.appearance {
-                        Section("Theme") { MacThemeControls(model: appearance) }
-                    }
-                    if let viewer = session.viewer {
-                        @Bindable var spoilers = viewer.spoilers
-                        @Bindable var detail = viewer.detailPage
-                        Section("Details") {
-                            Toggle("Show ratings", isOn: $detail.settings.showsHeaderRatings)
-                        }
-                        Section("Spoilers") {
-                            Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)
-                            if spoilers.settings.isEnabled {
-                                Picker("Episode artwork", selection: $spoilers.settings.mode) {
-                                    ForEach(SpoilerSettings.Mode.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                                }
-                            }
-                            Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
-                        }
-                    }
-                }
+            case .appearance: MacAppearanceSettings(session: session)
             case .home:
                 if let library = session.library { MacHomeSettings(library: library) }
             case .libraries:
-                if let library = session.library {
-                    Form {
-                        MacLibraryChoices(library: library)
-                        if !library.liveTVChoices.isEmpty || library.liveTVDiscoveryFailed {
-                            Section("Live TV") {
-                                ForEach(library.liveTVChoices, id: \.account.id) { owner in
-                                    Toggle(isOn: Binding(get: { !owner.liveTVHidden }, set: { enabled in
-                                        do { try library.showLiveTV(enabled, on: owner) }
-                                        catch { session.failure = "Couldn’t save Live TV sources." }
-                                    })) {
-                                        Text("\(owner.account.server.name) · \(owner.account.userName)")
-                                    }.disabled(session.player?.isLive == true || session.busy)
-                                }
-                                if library.liveTVDiscoveryFailed {
-                                    LabeledContent("Couldn’t check all sources.") {
-                                        Button("Retry", action: library.retryLiveTVDiscovery)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            case .playback: playbackForm
+                if let library = session.library { MacLibrarySettings(session: session, library: library) }
+            case .playback: MacPlayerSettings(session: session)
             case .subtitles:
                 if let viewer = session.viewer {
                     MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false)
@@ -1757,25 +1742,146 @@ public struct MacPlaybackSettings: View {
                 }
             }
         }
+        .onKeyPress(.tab, phases: .down) { press in
+            guard press.modifiers == .control || press.modifiers == [.control, .shift],
+                  let index = pages.firstIndex(of: page) else { return .ignored }
+            let step = press.modifiers.contains(.shift) ? -1 : 1
+            page = pages[(index + step + pages.count) % pages.count]
+            return .handled
+        }
         .onChange(of: session.viewer?.profileID) { page = .appearance }
-        .onChange(of: session.library == nil) { if page == .libraries || page == .home { page = .appearance } }
+        .onChange(of: pages) { if !pages.contains(page) { page = .appearance } }
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
         .macAppearance(session.appearance)
     }
+}
 
-    private var playbackForm: some View {
+struct MacSettingsSection<Content: View>: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Section {
+            content
+        } header: {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: systemImage).accessibilityHidden(true)
+            }
+            .font(.title3.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+private struct MacAppearanceSettings: View {
+    let session: MacSession
+
+    var body: some View {
         Form {
+            if let appearance = session.appearance {
+                MacSettingsSection(title: "Theme", systemImage: "circle.lefthalf.filled") {
+                    MacThemeControls(model: appearance)
+                }
+            }
+            if let viewer = session.viewer {
+                @Bindable var spoilers = viewer.spoilers
+                @Bindable var detail = viewer.detailPage
+                MacSettingsSection(title: "Ratings & spoilers", systemImage: "eye.slash") {
+                    Toggle("Show ratings on detail pages", isOn: $detail.settings.showsHeaderRatings)
+                    Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
+                    Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)
+                    if spoilers.settings.isEnabled {
+                        Picker("Episode artwork", selection: $spoilers.settings.mode) {
+                            ForEach(SpoilerSettings.Mode.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        }
+                    }
+                }
+            }
+            MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker() }
+        }
+    }
+}
+
+private struct MacLibrarySettings: View {
+    let session: MacSession
+    let library: MacLibrary
+
+    var body: some View {
+        let hasLibraries = ([library] + library.additional).contains { !$0.libraries.isEmpty }
+        let hasLiveTV = !library.liveTVChoices.isEmpty || library.liveTVDiscoveryFailed
+        Form {
+            if hasLibraries {
+                MacSettingsSection(title: "Media libraries", systemImage: "rectangle.stack") {
+                    MacLibraryChoices(library: library)
+                }
+            }
+            if hasLiveTV {
+                MacSettingsSection(title: "Live TV", systemImage: "antenna.radiowaves.left.and.right") {
+                    ForEach(library.liveTVChoices, id: \.account.id) { owner in
+                        Toggle(isOn: Binding(get: { !owner.liveTVHidden }, set: { enabled in
+                            do { try library.showLiveTV(enabled, on: owner) }
+                            catch { session.failure = "Couldn’t save Live TV sources." }
+                        })) {
+                            Text("\(owner.account.server.name) · \(owner.account.userName)")
+                        }.disabled(session.player?.isLive == true || session.busy)
+                    }
+                    if library.liveTVDiscoveryFailed {
+                        LabeledContent("Couldn’t check all sources.") {
+                            Button("Retry", action: library.retryLiveTVDiscovery)
+                        }
+                    }
+                    if session.player?.isLive == true {
+                        Text("Stop Live TV to change sources.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .overlay {
+            if !hasLibraries && !hasLiveTV {
+                ContentUnavailableView("No libraries available", systemImage: "rectangle.stack")
+            }
+        }
+    }
+}
+
+private struct MacPlayerSettings: View {
+    let session: MacSession
+
+    var body: some View {
+        Form {
+            MacSettingsSection(title: PlaybackFormSection.player.title, systemImage: "play.rectangle") {
+                if let viewer = session.viewer {
+                    @Bindable var playback = viewer.playback
+                    if session.library != nil {
+                        Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
+                    }
+                    Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
+                        ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+                if session.viewer?.playback.settings.controlsAutoHide != .never {
+                    MacControlsDelay()
+                }
+                if session.library?.liveTVAccounts.isEmpty == false {
+                    @Bindable var session = session
+                    Picker("Live TV buffer", selection: $session.liveBuffer) {
+                        ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+            }
             if let viewer = session.viewer {
                 @Bindable var playback = viewer.playback
-                Section("Playback") {
+                MacSettingsSection(title: PlaybackFormSection.seeking.title, systemImage: "goforward") {
                     if session.library != nil {
-                        Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
-                    }
-                    Picker("Hide controls", selection: $playback.settings.controlsAutoHide) {
-                        ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
+                        Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
+                            ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
                     }
                     Picker("Skip back", selection: $playback.settings.skipBackwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -1783,33 +1889,32 @@ public struct MacPlaybackSettings: View {
                     Picker("Skip forward", selection: $playback.settings.skipForwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    if session.library != nil {
-                        Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
-                            ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                    }
-                    if session.library?.liveTVAccounts.isEmpty == false {
-                        @Bindable var session = session
-                        Picker("Live TV buffer", selection: $session.liveBuffer) {
-                            ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
+                }
+                if let library = session.library,
+                   library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
+                    MacSettingsSection(title: PlaybackFormSection.versions.title, systemImage: "film.stack") {
+                        PlaybackVersionPreferencePicker(model: playback)
+                        Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
                     }
                 }
             }
-            if let viewer = session.viewer, let library = session.library,
-               library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
-                @Bindable var playback = viewer.playback
-                Section {
-                    PlaybackVersionPreferencePicker(model: playback)
-                    Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
-                }
-            }
-            LabeledContent("Hide controls after") {
-                Slider(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.step)
-                    .accessibilityLabel("Hide controls after")
-                Text(Duration.seconds(seconds), format: .units(allowed: [.seconds], fractionalPart: .show(length: 2)))
-                    .monospacedDigit()
-            }
+        }
+    }
+}
+
+private struct MacControlsDelay: View {
+    @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
+
+    var body: some View {
+        let duration = Text(Measurement(value: seconds, unit: UnitDuration.seconds), format: .measurement(
+            width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2))
+        ))
+        LabeledContent("Auto-hide controls after") {
+            Slider(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.step)
+                .accessibilityLabel("Auto-hide controls after")
+                .accessibilityValue(duration)
+                .accessibilityIdentifier("auto-hide-delay")
+            duration.monospacedDigit().frame(minWidth: 60, alignment: .trailing).accessibilityHidden(true)
         }
     }
 }

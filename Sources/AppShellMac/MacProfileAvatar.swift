@@ -120,4 +120,42 @@ struct MacProfileAvatar: View {
         return Image(systemName: profile.avatarSymbol)
     }
 }
+
+struct MacAvatarBackground: View {
+    let profile: Profile
+    let accounts: [Account]
+    @Binding var selection: MacAvatarChoice?
+    @Environment(\.themePalette) private var palette
+
+    private var colorName: LocalizedStringResource {
+        if profile.avatarEmoji == nil {
+            return ProfileTileColor.accessibilityName(forIndex: profile.clampedColorIndex)
+        }
+        guard let index = profile.avatarEmojiColorIndex else { return "Neutral background" }
+        return ProfileTileColor.accessibilityName(forIndex: index)
+    }
+
+    var body: some View {
+        VStack {
+            if profile.avatarPhotoSource == nil && profile.avatarImageURL == nil {
+                HStack {
+                    Text("Background").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(colorName).font(.subheadline).foregroundStyle(palette.secondaryText)
+                }
+                MacAvatarColors(profile: profile, selection: $selection)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Background")
+            } else if let source = profile.avatarPhotoSource,
+                      let account = accounts.first(where: { $0.id == source.accountID }) {
+                Label("Account photo", systemImage: "photo").font(.headline)
+                Text("\(account.userName) · \(account.server.name)")
+                    .multilineTextAlignment(.center).foregroundStyle(palette.secondaryText)
+            } else {
+                Text("Account photo unavailable.").foregroundStyle(palette.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 76)
+    }
+}
 #endif

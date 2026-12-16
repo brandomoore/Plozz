@@ -7,32 +7,123 @@ import ImageIO
 import SharedRendering
 import SwiftUI
 
+@MainActor private enum MusicLayout {
+    static let pageInset: CGFloat = 28
+    static let sectionSpacing: CGFloat = 24
+    static let gridSpacing: CGFloat = 18
+    static let rowInset: CGFloat = 8
+    static let rowSpacing: CGFloat = 12
+    static let captionSpacing: CGFloat = 4
+    static let thumbnail: CGFloat = 36
+    static let columns = [GridItem(.adaptive(minimum: 145, maximum: DesktopMediaRailLayout.posterMaximum),
+                                   spacing: gridSpacing)]
+}
+
+private struct MacMusicCover: View {
+    let url: URL?
+    let kind: MusicItemKind
+    var compact = false
+
+    private var symbol: String {
+        switch kind {
+        case .artist: "music.mic"
+        case .album: "opticaldisc"
+        case .playlist: "music.note.list"
+        default: "music.note"
+        }
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(.quaternary)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                MacArtwork(url: url, maxPixels: compact ? 112 : 560) { image in
+                    if let image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: symbol).font(compact ? .headline : .largeTitle).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .clipShape(.rect(cornerRadius: kind == .artist ? DesktopMediaRailLayout.posterMaximum : compact ? 6 : 12))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct MacMusicSource: View {
+    let accountID: String
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        if let library = session.library, !library.additional.isEmpty, let account = library.source(accountID)?.account {
+            Text(verbatim: "\(account.server.name) · \(account.userName)")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct MacMiniPlayer: View {
     let player: MacPlayer
     @Environment(MacSession.self) private var session
 
     var body: some View {
         @Bindable var session = session
+        let queue = session.queue
+        let track = queue.indices.contains(session.queueIndex) ? queue[session.queueIndex] : nil
         HStack(spacing: 14) {
-            VStack(alignment: .leading) {
-                Text(player.title).font(.headline).lineLimit(1).help(player.title)
-                if player.failed { Text("Couldn’t play this song.") }
+            VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+                HStack(spacing: MusicLayout.rowInset) {
+                    MacMusicCover(url: track?.artworkURL, kind: .track, compact: true).frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: player.title).font(.headline)
+                        if player.failed {
+                            Label("Couldn’t play this song.", systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                        } else if let subtitle = track?.subtitle {
+                            Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    .help([player.title, track?.subtitle].compactMap { $0 }.joined(separator: " · "))
+                    Spacer(minLength: 0)
+                    if track != nil {
+                        Text("\(session.queueIndex + 1) / \(queue.count)")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                            .accessibilityLabel("Song \(session.queueIndex + 1) of \(queue.count)")
+                    }
+                }
                 HStack {
                     Button("Previous", systemImage: "backward.end.fill") { session.advance(by: -1) }
                         .disabled(session.queueIndex == 0 && !session.repeatQueue)
+                        .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
                         .help("Previous")
                     Button("Next", systemImage: "forward.end.fill") { session.advance(by: 1) }
-                        .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)
+                        .disabled(session.queueIndex == queue.count - 1 && !session.repeatQueue)
+                        .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
                         .help("Next")
                     Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
                         .toggleStyle(.button).help("Repeat")
                     Menu("Queue", systemImage: "list.bullet") {
-                        ForEach(session.queue.indices, id: \.self) { index in
-                            Button(session.queue[index].title) { session.playTracks(session.queue, startingAt: index) }
+                        ForEach(queue.indices, id: \.self) { index in
+                            let entry = queue[index]
+                            Button {
+                                guard session.player === player else { return }
+                                session.playTracks(queue, startingAt: index)
+                            } label: {
+                                let title = entry.playlistEntryID == nil ? entry.title : "\(index + 1). \(entry.title)"
+                                let name = [title, entry.artistName].compactMap { $0 }.joined(separator: " · ")
+                                if index == session.queueIndex {
+                                    Label(name, systemImage: "waveform").labelStyle(.titleAndIcon)
+                                } else {
+                                    Text(verbatim: name)
+                                }
+                            }
+                            .accessibilityAddTraits(index == session.queueIndex ? .isSelected : [])
                         }
                     }.menuStyle(.borderlessButton).fixedSize().help("Queue")
                 }.labelStyle(.iconOnly)
-            }.frame(width: 205, alignment: .leading)
+            }.frame(minWidth: 205, idealWidth: 248, maxWidth: 304, alignment: .leading)
             MacPlayerView(player: player, close: session.closePlayer, ended: { session.advance(by: 1) })
             Button("Close Player", systemImage: "xmark", action: session.closePlayer).labelStyle(.iconOnly).help("Close Player")
         }
@@ -47,16 +138,8 @@ struct MacMusic: View {
     @State private var kind = MusicItemKind.album
 
     var body: some View {
-        MacMusicPage(provider: provider, accountID: accountID, section: section, kind: kind)
+        MacMusicPage(provider: provider, accountID: accountID, section: section, selection: $kind)
             .id(kind)
-            .toolbar {
-                Picker("Browse", selection: $kind) {
-                    Text("Albums").tag(MusicItemKind.album)
-                    Text("Artists").tag(MusicItemKind.artist)
-                    Text("Songs").tag(MusicItemKind.track)
-                    Text("Playlists").tag(MusicItemKind.playlist)
-                }.pickerStyle(.segmented)
-            }
     }
 }
 
@@ -64,7 +147,7 @@ private struct MacMusicPage: View {
     let provider: any MusicProvider
     let accountID: String
     let section: MediaLibrary
-    let kind: MusicItemKind
+    var selection: Binding<MusicItemKind>?
     var artist: MusicArtist?
     @Environment(MacSession.self) private var session
     @State private var albums: [MusicAlbum] = []
@@ -76,78 +159,148 @@ private struct MacMusicPage: View {
     @State private var failure: LocalizedStringResource?
 
     var body: some View {
+        let kind = selection?.wrappedValue ?? .album
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
-                Text(artist?.name ?? section.title).font(.largeTitle.bold())
-                ForEach(artists) { artist in
-                    NavigationLink(artist.name) {
-                        MacMusicPage(provider: provider, accountID: accountID, section: section, kind: .album, artist: artist)
+            LazyVStack(alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+                if let artist {
+                    HStack(spacing: MusicLayout.gridSpacing) {
+                        MacMusicCover(url: artist.artworkURL, kind: .artist).frame(width: 104, height: 104)
+                        VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+                            Text(verbatim: artist.name).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            if !artist.genres.isEmpty {
+                                Text(verbatim: GenreDisplayFormatter.displayNames(for: artist.genres).joined(separator: " · "))
+                                    .foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            MacMusicSource(accountID: accountID)
+                        }
+                    }
+                    Text("Albums").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                } else if let selection {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: MusicLayout.gridSpacing) {
+                            heading
+                            Spacer(minLength: 0)
+                            picker(selection)
+                        }
+                        VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                            heading
+                            picker(selection)
+                        }
                     }
                 }
-                ForEach(playlists) { playlist in
-                    NavigationLink(playlist.title) {
-                        MacAlbum(provider: provider, accountID: accountID, id: playlist.id, title: playlist.title)
+                if !albums.isEmpty || !artists.isEmpty || !playlists.isEmpty {
+                    LazyVGrid(columns: MusicLayout.columns, alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+                        ForEach(artists) { artist in
+                            MacMusicLink(title: artist.name, kind: .artist, url: artist.artworkURL,
+                                         count: artist.albumCount) {
+                                MacMusicPage(provider: provider, accountID: accountID, section: section, artist: artist)
+                            }
+                        }
+                        ForEach(playlists) { playlist in
+                            MacMusicLink(title: playlist.title, kind: .playlist, url: playlist.artworkURL,
+                                         count: playlist.trackCount) {
+                                MacAlbum(provider: provider, accountID: accountID, id: playlist.id, title: playlist.title,
+                                         artworkURL: playlist.artworkURL, duration: playlist.totalDuration, isPlaylist: true)
+                            }
+                        }
+                        ForEach(albums) { album in
+                            MacMusicLink(title: album.title, kind: .album, url: album.artworkURL,
+                                         subtitle: [artist == nil ? album.artistName : nil, album.year.map(String.init)]
+                                            .compactMap { $0 }.joined(separator: " · ")) {
+                                MacAlbum(provider: provider, accountID: accountID, id: album.id, title: album.title,
+                                         artworkURL: album.artworkURL, duration: album.totalDuration,
+                                         artist: album.artistName, year: album.year)
+                            }
+                        }
                     }
                 }
-                ForEach(songs.indices, id: \.self) { index in
-                    Button { session.playTracks(songs, startingAt: index) } label: {
-                        HStack {
-                            Image(systemName: "play.fill")
-                            Text(songs[index].title)
-                            Spacer()
-                            if let subtitle = songs[index].subtitle { Text(subtitle).foregroundStyle(.secondary) }
-                        }.contentShape(.rect)
-                    }.buttonStyle(.plain)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 18)], spacing: 22) {
-                    ForEach(albums) { album in
-                        NavigationLink {
-                            MacAlbum(provider: provider, accountID: accountID, id: album.id, title: album.title, artist: album.artistName)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Rectangle().fill(.quaternary).aspectRatio(1, contentMode: .fit)
-                                    .overlay {
-                                        MacArtwork(url: album.artworkURL) { image in
-                                            if let image { image.resizable().scaledToFill() }
-                                            else { Image(systemName: "music.note").font(.title) }
-                                        }
-                                    }
-                                    .clipShape(.rect(cornerRadius: 12))
-                                Text(album.title).font(.headline)
-                                Text(album.artistName ?? "").foregroundStyle(.secondary)
-                            }.lineLimit(1)
-                        }.buttonStyle(.plain)
-                    }
+                if !songs.isEmpty {
+                    MacMusicTracks(tracks: songs, showArtwork: true)
                 }
                 if let failure {
                     Text(failure)
-                    Button("Retry") { self.failure = nil }
+                    Button("Retry", systemImage: "arrow.clockwise") { self.failure = nil }.keyboardShortcut("r")
                 } else if more {
-                    ProgressView().task(id: start) {
-                        do {
-                            let page = try await provider.musicItems(in: artist?.id ?? "", kind: kind, page: .init(startIndex: start),
-                                                                     libraryIDs: [section.id])
-                            try Task.checkCancellation()
-                            guard session.library?.source(accountID)?.authorized == true else { throw AppError.unauthorized }
-                            var seen = Set(albums.map(\.id))
-                            albums += page.albums.filter { seen.insert($0.id).inserted }
-                            var knownArtists = Set(artists.map(\.id))
-                            artists += page.artists.filter { knownArtists.insert($0.id).inserted }
-                            var knownPlaylists = Set(playlists.map(\.id))
-                            playlists += page.playlists.filter { knownPlaylists.insert($0.id).inserted }
-                            var knownSongs = Set(songs.map(\.id))
-                            songs += page.tracks.filter { knownSongs.insert($0.id).inserted }.map { $0.taggingSource(accountID) }
-                            more = page.hasMore && page.endIndex > start
-                            start = page.endIndex
-                        } catch {
-                            if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load music." }
-                        }
-                    }
+                    ProgressView("Loading music…").frame(maxWidth: .infinity)
+                        .task(id: start) { await loadPage(kind) }
                 } else if albums.isEmpty && artists.isEmpty && playlists.isEmpty && songs.isEmpty {
                     ContentUnavailableView("No music found", systemImage: "music.note")
                 }
-            }.padding(28)
+            }.padding(MusicLayout.pageInset)
         }
+    }
+
+    private func loadPage(_ kind: MusicItemKind) async {
+        do {
+            guard let owner = session.library?.source(accountID), owner.authorized else { throw AppError.unauthorized }
+            let page = try await provider.musicItems(in: artist?.id ?? "", kind: kind, page: .init(startIndex: start),
+                                                     libraryIDs: [section.id])
+            try Task.checkCancellation()
+            guard session.library?.source(accountID) === owner, owner.authorized else { throw AppError.unauthorized }
+            var seen = Set(albums.map(\.id))
+            albums += page.albums.filter { seen.insert($0.id).inserted }
+            var knownArtists = Set(artists.map(\.id))
+            artists += page.artists.filter { knownArtists.insert($0.id).inserted }
+            var knownPlaylists = Set(playlists.map(\.id))
+            playlists += page.playlists.filter { knownPlaylists.insert($0.id).inserted }
+            var knownSongs = Set(songs.map(\.id))
+            songs += page.tracks.filter { knownSongs.insert($0.id).inserted }.map { $0.taggingSource(accountID) }
+            more = page.hasMore && page.endIndex > start
+            start = page.endIndex
+        } catch {
+            if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load music." }
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+            section.displayName.font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            MacMusicSource(accountID: accountID)
+        }
+    }
+
+    private func picker(_ selection: Binding<MusicItemKind>) -> some View {
+        Picker("Browse", selection: selection) {
+            Text("Albums").tag(MusicItemKind.album)
+            Text("Artists").tag(MusicItemKind.artist)
+            Text("Songs").tag(MusicItemKind.track)
+            Text("Playlists").tag(MusicItemKind.playlist)
+        }
+        .labelsHidden().pickerStyle(.segmented)
+        .frame(maxWidth: DesktopMediaRailLayout.landscapeMaximum)
+    }
+}
+
+private struct MacMusicLink<Destination: View>: View {
+    let title: String
+    let kind: MusicItemKind
+    let url: URL?
+    var count: Int?
+    var subtitle: String?
+    @ViewBuilder let destination: () -> Destination
+    @State private var hovered = false
+
+    var body: some View {
+        NavigationLink(destination: destination) {
+            VStack(alignment: kind == .artist ? .center : .leading, spacing: MusicLayout.captionSpacing) {
+                MacMusicCover(url: url, kind: kind).padding(.bottom, MusicLayout.captionSpacing)
+                Text(verbatim: title).font(.headline).underline(hovered)
+                if let count {
+                    Group {
+                        if kind == .artist { Text("^[\(count) album](inflect: true)") }
+                        else { Text("^[\(count) song](inflect: true)") }
+                    }.font(.subheadline).foregroundStyle(.secondary)
+                } else if let subtitle, !subtitle.isEmpty {
+                    Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovered = $0 }
+        .help([title, subtitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
     }
 }
 
@@ -156,50 +309,152 @@ private struct MacAlbum: View {
     let accountID: String
     let id: String
     let title: String
+    let artworkURL: URL?
+    let duration: TimeInterval?
+    var isPlaylist = false
     var artist: String?
+    var year: Int?
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
     @State private var tracks: [MusicTrack]?
     @State private var failure: LocalizedStringResource?
 
     var body: some View {
-        List {
-            Text(title).font(.largeTitle.bold())
-            if let artist { Text(artist).font(.title3) }
-            if let tracks {
-                if !tracks.isEmpty {
-                    HStack {
-                        Button("Play", systemImage: "play.fill") { session.playTracks(tracks, startingAt: 0) }
-                        Button("Shuffle", systemImage: "shuffle") { session.playTracks(tracks.shuffled(), startingAt: 0) }
-                    }.buttonStyle(.bordered)
-                }
-                ForEach(tracks.indices, id: \.self) { index in
-                    let track = tracks[index]
-                    Button { session.playTracks(tracks, startingAt: index) } label: {
-                        HStack {
-                            Image(systemName: "play.fill")
-                            Text(track.title)
-                            Spacer()
-                            if let duration = track.duration {
-                                Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
-                                    .monospacedDigit().foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+                HStack(spacing: MusicLayout.sectionSpacing) {
+                    MacMusicCover(url: artworkURL, kind: isPlaylist ? .playlist : .album)
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            min(DesktopMediaRailLayout.posterMaximum, width * 0.28)
+                        }
+                        .shadow(color: .black.opacity(0.16), radius: MusicLayout.rowInset, y: MusicLayout.captionSpacing)
+                    VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
+                        Text(verbatim: title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        if let artist { Text(verbatim: artist).font(.title3) }
+                        HStack(spacing: MusicLayout.rowInset) {
+                            if isPlaylist { Text("Playlist") }
+                            if let year { Text(verbatim: String(year)) }
+                            if let tracks { Text("^[\(tracks.count) song](inflect: true)") }
+                            if let duration, duration.isFinite, duration > 0 {
+                                Text(Duration.seconds(duration), format: .units(allowed: [.hours, .minutes], width: .abbreviated))
                             }
-                        }.contentShape(.rect)
-                    }.buttonStyle(.plain).padding(.vertical, 6)
+                        }.font(.subheadline).foregroundStyle(.secondary)
+                        MacMusicSource(accountID: accountID)
+                        HStack(spacing: MusicLayout.rowSpacing) {
+                            Button("Play", systemImage: "play.fill") {
+                                if let tracks { session.playTracks(tracks, startingAt: 0) }
+                            }.buttonStyle(.borderedProminent).tint(palette.accent)
+                            Button("Shuffle", systemImage: "shuffle") {
+                                if let tracks { session.playTracks(tracks.shuffled(), startingAt: 0) }
+                            }.buttonStyle(.bordered)
+                        }
+                        .controlSize(.large)
+                        .disabled(tracks?.isEmpty != false)
+                        .padding(.top, MusicLayout.rowInset)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if tracks.isEmpty { Text("No songs") }
-            } else if let failure { Text(failure) }
-            else { ProgressView() }
+                if let tracks {
+                    if tracks.isEmpty { ContentUnavailableView("No songs", systemImage: "music.note") }
+                    else { MacMusicTracks(tracks: tracks, showArtwork: isPlaylist, albumArtist: artist) }
+                } else if let failure {
+                    Text(failure)
+                    Button("Retry", systemImage: "arrow.clockwise") { self.failure = nil }.keyboardShortcut("r")
+                } else {
+                    ProgressView("Loading songs…").frame(maxWidth: .infinity).task(id: id) { await loadTracks() }
+                }
+            }
+            .frame(maxWidth: 1_040)
+            .padding(MusicLayout.pageInset)
+            .frame(maxWidth: .infinity)
         }
-        .task(id: id) {
-            do {
-                let songs = try await provider.tracks(in: id)
-                try Task.checkCancellation()
-                guard session.library?.source(accountID)?.authorized == true else { throw AppError.unauthorized }
-                tracks = songs.map { $0.taggingSource(accountID) }
-            } catch {
-                if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load songs." }
+        .background { MacPageBackground() }
+    }
+
+    private func loadTracks() async {
+        do {
+            guard let owner = session.library?.source(accountID), owner.authorized else { throw AppError.unauthorized }
+            let songs = try await provider.tracks(in: id)
+            try Task.checkCancellation()
+            guard session.library?.source(accountID) === owner, owner.authorized else { throw AppError.unauthorized }
+            tracks = songs.enumerated().map { index, song in
+                var entry = song.taggingSource(accountID)
+                if isPlaylist, entry.playlistEntryID == nil { entry.playlistEntryID = "\(id):\(index)" }
+                return entry
+            }
+        } catch {
+            if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load songs." }
+        }
+    }
+}
+
+private struct MacMusicTracks: View {
+    let tracks: [MusicTrack]
+    let showArtwork: Bool
+    var albumArtist: String?
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let current = session.player?.isMusic == true && session.queue.indices.contains(session.queueIndex)
+            ? session.queue[session.queueIndex] : nil
+        LazyVStack(spacing: 0) {
+            Divider()
+            ForEach(tracks.indices, id: \.self) { index in
+                let track = tracks[index]
+                MacMusicTrackRow(track: track, index: index, showArtwork: showArtwork,
+                                 subtitle: showArtwork ? track.subtitle : track.artistName == albumArtist ? nil : track.artistName,
+                                 isCurrent: current?.isSameQueueEntry(as: track) == true) {
+                    session.playTracks(tracks, startingAt: index)
+                }
             }
         }
+    }
+}
+
+private struct MacMusicTrackRow: View {
+    let track: MusicTrack
+    let index: Int
+    let showArtwork: Bool
+    let subtitle: String?
+    let isCurrent: Bool
+    let play: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: play) {
+            HStack(spacing: MusicLayout.rowSpacing) {
+                ZStack {
+                    if isCurrent { Image(systemName: "waveform") }
+                    else if hovered { Image(systemName: "play.fill") }
+                    else {
+                        Text((showArtwork ? nil : track.trackNumber) ?? index + 1, format: .number)
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }.frame(width: MusicLayout.pageInset).accessibilityHidden(true)
+                if showArtwork {
+                    MacMusicCover(url: track.artworkURL, kind: .track, compact: true)
+                        .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)
+                }
+                VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+                    Text(verbatim: track.title).fontWeight(isCurrent ? .bold : .medium).underline(hovered)
+                    if let subtitle { Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let duration = track.duration, duration.isFinite, duration > 0 {
+                    Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
+                        .monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                }
+            }
+            .padding(MusicLayout.rowInset)
+            .frame(minHeight: MusicLayout.thumbnail)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help([track.title, subtitle].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityHint("Play from this song")
+        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
     }
 }
 

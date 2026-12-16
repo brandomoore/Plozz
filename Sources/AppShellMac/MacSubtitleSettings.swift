@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import EnginePlozzigenMac
+import SharedRendering
 import SwiftUI
 
 struct MacSubtitleSettings: View {
@@ -8,6 +9,8 @@ struct MacSubtitleSettings: View {
     let supportsLiveTV: Bool
     @State var live = false
     @State var section = Section.text
+    @State private var confirmingReset = false
+    @Environment(\.themePalette) private var palette
 
     enum Section { case text, background, secondary }
 
@@ -15,28 +18,43 @@ struct MacSubtitleSettings: View {
         let editingLive = live && supportsLiveTV
         let inherits = editingLive && !model.usesSeparateLiveTVStyle
         let style = editingLive ? $model.resolvedLiveTVStyle : $model.style
-        VStack(spacing: 12) {
+        let resetTitle: LocalizedStringKey = editingLive ? "Reset Live TV subtitle style?" : "Reset library subtitle style?"
+        VStack(spacing: 0) {
             if supportsLiveTV {
-                Picker("Subtitles", selection: $live) {
-                    Text("Library").tag(false)
-                    Text("Live TV").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                if editingLive {
-                    Toggle("Use separate Live TV style", isOn: $model.usesSeparateLiveTVStyle)
+                HStack {
+                    Picker("Style for", selection: $live) {
+                        Text("Library").tag(false)
+                        Text("Live TV").tag(true)
+                    }
+                    .pickerStyle(.menu).fixedSize()
+                    Spacer()
+                    if editingLive {
+                        Toggle("Use separate style", isOn: $model.usesSeparateLiveTVStyle)
+                            .toggleStyle(.switch)
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
             }
-            MacCaptionStack(style: style.wrappedValue, size: 18, dual: section == .secondary,
-                            primary: [.text(Text("Subtitle preview"))], secondary: [.text(Text("Second language"))])
-            .padding(8)
-            .frame(maxWidth: .infinity, minHeight: 100, maxHeight: editingLive ? 102 : 132)
-            .background(LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: .rect(cornerRadius: 12))
-            .clipShape(.rect(cornerRadius: 12))
-            Picker("Appearance", selection: $section) {
-                Text("Text").tag(Section.text)
-                Text("Background").tag(Section.background)
-                Text("Secondary").tag(Section.secondary)
-            }.pickerStyle(.segmented).labelsHidden()
+            MacSubtitlePreview(style: style.wrappedValue, dual: section == .secondary)
+                .padding(.horizontal, 20)
+            HStack {
+                Picker("Subtitle appearance", selection: $section) {
+                    Text("Text").tag(Section.text)
+                    Text("Background").tag(Section.background)
+                    Text("Secondary").tag(Section.secondary)
+                }.pickerStyle(.segmented).labelsHidden()
+                Spacer()
+                Button("Reset Style…") { confirmingReset = true }
+                    .disabled(inherits || style.wrappedValue == .default)
+                    .confirmationDialog(resetTitle, isPresented: $confirmingReset, titleVisibility: .visible) {
+                        Button("Reset Style", role: .destructive) { style.wrappedValue = .default }
+                    } message: {
+                        Text("This resets text, background and secondary subtitles.")
+                    }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
             Form {
                 switch section {
                 case .text: textControls(style)
@@ -45,11 +63,13 @@ struct MacSubtitleSettings: View {
                     secondaryControls(Binding(get: { style.wrappedValue.secondary ?? .init() },
                                               set: { style.wrappedValue.secondary = $0 }))
                 }
-                Button("Reset Subtitle Style") { style.wrappedValue = .default }
             }
+            .id(section)
             .scrollContentBackground(.hidden)
             .disabled(inherits)
-        }.padding([.top, .horizontal], 20)
+        }
+        .padding(.top, 16)
+        .tint(palette.accent)
     }
 
     @ViewBuilder private func textControls(_ style: Binding<SubtitleStyle>) -> some View {
@@ -70,7 +90,7 @@ struct MacSubtitleSettings: View {
     }
 
     @ViewBuilder private func backgroundControls(_ box: Binding<SubtitleStyle.Background>) -> some View {
-        Toggle("Background", isOn: box.isEnabled)
+        Toggle("Show background", isOn: box.isEnabled)
         if box.wrappedValue.isEnabled {
             color("Background color", box.color)
             percentage("Background opacity", box.color.alpha)
@@ -86,9 +106,9 @@ struct MacSubtitleSettings: View {
             Text("Below").tag(SubtitleStyle.Secondary.Placement.below)
         }
         points("Gap", second.gap, maximum: 24)
-        Toggle("Distinct style", isOn: second.differentiate)
+        Toggle("Use a different size and color", isOn: second.differentiate)
         if second.wrappedValue.differentiate {
-            percentage("Size", second.relativeScale, range: 0.5...1)
+            percentage("Relative size", second.relativeScale, range: 0.5...1)
             color("Text color", second.textColor)
         }
     }
@@ -106,18 +126,47 @@ struct MacSubtitleSettings: View {
 
     private func percentage(_ title: LocalizedStringKey, _ value: Binding<Double>,
                             range: ClosedRange<Double> = 0...1, step: Double = 0.05) -> some View {
-        LabeledContent(title) {
-            Slider(value: value, in: range, step: step).accessibilityLabel(Text(title))
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .monospacedDigit().frame(minWidth: 48, alignment: .trailing)
+        let percent = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        return LabeledContent(title) {
+            Slider(value: value, in: range, step: step)
+                .accessibilityLabel(Text(title)).accessibilityValue(percent)
+            percent.monospacedDigit().frame(minWidth: 48, alignment: .trailing).accessibilityHidden(true)
         }
     }
 
     private func points(_ title: LocalizedStringKey, _ value: Binding<Double>, maximum: Double = 40) -> some View {
-        LabeledContent(title) {
-            Text(value.wrappedValue, format: .number).monospacedDigit()
-            Stepper(title, value: value, in: 0...maximum, step: 2).labelsHidden()
+        let points = Text("\(value.wrappedValue, format: .number) pt")
+        return LabeledContent(title) {
+            points.monospacedDigit().accessibilityHidden(true)
+            Stepper(title, value: value, in: 0...maximum, step: 2).labelsHidden().accessibilityValue(points)
         }
+    }
+}
+
+private struct MacSubtitlePreview: View {
+    let style: SubtitleStyle
+    let dual: Bool
+
+    var body: some View {
+        GeometryReader { canvas in
+            let size = canvas.size
+            MacCaptionStack(style: style, size: 18, dual: dual,
+                            primary: [.text(Text("Subtitle preview"))], secondary: [.text(Text("Second language"))])
+                .fixedSize()
+                .visualEffect { effect, caption in
+                    effect.scaleEffect(min(1, size.width / max(1, caption.size.width),
+                                           size.height / max(1, caption.size.height)))
+                }
+                .frame(width: size.width, height: size.height)
+        }
+        .padding(10)
+        .frame(height: 120)
+        .background(LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Subtitle preview")
+        .accessibilityIdentifier("subtitle-style-preview")
+        .allowsHitTesting(false)
     }
 }
 #endif

@@ -79,7 +79,7 @@ struct MacHomeSettings: View {
         @Bindable var home = library.home
         let libraries = library.heroLibraries
         Form {
-            Section("Continue Watching") {
+            MacSettingsSection(title: "Continue Watching", systemImage: "play.circle") {
                 if library.homeLibraries.contains(where: { LibraryHomeRowKind.available(for: $0).contains(.nextUp) }) {
                     Toggle("Include Next Up", isOn: Binding(
                         get: { home.visibility.mergeNextUpIntoContinueWatching },
@@ -95,28 +95,35 @@ struct MacHomeSettings: View {
                 )) {
                     ForEach(ContinueWatchingPlaybackDetails.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
-                Picker("On click", selection: Binding(
+                Picker("When selected", selection: Binding(
                     get: { home.continueWatchingAction }, set: home.setContinueWatchingAction
                 )) {
                     ForEach(ContinueWatchingAction.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
             }
-            Section("Featured titles") {
+            MacSettingsSection(title: "Featured titles", systemImage: "rectangle.stack") {
                 Toggle("Show featured titles", isOn: $hero.settings.isEnabled)
                 if hero.settings.isEnabled {
                     Toggle("Hide watched titles", isOn: $hero.settings.hideWatched)
                     Toggle("Show ratings", isOn: $hero.settings.showsRatings)
-                    Stepper("Maximum titles: \(hero.settings.maxItems)", value: $hero.settings.maxItems,
-                            in: HeroSettings.maxItemsRange)
+                    LabeledContent("Maximum titles") {
+                        Text(hero.settings.maxItems, format: .number).monospacedDigit().accessibilityHidden(true)
+                        Stepper("Maximum titles", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
+                            .labelsHidden()
+                    }
                     Toggle("Advance automatically", isOn: $hero.settings.autoAdvance)
                     if hero.settings.autoAdvance {
-                        Stepper("Change every \(hero.settings.autoAdvanceSeconds) seconds",
-                                value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
+                        let interval = Text(Duration.seconds(hero.settings.autoAdvanceSeconds), format: .units(allowed: [.seconds]))
+                        LabeledContent("Change every") {
+                            interval.monospacedDigit().accessibilityHidden(true)
+                            Stepper("Change every", value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
+                                .labelsHidden().accessibilityValue(interval)
+                        }
                     }
                 }
             }
             if hero.settings.isEnabled {
-                Section("Sources") {
+                MacSettingsSection(title: "Featured sources", systemImage: "square.stack") {
                     ForEach(HeroSourceKind.allCases) { source in
                         if source == .continueWatching || source == .recentlyAdded
                             || (source == .randomFromLibrary && !libraries.isEmpty)
@@ -129,7 +136,7 @@ struct MacHomeSettings: View {
                     }
                 }
                 if hero.settings.isEnabled(.randomFromLibrary), !libraries.isEmpty {
-                    Section("Random from Library") {
+                    MacSettingsSection(title: "Random from Library", systemImage: "shuffle") {
                         let keys = Set(libraries.map(\.key))
                         Toggle("All libraries on Home", isOn: Binding(
                             get: { hero.settings.randomLibraryKeys.isEmpty },

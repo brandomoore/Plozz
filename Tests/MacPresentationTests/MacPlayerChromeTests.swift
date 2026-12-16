@@ -1,0 +1,159 @@
+import AppKit
+import CoreModels
+import SwiftUI
+import XCTest
+@testable import EnginePlozzigenMac
+
+@MainActor
+final class MacPlayerChromeTests: XCTestCase {
+    func testMutedPlayerChromeOnBrightFrames() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        var settings = PlaybackSettings.default
+        settings.skipBackwardInterval = .fifteen
+        settings.skipForwardInterval = .thirty
+        let player = try MacPlayer(url: url, title: "Beyond the Horizon", settings: settings)
+        player.volume = 0
+        XCTAssertEqual(player.engine.volume, 0)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        window.makeKeyAndOrderFront(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("No first frame") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 0
+        }
+        player.toggle()
+        try await waitFor("Could not pause fixture") { player.state == .paused }
+        let seek = try XCTUnwrap(player.seek(17))
+        await seek.value
+        try await waitFor("Could not seek fixture") {
+            player.state == .paused && abs(player.engine.currentTime - 17) < 0.5
+        }
+
+        // cacheDisplay omits the hardware-decoded layer. Keep the paused engine's
+        // real timeline, but put known, bright pixels behind the production overlay.
+        let sizes = [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)]
+        for scheme in [ColorScheme.light, .dark] {
+            let mode = scheme == .light ? "light" : "dark"
+            window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            for size in sizes {
+                let name = "PlayerChrome-\(mode)-\(Int(size.width))"
+                let host = NSHostingView(rootView: Frame(player: player, visible: true))
+                host.sizingOptions = []
+                window.contentView = host
+                window.setContentSize(size)
+                try await waitFor("Timeline missing at \(name)") {
+                    host.layoutSubtreeIfNeeded()
+                    return self.timeline(in: host)?.isEnabled == true
+                }
+                let slider = try XCTUnwrap(timeline(in: host))
+                XCTAssertGreaterThan(slider.bounds.width, size.width * 0.65)
+                XCTAssertEqual(slider.doubleValue, 17, accuracy: 0.5)
+                XCTAssertEqual(slider.trackFillColor, .white)
+                let fields = try XCTUnwrap((slider.superview as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSTextField })
+                XCTAssertEqual(fields.count, 2)
+                XCTAssertTrue(fields.last?.stringValue.hasPrefix("−") == true)
+                XCTAssertEqual(fields.first?.stringValue, slider.accessibilityValueDescription())
+                let track = slider.convert(slider.bounds, to: nil)
+                XCTAssertLessThan(track.midY, size.height / 6)
+                let shown = try capture(host, name: name)
+                try assertTransportContrast(shown, size: size, name: name)
+                if scheme == .dark && size == sizes.first {
+                    XCTAssertTrue(window.makeFirstResponder(slider))
+                    _ = try capture(host, name: "\(name)-keyboard")
+                    window.makeFirstResponder(nil)
+                    player.scrubbing = true
+                    host.layoutSubtreeIfNeeded()
+                    _ = try capture(host, name: "\(name)-scrubbing")
+                    XCTAssertTrue(timeline(in: host) === slider, "Scrubbing must not replace the tracking slider")
+                    player.scrubbing = false
+                }
+                host.rootView = Frame(player: player, visible: false)
+                try await waitFor("Hidden controls still expose a timeline") {
+                    host.layoutSubtreeIfNeeded()
+                    return self.timeline(in: host) == nil
+                }
+                let clean = try capture(host, name: "\(name)-hidden")
+                for y in [0.05, 0.985] {
+                    let x = Int(Double(clean.pixelsWide) * 0.65)
+                    let row = Int(Double(clean.pixelsHigh) * y)
+                    let background = try XCTUnwrap(clean.colorAt(x: x, y: row)?.usingColorSpace(.sRGB))
+                    let shaded = try XCTUnwrap(shown.colorAt(x: x, y: row)?.usingColorSpace(.sRGB))
+                    XCTAssertGreaterThan(background.brightnessComponent, 0.8)
+                    XCTAssertLessThan(shaded.brightnessComponent, background.brightnessComponent * 0.75,
+                                      "The chrome needs contrast over bright video")
+                }
+            }
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    private struct Frame: View {
+        let player: MacPlayer
+        let visible: Bool
+
+        var body: some View {
+            LinearGradient(colors: [Color(red: 0.21, green: 0.52, blue: 0.93), .white,
+                                    Color(red: 1, green: 0.68, blue: 0.31)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay { MacVideoChrome(player: player, visible: visible, close: {}) }
+                .transaction { $0.disablesAnimations = true }
+        }
+    }
+
+    private func timeline(in view: NSView) -> NSSlider? {
+        if let slider = view as? NSSlider, slider.accessibilityIdentifier() == "playback-position" { return slider }
+        for child in view.subviews {
+            if let slider = timeline(in: child) { return slider }
+        }
+        return nil
+    }
+
+    private func assertTransportContrast(_ bitmap: NSBitmapImageRep, size: CGSize, name: String) throws {
+        // Each of the three controls needs its own white glyph and dark bezel,
+        // even when the frame under one of the skip buttons is much brighter.
+        let scale = CGFloat(bitmap.pixelsWide) / size.width
+        let center = bitmap.pixelsWide / 2
+        for range in [-155 ... -45, -35 ... 35, 45 ... 155] {
+            var bright = 0
+            var dark = 0
+            for dx in range {
+                for dy in -55...35 {
+                    let x = center + Int(CGFloat(dx) * scale)
+                    let y = bitmap.pixelsHigh / 2 + Int(CGFloat(dy) * scale)
+                    let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                    if color.brightnessComponent > 0.92 && color.saturationComponent < 0.1 { bright += 1 }
+                    if color.brightnessComponent < 0.45 { dark += 1 }
+                }
+            }
+            XCTAssertGreaterThan(bright, 8, "Missing white transport glyph in \(range) at \(name)")
+            XCTAssertGreaterThan(dark, 100, "Missing dark transport bezel in \(range) at \(name)")
+        }
+    }
+
+    private func capture(_ view: NSView, name: String) throws -> NSBitmapImageRep {
+        view.layoutSubtreeIfNeeded()
+        view.window?.displayIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        return bitmap
+    }
+
+    private func waitFor(_ description: String, until predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !predicate() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail(description)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+}

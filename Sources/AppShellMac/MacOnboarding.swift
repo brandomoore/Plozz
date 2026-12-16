@@ -45,31 +45,71 @@ struct MacPageBackground: View {
 }
 
 private struct MacSetupPage<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let content: (_ compact: Bool) -> Content
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         GeometryReader { proxy in
+            let compact = proxy.size.height < 600
             ScrollView {
-                VStack(spacing: proxy.size.height < 600 ? 16 : 28, content: content)
+                VStack(spacing: compact ? 16 : 28) { content(compact) }
                     .frame(maxWidth: 600)
                     .padding(.horizontal, 32)
-                    .padding(.vertical, proxy.size.height < 600 ? 18 : 32)
+                    .padding(.vertical, compact ? 18 : 32)
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .background { MacPageBackground() }
         .controlSize(.large)
+        .tint(palette.accent)
     }
 }
 
 private struct MacWelcomeHeader: View {
+    let compact: Bool
     @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack(spacing: 4) {
-            MacLogo(brand: brand).frame(width: 184, height: 88)
-            Text("Free forever and open source.").font(.subheadline).foregroundStyle(.secondary)
+        VStack {
+            MacLogo(brand: brand)
+                .frame(width: compact ? 156 : 212, height: compact ? 72 : 100)
+                .accessibilityAddTraits(.isHeader)
+            Text("Free forever and open source.").font(.body).foregroundStyle(palette.secondaryText)
         }
+    }
+}
+
+private struct MacSetupProfiles: View {
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let profiles = session.selectableProfiles
+        Text("Choose a Profile").font(.title.bold()).accessibilityAddTraits(.isHeader)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132))]) {
+            ForEach(profiles) { profile in
+                Button { session.select(profile: profile.id) } label: {
+                    VStack {
+                        MacProfileAvatar(profile: profile, size: 72)
+                        HStack {
+                            Text(verbatim: profile.name).lineLimit(1)
+                            if profile.isLocked {
+                                Image(systemName: "lock.fill").accessibilityHidden(true)
+                            }
+                        }.font(.headline)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .help(Text(verbatim: profile.name))
+                .accessibilityValue(profile.isLocked ? Text("Locked") : Text(""))
+            }
+        }
+        .frame(maxWidth: CGFloat(profiles.count) * 148)
     }
 }
 
@@ -79,21 +119,12 @@ struct MacWelcome: View {
     @State private var removingPIN = false
 
     var body: some View {
-        MacSetupPage {
-            MacWelcomeHeader()
+        MacSetupPage { compact in
+            MacWelcomeHeader(compact: compact)
             if session.store == nil {
                 Button("Retry", action: session.restore)
             } else if session.viewer == nil {
-                Text("Choose a Profile").font(.title2)
-                ForEach(session.selectableProfiles) { profile in
-                    Button { session.select(profile: profile.id) } label: {
-                        HStack {
-                            MacProfileAvatar(profile: profile, size: 28)
-                            Text(verbatim: profile.name)
-                            if profile.isLocked { Image(systemName: "lock") }
-                        }
-                    }
-                }
+                MacSetupProfiles()
             } else {
                 if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
                 if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
@@ -130,13 +161,42 @@ struct MacLogoPicker: View {
     @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
 
     var body: some View {
-        HStack(spacing: 10) {
-            ForEach(PlozzLogoChoice.allCases) { choice in
-                MacAppearanceOption(title: choice.title, selected: brand == choice, action: { brand = choice }) {
-                    MacLogo(brand: choice).padding(6)
+        MacAppearancePicker(options: PlozzLogoChoice.allCases, selection: $brand, title: \.title) { choice in
+            MacLogo(brand: choice).padding(4)
+        }
+        .accessibilityLabel("Plozz logo")
+    }
+}
+
+private struct MacAppearancePicker<Option: Identifiable, Preview: View>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: KeyPath<Option, LocalizedStringResource>
+    @ViewBuilder let preview: (Option) -> Preview
+    @Environment(\.layoutDirection) private var layoutDirection
+    @FocusState private var focused: Option.ID?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(options) { option in
+                MacAppearanceOption(title: option[keyPath: title], selected: selection.id == option.id,
+                                    action: { selection = option }) {
+                    preview(option)
                 }
+                .focused($focused, equals: option.id)
             }
-        }.accessibilityElement(children: .contain).accessibilityLabel("Plozz logo")
+        }
+        .accessibilityElement(children: .contain)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
+                  let focused, let index = options.firstIndex(where: { $0.id == focused }) else { return .ignored }
+            let forward = (press.key == .rightArrow) == (layoutDirection == .leftToRight)
+            let next = index + (forward ? 1 : -1)
+            guard options.indices.contains(next) else { return .ignored }
+            selection = options[next]
+            self.focused = selection.id
+            return .handled
+        }
     }
 }
 
@@ -145,20 +205,23 @@ private struct MacAppearanceOption<Preview: View>: View {
     let selected: Bool
     let action: () -> Void
     @ViewBuilder let preview: Preview
+    @Environment(\.controlSize) private var controlSize
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                preview.frame(maxWidth: .infinity).frame(height: 62).clipShape(.rect(cornerRadius: 8))
-                HStack(spacing: 4) {
-                    if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
-                    Text(title).font(.headline)
+            VStack(spacing: 6) {
+                preview.frame(maxWidth: .infinity).frame(height: controlSize == .large ? 62 : 48)
+                    .clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
+                HStack(spacing: 5) {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .accessibilityHidden(true)
+                    Text(title).font(.body.weight(.medium)).multilineTextAlignment(.center)
                 }
             }
-            .padding(7)
-            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14))
-            .overlay { if selected { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 2) } }
-            .contentShape(.rect(cornerRadius: 14))
+            .padding(6)
+            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
+            .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
@@ -168,52 +231,73 @@ private struct MacAppearanceOption<Preview: View>: View {
 
 struct MacProviderChoices: View {
     let select: (ProviderKind) -> Void
-    @State private var hovered: ProviderKind?
 
-    static var providers: [ProviderKind] {
-        var kinds: [ProviderKind] = [.jellyfin, .plex, .emby, .silo, .iptv, .mediaShare]
+    private static let servers: [ProviderKind] = [.jellyfin, .plex, .emby, .silo]
+    private static var otherSources: [ProviderKind] {
+        var kinds: [ProviderKind] = [.mediaShare, .iptv]
         #if DEBUG
         kinds.append(.subsonic)
         #endif
         return kinds
     }
 
+    static var providers: [ProviderKind] { servers + otherSources }
+
     var body: some View {
-        let providers = Self.providers
-        let paired = providers.count - providers.count % 2
-        VStack(spacing: 10) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 248), spacing: 12)], spacing: 10) {
-                ForEach(providers.prefix(paired), id: \.self) { kind in choice(kind) }
-            }
-            if let last = providers.dropFirst(paired).first {
-                choice(last).frame(maxWidth: 294)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            MacSourceGroup(title: "Media Servers", providers: Self.servers, columns: 2, select: select)
+            MacSourceGroup(title: "Other Sources", providers: Self.otherSources,
+                           columns: Self.otherSources.count, select: select)
         }
     }
+}
 
-    private func choice(_ kind: ProviderKind) -> some View {
-        Button { select(kind) } label: {
-            HStack(spacing: 12) {
-                MacProviderMark(kind: kind).accessibilityHidden(true)
-                if kind == .mediaShare {
-                    Text("Add Share").font(.headline)
-                } else {
-                    Text(verbatim: kind.displayName).font(.headline)
+private struct MacSourceGroup: View {
+    let title: LocalizedStringResource
+    let providers: [ProviderKind]
+    let columns: Int
+    let select: (ProviderKind) -> Void
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
+                ForEach(providers, id: \.self) { kind in
+                    Button { select(kind) } label: {
+                        HStack {
+                            MacProviderMark(kind: kind).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 0) {
+                                switch kind {
+                                case .mediaShare:
+                                    Text("Add Share").font(.headline)
+                                    Text("Network folder").font(.subheadline).foregroundStyle(palette.secondaryText)
+                                case .iptv:
+                                    Text(verbatim: kind.displayName).font(.headline)
+                                    Text(verbatim: "M3U · Xtream").font(.subheadline).foregroundStyle(palette.secondaryText)
+                                case .subsonic:
+                                    Text(verbatim: "Navidrome").font(.headline)
+                                    Text(verbatim: "Subsonic").font(.subheadline).foregroundStyle(palette.secondaryText)
+                                default:
+                                    Text(verbatim: kind.displayName).font(.headline)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    .controlSize(.regular)
+                    .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
                 }
-                Spacer()
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .padding(.vertical, 8).padding(.horizontal, 14)
-            .background(.primary.opacity(hovered == kind ? 0.12 : 0.055), in: .rect(cornerRadius: 14))
-            .contentShape(.rect(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { hovered = kind } else if hovered == kind { hovered = nil }
-        }
-        .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
     }
-
 }
 
 struct MacProviderMark: View {
@@ -245,17 +329,13 @@ struct MacThemeControls: View {
     @Bindable var model: ThemeSettingsModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            ForEach(AppTheme.pickerOrder) { theme in
-                MacAppearanceOption(title: theme.displayName, selected: model.theme == theme,
-                                    action: { model.theme = theme }) {
-                    ThemeSwatch(theme: theme, cornerRadius: 8)
-                }
-            }
-        }.accessibilityElement(children: .contain).accessibilityLabel("Appearance")
+        MacAppearancePicker(options: AppTheme.pickerOrder, selection: $model.theme, title: \.displayName) { theme in
+            ThemeSwatch(theme: theme, cornerRadius: 8)
+        }
+        .environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
+        .accessibilityLabel("Theme")
         Toggle("Gradient backgrounds", isOn: $model.gradientEnabled)
     }
-
 }
 
 struct MacLibraryChoices: View {
@@ -264,7 +344,16 @@ struct MacLibraryChoices: View {
 
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
-            if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
+            if onboarding && !owner.accountLibraries.isEmpty {
+                HStack {
+                    Label { Text(verbatim: owner.account.server.name) } icon: { Image(systemName: "server.rack") }
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text(verbatim: owner.account.server.provider.displayName)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Divider()
+            } else if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
                 Text(owner.account.server.name).font(.headline)
             }
             ForEach(owner.accountLibraries) { entry in
@@ -342,26 +431,21 @@ struct MacFirstRun: View {
     }
 
     var body: some View {
-        MacSetupPage {
+        MacSetupPage { compact in
             if paused {
-                MacWelcomeHeader()
-                ForEach(session.selectableProfiles, id: \.id) { viewer in
-                    Button { session.select(profile: viewer.id) } label: {
-                        HStack {
-                            MacProfileAvatar(profile: viewer, size: 28)
-                            Text(verbatim: viewer.name)
-                        }
-                    }
-                }
+                MacWelcomeHeader(compact: compact)
+                MacSetupProfiles()
                 Button("Open File", systemImage: "folder") { session.importing = true }
             } else {
                 switch viewer.step {
                 case .details:
                     MacProfileEditor(profile: profile, onboarding: true) { move(.source) }
+                        .id(profile.id)
                 case .source:
-                    MacWelcomeHeader()
+                    MacWelcomeHeader(compact: compact)
                     if let library = session.library {
-                        Text(verbatim: library.account.server.name).font(.headline)
+                        Label { Text(verbatim: library.account.server.name) } icon: { Image(systemName: "checkmark.circle") }
+                            .font(.headline)
                     }
                     MacProviderChoices { provider in
                         session.initialProvider = provider
@@ -369,7 +453,7 @@ struct MacFirstRun: View {
                     }
                     HStack(spacing: 16) {
                         if profile.id != ProfileStore.defaultProfileID {
-                            Button("Back") { move(.details) }
+                            Button("Back") { move(.details) }.keyboardShortcut("[")
                         }
                         if session.library != nil {
                             Button("Continue") { move(.libraries) }.macProviderPrimary()
@@ -379,10 +463,10 @@ struct MacFirstRun: View {
                         }
                     }
                 case .libraries:
-                    Text("Choose Libraries").font(.largeTitle.bold())
+                    Text("Choose Libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if let library = session.library {
                         if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
-                            VStack(alignment: .leading, spacing: 16) { MacLibraryChoices(library: library, onboarding: true) }
+                            VStack(alignment: .leading) { MacLibraryChoices(library: library, onboarding: true) }
                                 .toggleStyle(.switch).padding(20).frame(maxWidth: 420)
                                 .background(.regularMaterial, in: .rect(cornerRadius: 20))
                         }
@@ -392,24 +476,29 @@ struct MacFirstRun: View {
                         } else if !library.loaded { ProgressView() }
                     }
                     HStack {
-                        Button("Back") { move(.source) }
+                        Button("Back") { move(.source) }.keyboardShortcut("[")
                         Button("Continue") { move(.theme) }.macProviderPrimary()
                     }
                 case .theme:
-                    Text("Choose Appearance").font(.largeTitle.bold())
+                    Text("Choose Appearance").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     MacThemeControls(model: viewer.appearance)
                     HStack {
-                        Button("Back") { move(session.library == nil ? .source : .libraries) }
+                        Button("Back") { move(session.library == nil ? .source : .libraries) }.keyboardShortcut("[")
                         Button("Continue") { move(.lockOffer) }.macProviderPrimary()
                     }
                 case .lockOffer:
                     VStack(spacing: 12) {
-                        Image(systemName: profile.lock == nil ? "lock" : "lock.fill").font(.largeTitle)
-                        Text("Profile PIN").font(.largeTitle.bold())
-                        if profile.lock == nil { Text("Require a PIN to open this profile on this Mac.") }
+                        MacProfileAvatar(profile: profile, size: 88)
+                        Label("Profile PIN", systemImage: profile.isLocked ? "lock.fill" : "lock")
+                            .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: profile.name).font(.headline)
+                        if !profile.isLocked {
+                            Text("Require a PIN to open this profile on this Mac.")
+                                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }
                     }
                     HStack(spacing: 12) {
-                        Button("Back") { move(.theme) }
+                        Button("Back") { move(.theme) }.keyboardShortcut("[")
                         if profile.lock == nil {
                             Button("Not Now") { move(nil) }
                             Button("Set Profile PIN…") { creatingPIN = true }.macProviderPrimary()
@@ -438,6 +527,8 @@ struct MacProfileEditor: View {
     let onboarding: Bool
     let done: () -> Void
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
+    @FocusState private var nameFocused: Bool
     @State private var name: String
     @State private var choice: MacAvatarChoice?
     @State private var tab: Tab
@@ -464,12 +555,17 @@ struct MacProfileEditor: View {
         let accounts = session.accounts.filter { MacAvatarPhoto.eligible($0) && session.library?.source($0.id) != nil }
         VStack(spacing: 14) {
             Text(onboarding ? "Your Profile" : "Edit Profile").font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
             VStack(spacing: 12) {
                 HStack(spacing: 20) {
-                    VStack(spacing: 16) {
+                    VStack {
                         MacProfileAvatar(profile: avatar, size: 100)
-                        TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+                        Text("Name").font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
+                            .accessibilityHidden(true)
+                        TextField("Name", text: $name).labelsHidden().textFieldStyle(.roundedBorder)
                             .multilineTextAlignment(.center).controlSize(.large)
+                            .focused($nameFocused)
+                            .accessibilityIdentifier("profile-name")
                     }.frame(width: 166)
                     Divider()
                     VStack(spacing: 8) {
@@ -482,6 +578,7 @@ struct MacProfileEditor: View {
                         }.pickerStyle(.segmented).labelsHidden()
                         if tab == .photos && !accounts.isEmpty {
                             MacAvatarPhotos(profile: profile, accounts: accounts, selection: $choice)
+                                .id(accounts.map(\.id))
                         } else {
                             MacAvatarGrid(profile: avatar, emoji: tab == .emoji, selection: $choice)
                                 .id(tab)
@@ -489,21 +586,13 @@ struct MacProfileEditor: View {
                     }
                 }.frame(height: 180)
                 Divider()
-                if avatar.avatarPhotoSource == nil && avatar.avatarImageURL == nil {
-                    MacAvatarColors(profile: avatar, selection: $choice)
-                } else if let source = avatar.avatarPhotoSource,
-                          let account = accounts.first(where: { $0.id == source.accountID }) {
-                    Label("\(account.userName) · \(account.server.name)", systemImage: "photo")
-                        .lineLimit(1).foregroundStyle(.secondary).frame(height: 48)
-                } else {
-                    Text("Account photo unavailable.").foregroundStyle(.secondary).frame(height: 48)
-                }
+                MacAvatarBackground(profile: avatar, accounts: accounts, selection: $choice)
             }
             .padding(16)
             .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            if error { MacSetupIssue(message: Text("Couldn’t save this profile.")) }
             HStack {
-                if error { Text("Couldn’t save this profile.") }
-                if !onboarding { Button("Cancel", action: done).buttonStyle(.borderless).keyboardShortcut(.cancelAction) }
+                if !onboarding { Button("Cancel", role: .cancel, action: done).keyboardShortcut(.cancelAction) }
                 Button(onboarding ? "Continue" : "Save") {
                     do {
                         try session.saveProfile(profile, name: name, avatar: choice)
@@ -512,8 +601,11 @@ struct MacProfileEditor: View {
                 }
                 .macProviderPrimary()
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("profile-save")
             }.controlSize(.large)
         }
+        .defaultFocus($nameFocused, true)
+        .tint(palette.accent)
         .controlSize(.regular)
         .frame(maxWidth: 600)
     }

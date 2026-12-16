@@ -84,22 +84,23 @@ package final class MacPlayer {
 
         let versions: [MediaVersion]
         let selectedID: String?
-        let qualities: [StreamingQuality]
+        package let support: StreamingQualitySupport?
         let quality: StreamingQuality
         let hideText: @MainActor () -> Bool
         package let select: @MainActor (Change) -> Void
 
-        package init(versions: [MediaVersion], selectedID: String?, qualities: [StreamingQuality], quality: StreamingQuality,
+        package init(versions: [MediaVersion], selectedID: String?, support: StreamingQualitySupport?, quality: StreamingQuality,
                      hideText: @escaping @MainActor () -> Bool, select: @escaping @MainActor (Change) -> Void) {
             self.versions = versions
             self.selectedID = selectedID
-            self.qualities = qualities
+            self.support = support
             self.quality = quality
             self.hideText = hideText
             self.select = select
         }
     }
     package var streamMenu: StreamMenu?
+    package var editingQuality: StreamingQuality?
 
     package struct StreamContinuation {
         package let position: Double
@@ -518,6 +519,7 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        editingQuality = nil
         streamMenu = nil
         streamContinuation = nil
         livePresentation = nil
@@ -641,7 +643,7 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacTransport(player: player)
+                MacMusicTransport(player: player)
             } else {
                 video
             }
@@ -663,42 +665,9 @@ package struct MacPlayerView: View {
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)
                 .pointerVisibility(inside && active && !player.controls ? .hidden : .automatic)
-            if !player.pip.active {
-                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay)
-                    .padding(.bottom, player.controls ? 115 : 36)
-                    .allowsHitTesting(false)
-            }
-            if !player.segments.isEmpty {
-                MacSkipAction(player: player)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 32).padding(.bottom, player.controls ? 150 : 40)
-            }
-            if player.failed {
-                ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")
-            } else {
-                MacPlaybackStatus(engine: player.engine)
-                    .frame(width: 32, height: 32)
-                    .allowsHitTesting(false)
-            }
-            if player.controls {
-                VStack {
-                    HStack {
-                        Button("Close Player", systemImage: "xmark", action: close)
-                            .labelStyle(.iconOnly)
-                            .help("Close Player")
-                        Text(player.title).font(.headline).lineLimit(1).help(player.title)
-                        Spacer()
-                    }.padding(.top, 32).padding(.horizontal, 24)
-                    Spacer()
-                    MacTransport(player: player)
-                        .onHover { [weak player] over in
-                            player?.pointerOverControls = over
-                            player?.reveal()
-                        }
-                        .padding(24)
-                }
-            }
+            MacVideoChrome(player: player, visible: player.controls, close: close)
         }
+        .frame(idealWidth: 760, idealHeight: 480)
         .background(PlayerWindow(player: player, close: close))
         .task { await player.loadSegments() }
         .fileImporter(isPresented: $player.importingSubtitle,
@@ -710,14 +679,258 @@ package struct MacPlayerView: View {
         }
         .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
         .alert("Couldn’t start Picture in Picture.", isPresented: $pip.failed) { Button("OK") {} }
-        .environment(\.colorScheme, .dark)
-        .foregroundStyle(.white)
         // AppKit may keep the last hover responder until the next pointer event.
         .onContinuousHover { [weak player, inside = $inside] phase in
             switch phase {
             case .active: inside.wrappedValue = true; player?.reveal()
             case .ended: inside.wrappedValue = false
             }
+        }
+    }
+}
+
+private struct MacVideoLayout {
+    let compact: Bool
+
+    init(size: CGSize) {
+        compact = size.width < 960 || size.height < 600
+    }
+
+    var margin: CGFloat { compact ? 24 : 40 }
+    var bottom: CGFloat { compact ? 20 : 32 }
+    var title: Font { compact ? .title : .largeTitle }
+    var transportGap: CGFloat { compact ? 26 : 42 }
+    var volumeWidth: CGFloat { compact ? 90 : 118 }
+    var captionInset: CGFloat { compact ? 112 : 124 }
+}
+
+/// Separate from the rendering surface so hosted tests can put a deterministic
+/// bright frame behind the native controls. AVPlayerLayer isn't in a cacheDisplay bitmap.
+struct MacVideoChrome: View {
+    let player: MacPlayer
+    let visible: Bool
+    let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @FocusState private var focused: Bool
+    @State private var hovered: Region?
+
+    private enum Region { case window, transport, timeline }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let layout = MacVideoLayout(size: geometry.size)
+            let strongContrast = opaque || contrast == .increased
+            ZStack {
+                if visible {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(strongContrast ? 0.86 : 0.66), location: 0),
+                            .init(color: .black.opacity(strongContrast ? 0.5 : 0.28), location: 0.45),
+                            .init(color: .black.opacity(strongContrast ? 0.78 : 0.62), location: 0.82),
+                            .init(color: .black.opacity(strongContrast ? 0.98 : 0.86), location: 1)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+                if !player.pip.active {
+                    MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay)
+                        .padding(.bottom, visible ? layout.captionInset : 36)
+                        .allowsHitTesting(false)
+                }
+                if !player.segments.isEmpty {
+                    MacSkipAction(player: player)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, layout.margin)
+                        .padding(.bottom, visible ? layout.captionInset + 24 : 40)
+                }
+                if player.failed {
+                    ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")
+                } else {
+                    MacPlaybackStatus(engine: player.engine)
+                        .frame(width: 32, height: 32)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: visible && !player.scrubbing ? .top : .center)
+                        .padding(.top, visible && !player.scrubbing ? 40 : 0)
+                        .allowsHitTesting(false)
+                }
+                if visible {
+                    VStack(spacing: 0) {
+                        MacVideoWindowControls(player: player, close: close)
+                            .onHover(perform: hover(.window))
+                            .opacity(player.scrubbing ? 0 : 1)
+                            .allowsHitTesting(!player.scrubbing)
+                            .accessibilityHidden(player.scrubbing)
+                        Spacer(minLength: 0)
+                        if !player.failed && !player.scrubbing {
+                            MacVideoTransport(player: player, layout: layout)
+                                .onHover(perform: hover(.transport))
+                        }
+                        Spacer(minLength: 0)
+                        MacVideoTimeline(player: player, layout: layout)
+                            .onHover(perform: hover(.timeline))
+                    }
+                    .padding(.horizontal, layout.margin)
+                    .padding(.top, 36)
+                    .padding(.bottom, layout.bottom)
+                    .focused($focused)
+                    .transition(.opacity)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
+        }
+        .environment(\.colorScheme, .dark)
+        .tint(.white)
+        .onChange(of: hovered != nil || focused || voiceOver || switchControl, initial: true) { [weak player] _, pinned in
+            guard let player, player.pointerOverControls != pinned else { return }
+            player.pointerOverControls = pinned
+            player.reveal()
+        }
+    }
+
+    // AppKit can retain the final hover callback after the player closes.
+    private func hover(_ region: Region) -> (Bool) -> Void {
+        { [hovered = $hovered] inside in
+            if inside { hovered.wrappedValue = region }
+            else if hovered.wrappedValue == region { hovered.wrappedValue = nil }
+        }
+    }
+}
+
+private struct MacVideoButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        // Native tinted bezels turn translucent in inactive windows, even over white video.
+        configuration.label
+            .foregroundStyle(.white)
+            .padding(7)
+            .frame(minWidth: 32, minHeight: 32)
+            .background(.black.opacity(opaque || contrast == .increased ? 1 : 0.63), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(configuration.isPressed ? 0.9 : 0.22)) }
+            .contentShape(Circle())
+            .opacity(enabled ? 1 : 0.6)
+    }
+}
+
+private struct MacVideoWindowControls: View {
+    let player: MacPlayer
+    let close: () -> Void
+    @State private var fullScreen = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button("Close Player", systemImage: "xmark", action: close)
+                .help("Close Player")
+            if player.pip.active || player.pip.possible {
+                Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
+                       systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
+                    .disabled(player.pip.transitioning)
+                    .help(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture")
+            }
+            Spacer(minLength: 0)
+            Button(fullScreen ? "Exit Full Screen" : "Enter Full Screen",
+                   systemImage: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                   action: player.toggleFullscreen)
+                .help(fullScreen ? "Exit Full Screen" : "Enter Full Screen")
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.large)
+        .buttonStyle(MacVideoButtonStyle())
+        .onAppear { fullScreen = player.window?.styleMask.contains(.fullScreen) == true }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification))) { notification in
+                guard let window = notification.object as? NSWindow, window === player.window else { return }
+                fullScreen = window.styleMask.contains(.fullScreen)
+            }
+    }
+}
+
+private struct MacVideoTransport: View {
+    let player: MacPlayer
+    let layout: MacVideoLayout
+
+    var body: some View {
+        HStack(spacing: layout.transportGap) {
+            if !player.isLive {
+                Button {
+                    player.skipBackward()
+                } label: {
+                    glyph(player.backward.backwardSymbol)
+                }
+                .accessibilityLabel("Skip Back \(player.backward.title)")
+                .help("Skip Back \(player.backward.title)")
+            }
+            Button(action: player.toggle) {
+                glyph(player.playing ? "pause.fill" : "play.fill", primary: true)
+            }
+            .accessibilityLabel(player.playing ? "Pause" : "Play")
+            .help(player.playing ? "Pause" : "Play")
+            if !player.isLive {
+                Button {
+                    player.skipForward()
+                } label: {
+                    glyph(player.forward.forwardSymbol)
+                }
+                .accessibilityLabel("Skip Forward \(player.forward.title)")
+                .help("Skip Forward \(player.forward.title)")
+            }
+        }
+        .controlSize(.large)
+        .buttonStyle(MacVideoButtonStyle())
+    }
+
+    private func glyph(_ symbol: String, primary: Bool = false) -> some View {
+        let side: CGFloat = primary ? (layout.compact ? 46 : 62) : (layout.compact ? 32 : 42)
+        return Image(systemName: symbol)
+            .symbolRenderingMode(.monochrome)
+            .font(primary ? layout.title : (layout.compact ? .title2 : .title))
+            .imageScale(primary ? .large : .medium)
+            .foregroundStyle(.white)
+            .frame(width: side, height: side)
+    }
+}
+
+private struct MacVideoTimeline: View {
+    let player: MacPlayer
+    let layout: MacVideoLayout
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if !player.isLive {
+                MacTimeline(player: player)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 16) {
+                if player.isLive {
+                    Label("Live", systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.headline).foregroundStyle(.white)
+                }
+                Text(player.title)
+                    .font(layout.title.bold())
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .help(player.title)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                MacPlayerVolume(width: layout.volumeWidth, player: player)
+                MacTracks(player: player)
+                    .labelStyle(.iconOnly)
+                    .controlSize(.large)
+            }
+            .padding(.bottom, player.isLive ? 0 : 36)
+            .opacity(player.scrubbing ? 0 : 1)
+            .allowsHitTesting(!player.scrubbing)
+            .accessibilityHidden(player.scrubbing)
         }
     }
 }
@@ -782,6 +995,7 @@ private struct MacTimeline: NSViewRepresentable {
         let total = NSTextField(labelWithString: "")
         var subscriptions: Set<AnyCancellable> = []
         private var displayedSecond: Double?
+        private var duration: Double = 0
 
         override func keyDown(with event: NSEvent) {
             guard isEnabled, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
@@ -821,6 +1035,16 @@ private struct MacTimeline: NSViewRepresentable {
             if player?.scrubbing == false { player?.seek(doubleValue) }
         }
 
+        func updateDuration(_ seconds: Double) {
+            duration = seconds
+            maxValue = max(1, seconds)
+            isEnabled = seconds > 0
+            displayedSecond = nil
+            if player?.isMusic == true {
+                total.stringValue = Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+            }
+        }
+
         func display(_ value: Double) {
             guard value.isFinite else { return }
             let time = max(0, value)
@@ -828,7 +1052,15 @@ private struct MacTimeline: NSViewRepresentable {
             let second = time.rounded(.down)
             if displayedSecond != second {
                 displayedSecond = second
-                elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: .hourMinuteSecond))
+                if player?.isMusic == true {
+                    elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: .hourMinuteSecond))
+                } else {
+                    let pattern: Duration.TimeFormatStyle.Pattern = duration.rounded() >= 3_600
+                        ? .hourMinuteSecond : .minuteSecond(padMinuteToLength: 2)
+                    elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: pattern))
+                    let remaining = max(0, duration.rounded() - second)
+                    total.stringValue = isEnabled ? "−" + Duration.seconds(remaining).formatted(.time(pattern: pattern)) : "–:––"
+                }
                 setAccessibilityValueDescription(elapsed.stringValue)
             }
         }
@@ -844,14 +1076,23 @@ private struct MacTimeline: NSViewRepresentable {
         slider.setAccessibilityLabel(String(localized: "Playback position"))
         slider.setAccessibilityIdentifier("playback-position")
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        if !player.isMusic {
+            slider.trackFillColor = .white
+            slider.controlSize = .large
+            slider.toolTip = String(localized: "Playback position")
+            slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
+            slider.total.setAccessibilityLabel(String(localized: "Remaining time"))
+        }
         for label in [slider.elapsed, slider.total] {
-            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize,
+                                                    weight: player.isMusic ? .regular : .semibold)
             label.textColor = player.isMusic ? .labelColor : .white
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         let stack = NSStackView(views: [slider.elapsed, slider, slider.total])
         stack.orientation = .horizontal
         stack.alignment = .centerY
+        if !player.isMusic { stack.spacing = 12 }
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
         return stack
     }
@@ -864,9 +1105,7 @@ private struct MacTimeline: NSViewRepresentable {
         player.engine.$duration.removeDuplicates().sink { [weak slider, weak player] duration in
             guard let slider, let player else { return }
             let seconds = duration.isFinite ? max(0, duration) : 0
-            slider.maxValue = max(1, seconds)
-            slider.isEnabled = seconds > 0
-            slider.total.stringValue = Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+            slider.updateDuration(seconds)
             if !player.scrubbing { slider.display(player.pendingPosition ?? player.engine.currentTime) }
         }.store(in: &slider.subscriptions)
         player.seekPosition.combineLatest(player.engine.clock.$currentTime).sink { [weak slider, weak player] target, time in
@@ -881,47 +1120,67 @@ private struct MacTimeline: NSViewRepresentable {
     }
 }
 
-private struct MacTransport: View {
+private struct MacPlayerVolume: View {
+    let width: CGFloat
+    let player: MacPlayer
+
+    var body: some View {
+        HStack(spacing: player.isMusic ? 20 : 8) {
+            Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .accessibilityHidden(true)
+            // A focused slider's key handler can outlive its presentation.
+            Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
+                                  set: { [weak player] in player?.volume = $0 }))
+                .frame(width: width).accessibilityLabel("Volume").help("Volume")
+        }
+        .font(.title2)
+    }
+}
+
+private struct MacMusicTransport: View {
     let player: MacPlayer
 
     var body: some View {
         VStack(spacing: 12) {
-            if !player.isLive {
-                MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
-            }
+            MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 20) {
                 Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
                     .help(player.playing ? "Pause" : "Play")
-                if player.isLive {
-                    Label("Live", systemImage: "antenna.radiowaves.left.and.right")
-                        .labelStyle(.titleAndIcon).font(.headline)
-                } else {
-                    Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
-                        .help("Skip Back \(player.backward.title)")
-                    Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
-                        .help("Skip Forward \(player.forward.title)")
-                }
+                Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
+                    .help("Skip Back \(player.backward.title)")
+                Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
+                    .help("Skip Forward \(player.forward.title)")
                 Spacer()
-                Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                // A focused slider's key handler can outlive its presentation.
-                Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
-                                      set: { [weak player] in player?.volume = $0 }))
-                    .frame(width: 95).accessibilityLabel("Volume")
-                if !player.isMusic {
-                    MacTracks(player: player)
-                    if player.pip.active || player.pip.possible {
-                        Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
-                               systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
-                            .disabled(player.pip.transitioning)
-                            .help(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture")
-                    }
-                    Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
-                        .help("Toggle Full Screen")
-                }
+                MacPlayerVolume(width: 95, player: player)
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
         }
-        .padding(player.isMusic ? 8 : 20).background(.regularMaterial, in: .rect(cornerRadius: 22))
+        .padding(8).background(.regularMaterial, in: .rect(cornerRadius: 22))
+    }
+}
+
+package struct MacQualityChoices: View {
+    let support: StreamingQualitySupport
+    @Binding var selection: StreamingQuality
+    @Binding var editing: StreamingQuality?
+
+    package init(support: StreamingQualitySupport, selection: Binding<StreamingQuality>, editing: Binding<StreamingQuality?>) {
+        self.support = support
+        _selection = selection
+        _editing = editing
+    }
+
+    package var body: some View {
+        Picker("Quality", selection: $selection) {
+            ForEach(support.supportedPresets) { Text($0.title).tag($0) }
+            if case .custom = selection {
+                Text(selection.title).tag(selection)
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+        Divider()
+        Button("Custom…") { editing = selection }
     }
 }
 
@@ -938,7 +1197,7 @@ private struct MacTracks: View {
     @State private var secondaryID: Int?
 
     var body: some View {
-        Menu("Playback Options", systemImage: "ellipsis.circle") {
+        Menu("Playback Options", systemImage: "slider.horizontal.3") {
             if let menu = player.streamMenu, menu.versions.count > 1 {
                 Section {
                     Picker("Version", selection: Binding(get: { menu.selectedID }, set: { id in
@@ -958,9 +1217,11 @@ private struct MacTracks: View {
                     .disabled(!player.canChangeStream)
                 }
             }
-            if let menu = player.streamMenu, menu.qualities.count > 1 {
-                Picker("Quality", selection: Binding(get: { menu.quality }, set: { menu.select(.quality($0)) })) {
-                    ForEach(menu.qualities) { Text($0.title).tag($0) }
+            if let menu = player.streamMenu, let support = menu.support {
+                Menu("Quality") {
+                    MacQualityChoices(support: support, selection: Binding(
+                        get: { menu.quality }, set: { menu.select(.quality($0)) }
+                    ), editing: $player.editingQuality)
                 }
                 .disabled(!player.canChangeStream)
             }
@@ -1202,8 +1463,13 @@ struct PlayerWindow: NSViewRepresentable {
                 guard let self, let window, window === event.window,
                       window.attachedSheet == nil, NSApp.modalWindow == nil,
                       !(window.firstResponder is NSTextView),
-                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                       let player else { return event }
+                if event.keyCode == 48 {
+                    player.reveal()
+                    return event
+                }
+                guard !event.modifierFlags.contains(.shift) else { return event }
                 switch event.specialKey {
                 case .leftArrow, .rightArrow:
                     if player.isLive || window.firstResponder is NSSlider { return event }

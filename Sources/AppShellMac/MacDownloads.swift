@@ -231,48 +231,150 @@ struct MacDownloadsView: View {
     @State private var removal: DownloadedMediaRecord?
 
     var body: some View {
-        List {
-            Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            ForEach(downloads.records) { record in row(record) }
-        }
-        .scrollContentBackground(.hidden)
-        .overlay {
-            if downloads.records.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle") }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    let bytes = downloads.records.lazy.filter { $0.status == .completed }
+                        .reduce(Int64.zero) { $0 + $1.bytesDownloaded }
+                    if bytes > 0 {
+                        Label {
+                            Text(bytes, format: .byteCount(style: .file))
+                        } icon: {
+                            Image(systemName: "internaldrive")
+                        }
+                        .foregroundStyle(.secondary)
+                        .help("Storage used by completed downloads")
+                        .accessibilityLabel("Downloaded: \(bytes, format: .byteCount(style: .file))")
+                    }
+                }
+                if let library = session.library, !library.additional.isEmpty {
+                    Text(verbatim: "\(library.account.server.name) · \(library.account.userName)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if downloads.records.isEmpty {
+                    ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
+                                           description: Text("Movies and episodes saved on this Mac appear here."))
+                } else {
+                    Divider().padding(.top, DownloadLayout.sectionInset)
+                    ForEach(downloads.records) { record in
+                        MacDownloadRow(record: record, label: MacDownloadLabel(record, spoilers: session.spoilers)) {
+                            Task { await downloads.play(record, session: session) }
+                        } restart: {
+                            Task { await downloads.queue.resume(identityKey: record.identityKey) }
+                        } remove: {
+                            removal = record
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 1_040)
+            .padding(DownloadLayout.pageInset)
+            .frame(maxWidth: .infinity)
         }
         .confirmationDialog("Remove this download?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                             titleVisibility: .visible, presenting: removal) { record in
             Button("Remove", role: .destructive) { Task { await downloads.remove(record) } }
+        } message: { record in
+            Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
         }
     }
+}
 
-    private func row(_ record: DownloadedMediaRecord) -> some View {
-        let label = MacDownloadLabel(record, spoilers: session.spoilers)
-        return HStack {
-            VStack(alignment: .leading) {
-                Text(verbatim: label.title).font(.headline)
-                if let detail = label.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+private enum DownloadLayout {
+    static let pageInset: CGFloat = 28
+    static let sectionInset: CGFloat = 20
+    static let rowInset: CGFloat = 16
+    static let statusSpacing: CGFloat = 6
+}
+
+private extension MacDownloadLabel {
+    var summary: String { [title, detail].compactMap { $0 }.joined(separator: " · ") }
+}
+
+private struct MacDownloadRow: View {
+    let record: DownloadedMediaRecord
+    let label: MacDownloadLabel
+    let play: () -> Void
+    let restart: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: DownloadLayout.rowInset) {
+            // Mac originals don't pin artwork. Never request remote images while browsing offline.
+            Image(systemName: record.snapshot.kind == .episode ? "tv" : "film")
+                .font(.title).foregroundStyle(.secondary)
+                .frame(width: 80, height: 56)
+                .background(.quaternary, in: .rect(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: label.title).font(.headline).lineLimit(2)
+                    if let detail = label.detail {
+                        Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }.accessibilityElement(children: .combine).help(label.summary)
+                MacDownloadStatus(record: record)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
                 switch record.status {
                 case .completed:
-                    Button("Play") { Task { await downloads.play(record, session: session) } }
+                    Button("Play", systemImage: "play.fill", action: play)
+                        .accessibilityLabel("Play \(label.summary)")
                 case .paused, .failed:
-                    if record.pauseReason == .networkPolicy { Text("Waiting for Wi-Fi") }
-                    else { Text("Download interrupted") }
-                    Button("Restart") { Task { await downloads.queue.resume(identityKey: record.identityKey) } }
-                default:
-                    if let fraction = record.fractionCompleted, record.status == .downloading {
-                        ProgressView(value: fraction).frame(width: 120)
+                    Button("Restart", systemImage: "arrow.clockwise", action: restart)
+                        .help("Restart from the beginning")
+                        .accessibilityLabel("Restart \(label.summary)")
+                case .queued, .preparing, .downloading:
+                    EmptyView()
+                }
+                Button("Remove", systemImage: "trash", action: remove)
+                    .labelStyle(.iconOnly).help("Remove")
+                    .accessibilityLabel("Remove \(label.summary)")
+            }.buttonStyle(.bordered).fixedSize()
+        }
+        .padding(.vertical, DownloadLayout.rowInset)
+        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
+    }
+}
+
+private struct MacDownloadStatus: View {
+    let record: DownloadedMediaRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+            HStack(spacing: DownloadLayout.statusSpacing) {
+                switch record.status {
+                case .completed:
+                    Label("Downloaded", systemImage: "checkmark.circle.fill")
+                case .paused where record.pauseReason == .networkPolicy:
+                    Label("Waiting for Wi-Fi", systemImage: "wifi.slash")
+                case .paused, .failed:
+                    Label("Download interrupted", systemImage: "exclamationmark.triangle")
+                case .queued:
+                    Label("Queued", systemImage: "clock")
+                case .preparing:
+                    Label("Preparing", systemImage: "hourglass")
+                case .downloading:
+                    Label("Downloading", systemImage: "arrow.down.circle")
+                    if let fraction = record.fractionCompleted {
                         Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                    } else {
-                        ProgressView().controlSize(.small)
                     }
                 }
-                Button("Remove", systemImage: "trash") { removal = record }.labelStyle(.iconOnly).help("Remove")
-            }.buttonStyle(.bordered)
+                if record.bytesDownloaded > 0 {
+                    Text(record.bytesDownloaded, format: .byteCount(style: .file))
+                }
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            if record.status == .downloading {
+                ProgressView(value: record.fractionCompleted)
+                    .progressViewStyle(.linear).controlSize(.small).frame(maxWidth: 260)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.vertical, 8)
     }
 }
 #endif

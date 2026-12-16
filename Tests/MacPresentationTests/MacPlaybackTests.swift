@@ -767,10 +767,57 @@ final class MacPlaybackTests: XCTestCase {
         player.toggle()
         try await eventually("\(label) resume failed") { player.state == .playing && player.engine.currentTime > 6 }
         XCTAssertTrue(session.library === root && root.source(detail.sourceAccountID) === owner)
-        session.closePlayer()
-        await player.stop()?.value
-        XCTAssertEqual(player.engine.state, .idle)
         print("MAC_LIVE combined \(label) frame=\(frame) twoSeeks=\(seeking)")
+        var current = player
+        for quality in [StreamingQuality.sd480, .original] {
+            let position = current.engine.currentTime
+            let change = ContinuousClock.now
+            try XCTUnwrap(current.streamMenu).select(.quality(quality))
+            try await eventually("\(label) \(quality.diagnosticName) negotiation stalled") { !session.busy }
+            let replacement = try XCTUnwrap(session.player, "\(label) \(quality.diagnosticName) negotiation failed")
+            XCTAssertFalse(replacement === current)
+            XCTAssertEqual(current.engine.state, .idle)
+            guard case .video(let video) = replacement.request,
+                  case .authenticatedHTTP(let source) = video.playbackSource,
+                  source.provider == locator.provider, source.accountID == locator.accountID,
+                  source.credentialRevision == locator.credentialRevision, source.itemID == locator.itemID,
+                  source.mediaSourceID == locator.mediaSourceID else {
+                XCTFail("\(label) quality change lost the selected account or file")
+                throw AppError.accessRestricted
+            }
+            XCTAssertEqual(video.streamingOptions?.quality ?? .original, quality)
+            if owner.provider.kind == .emby, video.isTranscoding, quality != .original {
+                XCTAssertEqual(video.negotiatedStreamingVideoCodec, .h264)
+            }
+            XCTAssertEqual(video.startPosition, position, accuracy: 0.5)
+            XCTAssertEqual(replacement.engine.volume, 0)
+            // A remote HLS conversion may need the engine's 45-second first-segment budget.
+            var slow = false
+            try await eventually("\(label) \(quality.diagnosticName) replacement did not advance",
+                                 timeout: video.isTranscoding ? .seconds(55) : .seconds(12)) {
+                if !slow, change.duration(to: .now) > .seconds(12) {
+                    slow = true
+                    let engine = replacement.engine
+                    print("MAC_LIVE slow \(label) codec=\(video.negotiatedStreamingVideoCodec?.rawValue ?? "unknown") "
+                          + "route=\(engine.videoRoute) frame=\(engine.hasFirstFrameReadyForDisplay) clock=\(engine.currentTime) "
+                          + "rate=\(engine.currentAVPlayer?.rate ?? 0) canChange=\(replacement.canChangeStream)")
+                }
+                return replacement.failed || (replacement.engine.hasFirstFrameReadyForDisplay && replacement.state == .playing &&
+                    replacement.engine.currentTime > position + 0.5 && replacement.canChangeStream)
+            }
+            guard !replacement.failed else {
+                XCTFail("\(label) \(quality.diagnosticName) decoder failed, codec=\(video.negotiatedStreamingVideoCodec?.rawValue ?? "unknown")")
+                throw AppError.invalidResponse
+            }
+            XCTAssertLessThan(replacement.engine.currentTime, position + 3)
+            XCTAssertEqual(replacement.engine.volume, 0)
+            XCTAssertTrue(session.library === root && root.source(detail.sourceAccountID) === owner)
+            print("MAC_LIVE switch \(label) \(quality.diagnosticName) converted=\(video.isTranscoding) advancing=\(change.duration(to: .now))")
+            current = replacement
+        }
+        session.closePlayer()
+        await current.stop()?.value
+        XCTAssertEqual(current.engine.state, .idle)
     }
 
     @MainActor private final class ScrollProbe: NSObject {
@@ -953,8 +1000,8 @@ final class MacPlaybackTests: XCTestCase {
         } catch { XCTFail("Live \(kind.rawValue) failed during \(stage): \(type(of: error))") }
     }
 
-    private func eventually(_ description: String, until predicate: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(12)
+    private func eventually(_ description: String, timeout: Duration = .seconds(12), until predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         while !predicate() {
             guard ContinuousClock.now < deadline else {
                 XCTFail(description)
