@@ -170,10 +170,10 @@ the published integration commit omitted it. Its history has not been rewritten.
 
 1 merged or adopted PR. [Profile](https://github.com/Fletcher-Alderton)
 
-- Mouse movement, cursor hiding and the F shortcut for the iPad player on Mac:
+- Mouse movement and cursor hiding for the iPad player on Mac:
   [#612](https://github.com/brandomoore/Plozz/pull/612), adapted from
   [f02bfd3b39](https://github.com/brandomoore/Plozz/commit/f02bfd3b392f1380b4b744d6484e87c2334e7544)
-  to use UIKit's pointer and menu APIs.
+  to use UIKit's pointer API.
 
 ## gbballpack
 

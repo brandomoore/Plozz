@@ -42,8 +42,6 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
     }
 
     final class KeyboardViewController: UIViewController {
-        var fullScreenMenu: () -> UIMenu? = { MacPlayback.fullScreenMenu }
-        var supportsMacShortcuts = MacPlayback.available
         var isEnabled = false
         var canSeek = false
         var onSkip: ((PlayerTouchSkipDirection) -> Void)?
@@ -53,9 +51,7 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
 
         override func viewDidLoad() {
             super.viewDidLoad()
-            var inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow]
-            if supportsMacShortcuts { inputs.append("f") }
-            for input in inputs {
+            for input in [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow] {
                 let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(handleKey(_:)))
                 command.wantsPriorityOverSystemBehavior = true
                 addKeyCommand(command)
@@ -77,11 +73,7 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             if action == #selector(handleKey(_:)), let command = sender as? UIKeyCommand {
-                guard isEnabled else { return false }
-                if command.input == "f" {
-                    return supportsMacShortcuts && MacPlayback.fullScreenAction(in: fullScreenMenu(), from: self) != nil
-                }
-                return command.input == " " || canSeek
+                return isEnabled && (command.input == " " || canSeek)
             }
             return super.canPerformAction(action, withSender: sender)
         }
@@ -90,8 +82,6 @@ struct PlozziOSPlayerKeyboardControls: UIViewControllerRepresentable {
             guard isEnabled else { return }
             switch command.input {
             case " ": onPlayPause?()
-            case "f" where supportsMacShortcuts:
-                MacPlayback.fullScreenAction(in: fullScreenMenu(), from: self)?()
             case UIKeyCommand.inputLeftArrow where canSeek: onSkip?(.backward)
             case UIKeyCommand.inputRightArrow where canSeek: onSkip?(.forward)
             default: break

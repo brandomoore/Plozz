@@ -98,7 +98,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 shortcutsEnabled: touchShortcutsEnabled,
                 levelsEnabled: keyboardShortcutsEnabled && viewModel.volumeBrightnessGesturesEnabled,
                 isActive: !isPlayingElsewhere && scenePhase == .active,
-                hidesPointer: MacPlayback.available && acceptsPointerInput && !controlsVisible,
+                hidesPointer: acceptsPointerInput && !controlsVisible,
                 canSeek: viewModel.controls.duration.isFinite && viewModel.controls.duration > 0,
                 canBoost: !viewModel.controls.intendsPause
                     && viewModel.controls.engineCapabilities.contains(.playbackSpeed),
@@ -245,11 +245,11 @@ struct PlozziOSPlayerControlsOverlay: View {
     private var pointerControls: some View {
         controlsLayer
         .onContinuousHover { phase in
-            guard MacPlayback.available, case .active = phase, acceptsPointerInput else { return }
+            guard case .active = phase, acceptsPointerInput else { return }
             noteInteraction()
         }
         .onChange(of: touchGestures.isActive) { _, active in
-            if MacPlayback.available, !active, controlsVisible, acceptsPointerInput {
+            if !active, controlsVisible, acceptsPointerInput {
                 scheduleAutoHide()
             }
         }
@@ -490,7 +490,8 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
 
     private var acceptsPointerInput: Bool {
-        touchShortcutsEnabled && !viewModel.showsDiscVideos && !viewModel.controls.diagnosticsEnabled
+        ProcessInfo.processInfo.isiOSAppOnMac && touchShortcutsEnabled
+            && !viewModel.showsDiscVideos && !viewModel.controls.diagnosticsEnabled
     }
 
     private var touchShortcutsEnabled: Bool {

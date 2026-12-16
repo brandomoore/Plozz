@@ -6,12 +6,7 @@ import FeatureSettings
 import SwiftUI
 import UIKit
 
-private final class PlozziOSAppDelegate: UIResponder, UIApplicationDelegate {
-    override func buildMenu(with builder: UIMenuBuilder) {
-        super.buildMenu(with: builder)
-        MacPlayback.updateMainMenu(with: builder)
-    }
-
+private final class PlozziOSAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
