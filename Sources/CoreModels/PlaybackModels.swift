@@ -622,6 +622,14 @@ public struct PlaybackRequest: Hashable, Sendable {
 
 /// A point-in-time playback progress report.
 public struct PlaybackProgress: Hashable, Sendable {
+    public static let finishedThreshold: Double = 90
+
+    public var reachedFinishedThreshold: Bool {
+        guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0,
+              positionSeconds.isFinite else { return false }
+        return positionSeconds / durationSeconds * 100 >= Self.finishedThreshold
+    }
+
     public var itemID: String
     public var playSessionID: String?
     public var positionSeconds: TimeInterval

@@ -212,6 +212,26 @@ final class OfflineMediaProviderTests: XCTestCase {
         XCTAssertEqual(records.first { $0.identityKey == current.identityKey }?.snapshot.resumePosition, 30)
         XCTAssertNil(records.first { $0.identityKey == another.identityKey }?.snapshot.resumePosition)
         XCTAssertNil(records.first { $0.identityKey == legacy.identityKey }?.snapshot.resumePosition)
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 90, isPaused: true)
+        try await provider.reportPlayback(progress, event: .stop)
+        progress.durationSeconds = 100
+        try await provider.reportPlayback(progress, event: .pause)
+        let paused = await registry.record(forKey: current.identityKey)
+        XCTAssertEqual(paused?.snapshot.resumePosition, 90)
+        XCTAssertNotEqual(paused?.snapshot.isPlayed, true)
+        progress.positionSeconds = 89
+        try await provider.reportPlayback(progress, event: .stop)
+        let incomplete = await registry.record(forKey: current.identityKey)
+        XCTAssertEqual(incomplete?.snapshot.resumePosition, 89)
+        XCTAssertNotEqual(incomplete?.snapshot.isPlayed, true)
+        progress.positionSeconds = 90
+        try await provider.reportPlayback(progress, event: .stop)
+        let finished = await registry.all()
+        XCTAssertEqual(finished.first { $0.identityKey == current.identityKey }?.snapshot.resumePosition, 0)
+        XCTAssertEqual(finished.first { $0.identityKey == current.identityKey }?.snapshot.isPlayed, true)
+        for key in [another.identityKey, legacy.identityKey] {
+            XCTAssertEqual(finished.first { $0.identityKey == key }, records.first { $0.identityKey == key })
+        }
         let resolver = RegistryOfflinePlaybackResolver(
             registry: registry, storage: FixedDownloadStorageLocator(root: root),
             authorizesRecord: { $0.snapshot.sourceUserID == "viewer" }

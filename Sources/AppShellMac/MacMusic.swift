@@ -4,6 +4,7 @@ import CoreNetworking
 import CoreImage
 import EnginePlozzigenMac
 import ImageIO
+import SharedRendering
 import SwiftUI
 
 struct MacMiniPlayer: View {
@@ -11,27 +12,29 @@ struct MacMiniPlayer: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
+        @Bindable var session = session
         HStack(spacing: 14) {
             VStack(alignment: .leading) {
-                Text(player.title).font(.headline).lineLimit(1)
+                Text(player.title).font(.headline).lineLimit(1).help(player.title)
                 if player.failed { Text("Couldn’t play this song.") }
                 HStack {
                     Button("Previous", systemImage: "backward.end.fill") { session.advance(by: -1) }
                         .disabled(session.queueIndex == 0 && !session.repeatQueue)
+                        .help("Previous")
                     Button("Next", systemImage: "forward.end.fill") { session.advance(by: 1) }
                         .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)
-                    Button("Repeat", systemImage: session.repeatQueue ? "repeat.circle.fill" : "repeat") {
-                        session.repeatQueue.toggle()
-                    }
+                        .help("Next")
+                    Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
+                        .toggleStyle(.button).help("Repeat")
                     Menu("Queue", systemImage: "list.bullet") {
                         ForEach(session.queue.indices, id: \.self) { index in
                             Button(session.queue[index].title) { session.playTracks(session.queue, startingAt: index) }
                         }
-                    }.menuStyle(.borderlessButton).fixedSize()
+                    }.menuStyle(.borderlessButton).fixedSize().help("Queue")
                 }.labelStyle(.iconOnly)
             }.frame(width: 205, alignment: .leading)
             MacPlayerView(player: player, close: session.closePlayer, ended: { session.advance(by: 1) })
-            Button("Close Player", systemImage: "xmark", action: session.closePlayer).labelStyle(.iconOnly)
+            Button("Close Player", systemImage: "xmark", action: session.closePlayer).labelStyle(.iconOnly).help("Close Player")
         }
         .padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
     }
@@ -204,6 +207,8 @@ private struct MacAlbum: View {
 final class MacArtworkCache {
     private let images = NSCache<NSString, CGImage>()
     private let slots = ConcurrencyLimiter(limit: 6)
+    private let collageSlots = ConcurrencyLimiter(limit: 2)
+    private var emptyCovers: [String: ContinuousClock.Instant] = [:]
     private let client: URLSession
     private struct Transfer {
         let task: Task<CGImage, Error>
@@ -230,6 +235,7 @@ final class MacArtworkCache {
         retired = true
         for transfer in transfers.values { transfer.task.cancel() }
         transfers.removeAll()
+        emptyCovers.removeAll()
         client.invalidateAndCancel()
         images.removeAllObjects()
     }
@@ -248,9 +254,16 @@ final class MacArtworkCache {
     }
 
     func image(url: URL, maxPixels: Int, library: MacLibrary, blurred: Bool = false) async throws -> CGImage {
+        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
+        return try await image(key: key, library: library) {
+            try await self.load(url, maxPixels: maxPixels, library: library, blurred: blurred)
+        }
+    }
+
+    private func image(key: String, library: MacLibrary,
+                       load: @escaping @MainActor () async throws -> CGImage) async throws -> CGImage {
         try Task.checkCancellation()
         guard !retired, library.active, library.artwork === self else { throw CancellationError() }
-        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
         if let image = images.object(forKey: key as NSString) { return image }
         let reader = UUID()
         let task: Task<CGImage, Error>
@@ -261,7 +274,13 @@ final class MacArtworkCache {
             joins += 1
             #endif
         } else {
-            task = Task { try await load(url, maxPixels: maxPixels, library: library, key: key, blurred: blurred) }
+            task = Task {
+                let image = try await load()
+                try Task.checkCancellation()
+                guard !retired, library.active else { throw CancellationError() }
+                images.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+                return image
+            }
             transfers[key] = Transfer(task: task, readers: [reader])
         }
         defer { release(reader, key: key) }
@@ -280,7 +299,7 @@ final class MacArtworkCache {
         transfers.removeValue(forKey: key)?.task.cancel()
     }
 
-    private func load(_ url: URL, maxPixels: Int, library: MacLibrary, key: String, blurred: Bool) async throws -> CGImage {
+    private func load(_ url: URL, maxPixels: Int, library: MacLibrary, blurred: Bool) async throws -> CGImage {
         let fetch: @Sendable () async throws -> Data
         let managedOwner: MacLibrary?
         if let reference = AuthenticatedArtworkReference(url: url) {
@@ -309,10 +328,87 @@ final class MacArtworkCache {
         try Task.checkCancellation()
         guard !retired, library.active else { throw CancellationError() }
         if let managedOwner, !managedOwner.authorized { throw AppError.unauthorized }
-        images.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
         #if DEBUG
         decodes += 1
         #endif
+        return image
+    }
+
+    private func coverOwner(_ entry: AggregatedLibrary, in library: MacLibrary) throws -> MacLibrary {
+        guard !retired, library.artwork === self, entry.library.imageURL == nil,
+              let owner = library.source(entry.accountID), owner.authorized,
+              owner.libraries.contains(entry.library), library.home.isVisibleOnHome(entry) else { throw AppError.accessRestricted }
+        return owner
+    }
+
+    func collage(for entry: AggregatedLibrary, library: MacLibrary) async throws -> CGImage {
+        let owner = try coverOwner(entry, in: library)
+        let source = LibraryArtworkSource(library: entry, account: .init(account: owner.account, provider: owner.provider),
+                                          scope: library.profileID)
+        if let retry = emptyCovers[source.cacheIdentity], retry > .now { throw AppError.notFound }
+        let image = try await image(key: source.cacheIdentity, library: library) {
+            do {
+                let cover = try await self.collageSlots.runUnlessCancelled {
+                    guard try await self.coverOwner(entry, in: library) === owner else { throw AppError.accessRestricted }
+                    let candidates = try await source.artworkCandidates()
+                    try Task.checkCancellation()
+                    guard try await self.coverOwner(entry, in: library) === owner else { throw AppError.accessRestricted }
+                    return try await self.compose(candidates, library: library)
+                }
+                guard try self.coverOwner(entry, in: library) === owner else { throw AppError.accessRestricted }
+                return cover
+            } catch AppError.notFound {
+                try Task.checkCancellation()
+                self.emptyCovers = self.emptyCovers.filter { $0.value > .now }
+                self.emptyCovers[source.cacheIdentity] = .now.advanced(by: .seconds(60))
+                throw AppError.notFound
+            }
+        }
+        guard try coverOwner(entry, in: library) === owner else { throw AppError.accessRestricted }
+        return image
+    }
+
+    @concurrent private func compose(_ candidates: [LibraryArtworkSource.Candidate], library: MacLibrary) async throws -> CGImage {
+        let images = await withTaskGroup(of: (Int, CGImage?).self) { group in
+            for (index, candidate) in candidates.enumerated() {
+                group.addTask {
+                    // A cached cover remains visible when the viewer turns on spoiler protection.
+                    let item = candidate.item.artworkLookupItem
+                    let references = item.kind == .episode
+                        ? item.protectedSeriesURLs(portrait: true).map(ArtworkReference.remote) : candidate.references
+                    for case let .remote(url) in references.prefix(2) {
+                        do {
+                            let image = try await self.image(url: url, maxPixels: 360, library: library)
+                            if image.width <= image.height || item.isPersonalVideo { return (index, image) }
+                        } catch is CancellationError {
+                            return (index, nil)
+                        } catch {
+                            PlozzLog.networking.error("Mac library poster unavailable.")
+                        }
+                    }
+                    return (index, nil)
+                }
+            }
+            var loaded: [(Int, CGImage)] = []
+            for await (index, image) in group {
+                if let image { loaded.append((index, image)) }
+            }
+            return loaded.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        try Task.checkCancellation()
+        guard !images.isEmpty else { throw AppError.notFound }
+        let size = LibraryCollage.size
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw AppError.invalidResponse }
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        LibraryCollage.draw(images, in: context, dimensions: { CGSize(width: $0.width, height: $0.height) }) { image, rect in
+            context.translateBy(x: 0, y: 2 * rect.midY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: rect)
+        }
+        guard let image = context.makeImage() else { throw AppError.invalidResponse }
         return image
     }
 

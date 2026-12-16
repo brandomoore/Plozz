@@ -8,7 +8,7 @@ import CoreModels
 public enum WatchMutationFactory {
     /// Considered "finished" at or above this watched percentage — finishing marks
     /// the title played, clears resume, and offers the report to eligible trackers.
-    public static let finishedThreshold: Double = 90
+    public static let finishedThreshold = PlaybackProgress.finishedThreshold
 
     /// Every server target this title should converge on, addressed by *that
     /// server's* own item id. The **origin** (where the user actually watched it)

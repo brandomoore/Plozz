@@ -72,11 +72,17 @@ clock advances and AVKit reports readiness. Native video uses system subtitle
 renditions where available; overlay-only captions may not carry over. Closing
 playback ends Picture in Picture rather than keeping a second player alive.
 
-Home and search publish results as servers respond. A server with hidden
-libraries waits only for its own inventory before fetching Recently Added.
+Home and search publish results as servers respond. Home requests global
+Continue Watching and Recently Added only when a row or featured titles use
+them. A server with hidden libraries waits only for its own inventory before
+fetching Recently Added.
 Settings > Home controls featured titles separately from the rows below.
 Customize Home can reorder or hide shared and per-library rows, including
-Recently Added, Next Up and provider recommendations. Optional recommendations
+Recently Added, Next Up and provider recommendations. Edit a row to rename it
+or preview Posters, Landscape (with optional logo) or Featured using loaded
+items. Save applies the draft to this profile; clear the name and choose
+Default to restore the original presentation. Continue Watching has its own
+artwork controls. Optional recommendations
 are discovered when the editor opens. Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
@@ -104,15 +110,23 @@ Hosted tests supply their own windows and accounts instead of
 opening the signed-in app behind the test.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
-Repeated skips update the
-timeline immediately and combine pending requests behind one engine seek.
+Repeated skips update the timeline immediately and combine pending requests
+behind one engine seek. Dragging seeks on release. When the timeline has
+focus, arrows and accessibility adjustments move one second at a time.
+The mini-player's Repeat control lets Next and Previous wrap around the queue.
 Video playback prevents display sleep until paused or stopped. Original-file
-downloads show progress when the server supplies a length.
+downloads show progress when the server supplies a length. Downloaded episodes
+follow spoiler changes during playback. Finishing a download offline clears
+its local resume point and marks it watched, not the server copy.
 
 The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
 profiles or servers retires the cache and cancels outstanding requests.
+Libraries without a cover use the shared poster collage layout. Two covers
+can be prepared concurrently, using up to six posters from the first 18
+items per library. The result is a single bitmap scoped to the profile,
+account, credentials, server user and library.
 
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.

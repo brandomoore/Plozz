@@ -349,11 +349,14 @@ struct MacHome: View {
                 }
                 ForEach(rows, id: \.self) { row in
                     let name = library.home.visibility.homeRowName(for: row)
+                    let appearance = library.home.visibility.homeRowAppearance(for: row)
                     if row == .libraries {
-                        MacCardRail(title: Text("Libraries"), customTitle: name) { width in
+                        MacCardRail(title: Text("Libraries"), customTitle: name,
+                                    preferredWidth: appearance.style?.macWidth ?? 170) { width in
                             ForEach(library.homeLibraries) { entry in
                                 Button { openLibrary(entry) } label: {
-                                    MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty)
+                                    MacLibraryCard(entry: entry, width: width, showServer: !library.additional.isEmpty,
+                                                   style: appearance.style)
                                 }.buttonStyle(.plain)
                             }
                         }
@@ -361,15 +364,16 @@ struct MacHome: View {
                               let choice = choices.first(where: { $0.id == row }) {
                         let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
                         let landscape = section.style.forMediaGroup(section.items) == .landscape
-                        MacCardRail(title: title, customTitle: nil, preferredWidth: landscape ? 260 : 170) { width in
+                        MacCardRail(title: title, customTitle: nil,
+                                    preferredWidth: appearance.style?.macWidth ?? (landscape ? 260 : 170)) { width in
                             ForEach(section.items, id: \.stablePresentationID) { item in
-                                if landscape {
+                                if landscape && appearance.style == nil {
                                     MacContinueWatchingCard(item: item, style: .thumbnail,
                                         details: library.home.continueWatchingPlaybackDetails,
                                         action: library.home.continueWatchingAction, openDetails: { openDetails(item) })
                                         .frame(width: width)
                                 } else {
-                                    MacPoster(item: item).frame(width: width)
+                                    MacPoster(item: item, appearance: appearance).frame(width: width)
                                 }
                             }
                         }
@@ -389,7 +393,7 @@ struct MacHome: View {
                                     }
                                 }
                             } else {
-                                MacRail(title: kind.title, items: items, customTitle: name)
+                                MacRail(title: kind.title, items: items, customTitle: name, appearance: appearance)
                             }
                         }
                     }
@@ -440,7 +444,16 @@ struct MacHome: View {
         }
         .sheet(isPresented: $customizing) {
             MacHomeRows(home: library.home, choices: choices, loading: library.shelves.loading,
-                        failed: !library.shelves.failures.isEmpty)
+                        failed: !library.shelves.failures.isEmpty) { row in
+                if row == .libraries, let entry = library.homeLibraries.first {
+                    return .library(entry, showServer: !library.additional.isEmpty)
+                }
+                let section = library.shelves.section(for: row)
+                let items = section?.items ?? items(for: row)
+                guard let first = items.first else { return nil }
+                let landscape = section?.style.forMediaGroup(items) == .landscape
+                return .media(.init(items: [first], nativeStyle: landscape ? .landscape : .poster))
+            }
         }
         .toolbar {
             Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
@@ -470,6 +483,8 @@ struct MacHome: View {
         let choices: [HomeRowChoice]
         var loading = false
         var failed = false
+        var sample: (HomeRowID) -> MacHomeRowEditor.Preview? = { _ in nil }
+        @State private var editing: HomeRowChoice?
         @Environment(\.dismiss) private var dismiss
 
         private var sections: OrderedVisibilityList.Sections<HomeRowID> {
@@ -489,8 +504,16 @@ struct MacHome: View {
                                     Toggle(isOn: Binding(get: { enabled }, set: { _ in
                                         move(id, enabled ? .hide : .show)
                                     })) {
-                                        choice.macTitle.frame(maxWidth: .infinity, alignment: .leading)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            home.visibility.homeRowName(for: id).map { Text(verbatim: $0) } ?? choice.macName
+                                            if let entry = choice.library {
+                                                Text("\(entry.library.displayName) · \(entry.serverName)")
+                                                    .font(.subheadline).foregroundStyle(.secondary)
+                                            }
+                                        }.frame(maxWidth: .infinity, alignment: .leading)
                                     }.toggleStyle(.switch)
+                                    Button("Edit", systemImage: "pencil") { editing = choice }
+                                        .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
                                     Button("Move Up", systemImage: "chevron.up") { move(id, .moveUp) }
                                         .labelStyle(.iconOnly).help("Move Up").disabled(!enabled || id == rows.enabled.first)
                                     Button("Move Down", systemImage: "chevron.down") { move(id, .moveDown) }
@@ -512,6 +535,9 @@ struct MacHome: View {
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
+                .sheet(item: $editing) { choice in
+                    MacHomeRowEditor(choice: choice, home: home, sample: sample(choice.id))
+                }
         }
 
         private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
@@ -522,17 +548,142 @@ struct MacHome: View {
     }
 }
 
+struct MacHomeRowEditor: View {
+    enum Preview {
+        case library(AggregatedLibrary, showServer: Bool)
+        case media(HomeRowLayoutSample)
+    }
+
+    let choice: HomeRowChoice
+    let home: HomeLibraryVisibilityModel
+    let sample: Preview?
+    @State private var name: String
+    @State private var appearance: HomeRowAppearance
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.themePalette) private var palette
+
+    init(choice: HomeRowChoice, home: HomeLibraryVisibilityModel, sample: Preview?) {
+        self.choice = choice
+        self.home = home
+        self.sample = sample
+        _name = State(initialValue: home.visibility.homeRowName(for: choice.id) ?? "")
+        _appearance = State(initialValue: home.visibility.homeRowAppearance(for: choice.id))
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            choice.macTitle.font(.title2.bold()).multilineTextAlignment(.center).lineLimit(2).help(choice.macTitle)
+            Grid(alignment: .leading, verticalSpacing: 12) {
+                GridRow {
+                    Text("Name")
+                    TextField("Name", text: $name, prompt: choice.macTitle).labelsHidden()
+                }
+                if choice.id != .global(.continueWatching) {
+                    GridRow {
+                        Text("Layout")
+                        Picker("Layout", selection: Binding(get: { appearance.style }, set: { style in
+                            if let style { appearance.style = style } else { appearance = .init() }
+                        })) {
+                            Text("Default").tag(CollectionSection.CardStyle?.none)
+                            ForEach(CollectionSection.CardStyle.allCases, id: \.self) { style in
+                                Text(style.title).tag(Optional(style))
+                            }
+                        }.labelsHidden().pickerStyle(.segmented)
+                    }
+                    if appearance.style == .landscape && choice.id != .libraries && choice.id != .liveTV {
+                        GridRow {
+                            Text("Logo")
+                            Toggle("Logo", isOn: Binding(get: { appearance.titleLogo == .on },
+                                                         set: { appearance.titleLogo = $0 ? .on : .off }))
+                                .labelsHidden().toggleStyle(.switch)
+                        }
+                    }
+                }
+            }
+            if let sample, choice.id != .global(.continueWatching) {
+                switch sample {
+                case let .library(entry, showServer):
+                    MacLibraryCard(entry: entry, width: appearance.style == .poster ? 100 : appearance.style == .featured ? 132 : 240,
+                                   showServer: showServer, style: appearance.style)
+                        .frame(height: 200)
+                case .media(let sample):
+                    if let item = sample.items.first {
+                        let style = appearance.style ?? sample.nativeStyle
+                        if appearance.style == nil && style == .landscape {
+                            MacContinueWatchingCard(item: item, style: .thumbnail, details: home.continueWatchingPlaybackDetails,
+                                                    action: home.continueWatchingAction, openDetails: {})
+                                .frame(width: 250, height: 200).disabled(true).accessibilityHidden(true)
+                        } else {
+                            MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo)
+                                .frame(width: style == .poster ? 132 : style == .featured ? 176 : 260)
+                                .frame(height: 200)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    home.setHomeRowName(name, for: choice.id)
+                    home.setHomeRowAppearance(appearance, for: choice.id)
+                    dismiss()
+                }.buttonStyle(.borderedProminent).tint(palette.primaryText).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 460).background { MacPageBackground(settings: true) }
+    }
+}
+
+private extension CollectionSection.CardStyle {
+    var macWidth: CGFloat {
+        switch self {
+        case .poster: 170
+        case .landscape: 260
+        case .featured: 360
+        }
+    }
+
+    var macAspect: CGFloat {
+        switch self {
+        case .poster: 2 / 3
+        case .landscape: 16 / 9
+        case .featured: 1 / 1.125
+        }
+    }
+}
+
 private extension HomeRowChoice {
+    var macName: Text { localizedTitle.map { Text($0) } ?? Text(verbatim: title) }
+
     var macTitle: Text {
-        let label = localizedTitle.map { Text($0) } ?? Text(verbatim: title)
-        guard let library else { return label }
-        return Text("\(label) · \(library.library.displayName) · \(library.serverName)")
+        guard let library else { return macName }
+        return Text("\(macName) · \(library.library.displayName) · \(library.serverName)")
     }
 }
 
 extension SpoilerSettings {
     func title(for item: MediaItem) -> String {
         shouldHideText(for: item) ? String(localized: maskedTitle(for: item)) : item.title
+    }
+}
+
+extension MediaItem {
+    func protectedSeriesURLs(portrait: Bool) -> [URL] {
+        func resource(_ url: URL?) -> URL? {
+            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let query = parts.queryItems else { return url }
+            let remaining = query.filter { !["width", "height", "maxwidth", "maxheight", "size"].contains($0.name.lowercased()) }
+            parts.queryItems = remaining.isEmpty ? nil : remaining
+            return parts.url ?? url
+        }
+        let still = resource(posterURL)
+        return seriesArtworkReferences(prefersPortrait: portrait).compactMap { reference in
+            guard case let .remote(candidate) = reference, let identity = resource(candidate), identity != still else { return nil }
+            // Plex publishes its series fallback as both the parent artwork and the episode backdrop.
+            if candidate == fallbackArtworkURL { return candidate }
+            return identity == resource(backdropURL) || identity == resource(heroBackdropURL) ? nil : candidate
+        }
     }
 }
 
@@ -543,11 +694,8 @@ private struct MacEpisodeArtwork {
     init(_ item: MediaItem, url: URL?, spoilers: SpoilerSettings, portrait: Bool = false, seriesOnly: Bool = false) {
         let hidden = spoilers.shouldHideThumbnail(for: item)
         blurred = hidden && !seriesOnly && spoilers.mode == .blur
-        if hidden && spoilers.mode == .placeholder {
-            self.url = item.seriesArtworkReferences(prefersPortrait: portrait).lazy.compactMap { reference -> URL? in
-                guard case let .remote(candidate) = reference, candidate != item.posterURL else { return nil }
-                return candidate
-            }.first
+        if hidden && (seriesOnly || spoilers.mode == .placeholder) {
+            self.url = item.protectedSeriesURLs(portrait: portrait).first
         } else {
             self.url = url
         }
@@ -864,41 +1012,83 @@ struct MacRail: View {
     let title: LocalizedStringResource
     let items: [MediaItem]
     var customTitle: String?
+    var appearance = HomeRowAppearance()
 
     var body: some View {
-        MacCardRail(title: Text(title), customTitle: customTitle) { width in
+        MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: appearance.style?.macWidth ?? 170) { width in
             ForEach(items, id: \.stablePresentationID) { item in
-                MacPoster(item: item).frame(width: width)
+                MacPoster(item: item, appearance: appearance).frame(width: width)
             }
         }
     }
 }
 
-private struct MacLibraryCard: View {
+struct MacLibraryCard: View {
     let entry: AggregatedLibrary
     let width: CGFloat
     let showServer: Bool
+    let style: CollectionSection.CardStyle?
+    @Environment(MacSession.self) private var session
+    private struct Cover: Equatable {
+        let entry: AggregatedLibrary
+        let owner: ObjectIdentifier
+    }
+    @State private var collage: (Cover, CGImage)?
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            entry.library.displayName.font(.headline).lineLimit(1)
+            if showServer { Text(verbatim: entry.serverName).foregroundStyle(.secondary).lineLimit(1) }
+        }
+    }
 
     var body: some View {
+        let library = session.library
+        let cover = entry.library.imageURL == nil ? library.flatMap { $0.source(entry.accountID) }.map {
+            Cover(entry: entry, owner: ObjectIdentifier($0))
+        } : nil
         VStack(alignment: .leading, spacing: 8) {
             Rectangle().fill(.quaternary)
-                .frame(width: width, height: width * 0.6)
+                .frame(width: width, height: style.map { width / $0.macAspect } ?? width * 0.6)
                 .overlay {
                     MacArtwork(url: entry.library.imageURL) { artwork in
                         if let artwork { artwork.resizable().scaledToFill() }
-                        else {
+                        else if let collage, collage.0 == cover {
+                            Image(decorative: collage.1, scale: 1).resizable().scaledToFill()
+                        } else {
                             Image(systemName: entry.library.kind == .series ? "tv" : "film")
-                                .font(.largeTitle).foregroundStyle(.secondary)
+                                .font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
                         }
                     }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    if style == .featured {
+                        caption.foregroundStyle(.white).padding(16).padding(.top, 36)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
+                    }
+                }
                 .clipShape(.rect(cornerRadius: 12))
-            entry.library.displayName.font(.headline).lineLimit(1)
-            if showServer { Text(verbatim: entry.serverName).foregroundStyle(.secondary).lineLimit(1) }
+            if style != .featured { caption }
         }
         .frame(width: width, alignment: .leading)
         .contentShape(.rect)
         .help(Text("\(entry.library.displayName) · \(entry.serverName)"))
+        .task(id: cover) {
+            collage = nil
+            guard let cover, let library else { return }
+            do {
+                let image = try await library.artwork.collage(for: entry, library: library)
+                guard !Task.isCancelled, session.library === library else { return }
+                collage = (cover, image)
+            } catch is CancellationError {
+                return
+            } catch AppError.notFound {
+                return
+            } catch {
+                if !Task.isCancelled { PlozzLog.networking.error("Mac library cover unavailable.") }
+            }
+        }
     }
 }
 
@@ -910,8 +1100,8 @@ private struct MacCardRail<Cards: View>: View {
     @State private var width: CGFloat = 900
 
     var body: some View {
-        let count = max(2, (width / preferredWidth).rounded(.down))
-        let cardWidth = max(1, (width - count * 16) / (count + 0.25))
+        let count = max(2, MediaRailLayout.wholeCards(available: width, preferredSlot: preferredWidth, spacing: 16))
+        let cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: 16)
         VStack(alignment: .leading, spacing: 12) {
             (customTitle.map { Text(verbatim: $0) } ?? title).font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
@@ -930,34 +1120,84 @@ private struct MacCardRail<Cards: View>: View {
 private struct MacPoster: View {
     let item: MediaItem
     var source: String?
+    var appearance = HomeRowAppearance()
     @Environment(MacSession.self) private var session
 
     var body: some View {
         let title = session.spoilers.title(for: item)
-        let artwork = MacEpisodeArtwork(item, url: item.posterURL ?? item.backdropURL, spoilers: session.spoilers, portrait: true)
+        let style = appearance.style ?? .poster
         NavigationLink(value: MacTitleRoute(item: item)) {
             VStack(alignment: .leading, spacing: 8) {
-                Rectangle().fill(.quaternary).aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay {
-                        MacArtwork(url: artwork.url, blurred: artwork.blurred) { image in
-                            if let image { image.resizable().scaledToFill() }
-                            else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if let position = item.resumePosition, let duration = item.runtime, duration > 0, position > 0 {
-                            MacCardProgress(progress: min(position / duration, 1))
-                                .padding([.horizontal, .bottom], 8)
-                                .padding(.top, 16)
-                                .background(LinearGradient(colors: [.clear, .black.opacity(0.8)],
-                                                           startPoint: .top, endPoint: .bottom))
-                        }
-                    }
-                    .clipShape(.rect(cornerRadius: 12))
-                Text(title).font(.headline).lineLimit(1)
+                MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo)
+                if style != .featured { Text(title).font(.headline).lineLimit(1) }
                 if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }
             }
         }.buttonStyle(.plain).help([title, source].compactMap { $0 }.joined(separator: " · "))
+    }
+}
+
+private struct MacCardFace: View {
+    let item: MediaItem
+    let style: CollectionSection.CardStyle
+    let titleLogo: LandscapeTitleLogo
+    @Environment(MacSession.self) private var session
+
+    private var imageURL: URL? {
+        if style == .poster { return item.posterURL ?? item.backdropURL }
+        for placement in [ArtworkPlacement.landscapeCard, .homeHero, .poster] {
+            for case let .remote(url) in item.artworkReferences(for: placement) { return url }
+        }
+        return nil
+    }
+
+    var body: some View {
+        let spoilers = session.spoilers
+        let artwork = MacEpisodeArtwork(item, url: imageURL, spoilers: spoilers, portrait: style == .poster)
+        let title = spoilers.title(for: item)
+        let hidden = spoilers.shouldHideText(for: item)
+        Rectangle().fill(.quaternary).aspectRatio(style.macAspect, contentMode: .fit)
+            .overlay {
+                MacArtwork(url: artwork.url, blurred: artwork.blurred) { image in
+                    if let image { image.resizable().scaledToFill() }
+                    else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                }.accessibilityHidden(true)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if style == .featured {
+                    VStack(alignment: .leading, spacing: 6) {
+                        MacArtwork(url: hidden ? nil : item.libraryArtworkURL(item.logoURL)) { logo in
+                            if let logo {
+                                logo.resizable().scaledToFit().frame(maxWidth: 176, maxHeight: 68, alignment: .leading)
+                                    .accessibilityLabel(title)
+                            } else {
+                                Text(verbatim: title).font(.title2.bold()).lineLimit(2)
+                            }
+                        }
+                        let metadata = [item.seasonEpisodeLabel, hidden ? nil : item.genres.first,
+                                        item.productionYear.map(String.init), item.officialRating].compactMap { $0 }
+                        if !metadata.isEmpty {
+                            Text(verbatim: metadata.joined(separator: " · ")).font(.subheadline).lineLimit(1)
+                        }
+                    }
+                    .foregroundStyle(.white).padding(16).padding(.top, 36)
+                    .padding(.bottom, item.resumeProgressFraction == nil ? 0 : 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
+                } else if style == .landscape, titleLogo == .on, !hidden, let url = item.libraryArtworkURL(item.logoURL) {
+                    MacArtwork(url: url) { logo in
+                        if let logo { logo.resizable().scaledToFit().padding(24).shadow(radius: 3) }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let progress = item.resumeProgressFraction {
+                    MacCardProgress(progress: progress)
+                        .padding([.horizontal, .bottom], 8)
+                        .padding(.top, 16)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .clipShape(.rect(cornerRadius: 12))
     }
 }
 

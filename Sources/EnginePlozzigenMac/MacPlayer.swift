@@ -68,7 +68,9 @@ package enum MacPlaybackRequest {
 package final class MacPlayer {
     let engine: AetherEngine
     let pip = MacPictureInPicture()
-    package let title: String
+    private let originalTitle: String
+    package var episodeTitle: (@MainActor () -> String)?
+    package var title: String { episodeTitle?() ?? originalTitle }
     private enum Input {
         case url(URL)
         case networkFile(NetworkFileLocator, any MediaTransportNetworkFileResolving)
@@ -184,7 +186,7 @@ package final class MacPlayer {
         self.subtitles = subtitles
         self.resolveSubtitle = resolveSubtitle
         self.input = input
-        self.title = title
+        self.originalTitle = title
         self.request = request
         self.provider = provider
         if case .url(let url) = input, url.isFileURL, url.startAccessingSecurityScopedResource() {
@@ -531,7 +533,7 @@ package struct MacPlayerView: View {
                         Button("Close Player", systemImage: "xmark", action: close)
                             .labelStyle(.iconOnly)
                             .help("Close Player")
-                        Text(player.title).font(.headline).lineLimit(1)
+                        Text(player.title).font(.headline).lineLimit(1).help(player.title)
                         Spacer()
                     }.padding(.top, 32).padding(.horizontal, 24)
                     Spacer()
@@ -628,6 +630,28 @@ private struct MacTimeline: NSViewRepresentable {
         var subscriptions: Set<AnyCancellable> = []
         private var displayedSecond: Double?
 
+        override func keyDown(with event: NSEvent) {
+            guard isEnabled, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                  event.specialKey == .leftArrow || event.specialKey == .rightArrow else {
+                super.keyDown(with: event)
+                return
+            }
+            let forward = (event.specialKey == .rightArrow) == (userInterfaceLayoutDirection == .leftToRight)
+            _ = adjust(by: forward ? 1 : -1)
+        }
+
+        override func accessibilityPerformIncrement() -> Bool { adjust(by: 1) }
+        override func accessibilityPerformDecrement() -> Bool { adjust(by: -1) }
+
+        private func adjust(by seconds: Double) -> Bool {
+            guard isEnabled, let player, !player.scrubbing else { return false }
+            let next = min(maxValue, max(minValue, doubleValue + seconds))
+            guard next != doubleValue else { return false }
+            doubleValue = next
+            changed()
+            return true
+        }
+
         override func mouseDown(with event: NSEvent) {
             guard let player, isEnabled else { return }
             let before = doubleValue
@@ -697,6 +721,11 @@ private struct MacTimeline: NSViewRepresentable {
             guard let slider, player?.scrubbing == false else { return }
             slider.display(target ?? time)
         }.store(in: &slider.subscriptions)
+    }
+
+    static func dismantleNSView(_ view: NSStackView, coordinator: Position) {
+        coordinator.subscriptions.removeAll()
+        coordinator.player = nil
     }
 }
 
@@ -993,8 +1022,10 @@ struct PlayerWindow: NSViewRepresentable {
                       event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
                       let player else { return event }
                 switch event.specialKey {
-                case .leftArrow: player.skipBackward()
-                case .rightArrow: player.skipForward()
+                case .leftArrow, .rightArrow:
+                    if window.firstResponder is NSSlider { return event }
+                    if event.specialKey == .leftArrow { player.skipBackward() }
+                    else { player.skipForward() }
                 default:
                     switch event.charactersIgnoringModifiers?.lowercased() {
                     case "f": if !event.isARepeat { player.toggleFullscreen() }

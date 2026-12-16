@@ -2,7 +2,8 @@
 
 `SharedRendering` owns the portable theme palette, gradient mesh, swatches,
 hero scrim and fade curves, onboarding mark, Continue Watching presentation
-preferences, media chrome and resume progress capsule. CoreUI keeps the public
+preferences, media chrome, resume progress capsule, library collage composition
+and the `MediaRailLayout` / `DesktopMediaRailLayout` sizing rules. CoreUI keeps the public
 theme names, platform-specific gradient composition and dialog ownership.
 
 `SettingsAdjustmentFocusScope` optionally reports `onEditingEnded(cancelled:)`.

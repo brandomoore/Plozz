@@ -101,7 +101,7 @@ final class MacDownloads {
                 throw AppError.accessRestricted
             }
             request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
-            session.open(url, title: session.spoilers.title(for: request.item), offline: (request, offline))
+            session.open(url, title: request.item.title, offline: (request, offline))
         } catch {
             if !Task.isCancelled { failure = "This download is unavailable. Download it again." }
         }
@@ -215,8 +215,12 @@ struct MacDownloadLabel {
         let hidden = spoilers.shouldHideText(for: item)
         let series = item.kind == .episode ? snapshot.seriesTitle : nil
         title = series ?? spoilers.title(for: item)
-        let episode = series != nil && !hidden ? item.title : nil
-        let parts = [item.seasonEpisodeLabel, episode, hidden ? nil : record.versionLabel].compactMap { $0 }
+        if hidden {
+            detail = series == nil ? nil : item.seasonEpisodeLabel ?? spoilers.title(for: item)
+            return
+        }
+        let episode = series != nil ? item.title : nil
+        let parts = [item.seasonEpisodeLabel, episode, record.versionLabel].compactMap { $0 }
         detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

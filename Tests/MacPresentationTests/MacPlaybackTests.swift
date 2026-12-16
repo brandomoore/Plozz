@@ -94,6 +94,57 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.target.contains("/Views") }.count, 1)
     }
 
+    func testHomeOnlyLoadsGlobalFeedsUsedByRowsOrFeaturedTitles() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+            }
+            if path.hasSuffix("/Latest") {
+                return .json(#"[{"Id":"new","Name":"New arrival","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let session = try localSession()
+        for id in ["cinema", "family"] {
+            let server = MediaServer(id: id, name: id, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: server, userID: id, userName: id, deviceID: "test", accessToken: "fixture"))
+        }
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.home.setEnabled(false, for: "\(library.account.id):excluded")
+        library.home.setGlobalRowEnabled(false, for: .recentlyAdded)
+        library.home.setGlobalRowEnabled(false, for: .continueWatching)
+        library.hero.settings.isEnabled = false
+        await library.refresh()
+        XCTAssertNil(library.failure)
+        XCTAssertTrue(library.loaded)
+        XCTAssertEqual(library.homeLibraries.filter { $0.library.id == "films" }.count, 2)
+        let hidden = await listener.requests.map(\.target)
+        // Each inventory checks the availability of the synthetic Collections directory.
+        XCTAssertEqual(hidden.filter { $0.contains("BoxSet") }.count, 2)
+        XCTAssertEqual(hidden.filter { !$0.contains("BoxSet") }.map { String($0.prefix { $0 != "?" }) }.sorted(),
+                       ["/Users/cinema/Views", "/Users/family/Views"])
+        XCTAssertTrue(library.recent.isEmpty)
+        library.hero.settings.sources = [.recentlyAdded]
+        library.hero.settings.isEnabled = true
+        await library.refresh()
+        XCTAssertEqual(library.recent.first?.id, "new")
+        let featured = await listener.requests.dropFirst(hidden.count).map(\.target)
+        XCTAssertEqual(featured.filter { $0.contains("/Latest") }.count, 2)
+        XCTAssertFalse(featured.contains { $0.contains("/Resume") || $0.contains("/NextUp") })
+        library.hero.settings.isEnabled = false
+        library.home.setGlobalRowEnabled(true, for: .continueWatching)
+        await library.refresh()
+        let history = await listener.requests.dropFirst(hidden.count + featured.count).map(\.target)
+        XCTAssertFalse(history.contains { $0.contains("/Latest") })
+        XCTAssertEqual(history.filter { $0.contains("/Resume") }.count, 2)
+        XCTAssertTrue(library.recent.isEmpty)
+    }
+
     func testHomeShowsReadyTitlesWhileSidebarIsPending() async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         let listener = try LoopbackHTTPServer { request in

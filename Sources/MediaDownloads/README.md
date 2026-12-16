@@ -62,7 +62,10 @@ again after asynchronous work. Metadata repair preserves pinned artwork and is
 separate from download transfer state. This small, authenticated metadata lookup
 can run on cellular even when media and artwork downloads are Wi-Fi-only.
 
-Playback progress updates the local snapshot. Watch mutations remain in the
+Playback progress updates the local snapshot. A stop at or above the shared
+90% completion threshold marks the title watched and clears its resume point
+for the originating account and server user. A pause or unknown duration
+does not mark a title watched. Watch mutations remain in the
 existing durable outbox and are delivered through its ordinary identity checks
 after normal operation resumes; offline completion is not a server acknowledgement.
 Entering the mode pauses transfers, cloud synchronization, scanning, and HTTP

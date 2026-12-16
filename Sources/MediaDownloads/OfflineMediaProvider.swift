@@ -259,9 +259,11 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
         try await authorize()
         guard trackerWatchHistory?.enabled != true else { return }
+        let finished = event == .stop && progress.reachedFinishedThreshold
         try await registry.updatePlayback(
             accountID: accountID, itemID: progress.itemID,
-            resumePosition: progress.positionSeconds, played: nil, clearResume: false, sourceUserID: sourceUserID
+            resumePosition: progress.positionSeconds, played: finished ? true : nil,
+            clearResume: finished, sourceUserID: sourceUserID
         )
     }
 

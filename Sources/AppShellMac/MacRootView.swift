@@ -67,6 +67,7 @@ final class MacLibrary {
     }
     let provider: any MediaProvider
     private let viewer: MacViewer
+    var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
     var hero: HeroSettingsModel { viewer.hero }
     let randomRolls = HeroRandomRollStore()
@@ -393,49 +394,75 @@ final class MacLibrary {
         owner.libraries.filter { home.isEnabled("\(owner.account.id):\($0.id)") }
     }
 
+    struct HomeRequest: Equatable {
+        let revision: UUID
+        let history: Bool
+        let recent: Bool
+    }
+
+    var homeRequest: HomeRequest {
+        let settings = hero.effectiveSettings
+        return HomeRequest(
+            revision: revision,
+            history: home.isGlobalRowEnabled(.continueWatching) || (settings.isActive && settings.isEnabled(.continueWatching)),
+            recent: home.isGlobalRowEnabled(.recentlyAdded) || (settings.isActive && settings.isEnabled(.recentlyAdded))
+        )
+    }
+
+    private func refreshHistory(_ visibility: HomeLibraryVisibility) async throws -> Bool {
+        let result = try await combined(onResults: { [weak self] items in
+            self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+        }) { provider, _ in
+            try await provider.homeContinueWatching(
+                limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
+                    || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
+            )
+        }
+        return result.failures.isEmpty
+    }
+
+    private func refreshRecent(_ visibility: HomeLibraryVisibility, scope: LibraryMatchScope,
+                               restricted: Set<String>) async throws -> Bool {
+        let limit = HomeRecentlyAddedPolicy.requestLimit(36, hideWatched: visibility.hideWatchedRecentlyAdded)
+        let result = try await combined(onResults: { [weak self] items in
+            self?.recent = items
+        }) { provider, id in
+            let items: [MediaItem]
+            if scope.disabledLibraryIDs(for: id).isEmpty {
+                items = try await provider.latest(limit: limit)
+            } else {
+                guard restricted.contains(id) else { throw AppError.unauthorized }
+                let ids = try await self.visibleVideoIDs(for: id)
+                guard !ids.isEmpty else { return [] }
+                items = try await provider.latest(limit: limit, inLibraries: ids).filter { item in
+                    ids.contains { provider.contains(item, inLibrary: $0) }
+                }
+            }
+            try Task.checkCancellation()
+            return visibility.hideWatchedRecentlyAdded ? try await provider.recentlyAddedWatchState(items) : items
+        }
+        return result.failures.isEmpty
+    }
+
     func refresh() async {
         failure = nil
         do {
+            let request = homeRequest
             let visibility = home.visibility
-            async let history = combined(onResults: { [weak self] items in
-                self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-            }) { provider, _ in
-                try await provider.homeContinueWatching(
-                    limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
-                        || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
-                )
-            }
+            if !request.history { continuing = [] }
+            if !request.recent { recent = [] }
+            async let history = request.history ? refreshHistory(visibility) : true
             let scope = discoveryScope
             // Each restricted feed waits only for its own inventory, never another server's.
-            let restricted = Set(([self] + additional).filter {
+            let restricted = request.recent ? Set(([self] + additional).filter {
                 $0.provider.kind != .subsonic && $0.authorized && !scope.disabledLibraryIDs(for: $0.account.id).isEmpty
-            }.map(\.account.id))
+            }.map(\.account.id)) : []
             async let inventory = refreshSections(excluding: restricted)
-            let limit = HomeRecentlyAddedPolicy.requestLimit(36, hideWatched: visibility.hideWatchedRecentlyAdded)
-            async let added = combined(onResults: { [weak self] items in
-                self?.recent = items
-            }) { provider, id in
-                let items: [MediaItem]
-                if scope.disabledLibraryIDs(for: id).isEmpty {
-                    items = try await provider.latest(limit: limit)
-                } else {
-                    guard restricted.contains(id) else { throw AppError.unauthorized }
-                    let ids = try await self.visibleVideoIDs(for: id)
-                    guard !ids.isEmpty else { return [] }
-                    items = try await provider.latest(limit: limit, inLibraries: ids).filter { item in
-                        ids.contains { provider.contains(item, inLibrary: $0) }
-                    }
-                }
-                try Task.checkCancellation()
-                return visibility.hideWatchedRecentlyAdded ? try await provider.recentlyAddedWatchState(items) : items
-            }
-            let complete = try await inventory
+            async let added = request.recent ? refreshRecent(visibility, scope: scope, restricted: restricted) : true
+            let (complete, historyLoaded, recentLoaded) = try await (inventory, history, added)
             try Task.checkCancellation()
-            guard active else { return }
-            let rows = try await (history, added)
-            try Task.checkCancellation()
-            guard active else { return }
-            if !complete || unavailableSource || !rows.0.failures.isEmpty || !rows.1.failures.isEmpty {
+            guard active, request == homeRequest else { return }
+            if !complete || unavailableSource || !historyLoaded || !recentLoaded {
                 failure = "Some server rows couldn’t load."
             }
             loaded = true
@@ -889,7 +916,7 @@ public final class MacSession {
         if player?.isMusic == true { closePlayer() }
         episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
         episodeQuality = quality
-        prepare(title: spoilers.title(for: item), accountID: item.sourceAccountID) { library in
+        prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item) { library in
             guard item.sourceAccountID == nil || item.sourceAccountID == library.account.id,
                   version?.isExternalSource != true,
                   version?.sourceAccountID == nil || version?.sourceAccountID == library.account.id else {
@@ -977,7 +1004,15 @@ public final class MacSession {
         else { closePlayer() }
     }
 
-    private func prepare(title: String, accountID: String? = nil,
+    private func present(_ player: MacPlayer, selectedItem: MediaItem?) {
+        if let item = selectedItem, item.kind == .episode, let model = viewer?.spoilers {
+            player.episodeTitle = { model.settings.title(for: item) }
+        }
+        player.volume = volume
+        self.player = player
+    }
+
+    private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
                          negotiate: @escaping @MainActor (MacLibrary) async throws -> MacPlaybackRequest) {
         guard player == nil, !busy else { return }
         guard let library = library?.source(accountID) else { failure = AppError.accessRestricted.userMessage; return }
@@ -998,9 +1033,9 @@ public final class MacSession {
                           library.provider.kind == .mediaShare, let shares = library.shares,
                           locator.accountID == library.account.id, locator.credentialRevision == library.account.credentialRevision
                     else { throw AppError.accessRestricted }
-                    player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
-                                           provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
-                    player?.volume = volume
+                    let player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
+                                               provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
+                    present(player, selectedItem: selectedItem)
                     return
                 }
                 let url: URL
@@ -1014,14 +1049,14 @@ public final class MacSession {
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
-                player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
-                                       settings: library.playback.settings, subtitles: library.subtitles) { [weak library] locator in
+                let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
+                                           settings: library.playback.settings, subtitles: library.subtitles) { [weak library] locator in
                     guard let library, library.authorized else { throw AppError.unauthorized }
                     let url = try await library.resolver.resolve(locator)
                     guard library.authorized else { throw AppError.unauthorized }
                     return url
                 }
-                player?.volume = volume
+                present(player, selectedItem: selectedItem)
             } catch {
                 if let pending { await pending.release(on: library.provider) }
                 if !Task.isCancelled {
@@ -1038,10 +1073,10 @@ public final class MacSession {
         if player?.isMusic == true { closePlayer() }
         guard url.isFileURL, player == nil, !busy else { return }
         do {
-            player = try MacPlayer(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
-                                   request: offline.map { .video($0.0) }, provider: offline?.1,
-                                   settings: viewer?.playback.settings ?? .default, subtitles: viewer?.subtitles)
-            player?.volume = volume
+            let player = try MacPlayer(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
+                                       request: offline.map { .video($0.0) }, provider: offline?.1,
+                                       settings: viewer?.playback.settings ?? .default, subtitles: viewer?.subtitles)
+            present(player, selectedItem: offline?.0.item)
         }
         catch { failure = "Couldn’t open the player." }
     }
@@ -1083,7 +1118,7 @@ public struct MacRootView: View {
                     }
                 }
                     .id(ObjectIdentifier(library))
-                    .task(id: library.revision) { await library.refresh() }
+                    .task(id: library.homeRequest) { await library.refresh() }
                     .task { await library.downloads?.observe() }
                     .onChange(of: library.downloads?.failure) { _, error in
                         if let error { session.failure = error; library.downloads?.failure = nil }
