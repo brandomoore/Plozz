@@ -10,15 +10,55 @@ import MediaTransportCore
 import ProviderIPTV
 import ProviderJellyfin
 import ProviderPlex
+import ProviderShare
 import ProviderSilo
 import ProviderSubsonic
+import ShareRuntimeCore
 import SwiftUI
 import UniformTypeIdentifiers
+
+@MainActor
+final class MacShares {
+    let catalog = ShareCatalogCoordinator(initialWorkScope: .paused)
+    let transport: MediaShareTransportComposition
+    let resolver: MediaTransportNetworkFileResolver
+    private var revision: UInt64 = 0
+    weak var root: MacLibrary?
+
+    init(store: AccountStore) {
+        transport = .make(accountStore: store)
+        resolver = transport.makeResolver(coordinator: catalog)
+        var reporter = ShareScanReporter.noop
+        reporter.scanChangedCatalog = { [weak self] id in
+            Task { @MainActor in
+                guard let root = self?.root, let owner = root.source(id), owner.authorized else { return }
+                owner.catalogRevision = UUID()
+                root.revision = UUID()
+            }
+        }
+        Task { [catalog, reporter] in await catalog.configure(reporter: reporter) }
+    }
+
+    func scope(_ scope: MediaShareWorkScope) {
+        revision += 1
+        Task { [catalog, revision] in
+            await catalog.setAutomaticWorkScope(scope, revision: revision)
+        }
+    }
+
+    func retire(_ account: Account, removed: Bool) {
+        Task { [transport, catalog] in
+            await transport.resolverRegistry.retire(accountID: account.id, credentialRevision: account.credentialRevision)
+            if removed { await catalog.invalidate(accountKey: account.id) }
+        }
+    }
+}
 
 @MainActor @Observable
 final class MacLibrary {
     let account: Account
     private let store: AccountStore
+    let shares: MacShares?
     var authorized: Bool {
         active && store.loadAccounts().contains { $0.connectionScopeKey == account.connectionScopeKey }
             && store.token(for: account.id) != nil
@@ -36,6 +76,7 @@ final class MacLibrary {
     var failure: LocalizedStringResource?
     var loaded = false
     var revision = UUID()
+    var catalogRevision = UUID()
     private(set) var active = true
     private(set) var additional: [MacLibrary] = []
     private var unavailableSource = false
@@ -43,7 +84,7 @@ final class MacLibrary {
     func include(_ accounts: ArraySlice<Account>, store: AccountStore, profileID: String, localState: DurableLocalStateStore?) {
         for account in accounts where source(account.id) == nil {
             do {
-                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState, viewer: viewer))
+                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState, viewer: viewer, shares: shares))
             } catch { unavailableSource = true }
         }
     }
@@ -99,14 +140,23 @@ final class MacLibrary {
 
     init(account: Account, store: AccountStore, http: any HTTPClient = URLSessionHTTPClient(),
          profileID: String = ProfileStore.defaultProfileID, localState: DurableLocalStateStore? = nil,
-         playlistDirectory: URL? = nil, viewer: MacViewer? = nil) throws {
+         playlistDirectory: URL? = nil, viewer: MacViewer? = nil, shares: MacShares? = nil) throws {
         self.account = account
         self.store = store
+        self.shares = shares
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         guard viewer == nil || viewer?.profileID == profileID else { throw AppError.accessRestricted }
         self.viewer = viewer ?? MacViewer(profileID: profileID)
         let session = try Self.session(for: account, store: store)
         switch account.server.provider {
+        case .mediaShare:
+            guard let shares else { throw AppError.invalidResponse }
+            let local = LocalMediaContext(accountID: account.id, profileID: profileID,
+                                          profileNamespace: namespace, serverUserID: account.userID)
+            let factory = try shares.transport.makeSessionFactory(server: account.server, accountID: account.id,
+                                                                   credentialRevision: account.credentialRevision)
+            provider = ShareProvider(session: session, localMediaContext: local, credentialRevision: account.credentialRevision,
+                                     sessionFactory: factory, catalogCoordinator: shares.catalog, durableLocalStateStore: localState)
         case .jellyfin, .emby:
             provider = JellyfinProvider(session: session, accountID: account.id,
                                         credentialRevision: account.credentialRevision, http: http, hybridEngineEnabled: true)
@@ -129,7 +179,6 @@ final class MacLibrary {
                                                     credentialRevision: account.credentialRevision, localMediaContext: local)
             provider = try IPTVProvider(context: context, durableStore: localState, cacheDirectory: playlistDirectory,
                                         guideIndex: IPTVAccountGuideIndex(context: context))
-        default: throw AppError.invalidResponse
         }
         resolver.configure { [weak self] _ in
             guard let self, active else { throw AppError.unauthorized }
@@ -147,7 +196,7 @@ final class MacLibrary {
               store.loadAccounts().contains(where: { $0.connectionScopeKey == account.connectionScopeKey }) else {
             throw AppError.unauthorized
         }
-        return account.session(token: token)
+        return account.session(token: account.server.provider == .mediaShare ? "" : token)
     }
 
     func deactivate() {
@@ -331,6 +380,7 @@ final class MacLibrary {
 
 @MainActor @Observable
 public final class MacSession {
+    @ObservationIgnored private var shares: MacShares?
     private(set) var store: AccountStore?
     private let profiles: ProfileStore
     private let defaults: UserDefaults
@@ -369,8 +419,9 @@ public final class MacSession {
 
     public convenience init() { self.init(defaults: .standard) }
 
-    init(defaults: UserDefaults, initialVolume: Double = 1) {
+    init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil) {
         self.defaults = defaults
+        self.localState = localState
         volume = initialVolume
         profiles = ProfileStore(defaults: defaults)
         checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
@@ -439,7 +490,9 @@ public final class MacSession {
             members.insert(members.remove(at: index), at: 0)
         }
         let viewer = MacViewer(profileID: id, defaults: defaults)
-        let next = try members.first.map { try MacLibrary(account: $0, store: store, profileID: id, localState: localState, viewer: viewer) }
+        let shareIDs = Set(members.filter { $0.server.provider == .mediaShare }.map(\.id))
+        if !shareIDs.isEmpty, shares == nil { shares = MacShares(store: store) }
+        let next = try members.first.map { try MacLibrary(account: $0, store: store, profileID: id, localState: localState, viewer: viewer, shares: shares) }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState)
         if let localState {
             do { try next?.enableDownloads(profileID: id, store: localState) }
@@ -456,6 +509,8 @@ public final class MacSession {
         profiles.setActiveProfileID(id)
         if accountID != nil { profiles.setActiveAccountIDs(members.map(\.id), forProfile: id) }
         library = next
+        shares?.root = next
+        shares?.scope(.init(profileID: id, accountKeys: shareIDs))
         let saved = checkpoints.firstUnfinished(for: id)
         let unfinished = saved != nil || !profiles.firstRunProfileSetupComplete()
         let step: ProfileSetupCheckpoint?
@@ -538,6 +593,7 @@ public final class MacSession {
         closePlayer()
         library?.deactivate()
         library = nil
+        shares?.scope(.paused)
         viewer = nil
         accounts = []
         unlockedProfile = nil
@@ -599,6 +655,30 @@ public final class MacSession {
         guard let store, player == nil, choosingServer, !needsUnlock, unlockRequest == nil else { throw AppError.unauthorized }
         try validate(profiles.readProfiles())
         let account = try store.registerAuthenticatedSession(session).account
+        try attach(account)
+    }
+
+    func connectShare(_ prepare: (MediaShareAccountConfigurationService) throws -> PreparedMediaShareAccount) throws {
+        guard let store, player == nil, choosingServer, !needsUnlock, unlockRequest == nil,
+              viewer?.profileID == profileID else { throw AppError.unauthorized }
+        let current = try profiles.readProfiles()
+        try validate(current)
+        let membership = try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs()
+        guard current == roster, profiles.activeProfileID(in: current) == profileID,
+              Set(membership) == Set(accounts.map(\.id)) else {
+            throw AppError.accessRestricted
+        }
+        let service = MediaShareAccountConfigurationService(accountStore: store)
+        let prepared = try prepare(service)
+        if let previous = prepared.previousAccount, !accounts.contains(where: { $0.id == previous.id }) {
+            throw AppError.accessRestricted
+        }
+        try service.persist(prepared)
+        if let previous = prepared.previousAccount { shares?.retire(previous, removed: false) }
+        try attach(prepared.account)
+    }
+
+    private func attach(_ account: Account) throws {
         let roster = profiles.migrateLegacyIfNeeded(defaultName: account.userName, defaultActiveAccountIDs: [account.id])
         guard roster.contains(where: { $0.id == profileID }) else { throw AppError.accessRestricted }
         profiles.setActiveAccountIDs([account.id] + accounts.map(\.id).filter { $0 != account.id }, forProfile: profileID)
@@ -612,6 +692,7 @@ public final class MacSession {
         cancelPreparation()
         do {
             try store.remove(id: library.account.id)
+            if library.account.server.provider == .mediaShare { shares?.retire(library.account, removed: true) }
             library.deactivate()
             self.library = nil
             for profile in roster {
@@ -747,6 +828,16 @@ public final class MacSession {
                 let request = try await negotiate(library)
                 pending = request
                 try Task.checkCancellation()
+                if case .networkFile(let locator) = request.playbackSource {
+                    guard self.library?.source(library.account.id) === library, library.authorized,
+                          library.provider.kind == .mediaShare, let shares = library.shares,
+                          locator.accountID == library.account.id, locator.credentialRevision == library.account.credentialRevision
+                    else { throw AppError.accessRestricted }
+                    player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
+                                           provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
+                    player?.volume = volume
+                    return
+                }
                 let url: URL
                 switch request.playbackSource {
                 case .authenticatedHTTP(let locator): url = try await library.resolver.resolve(locator)
@@ -880,8 +971,11 @@ public struct MacRootView: View {
             }
         }
         .sheet(isPresented: $session.choosingServer, onDismiss: { session.initialProvider = nil }) {
-            if let store = session.store {
-                MacSignIn(deviceID: store.deviceID(), connect: session.connect, initialProvider: session.initialProvider)
+            if let store = session.store, let owner = session.viewer {
+                MacSignIn(deviceID: store.deviceID(), connect: session.connect, initialProvider: session.initialProvider) { prepare in
+                    guard session.viewer === owner else { throw AppError.accessRestricted }
+                    try session.connectShare(prepare)
+                }
             }
         }
         .alert("Plozz", isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {

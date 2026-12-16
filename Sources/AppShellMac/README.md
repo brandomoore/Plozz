@@ -24,7 +24,7 @@ not the installed Finder icon.
 
 | Area | Current scope |
 | --- | --- |
-| Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
+| Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
 | Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Continue Watching and Recently Added can be hidden or reordered. |
 | Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
@@ -32,7 +32,17 @@ not the installed Finder icon.
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-This is not yet an iPad replacement. Network shares, cloud sync, tracker
+**Add Share** is available during setup and in the server picker. Enter an SMB,
+NFS, WebDAV, SFTP or FTP address, choose a folder and select its content type.
+WebDAV requires an explicit HTTP or HTTPS URL. The shared provider owns the
+catalog and keeps progress separate for each profile and share. The player
+uses the shared range reader rather than downloading the file first.
+The hosted loopback test exercises WebDAV setup, browsing, streaming, seeking,
+profile switching, resume and removal. Other protocols still need live Mac
+coverage. Device discovery, network disc folders and network subtitle sidecars
+are not supported on Mac yet.
+
+This is not yet an iPad replacement. Cloud sync, tracker
 integrations, universal Watchlist reconciliation and the
 full mobile customization and discovery surfaces are not implemented. Household
 restrictions, kids profiles and Plex Home profile bindings are not supported;

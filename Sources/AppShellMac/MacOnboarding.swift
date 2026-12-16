@@ -132,7 +132,7 @@ struct MacProviderChoices: View {
     @State private var hovered: ProviderKind?
 
     static var providers: [ProviderKind] {
-        var kinds: [ProviderKind] = [.jellyfin, .plex, .emby, .silo, .iptv]
+        var kinds: [ProviderKind] = [.jellyfin, .plex, .emby, .silo, .iptv, .mediaShare]
         #if DEBUG
         kinds.append(.subsonic)
         #endif
@@ -146,7 +146,11 @@ struct MacProviderChoices: View {
                 Button { select(kind) } label: {
                     HStack(spacing: 16) {
                         mark(kind).accessibilityHidden(true)
-                        Text(verbatim: kind.displayName).font(.headline)
+                        if kind == .mediaShare {
+                            Text("Add Share").font(.headline)
+                        } else {
+                            Text(verbatim: kind.displayName).font(.headline)
+                        }
                         Spacer()
                         Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }

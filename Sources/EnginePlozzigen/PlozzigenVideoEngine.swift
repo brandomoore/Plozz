@@ -665,7 +665,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             if evidence.stage == .engine { evidence.request = opening.capture.snapshot }
             PlozzigenPlaybackFailure.addDecoderEvidence(to: &evidence, info: info, error: error)
         } else {
-            evidence = error.map { PlozzigenPlaybackFailure.networkFileError($0, stage: .resolve) } ?? .init(stage: .resolve)
+            evidence = error.map { TransportIOReader.networkFileError($0, stage: .resolve) } ?? .init(stage: .resolve)
             evidence.fileSize = opening.size
             evidence.transport = opening.capture.transport
             evidence.request = opening.capture.snapshot
@@ -804,13 +804,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 }
                 activeResolvedSource = resolvedSource
                 stage = "engine.load"
-                let formatHint = Self.networkFileFormatHint(for: locator)
-                let reader = TransportIOReader(
-                    resolvedSource: resolvedSource,
-                    discImageProbeEnabled: formatHint == nil
+                let (reader, source) = TransportIOReader.playbackSource(
+                    for: locator, resolvedSource: resolvedSource
                 )
                 activeTransportReader = reader
-                let source = MediaSource.custom(reader, formatHint: formatHint)
                 try await engine.load(
                     source: source,
                     startPosition: startPosition > 0 ? startPosition : nil,
@@ -1764,20 +1761,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             )
             self.status = .failed(error)
             self.onFailure?(error)
-        }
-    }
-
-    /// Optional container short-name hint for the demuxer probe, derived from the
-    /// typed locator. nil lets AetherEngine probe from content.
-    private static func networkFileFormatHint(for locator: NetworkFileLocator) -> String? {
-        switch locator.formatHint.container
-            ?? (locator.relativePath as NSString).pathExtension.lowercased() {
-        case "mkv":                 return "matroska"
-        case "webm":                return "webm"
-        case "mp4", "m4v", "mov":   return "mp4"
-        case "ts", "m2ts", "mts":   return "mpegts"
-        case "avi":                 return "avi"
-        default:                    return nil
         }
     }
 

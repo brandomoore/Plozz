@@ -20,18 +20,18 @@ import ProviderShare
 /// factories are pure functions of the account store, so it can be captured in
 /// provider-registration and playback-resolution closures without hopping the
 /// main actor.
-struct MediaShareTransportComposition: Sendable {
+package struct MediaShareTransportComposition: Sendable {
     let accountStore: any AccountPersisting
     /// Adapters keyed by transport identifier (the endpoint's real scheme), so a
     /// session factory routes each account to the right transport the same way
     /// the playback resolver registry does.
     let adapters: [String: any MediaTransportAdapter]
     /// The playback/scanner resolver registry backing the network-file resolver.
-    let resolverRegistry: MediaTransportResolverRegistry
+    package let resolverRegistry: MediaTransportResolverRegistry
 
     /// The single default construction path. Builds the adapter set once and
     /// shares it between the routed session factory and the resolver registry.
-    static func make(
+    package static func make(
         accountStore: any AccountPersisting
     ) -> MediaShareTransportComposition {
         let adapterList = Self.makeMediaShareAdapters(accountStore: accountStore)
@@ -53,7 +53,7 @@ struct MediaShareTransportComposition: Sendable {
     /// factory for one media-share account/endpoint. Resolves the endpoint and
     /// adapter eagerly so a misrouted endpoint fails at registration time, not
     /// mid-scan.
-    func makeSessionFactory(
+    package func makeSessionFactory(
         server: MediaServer,
         accountID: String,
         credentialRevision: CredentialRevision
@@ -72,6 +72,27 @@ struct MediaShareTransportComposition: Sendable {
                 accountStore: accountStore
             )
             return try await adapter.connect(for: key)
+        }
+    }
+
+    package func makeResolver(
+        coordinator: ShareCatalogCoordinator,
+        sourcePreparer: MediaTransportNetworkFileResolver.SourcePreparer? = nil
+    ) -> MediaTransportNetworkFileResolver {
+        MediaTransportNetworkFileResolver(
+            registry: resolverRegistry,
+            playbackLeaseProvider: { locator in
+                try await coordinator.acquirePlayback(accountKey: locator.accountID)
+            },
+            sourcePreparer: sourcePreparer
+        ) { [accountStore] locator in
+            guard locator.sourceID == locator.accountID,
+                  let account = accountStore.loadAccounts().first(where: { $0.id == locator.accountID }),
+                  account.server.provider == .mediaShare,
+                  account.credentialRevision == locator.credentialRevision else {
+                throw MediaTransportError.authentication(reason: "inactive network-file identity")
+            }
+            return try Self.mediaShareSessionKey(for: account, role: .playback, accountStore: accountStore)
         }
     }
 

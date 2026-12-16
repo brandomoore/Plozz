@@ -12,7 +12,7 @@ import MediaTransportCore
 /// `baseURL.scheme == "smb"` checks. Adding a transport is: register its
 /// adapter under its scheme + teach onboarding to persist that scheme — no
 /// change here.
-enum MediaShareTransportDispatch {
+package enum MediaShareTransportDispatch {
     /// The sentinel trust revision for an endpoint with no pinned TLS leaf
     /// (SMB, or WebDAV over system trust). Matches the vault's unpinned
     /// `MediaShareTrustMaterial.revision`.
@@ -29,7 +29,7 @@ enum MediaShareTransportDispatch {
     /// contains a `%XX` sequence and would drop a trailing slash the WebDAV
     /// module relies on. Filesystem transports (SMB) use **literal, decoded**
     /// share/path names, so they keep `URL.path`.
-    static func endpoint(for server: MediaServer) throws -> MediaTransportEndpointIdentity {
+    package static func endpoint(for server: MediaServer) throws -> MediaTransportEndpointIdentity {
         guard let components = URLComponents(url: server.baseURL, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(),
               let host = components.host, !host.isEmpty else {

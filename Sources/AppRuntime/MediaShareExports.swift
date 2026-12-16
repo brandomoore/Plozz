@@ -1,0 +1,9 @@
+import ShareRuntimeCore
+
+public typealias MediaShareAccountConfigurationService = ShareRuntimeCore.MediaShareAccountConfigurationService
+public typealias MediaShareAccountConfigurationError = ShareRuntimeCore.MediaShareAccountConfigurationError
+public typealias PreparedMediaShareAccount = ShareRuntimeCore.PreparedMediaShareAccount
+public typealias MediaShareWebDAVAuth = ShareRuntimeCore.MediaShareWebDAVAuth
+public typealias MediaShareFTPAuth = ShareRuntimeCore.MediaShareFTPAuth
+typealias MediaShareTransportComposition = ShareRuntimeCore.MediaShareTransportComposition
+typealias MediaShareTransportDispatch = ShareRuntimeCore.MediaShareTransportDispatch

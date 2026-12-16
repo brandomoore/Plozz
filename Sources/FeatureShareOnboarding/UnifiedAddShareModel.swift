@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import AppRuntime
+import ShareRuntimeCore
 import CoreModels
 import CoreNetworking
 import FeatureAuthCore

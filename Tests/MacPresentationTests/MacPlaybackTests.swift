@@ -3,6 +3,7 @@ import AVKit
 import CoreModels
 import FeatureAuthCore
 import MediaDownloads
+import FeatureShareOnboarding
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -294,6 +295,175 @@ final class MacPlaybackTests: XCTestCase {
         let closes = await lease.closes
         XCTAssertEqual(states, [.started, .paused, .playing])
         XCTAssertEqual(closes, 1)
+    }
+
+    private nonisolated static func webDAVResponse(
+        _ request: LoopbackHTTPServer.Request, root: String, media: Data
+    ) -> LoopbackHTTPServer.Response {
+        let file = "\(root)/Clip.mp4"
+        let path = request.target
+        let isRoot = path == root || path == "\(root)/"
+        guard isRoot || path == file else { return .init(status: 404) }
+        let etag = "\"clip-1\""
+        if request.method == "PROPFIND" {
+            let directory = """
+            <D:response><D:href>\(root)/</D:href><D:propstat><D:prop>
+            <D:resourcetype><D:collection/></D:resourcetype>
+            </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            """
+            let video = """
+            <D:response><D:href>\(file)</D:href><D:propstat><D:prop>
+            <D:resourcetype/><D:getcontentlength>\(media.count)</D:getcontentlength>
+            <D:getetag>\(etag)</D:getetag><D:getcontenttype>video/mp4</D:getcontenttype>
+            </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+            """
+            let entries = isRoot ? directory + (request.headers["depth"] == "1" ? video : "") : video
+            let xml = "<D:multistatus xmlns:D=\"DAV:\">\(entries)</D:multistatus>"
+            return .init(status: 207, headers: ["Content-Type": "application/xml"], body: Data(xml.utf8))
+        }
+        guard path == file else { return .init(status: 405) }
+        var headers = ["Content-Type": "video/mp4", "Accept-Ranges": "bytes", "ETag": etag]
+        if request.method == "HEAD" { return .init(headers: headers, body: media) }
+        guard request.method == "GET", let range = request.headers["range"], range.hasPrefix("bytes=") else {
+            return .init(status: 400)
+        }
+        let bounds = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+        guard bounds.count == 2, let start = Int(bounds[0]), media.indices.contains(start),
+              let end = bounds[1].isEmpty ? media.count - 1 : Int(bounds[1]), end >= start else {
+            return .init(status: 416)
+        }
+        let last = min(end, media.count - 1)
+        headers["Content-Range"] = "bytes \(start)-\(last)/\(media.count)"
+        return .init(status: 206, headers: headers, body: media.subdata(in: start..<(last + 1)))
+    }
+
+    func testWebDAVPersonalVideoPlaybackAndProfileResumeIsolation() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let media = try Data(contentsOf: fixture)
+        let suite = UUID().uuidString
+        let listener = try LoopbackHTTPServer { request in
+            MacPlaybackTests.webDAVResponse(request, root: "/\(suite)", media: media)
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start().appendingPathComponent(suite, isDirectory: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let secure = InMemorySecureStore()
+        let localState = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(
+            secureStore: secure,
+            mediaCredentialVault: MediaCredentialVault(secureStore: secure),
+            credentialJournal: try CredentialMutationJournal(store: localState)
+        )
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: localState)
+        session.restore { store }
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        session.choosingServer = true
+        let setup = UnifiedAddShareModel()
+        let form = MacShareForm(model: setup) { prepare in try session.connectShare(prepare) }
+        let setupWindow = NSWindow(contentViewController: NSHostingController(rootView: VStack { form }.frame(width: 460)))
+        setupWindow.isReleasedWhenClosed = false
+        setupWindow.orderFront(nil)
+        defer { setupWindow.close() }
+        try await eventually("Share form did not open") { setup.step == .connect }
+        setup.applyTransport(.webDAV)
+        setup.address = address.absoluteString
+        XCTAssertTrue(setup.canConnect)
+        setup.connect()
+        try await eventually("WebDAV setup did not validate the folder") {
+            setup.step == .pickLocation && setup.locationLoad == .loaded
+        }
+        setup.displayName = "Family"
+        setup.libraryContentType = .personalVideos
+        setup.useCurrentFolder()
+        XCTAssertFalse(session.choosingServer)
+        setupWindow.orderOut(nil)
+        let original = session.profileID
+        let library = try XCTUnwrap(session.library)
+        XCTAssertEqual(library.provider.kind, .mediaShare)
+        let viewer = try XCTUnwrap(session.viewer)
+        XCTAssertEqual(viewer.step, .libraries)
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        await library.refresh()
+        XCTAssertNil(library.failure)
+        XCTAssertEqual(library.libraries.map(\.title), ["Family"])
+        let section = try XCTUnwrap(library.libraries.first)
+        XCTAssertEqual(section.kind, .folder)
+        let page = try await library.provider.items(in: section.id, kind: .folder, page: .init(limit: 10))
+        let item = try XCTUnwrap(page.items.first { $0.kind == .video })
+        let detail = try await library.detail(for: item)
+        XCTAssertNil(detail.resumePosition)
+
+        session.play(detail)
+        try await eventually("WebDAV negotiation stalled") { !session.busy }
+        let player = try XCTUnwrap(session.player)
+        guard case .networkFile(let locator) = player.request?.playbackSource else {
+            return XCTFail("Expected a network file from the connected share")
+        }
+        XCTAssertEqual(locator.accountID, library.account.id)
+        XCTAssertEqual(locator.relativePath, "Clip.mp4")
+        XCTAssertEqual(player.volume, 0)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 960, height: 540))
+        window.orderFront(nil)
+        defer { window.close() }
+        try await eventually("WebDAV video did not render") {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        let initial = player.engine.currentTime
+        try await eventually("WebDAV clock stalled") { player.engine.currentTime > initial + 0.5 }
+        player.toggle()
+        try await eventually("Pause failed") { player.state == .paused }
+        player.seek(14)
+        try await eventually("WebDAV seek did not land") {
+            player.pendingPosition == nil && !player.engine.isSeeking && player.state == .paused &&
+                abs(player.engine.currentTime - 14) < 0.5
+        }
+        let position = player.engine.currentTime
+        session.closePlayer()
+        await player.stop()?.value
+        XCTAssertEqual(player.engine.state, .idle)
+        XCTAssertNil(session.player)
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.method == "GET" && $0.headers["range"] != nil })
+
+        session.addProfile(named: "Second")
+        XCTAssertNotEqual(session.profileID, original)
+        let other = try XCTUnwrap(session.library)
+        XCTAssertEqual(other.account.id, library.account.id)
+        let fresh = try await other.detail(for: detail)
+        XCTAssertNil(fresh.resumePosition)
+        session.select(profile: original)
+        XCTAssertEqual(session.profileID, original)
+        let restored = try XCTUnwrap(session.library)
+        let resumed = try await restored.detail(for: detail)
+        XCTAssertEqual(try XCTUnwrap(resumed.resumePosition), position, accuracy: 0.5)
+        session.play(resumed)
+        try await eventually("WebDAV resume negotiation stalled") { !session.busy }
+        let replay = try XCTUnwrap(session.player)
+        let expected = restored.playback.settings.resumeRewindInterval.applied(to: position)
+        guard case .video(let request) = replay.request else { return XCTFail("Expected a resumed video") }
+        XCTAssertEqual(request.startPosition, expected, accuracy: 0.5)
+        try await eventually("WebDAV playback did not resume") {
+            replay.engine.hasFirstFrameReadyForDisplay && replay.state == .playing && replay.engine.currentTime > 0
+        }
+        XCTAssertEqual(replay.engine.currentTime, expected, accuracy: 1)
+        XCTAssertEqual(replay.engine.volume, 0)
+        session.closePlayer()
+        await replay.stop()?.value
+        session.disconnect()
+        XCTAssertNil(session.library)
+        XCTAssertTrue(store.loadAccounts().isEmpty)
+        session.choosingServer = true
+        ProfileStore(defaults: defaults).setActiveAccountIDs(["other"], forProfile: original)
+        XCTAssertThrowsError(try session.connectShare { service in
+            try service.prepareWebDAV(baseURL: address, auth: .anonymous, trustPin: nil, displayName: "Stale")
+        })
+        XCTAssertTrue(store.loadAccounts().isEmpty)
     }
 
     func testLiveJellyfin() async throws { try await exerciseServer(.jellyfin) }

@@ -347,13 +347,20 @@ let package = Package(
             dependencies: [
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
-                "ProviderIPTV", "IPTVGuideRuntime"
+                "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore"
             ]
         ),
         .target(
             name: "EnginePlozzigenMac",
             dependencies: [
-                "CoreModels", "CoreNetworking",
+                "CoreModels", "CoreNetworking", "MediaTransportCore", "EngineTransport",
+                .product(name: "AetherEngine", package: "AetherEngine")
+            ]
+        ),
+        .target(
+            name: "EngineTransport",
+            dependencies: [
+                "CoreModels", "CoreNetworking", "MediaTransportCore",
                 .product(name: "AetherEngine", package: "AetherEngine")
             ]
         ),
@@ -872,6 +879,7 @@ let package = Package(
         .target(
             name: "EnginePlozzigen",
             dependencies: [
+                "EngineTransport",
                 "CoreModels",
                 "CoreNetworking",
                 "MetadataKit",
@@ -887,6 +895,7 @@ let package = Package(
         .target(
             name: "AppRuntime",
             dependencies: [
+                "ShareRuntimeCore",
                 "CoreModels",
                 "CoreNetworking",
                 "CoreUI",
@@ -921,11 +930,20 @@ let package = Package(
             ]
         ),
 
-        // MARK: Shared media-share onboarding (used by both tvOS + iOS shells)
+        .target(
+            name: "ShareRuntimeCore",
+            dependencies: [
+                "CoreModels", "FeatureAuthCore", "ProviderShare", "MediaTransportCore",
+                "MediaTransportFTP", "MediaTransportHTTP", "MediaTransportNFS",
+                "MediaTransportSFTP", "MediaTransportSMB", "MediaTransportWebDAV"
+            ]
+        ),
+
+        // MARK: Shared media-share onboarding
         .target(
             name: "FeatureShareOnboarding",
             dependencies: [
-                "AppRuntime",
+                "ShareRuntimeCore",
                 "CoreModels",
                 "CoreNetworking",
                 "FeatureAuthCore",

@@ -5,6 +5,8 @@ import AppKit
 import AVKit
 import CoreModels
 import CoreNetworking
+import EngineTransport
+import MediaTransportCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -66,7 +68,12 @@ package final class MacPlayer {
     let engine: AetherEngine
     let pip = MacPictureInPicture()
     package let title: String
-    private let url: URL
+    private enum Input {
+        case url(URL)
+        case networkFile(NetworkFileLocator, any MediaTransportNetworkFileResolving)
+    }
+    private let input: Input
+    @ObservationIgnored private var transportReader: TransportIOReader?
     let request: MacPlaybackRequest?
     private let settings: PlaybackSettings
     let subtitles: SubtitleStyleModel?
@@ -101,7 +108,7 @@ package final class MacPlayer {
         return false
     }
     private let provider: (any MediaProvider)?
-    private let scoped: Bool
+    private let scopedURL: URL?
     @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var inactivity = PlaybackControlsInactivity()
@@ -140,18 +147,42 @@ package final class MacPlayer {
         didSet { engine.volume = Float(volume) }
     }
 
-    package init(url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
-                 settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil,
-                 resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)? = nil) throws {
+    package convenience init(
+        url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
+        settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil,
+        resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)? = nil
+    ) throws {
+        try self.init(input: .url(url), title: title, request: request, provider: provider,
+                      settings: settings, subtitles: subtitles, resolveSubtitle: resolveSubtitle)
+    }
+
+    package convenience init(
+        networkFile: NetworkFileLocator, resolver: any MediaTransportNetworkFileResolving,
+        title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
+        settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil
+    ) throws {
+        try self.init(input: .networkFile(networkFile, resolver), title: title, request: request,
+                      provider: provider, settings: settings, subtitles: subtitles, resolveSubtitle: nil)
+    }
+
+    private init(
+        input: Input, title: String, request: MacPlaybackRequest?, provider: (any MediaProvider)?,
+        settings: PlaybackSettings, subtitles: SubtitleStyleModel?,
+        resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)?
+    ) throws {
         engine = try AetherEngine()
         self.settings = settings
         self.subtitles = subtitles
         self.resolveSubtitle = resolveSubtitle
-        self.url = url
+        self.input = input
         self.title = title
         self.request = request
         self.provider = provider
-        scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
+        if case .url(let url) = input, url.isFileURL, url.startAccessingSecurityScopedResource() {
+            scopedURL = url
+        } else {
+            scopedURL = nil
+        }
     }
 
     func chooseSubtitle(_ id: Int?, secondary: Bool = false) {
@@ -231,7 +262,27 @@ package final class MacPlayer {
             var options = LoadOptions(isLive: isLive, audioOnly: isMusic)
             options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
-            try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition, options: options)
+            switch input {
+            case .url(let url):
+                try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition, options: options)
+            case .networkFile(let locator, let resolver):
+                let resolved = try await resolver.resolve(locator)
+                guard !stopped, !Task.isCancelled else {
+                    await resolved.waitForFinalShutdown()
+                    return
+                }
+                let (reader, source) = TransportIOReader.playbackSource(for: locator, resolvedSource: resolved)
+                transportReader = reader
+                let audioIndex: Int32?
+                if case .video(let video) = request, !video.isTranscoding {
+                    audioIndex = video.preferredAudioTrackID.flatMap { Int32(exactly: $0) }
+                } else {
+                    audioIndex = nil
+                }
+                let position = request?.startPosition ?? 0
+                try await engine.load(source: source, startPosition: position > 0 ? position : nil,
+                                      options: options, audioSourceStreamIndex: audioIndex)
+            }
         } catch {
             guard !stopped, !Task.isCancelled else { return }
             failed = true
@@ -308,13 +359,17 @@ package final class MacPlayer {
         stopped = true
         pip.detach()
         endActivity()
-        playbackTask?.cancel()
+        let playback = playbackTask
+        playback?.cancel()
         playbackTask = nil
         subtitleTask?.cancel()
         hideTask?.cancel()
         seekTask?.cancel()
         pendingPosition = nil
         if started { report(.stop) }
+        let reader = transportReader
+        transportReader = nil
+        reader?.closeAllReaders()
         engine.stop()
         scopedFiles.forEach { $0.stopAccessingSecurityScopedResource() }
         scopedFiles.removeAll()
@@ -326,7 +381,16 @@ package final class MacPlayer {
                 await request.release(on: provider, reportedStop: reportedStop)
             }
         }
-        if scoped { url.stopAccessingSecurityScopedResource() }
+        if case .networkFile = input {
+            let previous = lastReport
+            lastReport = Task {
+                // A resolver may finish after cancellation, before a reader exists.
+                if let reader { await reader.waitForFinalShutdown() }
+                else { await playback?.value }
+                await previous?.value
+            }
+        }
+        scopedURL?.stopAccessingSecurityScopedResource()
         return lastReport
     }
 

@@ -237,27 +237,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
             await ArtworkImageCache.shared.setDerivedArtworkCacheByteCap(cacheBudgets.artworkCacheBytes)
         }
         let composition = MediaShareTransportComposition.make(accountStore: accountStore)
-        let resolver = MediaTransportNetworkFileResolver(
-            registry: composition.resolverRegistry,
-            playbackLeaseProvider: { locator in
-                try await coordinator.acquirePlayback(accountKey: locator.accountID)
-            },
-            sourcePreparer: sourcePreparer
-        ) { locator in
-            guard locator.sourceID == locator.accountID,
-                  let account = accountStore.loadAccounts().first(where: {
-                      $0.id == locator.accountID
-                  }),
-                  account.server.provider == .mediaShare,
-                  account.credentialRevision == locator.credentialRevision else {
-                throw MediaTransportError.authentication(reason: "inactive network-file identity")
-            }
-            return try MediaShareTransportComposition.mediaShareSessionKey(
-                for: account,
-                role: .playback,
-                accountStore: accountStore
-            )
-        }
+        let resolver = composition.makeResolver(coordinator: coordinator, sourcePreparer: sourcePreparer)
         return DefaultMediaShareRuntime(
             coordinator: coordinator,
             composition: composition,

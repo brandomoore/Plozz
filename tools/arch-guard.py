@@ -120,7 +120,7 @@ VENDOR_OWNERS = {
     "Sentry-Static": {"CrashReporting"},   # sentry-apple-binaries product
     "SMBClient": {"ProviderShare", "MediaTransportSMB"},
     "NIOSSH": {"MediaTransportSFTP"},      # package: swift-nio-ssh
-    "AetherEngine": {"EnginePlozzigen", "EnginePlozzigenMac"},
+    "AetherEngine": {"EnginePlozzigen", "EnginePlozzigenMac", "EngineTransport"},
 }
 
 # --- Observable member classification policy --------------------------------

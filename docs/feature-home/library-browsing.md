@@ -111,7 +111,7 @@ below a share use `share:smb://host/share/Subfolder#user`. Host, share and login
 are lowercase; an empty login becomes `guest`. Keep subfolder case and include
 `:port` after the host only for non-default ports. Never include a password or
 access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
-and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
+and [share ID construction](../../Sources/ShareRuntimeCore/MediaShareAccountConfigurationService.swift).
 
 ## Sort titles by name
 

@@ -460,6 +460,7 @@ private struct MacSection: View {
 
     var body: some View {
         MacSectionPage(owner: owner, section: section, request: request)
+            .id(owner.catalogRevision)
             .id([request.sort.field.rawValue, request.sort.direction.rawValue, request.filters.filter.rawValue])
             .toolbar {
                 if let capabilities, let query = provider as? any MediaLibraryQueryProviding {

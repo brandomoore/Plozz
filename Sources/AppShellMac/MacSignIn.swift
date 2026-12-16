@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 struct MacSignIn: View {
     let deviceID: String
     let connect: (UserSession) throws -> Void
+    let connectShare: MacShareForm.Connect
     @Environment(\.dismiss) private var dismiss
     @State private var kind: ProviderKind
     @State private var address = ""
@@ -21,9 +22,15 @@ struct MacSignIn: View {
     @State private var subsonic: SubsonicAuthViewModel?
     @State private var iptv: IPTVAuthViewModel?
 
-    init(deviceID: String, connect: @escaping (UserSession) throws -> Void, initialProvider: ProviderKind?) {
+    init(
+        deviceID: String,
+        connect: @escaping (UserSession) throws -> Void,
+        initialProvider: ProviderKind?,
+        connectShare: @escaping MacShareForm.Connect
+    ) {
         self.deviceID = deviceID
         self.connect = connect
+        self.connectShare = connectShare
         _kind = State(initialValue: initialProvider ?? .jellyfin)
         _selected = State(initialValue: initialProvider != nil)
     }
@@ -34,12 +41,19 @@ struct MacSignIn: View {
         VStack(spacing: 20) {
             if !selected {
                 Text("Connect Server").font(.title.bold())
-                MacProviderChoices { kind = $0; selected = true }
+                ScrollView {
+                    MacProviderChoices { kind = $0; selected = true }
+                }
+                .frame(minHeight: 220, idealHeight: 366, maxHeight: 366)
+            } else if kind == .mediaShare {
+                MacShareForm(connectShare: connectShare)
             } else {
                 Text(verbatim: kind.displayName).font(.title.bold())
                 form
             }
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            if !selected || kind != .mediaShare {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(32).frame(width: 460).controlSize(.large)
         .onChange(of: selected, initial: true) { _, selected in
