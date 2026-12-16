@@ -237,11 +237,15 @@ final class DownloadsInteractionTests: XCTestCase {
 
     func testCompletedEpisodeTransferLeavesOtherSeasonsRequestable() {
         app.terminate()
-        app.launchArguments += ["--season-actions", "--completed-season-transfer"]
+        app.launchArguments += ["--season-actions", "--completed-season-transfer", "--push-season-detail"]
         app.launch()
+        let open = app.buttons["Open series"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
         let requests = app.navigationBars.buttons["detail-season-requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 10))
         XCTAssertEqual(requests.value as? String, "Request Seasons")
+        XCTAssertFalse(app.navigationBars.buttons["Downloads"].frame.intersects(requests.frame))
         XCTAssertTrue(app.buttons["detail-hero-play"].exists)
         requests.tap()
         let missingSeason = app.collectionViews.buttons.matching(NSPredicate(

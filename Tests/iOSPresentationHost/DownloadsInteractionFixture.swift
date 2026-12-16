@@ -116,7 +116,12 @@ struct DownloadsInteractionFixture: View {
 
     var body: some View {
         NavigationStack {
-            if ProcessInfo.processInfo.arguments.contains("--season-actions") {
+            if ProcessInfo.processInfo.arguments.contains("--push-season-detail") {
+                let provider = DownloadFixtureProvider(lookupGate: lookupGate)
+                NavigationLink("Open series") {
+                    PlozziOSItemDetailView(appModel: appModel, provider: provider, item: provider.actionTitle)
+                }
+            } else if ProcessInfo.processInfo.arguments.contains("--season-actions") {
                 let provider = DownloadFixtureProvider(lookupGate: lookupGate)
                 PlozziOSItemDetailView(appModel: appModel, provider: provider, item: provider.actionTitle)
                     .safeAreaInset(edge: .bottom) {

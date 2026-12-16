@@ -283,8 +283,10 @@ The UIKit and SwiftUI hero renderers share the localized status and calendar sym
 On iPhone and iPad the season request icon beside Downloads appears only after
 Seerr coverage and any required local episode checks resolve. These checks stay
 off the browsing path and never block the page. On iOS 26 and later, the native
-toolbar expands its shared glass around the late request icon. An already
-available icon and Reduce Motion skip the entrance.
+toolbar expands its shared glass around the late request icon. If coverage
+arrives during a navigation push, only the toolbar insertion waits for native
+entry to finish. Returning to the same page does not replay the entrance.
+Reduce Motion skips it.
 
 ## Inventory failures
 

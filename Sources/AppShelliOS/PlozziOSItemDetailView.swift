@@ -307,6 +307,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var requestConfirmationSeasons: [Int]?
     @State private var requestConfirmationContext: String?
     @State private var seasonRequestState = SeasonRequestState()
+    @State private var seasonToolbarReady = false
     @Environment(\.plozziOSInitialSeasonRequest) private var initialSeasonRequest
     @State private var didOpenInitialSeasonRequest = false
     @State private var seasonRequestScope: String?
@@ -445,6 +446,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .navigationTitle(Text(verbatim: ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .plozzOnPageAppearanceChange { appeared in
+            guard appeared, !seasonToolbarReady, openingKind == .series else { return }
+            // UIKit coalesces toolbar mutations into an in-flight navigation push.
+            // Keep fetching concurrently; release only the toolbar item after the push.
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
+                seasonToolbarReady = true
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 PlozziOSDetailAudioMuteControl(
@@ -457,7 +466,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 if let detail = viewModel.state.value {
                     if detail.item.kind == .series {
                         let presentation = seriesDownloadPresentation(for: detail)
-                        if presentation.canRequestSeasons, !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil) {
+                        if seasonToolbarReady || reduceMotion || openingKind != .series,
+                           presentation.canRequestSeasons, !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil) {
                             seasonRequestToolbarButton(for: detail)
                         }
                         Button {

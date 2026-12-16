@@ -341,10 +341,13 @@ final class HeroLogoContinuityTests: XCTestCase {
                               userID: "fixture", userName: "Fixture", deviceID: "fixture")
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         app.settings.heroBackground.settings.detailMode = .off
+        var show = provider.show
+        show.overview = "A <i>quiet village</i> beside the ocean."
         fixture.host.rootView = AnyView(
-            PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.show)
+            PlozziOSItemDetailView(appModel: app, provider: provider, item: show)
             .environment(app)
             .environment(HeroTrailerController())
             .environment(PlozziOSSidebarGeometryModel())
@@ -366,6 +369,7 @@ final class HeroLogoContinuityTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([request])
             let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             XCTAssertTrue(text.contains("quiet village"), "\(appearance): \(text)")
+            XCTAssertFalse(text.contains("<i>") || text.contains("</i>"), text)
             fixture.host.endAppearanceTransition()
             fixture.host.beginAppearanceTransition(false, animated: false)
             fixture.host.endAppearanceTransition()
