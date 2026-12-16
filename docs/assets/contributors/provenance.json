@@ -83,6 +83,16 @@
       "dimensions": [128, 128]
     },
     {
+      "file": "sumps71.png",
+      "label": "sumps71",
+      "profile": "https://github.com/sumps71",
+      "source": "https://avatars.githubusercontent.com/u/90020775?v=4&s=256",
+      "retrievedOn": "2026-12-15",
+      "sourceSha256": "29bc227cab11fceccccf129c014f6d086a9ac37ad7c96c4791b93ce30af6a52e",
+      "sha256": "277b2705b57baef16fff3e0021997357edab84d4f4eb8bdc892e1ffe3135cdd8",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "teymourb.png",
       "label": "teymourb",
       "profile": "https://github.com/teymourb",

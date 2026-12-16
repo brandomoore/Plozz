@@ -2898,6 +2898,11 @@ second after playback is confirmed moving, whichever is later. Other control
 interactions keep their four-second idle timer; Info and Episodes retain
 their longer reading times.
 
+When the transport auto-hides, the player absorbs one Back press in the
+next half-second so a press meant to hide the controls doesn't exit playback.
+Pressing Back again exits normally; manually hiding the controls does not
+start the guard.
+
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
 without showing controls** is on by default. With controls hidden, a jump shows

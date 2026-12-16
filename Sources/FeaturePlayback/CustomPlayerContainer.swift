@@ -272,6 +272,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
 
     private var autoHideTask: Task<Void, Never>?
+    private var autoHideBackGuard = ControlsAutoHidePolicy.BackGuard()
     var autoHideMode = PlaybackSettings.default.controlsAutoHide {
         didSet {
             if oldValue != autoHideMode, model.controlsVisible { scheduleAutoHide() }
@@ -1552,7 +1553,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             cancelScrub()
         } else if model.controlsVisible {
             hideControls()
-        } else {
+        } else if !autoHideBackGuard.consumeBack(at: ContinuousClock.now) {
             actions.dismiss()
         }
     }
@@ -1651,8 +1652,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         scheduleAutoHide(afterResume: afterResume)
     }
 
-    private func hideControls() {
+    private func hideControls(automatically: Bool = false) {
         cancelAutoHide()
+        guard model.controlsVisible else { return }
+        if automatically {
+            autoHideBackGuard.arm(at: ContinuousClock.now)
+        }
         model.controlsVisible = false
     }
 
@@ -1735,10 +1740,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                     // each re-arms auto-hide when it ends, so ending here is safe.
                     return
                 case .hide:
-                    self.model.controlsVisible = false
+                    self.hideControls(automatically: true)
                 case .returnFocusThenHide:
                     self.returnFocusToSurface()
-                    self.model.controlsVisible = false
+                    self.hideControls(automatically: true)
                 case .keepForAffordance:
                     break
                 }
@@ -1748,6 +1753,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func cancelAutoHide() {
+        autoHideBackGuard.reset()
         autoHideTask?.cancel()
         autoHideTask = nil
     }
