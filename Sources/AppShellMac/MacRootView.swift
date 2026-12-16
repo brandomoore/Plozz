@@ -77,7 +77,10 @@ final class MacLibrary {
     let resolver = ManagedAuthenticatedHTTPResolver()
     let artwork = MacArtworkCache()
     var libraries: [MediaLibrary] = []
-    var liveTV: ServerLiveTVAvailability?
+    var liveTV: ServerLiveTVAvailability? {
+        didSet { initialLineup = nil }
+    }
+    @ObservationIgnored private var initialLineup: (discovery: ServerLiveTVDiscovery, received: ContinuousClock.Instant)?
     private(set) var liveTVHidden = false
     private(set) var liveTVDiscoveryFailed = false
     private(set) var liveTVRevision = UUID()
@@ -118,6 +121,16 @@ final class MacLibrary {
         return source
     }
 
+    func guideDiscovery(refresh: Bool) async throws -> ServerLiveTVDiscovery {
+        let source = try liveTVProvider()
+        let initial = initialLineup
+        initialLineup = nil
+        if refresh { return try await source.discoverLiveTV(forceRefresh: true) }
+        guard let liveTV, liveTV.supportsPlayback else { throw AppError.accessRestricted }
+        if let initial, initial.received.duration(to: .now) < .seconds(60) { return initial.discovery }
+        return ServerLiveTVDiscovery(liveTV)
+    }
+
     func discoverLiveTV() async {
         let candidates = ([self] + additional).filter { $0.active && $0.provider is any ServerLiveTVProviding }
         guard !candidates.isEmpty, !Task.isCancelled else { return }
@@ -138,11 +151,11 @@ final class MacLibrary {
         let sources = candidates.filter { !$0.liveTVHidden && $0.liveTV == nil && $0.authorized }
         guard !sources.isEmpty else { return }
         let owners = Dictionary(uniqueKeysWithValues: sources.map { ($0.account.id, $0) })
-        let result = await Fanout.run(sources: sources.map(\.account.id), fetch: { id -> Result<(String, ServerLiveTVAvailability), AppError> in
+        let result = await Fanout.run(sources: sources.map(\.account.id), fetch: { id -> Result<(String, ServerLiveTVDiscovery), AppError> in
             guard !Task.isCancelled, let owner = owners[id] else { return .failure(.unauthorized) }
             do {
                 let source = try await owner.liveTVProvider()
-                return .success((id, try await source.liveTVAvailability()))
+                return .success((id, try await source.discoverLiveTV(forceRefresh: false)))
             } catch {
                 if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
                 return .failure((error as? AppError) ?? .invalidResponse)
@@ -150,11 +163,15 @@ final class MacLibrary {
         }, merge: { Dictionary(uniqueKeysWithValues: $0) }, onProgress: { result in
             await MainActor.run {
                 guard !Task.isCancelled, self.active, revision == self.liveTVRevision else { return }
-                for (id, availability) in result.value {
+                for (id, discovery) in result.value {
                     guard let owner = owners[id], owner.liveTV == nil, self.source(id) === owner else { continue }
                     do {
                         _ = try owner.liveTVProvider()
-                        owner.liveTV = availability
+                        owner.liveTV = discovery.availability
+                        // Hand off one guide window at most. Never retain a large IPTV catalog on Home.
+                        if discovery.availability.supportsPlayback, let channels = discovery.channels, channels.count <= 2_000 {
+                            owner.initialLineup = (discovery, .now)
+                        }
                     } catch {
                         self.liveTVDiscoveryFailed = true
                         PlozzLog.playback.error("Live TV access changed during discovery.")
@@ -306,6 +323,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        initialLineup = nil
         shelves.retire()
         invalidateWatchlist()
         artwork.invalidate()

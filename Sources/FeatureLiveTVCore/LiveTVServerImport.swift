@@ -167,8 +167,8 @@ extension LiveTVPrototypeImportModel {
             }
             do {
                 let started = Date()
-                let availability = try await forceRefresh
-                    ? context.provider.refreshLiveTVAvailability() : context.provider.liveTVAvailability()
+                let discovery = try await context.provider.discoverLiveTV(forceRefresh: forceRefresh)
+                let availability = discovery.availability
                 let availabilityElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(
@@ -200,7 +200,7 @@ extension LiveTVPrototypeImportModel {
                 case .available, .unsupportedPlaybackMode:
                     break
                 }
-                let channels = try await context.provider.liveTVChannels()
+                let channels = try await discovery.lineup(from: context.provider)
                 let lineupElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(

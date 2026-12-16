@@ -3,6 +3,11 @@
 The Foundation-only, **zero-dependency** core of Plozz. Defines the domain
 language every other module speaks.
 
+When a Live TV provider already reads the lineup to check availability,
+`discoverLiveTV(forceRefresh:)` returns both results. Importers recheck the
+account and source before using that lineup. Providers with separate discovery
+and channel requests keep their existing refresh and fetch behavior.
+
 ## Tracker activation
 
 For Trakt, Simkl, WeTrakr, AniList, MyAnimeList and Last.fm, `TrackerActivationStore`

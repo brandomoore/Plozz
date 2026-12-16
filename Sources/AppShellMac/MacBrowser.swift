@@ -317,19 +317,19 @@ private struct MacLiveTV: View {
             refreshing = true
             defer { if !Task.isCancelled { refreshing = false } }
             do {
-                let provider = try owner.liveTVProvider()
-                let availability = reload == nil ? owner.liveTV : try await provider.refreshLiveTVAvailability()
+                let discovery = try await owner.guideDiscovery(refresh: reload != nil)
                 try Task.checkCancellation()
-                _ = try owner.liveTVProvider()
-                guard availability?.supportsPlayback == true else {
-                    channels = []
-                    if availability?.status == .permissionDenied || availability?.status == .subscriptionRequired {
+                let provider = try owner.liveTVProvider()
+                let availability = discovery.availability
+                guard availability.supportsPlayback else {
+                    if availability.status != .serviceUnavailable { channels = [] }
+                    if availability.status == .permissionDenied || availability.status == .subscriptionRequired {
                         owner.liveTV = availability
                     }
-                    if availability?.status != .noChannels { failure = "Couldn’t load channels." }
+                    if availability.status != .noChannels { failure = "Couldn’t load channels." }
                     return
                 }
-                let result = try await provider.liveTVChannels()
+                let result = try await discovery.lineup(from: provider)
                 try Task.checkCancellation()
                 _ = try owner.liveTVProvider()
                 owner.liveTV = availability

@@ -950,6 +950,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     return table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
                 }
                 let initial = await listener.requests.count
+                let discovered = await listener.requests.filter { $0.target.hasPrefix("/LiveTv/Channels?") }
+                XCTAssertEqual(discovered.count, 2, "Each account's discovery already returned its lineup")
                 let refresh = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                     characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
@@ -963,6 +965,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 let refreshedRequests = await listener.requests.dropFirst(initial)
                 XCTAssertTrue(refreshedRequests.contains { $0.target == "/LiveTv/Info" })
+                XCTAssertEqual(refreshedRequests.filter { $0.target.hasPrefix("/LiveTv/Channels?") }.count, 1,
+                               "A forced guide refresh should fetch exactly one fresh lineup")
                 try await waitFor("Refresh lost listings") {
                     host.layoutSubtreeIfNeeded()
                     guard let table = channelTable(in: host), table.numberOfRows == 3 else { return false }
