@@ -67,7 +67,7 @@ package final class MacPlayer {
     let pip = MacPictureInPicture()
     package let title: String
     private let url: URL
-    private let request: MacPlaybackRequest?
+    let request: MacPlaybackRequest?
     private let settings: PlaybackSettings
     let subtitles: SubtitleStyleModel?
     private let resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)?

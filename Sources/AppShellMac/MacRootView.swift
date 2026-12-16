@@ -369,8 +369,9 @@ public final class MacSession {
 
     public convenience init() { self.init(defaults: .standard) }
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, initialVolume: Double = 1) {
         self.defaults = defaults
+        volume = initialVolume
         profiles = ProfileStore(defaults: defaults)
         checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
     }

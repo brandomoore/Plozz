@@ -132,7 +132,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
@@ -195,7 +195,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
@@ -340,7 +340,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
         for kind in [ProviderKind.jellyfin, .emby, .plex] {
@@ -349,6 +349,10 @@ final class MacPlaybackTests: XCTestCase {
         }
         let root = try XCTUnwrap(session.library)
         XCTAssertEqual(root.additional.count, 2)
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
         let startHome = ContinuousClock.now
         let refresh = Task { await root.refresh() }
         defer { refresh.cancel() }
@@ -373,19 +377,15 @@ final class MacPlaybackTests: XCTestCase {
         let selected = hit.source(forAccountID: secondary.account.id).map { hit.selectingSource($0, explicit: true) } ?? hit
         let detail = try await secondary.detail(for: selected)
         XCTAssertEqual(detail.id, item.id)
-        session.play(detail)
-        try await eventually("Secondary negotiation stalled") { !session.busy }
-        let player = try XCTUnwrap(session.player)
-        player.volume = 0
+        XCTAssertEqual(detail.sourceAccountID, secondary.account.id)
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
         window.isReleasedWhenClosed = false
         window.setContentSize(.init(width: 960, height: 540))
         window.orderFront(nil)
         defer { window.close() }
-        try await eventually("Missing secondary frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
-        XCTAssertEqual(player.engine.volume, 0)
-        session.closePlayer()
-        await player.stop()?.value
+        for owner in [root] + root.additional {
+            try await exerciseContainers(owner, root: root, session: session, seed: owner === secondary ? detail : nil)
+        }
         if let music = secondary.provider as? any MusicProvider,
            let musicSection = secondary.libraries.first(where: \.isMusic) {
             let page = try await music.musicItems(in: "", kind: .track, page: .init(limit: 8), libraryIDs: [musicSection.id])
@@ -405,6 +405,93 @@ final class MacPlaybackTests: XCTestCase {
             }
         }
         print("MAC_LIVE combined home/search/secondary playback=passed")
+    }
+
+    private func exerciseContainers(_ owner: MacLibrary, root: MacLibrary, session: MacSession, seed: MediaItem?) async throws {
+        func format(_ container: String?, _ fileName: String?) -> String? {
+            let ext = fileName.map { ($0 as NSString).pathExtension.lowercased() }
+            if ext == "mp4" || ext == "mkv" { return ext }
+            return container?.lowercased()
+        }
+        let kind = owner.provider.kind.rawValue
+        var missing: Set<String> = ["mp4", "mkv"]
+        var candidates = [seed].compactMap { $0 }
+        for section in owner.libraries.filter({ $0.kind == .movie }).prefix(3) {
+            let page = try await owner.provider.items(in: section.id, kind: .movie, page: .init(limit: 120))
+            candidates += page.items.filter { $0.kind == .movie && ($0.runtime ?? 0) > 120 && $0.id != seed?.id }
+        }
+        for offset in stride(from: 0, to: candidates.count, by: 40) {
+            let batch = candidates.dropFirst(offset).prefix(40)
+            let inventory: [MediaItem]
+            if let provider = owner.provider as? any DownloadVersionBatchProviding,
+               batch.contains(where: { $0.mediaInfo?.container == nil && $0.versions.isEmpty }) {
+                let files = try await provider.downloadVersionItems(ids: batch.map(\.id))
+                inventory = batch.compactMap { item in files.first { $0.id == item.id } }
+            } else {
+                inventory = Array(batch)
+            }
+            for candidate in inventory {
+                let containers = candidate.versions.compactMap { format($0.container, $0.fileName) }
+                    + [format(candidate.mediaInfo?.container, candidate.mediaInfo?.fileName)].compactMap { $0 }
+                guard !missing.isDisjoint(with: containers) else { continue }
+                let detail = try await owner.provider.playbackItem(id: candidate.id).taggingSource(owner.account.id)
+                guard detail.id == candidate.id, !detail.opensExternalSource else { continue }
+                for target in missing.sorted() {
+                    let version = detail.versions.first { format($0.container, $0.fileName) == target && !$0.isExternalSource }
+                    guard version != nil || format(detail.mediaInfo?.container, detail.mediaInfo?.fileName) == target else { continue }
+                    let selected = seed.flatMap { $0.id == detail.id ? $0 : nil } ?? detail
+                    try await exerciseCombinedVideo(selected, version: version, format: target, owner: owner, root: root, session: session)
+                    missing.remove(target)
+                }
+                if missing.isEmpty { return }
+            }
+        }
+        XCTFail("\(kind) missing playable test containers: \(missing.sorted())")
+        throw AppError.notFound
+    }
+
+    private func exerciseCombinedVideo(_ detail: MediaItem, version: MediaVersion?, format: String,
+                                       owner: MacLibrary, root: MacLibrary, session: MacSession) async throws {
+        let label = "\(owner.provider.kind.rawValue) \(format)"
+        let start = ContinuousClock.now
+        session.play(detail, version: version, restart: true)
+        defer { session.cancelPreparation(); session.closePlayer() }
+        try await eventually("\(label) negotiation stalled") { !session.busy }
+        let player = try XCTUnwrap(session.player, "\(label) negotiation failed")
+        guard case .authenticatedHTTP(let locator) = player.request?.playbackSource,
+              locator.accountID == owner.account.id, locator.provider == owner.provider.kind,
+              locator.itemID == detail.id, locator.credentialRevision == owner.account.credentialRevision else {
+            XCTFail("\(label) playback source did not match the selected account and title")
+            throw AppError.accessRestricted
+        }
+        XCTAssertEqual(player.volume, 0)
+        try await eventually("\(label) first frame stalled") {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing && player.engine.duration > 30
+        }
+        let frame = start.duration(to: .now)
+        let demuxers = try XCTUnwrap(player.engine.sourceContainerFormat).lowercased().split(separator: ",")
+        XCTAssertTrue(demuxers.contains(format == "mkv" ? "matroska" : "mp4"), "\(label) unexpected demuxer")
+        XCTAssertEqual(player.engine.volume, 0)
+        let initial = player.engine.currentTime
+        try await eventually("\(label) clock stalled") { player.engine.currentTime > initial + 0.5 }
+        player.toggle()
+        try await eventually("\(label) pause failed") { player.state == .paused }
+        let seek = ContinuousClock.now
+        for target in [22.0, 5.0] {
+            player.seek(target)
+            try await eventually("\(label) seek to \(target) failed") {
+                player.pendingPosition == nil && !player.engine.isSeeking && player.state == .paused &&
+                    abs(player.engine.currentTime - target) < 0.5
+            }
+        }
+        let seeking = seek.duration(to: .now)
+        player.toggle()
+        try await eventually("\(label) resume failed") { player.state == .playing && player.engine.currentTime > 6 }
+        XCTAssertTrue(session.library === root && root.source(detail.sourceAccountID) === owner)
+        session.closePlayer()
+        await player.stop()?.value
+        XCTAssertEqual(player.engine.state, .idle)
+        print("MAC_LIVE combined \(label) frame=\(frame) twoSeeks=\(seeking)")
     }
 
     @MainActor private final class ScrollProbe: NSObject {
@@ -444,7 +531,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         try session.connect(login)
@@ -513,7 +600,7 @@ final class MacPlaybackTests: XCTestCase {
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let session = MacSession(defaults: defaults)
+            let session = MacSession(defaults: defaults, initialVolume: 0)
             session.restore { AccountStore(secureStore: InMemorySecureStore()) }
             session.choosingServer = true
             try session.connect(login)
@@ -611,7 +698,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertNil(session.failure)
         return session

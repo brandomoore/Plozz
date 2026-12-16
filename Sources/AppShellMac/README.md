@@ -77,8 +77,11 @@ starts separately; simulator numbers do not represent physical devices.
 Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
 fixture supplying dedicated, authorized test identities. Never put account
 credentials in a scheme, test log or source file. Live playback updates test
-account history. The combined test checks sidebar inventory and playback from
-a secondary server. The scroll test needs a Jellyfin movie library with at
+account history. The combined test keeps all three accounts connected and
+plays MP4 and MKV on each in turn. It checks the negotiated account, title,
+decoder container, pause, forward and backward seeks, resume and teardown.
+Each server needs both formats among the first 120 titles of its first three
+movie libraries. The scroll test needs a Jellyfin movie library with at
 least 90 posters. It drives a mounted grid and Home rail, reporting travel,
 decoded artwork, cache lookups, process CPU and display-link callback gaps.
 These gaps do not measure GPU presentation or guarantee a frame rate.
