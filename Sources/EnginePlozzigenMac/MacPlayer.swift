@@ -5,15 +5,18 @@ import AppKit
 import CoreModels
 import CoreNetworking
 import SwiftUI
+import UniformTypeIdentifiers
 
 package enum MacPlaybackRequest {
     case video(PlaybackRequest)
     case audio(AudioPlaybackRequest)
+    case live(any LiveTVStreamLease)
 
     package var playbackSource: PlaybackSource? {
         switch self {
         case .video(let video): video.playbackSource
         case .audio(let audio): audio.playbackSource
+        case .live(let lease): lease.playbackSource
         }
     }
 
@@ -21,6 +24,7 @@ package enum MacPlaybackRequest {
         switch self {
         case .video(let video): video.streamURL
         case .audio(let audio): audio.streamURL
+        case .live: nil
         }
     }
 
@@ -28,6 +32,7 @@ package enum MacPlaybackRequest {
         switch self {
         case .video(let video): video.startPosition
         case .audio(let audio): audio.startPosition
+        case .live: 0
         }
     }
 
@@ -35,6 +40,22 @@ package enum MacPlaybackRequest {
         switch self {
         case .video(let video): video.suppressOrdinaryWatchReporting ? nil : (video.item.id, video.playSessionID)
         case .audio(let audio): (audio.track.id, audio.playSessionID)
+        case .live: nil
+        }
+    }
+
+    package func release(on provider: any MediaProvider, reportedStop: Bool = false) async {
+        switch self {
+        case .live(let lease): await lease.close()
+        case .video(let video):
+            if !reportedStop, let sessionID = video.playSessionID, let source = provider as? any VideoPlaybackSessionReleasing {
+                do { try await source.releaseVideoPlaybackSession(itemID: video.item.id, sessionID: sessionID) }
+                catch { PlozzLog.playback.error("Couldn’t release the Mac video session.") }
+            }
+            if let source = provider as? any StreamingQualityProviding, video.streamingSessionID != nil {
+                await source.releaseStreamingSession(video)
+            }
+        case .audio: break
         }
     }
 }
@@ -42,10 +63,38 @@ package enum MacPlaybackRequest {
 @MainActor @Observable
 package final class MacPlayer {
     let engine: AetherEngine
-    let title: String
+    package let title: String
     private let url: URL
     private let request: MacPlaybackRequest?
-    var isMusic: Bool {
+    private let settings: PlaybackSettings
+    let subtitles: SubtitleStyleModel?
+    private let resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)?
+    @ObservationIgnored private var subtitleTask: Task<Void, Never>?
+    @ObservationIgnored private var scopedFiles: Set<URL> = []
+    private var registered: [Int: Int] = [:]
+    var importingSubtitle = false
+    var subtitleFailed = false
+    var subtitleDelay = 0.0 {
+        didSet { engine.setSoftwareSubtitleDelay(subtitleDelay) }
+    }
+    var sidecars: [MediaTrack] {
+        guard case .video(let video) = request else { return [] }
+        return video.subtitleTracks.filter { $0.isExternal && $0.deliverySource != nil && registered[$0.id] == nil }
+    }
+    var backward: SkipInterval { settings.skipBackwardInterval }
+    var forward: SkipInterval { settings.skipForwardInterval }
+    package var isLive: Bool {
+        if case .live = request { return true }
+        return false
+    }
+    var serverChapters: [MediaChapter] {
+        if case .video(let video) = request { return video.chapters }
+        return []
+    }
+    var speed: Float = 1 {
+        didSet { engine.setRate(speed) }
+    }
+    package var isMusic: Bool {
         if case .audio = request { return true }
         return false
     }
@@ -57,17 +106,36 @@ package final class MacPlayer {
     @ObservationIgnored private var lastReport: Task<Void, Never>?
     private var stopped = false
     private var started = false
+    @ObservationIgnored private var playbackTask: Task<Void, Never>?
+    private(set) var segments: [MediaSegment] = []
+
+    func loadSegments() async {
+        guard settings.skipMarkersEnabled, case .video(let video) = request,
+              !video.suppressOrdinaryWatchReporting, let provider else { return }
+        do {
+            let markers = try await provider.mediaSegments(for: video.item.id)
+            guard !Task.isCancelled, !stopped else { return }
+            segments = markers.normalizedSkipMarkers(duration: video.item.runtime)
+        } catch {
+            if !Task.isCancelled { PlozzLog.playback.error("Couldn’t load skip markers.") }
+        }
+    }
     private(set) var controls = true
-    private(set) var failed = false
+    package private(set) var failed = false
     private(set) var state = PlaybackState.idle
     var scrubbing = false
     var pointerOverControls = false
-    var volume: Double = 1 {
+    package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
     }
 
-    package init(url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil) throws {
+    package init(url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
+                 settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil,
+                 resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)? = nil) throws {
         engine = try AetherEngine()
+        self.settings = settings
+        self.subtitles = subtitles
+        self.resolveSubtitle = resolveSubtitle
         self.url = url
         self.title = title
         self.request = request
@@ -75,20 +143,80 @@ package final class MacPlayer {
         scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
     }
 
-    func load() async {
+    func chooseSubtitle(_ id: Int?, secondary: Bool = false) {
+        subtitleTask?.cancel()
+        guard !stopped else { return }
+        if secondary {
+            if let id { engine.selectSecondarySubtitleTrack(index: id) }
+            else { engine.clearSecondarySubtitle() }
+        } else if let id { engine.selectSubtitleTrack(index: id) }
+        else { engine.clearSubtitle() }
+    }
+
+    func chooseSidecar(_ track: MediaTrack, secondary: Bool = false) {
+        subtitleTask?.cancel()
+        subtitleTask = Task {
+            do {
+                let file: URL
+                switch track.deliverySource {
+                case .authenticatedHTTP(let locator):
+                    guard let resolveSubtitle else { throw AppError.unauthorized }
+                    file = try await resolveSubtitle(locator)
+                case .localFile(let url) where url.isFileURL: file = url
+                default: throw AppError.invalidResponse
+                }
+                try Task.checkCancellation()
+                guard !stopped else { return }
+                let info = engine.addExternalSubtitleTrack(.init(
+                    url: file, name: track.displayTitle, language: track.language, isForced: track.isForced,
+                    isHearingImpaired: track.isHearingImpaired, formatHint: track.codec == "subrip" ? "srt" : track.codec
+                ))
+                registered[track.id] = info.id
+                subtitleTask = nil
+                chooseSubtitle(info.id, secondary: secondary)
+            } catch { if !Task.isCancelled { subtitleFailed = true } }
+        }
+    }
+
+    func importSubtitle(_ file: URL) {
+        guard !stopped, file.isFileURL else { return }
+        if !scopedFiles.contains(file), file.startAccessingSecurityScopedResource() { scopedFiles.insert(file) }
+        let info = engine.addExternalSubtitleTrack(.init(url: file, name: file.lastPathComponent))
+        chooseSubtitle(info.id)
+    }
+
+    func startPlayback() {
+        guard playbackTask == nil, !stopped else { return }
+        playbackTask = Task { [weak self] in
+            await self?.load()
+            while !Task.isCancelled, self?.provider != nil, self?.stopped == false {
+                do { try await Task.sleep(for: .seconds(10)) }
+                catch { return }
+                await self?.maintainPlayback()
+            }
+        }
+    }
+
+    private func maintainPlayback() async {
+        guard !stopped, !Task.isCancelled else { return }
+        if case .video(let video) = request, video.streamingSessionID != nil,
+           let source = provider as? any StreamingSessionMaintaining {
+            do { try await source.maintainStreamingSession(video) }
+            catch { if !Task.isCancelled { PlozzLog.playback.error("Mac streaming session update failed.") } }
+        }
+        if state == .playing && started && !stopped { report(.progress) }
+    }
+
+    private func load() async {
         do {
             try Task.checkCancellation()
             guard !stopped else { return }
-            try await engine.load(url: url, startPosition: request?.startPosition, options: .init(audioOnly: isMusic))
-            try Task.checkCancellation()
-            guard !stopped, provider != nil else { return }
-            while !Task.isCancelled && !stopped {
-                try await Task.sleep(for: .seconds(10))
-                if state == .playing && started && !stopped { report(.progress) }
-            }
+            try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition,
+                                  options: .init(isLive: isLive, audioOnly: isMusic))
         } catch {
             guard !stopped, !Task.isCancelled else { return }
             failed = true
+            stop()
             PlozzLog.playback.error("Mac playback load failed.")
         }
     }
@@ -104,21 +232,41 @@ package final class MacPlayer {
                 report(.start)
             } else if old == .paused { report(.unpause) }
         case .paused where started: report(.pause)
-        case .error: failed = true
+        case .error:
+            failed = true
+            controls = true
+            stop()
+            return
         default: break
         }
         reveal()
     }
 
     private func report(_ event: PlaybackEvent) {
+        if case .live(let lease) = request {
+            guard event != .stop else { return }
+            let previous = lastReport
+            let update = LiveTVPlaybackUpdate(state: event == .start ? .started : event == .pause ? .paused : .playing,
+                                              positionSeconds: engine.currentTime)
+            lastReport = Task {
+                await previous?.value
+                await lease.report(update)
+            }
+            return
+        }
         guard let provider, let (itemID, sessionID) = request?.reportingIdentity else { return }
         let progress = PlaybackProgress(itemID: itemID, playSessionID: sessionID,
                                         positionSeconds: state == .ended ? engine.duration : engine.currentTime,
                                         isPaused: state == .paused, durationSeconds: engine.duration)
         let previous = lastReport
+        let music = isMusic
+        let permitsHistory = !settings.trackerOnlyWatchHistory
         lastReport = Task {
             await previous?.value
-            do { try await provider.reportPlayback(progress, event: event) }
+            do {
+                if music { try await provider.reportPlayback(progress, event: event) }
+                else { try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: permitsHistory) }
+            }
             catch { PlozzLog.playback.error("Couldn’t report Mac playback progress.") }
         }
     }
@@ -127,10 +275,23 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        playbackTask?.cancel()
+        playbackTask = nil
+        subtitleTask?.cancel()
         hideTask?.cancel()
         seekTask?.cancel()
         if started { report(.stop) }
         engine.stop()
+        scopedFiles.forEach { $0.stopAccessingSecurityScopedResource() }
+        scopedFiles.removeAll()
+        if let provider, let request {
+            let previous = lastReport
+            let reportedStop = started && request.reportingIdentity != nil
+            lastReport = Task {
+                await previous?.value
+                await request.release(on: provider, reportedStop: reportedStop)
+            }
+        }
         if scoped { url.stopAccessingSecurityScopedResource() }
         return lastReport
     }
@@ -154,9 +315,11 @@ package final class MacPlayer {
     }
 
     package func skip(_ offset: Double) { seek(engine.currentTime + offset) }
+    package func skipBackward() { skip(-backward.seconds) }
+    package func skipForward() { skip(forward.seconds) }
 
     func seek(_ time: Double) {
-        guard !stopped, engine.duration > 0, time.isFinite else { return }
+        guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return }
         seekTask?.cancel()
         seekTask = Task { [engine] in
             guard !Task.isCancelled else { return }
@@ -175,30 +338,48 @@ package final class MacPlayer {
 package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
     let close: () -> Void
+    let ended: () -> Void
     @Environment(\.appearsActive) private var active
     @State private var inside = false
 
-    package init(player: MacPlayer, close: @escaping () -> Void) {
+    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
         self.player = player
         self.close = close
+        self.ended = ended ?? close
     }
 
     package var body: some View {
+        Group {
+            if player.isMusic {
+                MacTransport(player: player)
+            } else {
+                video
+            }
+        }
+        .onReceive(player.engine.$state) { state in
+            player.update(state)
+            if state == .ended { ended() }
+        }
+        .onAppear { player.startPlayback() }
+    }
+
+    private var video: some View {
         ZStack {
             Color.black
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
-            if player.isMusic {
-                Label(player.title, systemImage: "music.note")
-                    .font(.largeTitle.bold()).padding(48)
-            }
             Color.clear.contentShape(.rect)
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)
                 .pointerVisibility(inside && active && !player.controls ? .hidden : .automatic)
-            MacCaptions(engine: player.engine)
+            MacCaptions(engine: player.engine, style: player.subtitles?.style ?? .default, delay: player.subtitleDelay)
                 .padding(.bottom, player.controls ? 115 : 36)
                 .allowsHitTesting(false)
+            if !player.segments.isEmpty {
+                MacSkipAction(player: player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 32).padding(.bottom, player.controls ? 150 : 40)
+            }
             if player.failed {
                 ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")
             } else if player.state == .loading || player.state == .seeking {
@@ -223,6 +404,15 @@ package struct MacPlayerView: View {
             }
         }
         .background(PlayerWindow(player: player, close: close))
+        .task { await player.loadSegments() }
+        .fileImporter(isPresented: $player.importingSubtitle,
+                      allowedContentTypes: ["srt", "vtt", "ssa", "ass"].compactMap { UTType(filenameExtension: $0) }) { result in
+            switch result {
+            case .success(let url): player.importSubtitle(url)
+            case .failure: player.subtitleFailed = true
+            }
+        }
+        .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
         .onContinuousHover { phase in
@@ -231,11 +421,24 @@ package struct MacPlayerView: View {
             case .ended: inside = false
             }
         }
-        .onReceive(player.engine.$state) { state in
-            player.update(state)
-            if state == .ended { close() }
+    }
+}
+
+private struct MacSkipAction: View {
+    let player: MacPlayer
+    @State private var marker: MediaSegment?
+
+    var body: some View {
+        Group {
+            if let marker {
+                Button { player.seek(marker.end) } label: { Text(marker.kind.skipActionLabel) }
+                    .controlSize(.large)
+            } else { Color.clear.frame(width: 0, height: 0) }
         }
-        .task { await player.load() }
+        .onReceive(player.engine.clock.$sourceTime) { position in
+            let current = player.segments.activeSkippable(at: position)
+            if current != marker { marker = current }
+        }
     }
 }
 
@@ -253,22 +456,27 @@ private struct MacTransport: View {
                     if !editing { player.seek(time) }
                     player.reveal()
                 }
-                .accessibilityLabel("Playback position").disabled(duration <= 0)
-                Text(Duration.seconds(duration), format: .time(pattern: .hourMinuteSecond))
+                .accessibilityLabel("Playback position").disabled(duration <= 0 || player.isLive)
+                if player.isLive { Text("Live") }
+                else { Text(Duration.seconds(duration), format: .time(pattern: .hourMinuteSecond)) }
             }.monospacedDigit()
             HStack(spacing: 20) {
                 Button("Play/Pause", systemImage: player.state == .playing ? "pause.fill" : "play.fill", action: player.toggle)
-                Button("Skip Back 10 Seconds", systemImage: "gobackward.10") { player.skip(-10) }
-                Button("Skip Forward 10 Seconds", systemImage: "goforward.10") { player.skip(10) }
+                if !player.isLive {
+                    Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
+                    Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
+                }
                 Spacer()
                 Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 Slider(value: $player.volume).frame(width: 95).accessibilityLabel("Volume")
-                if !player.isMusic { MacTracks(engine: player.engine) }
-                Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
+                if !player.isMusic {
+                    MacTracks(player: player)
+                    Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
+                }
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
         }
-        .padding(20).background(.regularMaterial, in: .rect(cornerRadius: 22))
+        .padding(player.isMusic ? 8 : 20).background(.regularMaterial, in: .rect(cornerRadius: 22))
         .onReceive(player.engine.clock.$currentTime) { value in
             if !player.scrubbing && value.isFinite { time = max(0, value) }
         }
@@ -277,43 +485,135 @@ private struct MacTransport: View {
 }
 
 private struct MacTracks: View {
-    let engine: AetherEngine
+    @Bindable var player: MacPlayer
+    private var engine: AetherEngine { player.engine }
+    @State private var chapters: [ChapterInfo] = []
+    @State private var discChapters: [ChapterInfo] = []
+    @State private var titles: [TitleInfo] = []
     @State private var audio: [TrackInfo] = []
     @State private var subtitles: [TrackInfo] = []
 
     var body: some View {
-        Menu("Audio and Subtitles", systemImage: "captions.bubble") {
+        Menu("Playback Options", systemImage: "ellipsis.circle") {
+            Picker("Playback Speed", selection: $player.speed) {
+                ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 1.75, 2].filter { $0 <= engine.maxSupportedRate }, id: \.self) { rate in
+                    Text(verbatim: rate.formatted() + "×").tag(rate)
+                }
+            }
+            .disabled(player.isLive)
+            if !chapters.isEmpty || !discChapters.isEmpty || !player.serverChapters.isEmpty {
+                Menu("Chapters") {
+                    if chapters.isEmpty && discChapters.isEmpty {
+                        ForEach(player.serverChapters) { chapter in
+                            Button(chapter.title ?? Duration.seconds(chapter.start).formatted(.time(pattern: .hourMinuteSecond))) {
+                                player.seek(chapter.start)
+                            }
+                        }
+                    }
+                    ForEach(chapters) { chapter in
+                        Button(chapter.name) { player.seek(chapter.startSeconds) }
+                    }
+                    ForEach(discChapters) { chapter in
+                        Button(chapter.name) { engine.selectChapter(id: chapter.id) }
+                    }
+                }
+            }
+            if titles.count > 1 {
+                Menu("Titles") {
+                    ForEach(titles) { title in Button(title.name) { engine.selectTitle(id: title.id) } }
+                }
+            }
             Section("Audio") {
                 ForEach(audio) { track in Button(track.name) { engine.selectAudioTrack(index: track.id) } }
             }
             Section("Subtitles") {
-                Button("Off") { engine.clearSubtitle() }
-                ForEach(subtitles) { track in Button(track.name) { engine.selectSubtitleTrack(index: track.id) } }
+                Button("Off") { player.chooseSubtitle(nil) }
+                ForEach(subtitles) { track in Button(track.name) { player.chooseSubtitle(track.id) } }
+                ForEach(player.sidecars) { track in Button(track.displayTitle) { player.chooseSidecar(track) } }
+                Button("Open Subtitle File…") { player.importingSubtitle = true }
+                Menu("Subtitle Timing") {
+                    Button("Earlier") { player.subtitleDelay = max(-60, player.subtitleDelay - 0.25) }
+                    Button("Later") { player.subtitleDelay = min(60, player.subtitleDelay + 0.25) }
+                    Button("Reset (\(player.subtitleDelay.formatted()) s)") { player.subtitleDelay = 0 }
+                }
+            }
+            if subtitles.count + player.sidecars.count > 1 {
+                Menu("Secondary Subtitles") {
+                    Button("Off") { player.chooseSubtitle(nil, secondary: true) }
+                    ForEach(subtitles) { track in Button(track.name) { player.chooseSubtitle(track.id, secondary: true) } }
+                    ForEach(player.sidecars) { track in Button(track.displayTitle) { player.chooseSidecar(track, secondary: true) } }
+                }
             }
         }
         .menuStyle(.borderlessButton).fixedSize()
+        .onReceive(engine.$mediaChapters) { chapters = $0 }
+        .onReceive(engine.$discChapters) { discChapters = $0 }
+        .onReceive(engine.$discTitles) { titles = $0 }
         .onReceive(engine.$audioTracks) { audio = $0 }
         .onReceive(engine.$subtitleTracks) { subtitles = $0 }
     }
 }
 
+extension SubtitleStyle {
+    package func macCaptionFont(size: CGFloat) -> Font {
+        let points = size * fontScale
+        for name in fontFamily.postScriptNameCandidates(weight: fontWeight) {
+            if let font = NSFont(name: name, size: points) { return Font(font) }
+        }
+        let weight: Font.Weight = switch fontWeight {
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        }
+        return .system(size: points, weight: weight, design: fontFamily.usesRoundedDesign ? .rounded : .default)
+    }
+}
+
 private struct MacCaptions: View {
     let engine: AetherEngine
+    let style: SubtitleStyle
+    let delay: Double
     @State private var cues: [SubtitleCue] = []
+    @State private var secondary: [SubtitleCue] = []
+    @State private var time: Double = 0
 
     var body: some View {
         VStack {
+            lines(secondary)
             Spacer()
-            ForEach(cues) { cue in
-                switch cue.body {
-                case .text(let text): Text(text)
-                case .richText(let runs): Text(runs.map(\.text).joined())
-                case .image(let image): Image(decorative: image.cgImage, scale: 1).resizable().scaledToFit()
-                }
+            lines(cues)
+        }
+        .padding(.top, 48)
+        .font(style.macCaptionFont(size: 28)).multilineTextAlignment(.center).shadow(radius: 3)
+        .foregroundStyle(Color(red: style.textColor.red, green: style.textColor.green, blue: style.textColor.blue,
+                               opacity: style.textColor.alpha * style.opacity))
+        .onReceive(engine.$subtitleCues) { cues = $0; time = engine.clock.sourceTime }
+        .onReceive(engine.$secondarySubtitleCues) { secondary = $0; time = engine.clock.sourceTime }
+        .onReceive(engine.clock.$sourceTime) { now in
+            if !cues.isEmpty || !secondary.isEmpty { time = now }
+        }
+    }
+
+    private func lines(_ track: [SubtitleCue]) -> some View {
+        ForEach(track.filter { $0.startTime <= time - delay && time - delay < $0.endTime }) { cue in
+            switch cue.body {
+            case .text(let text): caption(text)
+            case .richText(let runs): caption(runs.map(\.text).joined())
+            case .image(let image): Image(decorative: image.cgImage, scale: 1).resizable().scaledToFit()
             }
         }
-        .font(.title.bold()).multilineTextAlignment(.center).shadow(radius: 3)
-        .onReceive(engine.$subtitleCues) { cues = $0 }
+
+    }
+
+    private func caption(_ text: String) -> some View {
+        let background = style.background
+        let color = background.color
+        return Text(text)
+            .padding(.horizontal, background.isEnabled ? background.horizontalPadding : 0)
+            .padding(.vertical, background.isEnabled ? background.verticalPadding : 0)
+            .background(Color(red: color.red, green: color.green, blue: color.blue, opacity: background.isEnabled ? color.alpha : 0),
+                        in: .rect(cornerRadius: background.cornerRadius))
     }
 }
 
@@ -352,8 +652,8 @@ struct PlayerWindow: NSViewRepresentable {
                       event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
                       let player else { return event }
                 switch event.specialKey {
-                case .leftArrow: player.skip(-10)
-                case .rightArrow: player.skip(10)
+                case .leftArrow: player.skipBackward()
+                case .rightArrow: player.skipForward()
                 default:
                     switch event.charactersIgnoringModifiers?.lowercased() {
                     case "f": if !event.isARepeat { player.toggleFullscreen() }

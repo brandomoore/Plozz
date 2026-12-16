@@ -13,16 +13,26 @@ linked into the Mac app.
 
 | Area | Current scope |
 | --- | --- |
-| Sources | One active server and default profile. Jellyfin or Emby password, Jellyfin Quick Connect, Plex sign-in, Silo pairing, and Subsonic sign-in in Debug. |
-| Browse | Home hero, Continue Watching, Recently Added, library grids, details, episodes, search, albums and individual songs. |
-| Player | Local files or managed streams, resume and progress reporting, timeline, volume, embedded track selection and basic captions. |
-| Desktop | Open File (Command-O), playback menu, resizable window, F or double-click for fullscreen, Space for pause/resume, arrows for ten-second skips. Escape leaves fullscreen before closing the player. |
+| Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
+| Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Continue Watching and Recently Added can be hidden or reordered. |
+| Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
+| Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
+| Live TV | Selected server's channel list and guide where available. Opening the guide does not tune a channel. |
+| Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
+| Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Settings includes playback and subtitle preferences. |
 
-Not at iPad parity: no household switching, combined libraries, universal
-Watchlist, Live TV/IPTV, network shares, downloads, cloud sync, music queue,
-Picture in Picture, disc menus, or full subtitle, playback and appearance
-settings. Provider and format support must be checked independently; a
-successful local playback test does not establish streaming compatibility.
+This is not yet an iPad replacement. Network shares, cloud sync, tracker
+integrations, universal Watchlist reconciliation, Picture in Picture and the
+full mobile customization and discovery surfaces are not implemented. Household
+restrictions, kids profiles and Plex Home profile bindings are not supported;
+the Mac shell refuses these profiles rather than bypassing their restrictions.
+Server libraries are grouped by account, not merged into one paged catalog.
+Provider and format support must be checked independently.
+
+The active library owns a memory-only artwork cache with a 128 MiB decoded
+cost limit. Requests share work by URL and pixel size. Up to six loads run
+concurrently; ImageIO prepares thumbnails off the main actor. Switching
+profiles or servers retires the cache and cancels outstanding requests.
 
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
@@ -32,3 +42,12 @@ silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,
 a ten-second seek and player release. These are in-process measurements,
 not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
+
+Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
+fixture supplying dedicated, authorized test identities. Never put account
+credentials in a scheme, test log or source file. Live playback updates test
+account history. The combined test checks sidebar inventory and playback from
+a secondary server. The scroll test needs a Jellyfin movie library with at
+least 90 posters. It drives a mounted grid and Home rail, reporting travel,
+decoded artwork, cache lookups, process CPU and display-link callback gaps.
+These gaps do not measure GPU presentation or guarantee a frame rate.

@@ -1,41 +1,139 @@
 #if os(macOS)
 import CoreModels
+import CoreNetworking
 import SwiftUI
+
+struct MacProfilePicker: View {
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        Picker("Profile", selection: Binding(get: { session.profileID }, set: { session.select(profile: $0) })) {
+            ForEach(session.roster, id: \.id) { Text($0.name).tag($0.id) }
+        }
+    }
+}
+
+private struct MacTitleRoute: Hashable {
+    let item: MediaItem
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item.stablePresentationID == rhs.item.stablePresentationID && lhs.item.kind == rhs.item.kind
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(item.stablePresentationID)
+        hasher.combine(item.kind)
+    }
+}
 
 struct MacBrowser: View {
     enum Destination: Hashable {
-        case home, search, library(String)
+        case home, search, watchlist, live, downloads, library(String, String)
     }
 
     let library: MacLibrary
     @Environment(MacSession.self) private var session
     @State private var selection: Destination? = .home
-    @State private var paths: [Destination: [MediaItem]] = [:]
+    @State private var paths: [Destination: [MacTitleRoute]] = [:]
+    @State private var addingProfile = false
+    private enum PINAction: Int, Identifiable {
+        case create, change, remove
+        var id: Int { rawValue }
+    }
+    @State private var pinAction: PINAction?
+    @State private var profileName = ""
+    @State private var signingOut = false
+    @State private var liveTV: ServerLiveTVAvailability?
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                if library.provider.kind != .subsonic {
+                if library.provider.kind != .subsonic || !library.additional.isEmpty {
                     Label("Home", systemImage: "house").tag(Destination.home)
                     Label("Search", systemImage: "magnifyingglass").tag(Destination.search)
+                    if library.downloads != nil {
+                        Label("Downloads", systemImage: "arrow.down.circle").tag(Destination.downloads)
+                    }
+                    if library.hasWatchlist {
+                        Label("Watchlist", systemImage: "bookmark").tag(Destination.watchlist)
+                    }
+                    if liveTV?.supportsPlayback == true {
+                        Label("Live TV", systemImage: "antenna.radiowaves.left.and.right").tag(Destination.live)
+                    }
                 }
-                Section("Libraries") {
-                    ForEach(library.libraries) { section in
-                        Label(section.title, systemImage: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
-                            .tag(Destination.library(section.id))
+                ForEach([library] + library.additional, id: \.account.id) { owner in
+                    Section {
+                        ForEach(owner.libraries) { section in
+                            Label(section.title, systemImage: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
+                                .tag(Destination.library(owner.account.id, section.id))
+                        }
+                    } header: {
+                        if library.additional.isEmpty { Text("Libraries") }
+                        else { Text("\(owner.account.server.name) · \(owner.account.userName)") }
                     }
                 }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
+            .task {
+                guard let source = library.provider as? any ServerLiveTVProviding else { return }
+                do { liveTV = try await source.liveTVAvailability() }
+                catch {
+                    if !Task.isCancelled { PlozzLog.playback.error("Couldn’t check server Live TV availability.") }
+                }
+            }
             .onChange(of: library.libraries) { _, sections in
-                if library.provider.kind == .subsonic, let first = sections.first { selection = .library(first.id) }
+                if library.provider.kind == .subsonic, library.additional.isEmpty, let first = sections.first {
+                    selection = .library(library.account.id, first.id)
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 Menu(library.account.userName, systemImage: "person.crop.circle") {
-                    Button("Open File…") { session.importing = true }
+                    MacProfilePicker()
+                        .disabled(session.player != nil)
+                    Button("Add Profile…") { profileName = ""; addingProfile = true }
+                        .disabled(session.player != nil)
+                    if session.roster.first(where: { $0.id == session.profileID })?.lock != nil {
+                        Button("Lock Profile", action: session.lockCurrentProfile)
+                        Button("Change Profile PIN…") { pinAction = .change }.disabled(session.player != nil)
+                        Button("Remove Profile PIN…") { pinAction = .remove }.disabled(session.player != nil)
+                    } else {
+                        Button("Set Profile PIN…") { pinAction = .create }.disabled(session.player != nil)
+                    }
+                    Divider()
+                    Picker("Server", selection: Binding(get: { library.account.id }, set: {
+                        session.select(profile: session.profileID, account: $0)
+                    })) {
+                        ForEach(session.accounts, id: \.id) { account in
+                            Text("\(account.server.name) · \(account.userName)").tag(account.id)
+                        }
+                    }.disabled(session.player != nil)
+                    Button("Connect Server") { session.choosingServer = true }.disabled(session.player != nil)
+                    Button("Open File…") { session.importing = true }.disabled(session.player != nil)
+                    Menu("Playback") {
+                        @Bindable var playback = library.playback
+                        Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
+                        Toggle("Show Skip Buttons", isOn: Binding(
+                            get: { playback.settings.skipMarkersEnabled },
+                            set: { playback.settings.setSkipMarkersEnabled($0) }
+                        ))
+                    }
                     SettingsLink()
                     Divider()
-                    Button("Sign Out", action: session.disconnect)
+                    Button("Sign Out…") { signingOut = true }.disabled(session.player != nil)
+                }
+                .sheet(item: $pinAction) { action in
+                    MacProfilePIN(request: nil, editing: action != .create, removing: action == .remove)
+                        .environment(session)
+                }
+                .alert("Add Profile", isPresented: $addingProfile) {
+                    TextField("Name", text: $profileName)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Add") { session.addProfile(named: profileName) }
+                        .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } message: {
+                    Text("This profile will share the current server account and watch history.")
+                }
+                .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
+                    Button("Sign Out", role: .destructive, action: session.disconnect)
                 }
                 .menuStyle(.borderlessButton).padding()
             }
@@ -45,19 +143,33 @@ struct MacBrowser: View {
                 Group {
                     switch current {
                     case .home: MacHome(library: library)
-                    case .search: MacSearch(provider: library.provider)
-                    case .library(let id):
-                        if let section = library.libraries.first(where: { $0.id == id }) {
-                            if section.isMusic, let music = library.provider as? any MusicProvider {
-                                MacMusic(provider: music, section: section)
+                    case .search: MacSearch(library: library)
+                    case .watchlist: MacWatchlist(library: library)
+                    case .downloads:
+                        if let downloads = library.downloads { MacDownloadsView(downloads: downloads) }
+                    case .live:
+                        if let source = library.provider as? any ServerLiveTVProviding, let liveTV {
+                            MacLiveTV(source: source, guide: liveTV.supportsGuide)
+                        }
+                    case .library(let accountID, let id):
+                        if let owner = library.source(accountID), let section = owner.libraries.first(where: { $0.id == id }) {
+                            if section.isMusic, let music = owner.provider as? any MusicProvider {
+                                MacMusic(provider: music, accountID: accountID, section: section)
                             } else {
-                                MacSection(provider: library.provider, section: section)
+                                MacSection(owner: owner, section: section)
                             }
+                        } else {
+                            ContentUnavailableView("Library unavailable", systemImage: "externaldrive.badge.xmark")
                         }
                     }
                 }
-                .navigationDestination(for: MediaItem.self) { item in
-                    MacDetail(provider: library.provider, item: item)
+                .navigationDestination(for: MacTitleRoute.self) { route in
+                    let item = route.item
+                    if let owner = library.source(item.sourceAccountID) {
+                        MacSourceDetail(root: library, owner: owner, item: item)
+                    } else {
+                        ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
+                    }
                 }
             }
             .id(current)
@@ -65,20 +177,102 @@ struct MacBrowser: View {
     }
 }
 
+private struct MacLiveTV: View {
+    let source: any ServerLiveTVProviding
+    let guide: Bool
+    @Environment(MacSession.self) private var session
+    @State private var channels: [ServerLiveTVChannel]?
+    @State private var listings: [String: [ServerLiveTVProgramme]] = [:]
+    @State private var query = ""
+    @State private var failure: LocalizedStringResource?
+    @State private var page = 0
+    @State private var reload = UUID()
+
+    var body: some View {
+        let matches = (channels ?? []).filter {
+            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.number?.hasPrefix(query) == true
+        }
+        let size = source.usesPerChannelLiveTVGuide ? 8 : 30
+        let visible = Array(matches.dropFirst(page * size).prefix(size))
+        List {
+            if let failure { Text(failure) }
+            if channels == nil && failure == nil { ProgressView() }
+            if channels != nil && matches.isEmpty { Text("No channels found") }
+            ForEach(visible) { channel in
+                Button { session.tune(channel) } label: {
+                    HStack(spacing: 16) {
+                        MacArtwork(url: channel.imageURL, maxPixels: 160) { image in
+                            if let image { image.resizable().scaledToFit() }
+                            else { Image(systemName: channel.isRadio ? "radio" : "tv") }
+                        }.frame(width: 64, height: 46)
+                        VStack(alignment: .leading) {
+                            Text([channel.number, channel.name].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                            ForEach((listings[channel.id] ?? [channel.currentProgramme].compactMap { $0 }).prefix(2)) { show in
+                                HStack {
+                                    Text(show.startDate, style: .time).monospacedDigit()
+                                    Text(show.title).lineLimit(1)
+                                }.foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "play.fill")
+                    }.padding(.vertical, 6).contentShape(.rect)
+                }.buttonStyle(.plain)
+            }
+        }
+        .searchable(text: $query, prompt: "Find a channel")
+        .onChange(of: query) { page = 0 }
+        .toolbar {
+            Button("Previous", systemImage: "chevron.left") { page -= 1 }.disabled(page == 0)
+            Button("Next", systemImage: "chevron.right") { page += 1 }.disabled((page + 1) * size >= matches.count)
+            Button("Refresh", systemImage: "arrow.clockwise") { channels = nil; page = 0; reload = UUID() }
+        }
+        .task(id: reload) {
+            failure = nil
+            do {
+                let result = try await source.liveTVChannels()
+                try Task.checkCancellation()
+                channels = result
+            } catch { if !Task.isCancelled { failure = "Couldn’t load channels." } }
+        }
+        .task(id: visible.map(\.id)) {
+            listings = [:]
+            guard guide, !visible.isEmpty else { return }
+            while !Task.isCancelled {
+                let now = Date()
+                do {
+                    let shows = try await source.liveTVGuide(channelIDs: visible.map(\.id), from: now, to: now.addingTimeInterval(7200))
+                    try Task.checkCancellation()
+                    listings = Dictionary(grouping: shows.filter { $0.endDate > now }.sorted { $0.startDate < $1.startDate },
+                                          by: \.channelID)
+                    failure = nil
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    if !Task.isCancelled { failure = "Couldn’t load the guide." }
+                    return
+                }
+            }
+        }
+    }
+}
+
 private struct MacHome: View {
     let library: MacLibrary
+    private let choices = HomeRowChoice.shared.filter {
+        $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                if let item = (library.continuing.first ?? library.recent.first) {
+                let rows = library.home.visibility.rowSections(choices: choices).enabled
+                if let item = rows.lazy.compactMap({ items(for: $0).first }).first {
                     MacHero(item: item, detail: false)
                 }
-                if !library.continuing.isEmpty {
-                    MacRail(title: "Continue Watching", items: library.continuing)
-                }
-                if !library.recent.isEmpty {
-                    MacRail(title: "Recently Added", items: library.recent)
+                ForEach(rows, id: \.self) { row in
+                    if case .global(let kind) = row, !items(for: row).isEmpty {
+                        MacRail(title: kind.title, items: items(for: row))
+                    }
                 }
                 if let failure = library.failure {
                     ContentUnavailableView {
@@ -88,27 +282,50 @@ private struct MacHome: View {
                     }
                 } else if !library.loaded {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
-                } else if library.continuing.isEmpty && library.recent.isEmpty {
+                } else if rows.isEmpty {
+                    ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
+                } else if rows.allSatisfy({ items(for: $0).isEmpty }) {
                     ContentUnavailableView("No recent videos", systemImage: "film")
                 }
             }.padding(.bottom, 32)
         }
         .toolbar {
+            Menu("Customize Home", systemImage: "slider.horizontal.3") {
+                ForEach(choices, id: \.id) { choice in
+                    if case .global(let row) = choice.id {
+                        Toggle(isOn: Binding(get: { library.home.isGlobalRowEnabled(row) },
+                                             set: { library.home.setGlobalRowEnabled($0, for: row) })) {
+                            Text(row.title)
+                        }
+                    }
+                }
+                Button("Reverse Order") {
+                    var rows = library.home.visibility.rowSections(choices: choices)
+                    rows.enabled.reverse()
+                    library.home.applyRows(rows, choices: choices)
+                }.disabled(library.home.visibility.rowSections(choices: choices).enabled.count < 2)
+            }
             Button("Refresh", systemImage: "arrow.clockwise") { library.revision = UUID() }
                 .keyboardShortcut("r")
         }
+    }
+
+    private func items(for row: HomeRowID) -> [MediaItem] {
+        row == .global(.continueWatching) ? library.continuing : library.recent
     }
 }
 
 private struct MacHero: View {
     let item: MediaItem
     let detail: Bool
+    var version: MediaVersion?
+    var quality: StreamingQuality = .original
     @Environment(MacSession.self) private var session
 
     var body: some View {
         Color.black.frame(height: 385)
             .overlay {
-                MacArtwork(url: item.heroBackdropURL ?? item.backdropURL) { image in
+                MacArtwork(url: item.heroBackdropURL ?? item.backdropURL, maxPixels: 2560) { image in
                     image?.resizable().scaledToFill()
                 }
             }
@@ -116,7 +333,7 @@ private struct MacHero: View {
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 12) {
-                    MacArtwork(url: item.logoURL) { image in
+                    MacArtwork(url: item.logoURL, maxPixels: 920) { image in
                         if let image {
                             image.resizable().scaledToFit().accessibilityLabel(item.title)
                                 .transition(.opacity)
@@ -128,17 +345,22 @@ private struct MacHero: View {
                     .frame(maxWidth: 410, maxHeight: 85, alignment: .bottomLeading)
                     HStack {
                         if let year = item.productionYear { Text(verbatim: String(year)) }
+                        if let label = item.seasonEpisodeLabel { Text(label) }
+                        if let rating = item.officialRating { Text(rating) }
                         Text(item.genres.prefix(3).joined(separator: " · "))
                     }.font(.headline)
                     if let summary = item.overview { Text(summary).lineLimit(3).frame(maxWidth: 515, alignment: .leading) }
                     HStack {
-                        if [.movie, .episode, .video].contains(item.kind) {
+                        if [.movie, .episode, .video].contains(item.kind), item.locallyValidatedPlayableSource, !item.opensExternalSource {
                             Button((item.resumePosition ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") {
-                                session.play(item)
+                                session.play(item, version: version, quality: quality)
                             }.buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
+                            if detail, (item.resumePosition ?? 0) > 0 {
+                                Button("Start Over") { session.play(item, version: version, quality: quality, restart: true) }
+                            }
                         }
                         if !detail {
-                            NavigationLink(value: item) { Label("Details", systemImage: "info.circle") }
+                            NavigationLink(value: MacTitleRoute(item: item)) { Label("Details", systemImage: "info.circle") }
                         }
                     }.controlSize(.large)
                 }
@@ -148,7 +370,7 @@ private struct MacHero: View {
     }
 }
 
-private struct MacRail: View {
+struct MacRail: View {
     let title: LocalizedStringResource
     let items: [MediaItem]
     @State private var width: CGFloat = 900
@@ -176,7 +398,7 @@ private struct MacPoster: View {
     let item: MediaItem
 
     var body: some View {
-        NavigationLink(value: item) {
+        NavigationLink(value: MacTitleRoute(item: item)) {
             VStack(alignment: .leading, spacing: 8) {
                 Rectangle().fill(.quaternary).aspectRatio(2 / 3, contentMode: .fit)
                     .overlay {
@@ -197,7 +419,7 @@ private struct MacPoster: View {
     }
 }
 
-private struct MacGrid: View {
+struct MacGrid: View {
     let items: [MediaItem]
 
     var body: some View {
@@ -208,8 +430,61 @@ private struct MacGrid: View {
 }
 
 private struct MacSection: View {
-    let provider: any MediaProvider
+    let owner: MacLibrary
+    private var provider: any MediaProvider { owner.provider }
     let section: MediaLibrary
+    @State private var request = PageRequest()
+    @State private var capabilities: LibraryQueryCapabilities?
+
+    var body: some View {
+        MacSectionPage(owner: owner, section: section, request: request)
+            .id([request.sort.field.rawValue, request.sort.direction.rawValue, request.filters.filter.rawValue])
+            .toolbar {
+                if let capabilities, let query = provider as? any MediaLibraryQueryProviding {
+                    Menu("Sort and Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                        Picker("Sort by", selection: Binding(get: { request.sort.field }, set: {
+                            request.sort = .init(field: $0, direction: $0.defaultDirection)
+                        })) {
+                            ForEach(query.supportedSortFields(in: section.id, kind: section.kind)
+                                .filter { capabilities.nativeSortFields.contains($0) }, id: \.self) { field in
+                                Text(field.displayName).tag(field)
+                            }
+                        }
+                        if request.sort.field != .random {
+                            Picker("Order", selection: $request.sort.direction) {
+                                ForEach(SortDirection.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                            }
+                        }
+                        if capabilities.nativeFilters.count > 1 {
+                            Picker("Filter", selection: $request.filters.filter) {
+                                ForEach(capabilities.filters.filter { capabilities.nativeFilters.contains($0) }, id: \.self) { filter in
+                                    switch filter.displayName {
+                                    case .localized(let label): Text(label).tag(filter)
+                                    case .format(let label): Text(verbatim: label).tag(filter)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .task {
+                guard let query = provider as? any MediaLibraryQueryProviding else { return }
+                do {
+                    try await query.prepareLibraryQueryCapabilities()
+                    try Task.checkCancellation()
+                    capabilities = query.libraryQueryCapabilities(in: section.id, kind: section.kind)
+                } catch {
+                    if !Task.isCancelled { PlozzLog.playback.error("Library query options unavailable.") }
+                }
+            }
+    }
+}
+
+private struct MacSectionPage: View {
+    let owner: MacLibrary
+    let section: MediaLibrary
+    let request: PageRequest
     @State private var items: [MediaItem] = []
     @State private var start = 0
     @State private var more = true
@@ -226,10 +501,14 @@ private struct MacSection: View {
                 } else if more {
                     ProgressView().frame(maxWidth: .infinity).task(id: start) {
                         do {
-                            let page = try await provider.items(in: section.id, kind: section.kind, page: .init(startIndex: start))
+                            var next = request
+                            next.startIndex = start
+                            guard owner.authorized else { throw AppError.unauthorized }
+                            let page = try await owner.provider.items(in: section.id, kind: section.kind, page: next)
                             try Task.checkCancellation()
+                            guard owner.authorized else { throw AppError.unauthorized }
                             var seen = Set(items.map(\.stablePresentationID))
-                            items += page.items.filter { seen.insert($0.stablePresentationID).inserted }
+                            items += page.items.map { $0.taggingSource(owner.account.id) }.filter { seen.insert($0.stablePresentationID).inserted }
                             more = page.hasMore && page.endIndex > start
                             start = page.endIndex
                         } catch {
@@ -245,7 +524,7 @@ private struct MacSection: View {
 }
 
 private struct MacSearch: View {
-    let provider: any MediaProvider
+    let library: MacLibrary
     @State private var query = ""
     @State private var items: [MediaItem] = []
     @State private var loading = false
@@ -254,9 +533,11 @@ private struct MacSearch: View {
     var body: some View {
         ScrollView {
             if loading { ProgressView() }
-            else if let failure { Text(failure) }
-            else if items.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
-            else { MacGrid(items: items).padding(.vertical, 24) }
+            else {
+                if let failure { Text(failure) }
+                if items.isEmpty && !query.isEmpty && failure == nil { ContentUnavailableView.search(text: query) }
+                else { MacGrid(items: items).padding(.vertical, 24) }
+            }
         }
         .searchable(text: $query, placement: .toolbar)
         .task(id: query) {
@@ -267,9 +548,10 @@ private struct MacSearch: View {
             guard loading else { return }
             do {
                 try await Task.sleep(for: .milliseconds(250))
-                let results = try await provider.search(query: term, limit: 100)
+                let results = try await library.combined { try await $0.search(query: term, limit: 100) }
                 try Task.checkCancellation()
-                items = results
+                items = results.value
+                if !results.failures.isEmpty { failure = "Some servers couldn’t be searched." }
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = (error as? AppError)?.userMessage ?? "Search failed."
@@ -279,35 +561,204 @@ private struct MacSearch: View {
     }
 }
 
+private struct MacWatchlist: View {
+    let library: MacLibrary
+    @State private var items: [MediaItem]?
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            if failed {
+                Text("Some Watchlists couldn’t load.")
+                Button("Retry") { library.revision = UUID() }
+            }
+            if let items {
+                if items.isEmpty && !failed { ContentUnavailableView("No saved titles", systemImage: "bookmark") }
+                else { MacGrid(items: items) }
+            } else if !failed { ProgressView() }
+        }
+        .padding(.vertical, 24)
+        .task(id: library.revision) {
+            failed = false
+            do {
+                let saved = try await library.combinedWatchlist()
+                try Task.checkCancellation()
+                items = saved.value
+                failed = !saved.failures.isEmpty
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+}
+
+private struct MacSourceDetail: View {
+    let root: MacLibrary
+    let owner: MacLibrary
+    let item: MediaItem
+    @State private var selection: String?
+
+    var body: some View {
+        let copies = item.sources.filter {
+            $0.kind == item.kind && !item.rejectedSourceIDs.contains($0.id) && root.source($0.accountID) != nil
+        }
+        let preferred = copies.first { $0.accountID == owner.account.id && $0.itemID == item.id }
+        let selected = copies.first { $0.id == selection }
+        let library = selected.flatMap { root.source($0.accountID) } ?? owner
+        let target = selected.map { item.selectingSource($0, explicit: true) } ?? item
+        MacDetail(library: library, item: target)
+            .id(target.stablePresentationID)
+            .toolbar {
+                if copies.count > 1, let preferred {
+                    Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
+                        ForEach(copies) { copy in
+                            if let account = root.source(copy.accountID)?.account {
+                                Text("\(account.server.name) · \(account.userName)").tag(copy.id)
+                            }
+                        }
+                    }
+                }
+            }
+    }
+}
+
 private struct MacDetail: View {
-    let provider: any MediaProvider
+    let library: MacLibrary
+    private var provider: any MediaProvider { library.provider }
     let item: MediaItem
     @State private var resolved: MediaItem?
     @State private var children: [MediaItem] = []
     @State private var failure: LocalizedStringResource?
+    @State private var updating = false
+    @State private var versionID: String?
+    @State private var quality: StreamingQuality = .original
+    @State private var extras: [MediaExtra] = []
+    @Environment(MacSession.self) private var session
+
+    private var versions: [MediaVersion] {
+        (resolved ?? item).versions.filter {
+            !$0.isExternalSource && ($0.sourceAccountID == nil || $0.sourceAccountID == library.account.id)
+        }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                MacHero(item: resolved ?? item, detail: true)
+                MacHero(item: resolved ?? item, detail: true, version: versions.first { $0.id == versionID }, quality: quality)
+                    .disabled(resolved == nil && item.explicitSourceSelection)
+                if let resolved {
+                    if resolved.locallyValidatedPlayableSource, [.movie, .episode, .video].contains(resolved.kind) {
+                        HStack {
+                            if versions.count > 1 {
+                                Picker("Version", selection: $versionID) {
+                                    Text("Automatic").tag(String?.none)
+                                    ForEach(versions) { version in
+                                        Text(version.menuTitle ?? version.id).tag(Optional(version.id))
+                                    }
+                                }
+                            }
+                            if let source = provider as? any StreamingQualityProviding {
+                                Picker("Quality", selection: $quality) {
+                                    ForEach(StreamingQuality.allCases.filter { source.streamingQualitySupport.validationMessage(for: $0) == nil }) {
+                                        Text($0.title).tag($0)
+                                    }
+                                }
+                            }
+                        }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
+                    }
+                    HStack {
+                        if let downloads = library.downloads, [.movie, .episode].contains(resolved.kind),
+                           resolved.locallyValidatedPlayableSource, !resolved.opensExternalSource, !resolved.isMetadataOnlyEpisode {
+                            Button("Download Original", systemImage: "arrow.down.circle") {
+                                let version = versions.first { $0.id == versionID } ?? resolved.selectedVersion
+                                Task { await downloads.save(resolved, version: version) }
+                            }
+                        }
+                        if library.canToggleFavorite(resolved) {
+                            Button(resolved.isFavorite ? "Remove from Watchlist" : "Add to Watchlist") {
+                                update(resolved, favorite: true)
+                            }
+                        }
+                        if resolved.locallyValidatedPlayableSource, provider is any WatchStateProviding, [.movie, .episode].contains(resolved.kind) {
+                            Button(resolved.isPlayed ? "Mark Unwatched" : "Mark Watched") {
+                                update(resolved, favorite: false)
+                            }
+                        }
+                    }.disabled(updating).padding(.horizontal, 28)
+                    if !resolved.cast.isEmpty {
+                        Text("Cast").font(.title2.bold()).padding(.horizontal, 28)
+                        ScrollView(.horizontal) {
+                            LazyHStack(alignment: .top, spacing: 16) {
+                                ForEach(resolved.cast) { person in
+                                    VStack {
+                                        MacArtwork(url: person.imageURL, maxPixels: 224) { image in
+                                            if let image { image.resizable().scaledToFill() }
+                                            else { Image(systemName: "person.fill").font(.largeTitle) }
+                                        }.frame(width: 96, height: 96).background(.quaternary).clipShape(Circle())
+                                        Text(person.name).font(.headline)
+                                        if let role = person.role { Text(role).foregroundStyle(.secondary) }
+                                    }.frame(width: 125).lineLimit(2).multilineTextAlignment(.center)
+                                }
+                            }.padding(.horizontal, 28)
+                        }
+                    }
+                    if !extras.isEmpty {
+                        Text("Extras").font(.title2.bold()).padding(.horizontal, 28)
+                        ForEach(extras) { extra in
+                            Button(extra.item.title, systemImage: "play.fill") { session.play(extra.playbackItem) }
+                        }.padding(.horizontal, 28)
+                    }
+                }
                 if let failure { Text(failure).padding(.horizontal) }
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
                 MacGrid(items: children)
             }.padding(.bottom, 28)
         }
-        .task(id: item.stablePresentationID) {
+        .task(id: session.library?.revision) {
+            failure = nil
             do {
-                let full = try await provider.item(id: item.id)
+                let full = try await library.detail(for: item)
                 try Task.checkCancellation()
                 resolved = full
+                async let membership: Void = refreshMembership(full)
+                guard full.locallyValidatedPlayableSource else { await membership; return }
                 if [.series, .season, .folder, .collection, .playlist].contains(full.kind) {
                     let results = try await provider.children(of: full.id)
                     try Task.checkCancellation()
-                    children = results
+                    children = results.map { $0.taggingSource(library.account.id) }
                 }
+                if [.movie, .series, .episode].contains(full.kind) {
+                    let videos = try await provider.extras(for: full.id)
+                    try Task.checkCancellation()
+                    extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) })
+                }
+                await membership
             } catch {
                 if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load details." }
             }
+        }
+
+    }
+
+    private func refreshMembership(_ item: MediaItem) async {
+        do {
+            let updated = try await library.resolvingFavorite(item)
+            try Task.checkCancellation()
+            resolved = updated
+        } catch {
+            if !Task.isCancelled { failure = "Couldn’t load the Plex Watchlist." }
+        }
+    }
+
+    private func update(_ item: MediaItem, favorite: Bool) {
+        updating = true
+        Task {
+            defer { updating = false }
+            do {
+                try await library.toggle(item, favorite: favorite)
+                if session.library !== library, session.library?.source(library.account.id) === library {
+                    session.library?.revision = UUID()
+                }
+                failure = nil
+            } catch { failure = (error as? AppError)?.userMessage ?? "Couldn’t update this title." }
         }
     }
 }

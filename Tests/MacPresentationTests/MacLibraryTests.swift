@@ -1,11 +1,151 @@
 import CoreModels
 import FeatureAuthCore
 import MediaTransportCore
+import MediaDownloads
+import ProviderIPTV
 import XCTest
 @testable import AppShellMac
 
 @MainActor
 final class MacLibraryTests: XCTestCase {
+    func testLockedProfileRequiresCurrentPINAfterRestoreAndCancellation() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let original = MacSession(profiles: profiles)
+        original.restore { store }
+        original.choosingServer = true
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        try original.connect(UserSession(server: server, userID: "u", userName: "Me", deviceID: "test", accessToken: "fixture"))
+        try await original.setProfilePIN("1234")
+        let retired = try XCTUnwrap(original.library)
+        original.lockCurrentProfile()
+        XCTAssertFalse(retired.active)
+        let session = MacSession(profiles: profiles)
+        session.restore { store }
+        XCTAssertTrue(session.needsUnlock)
+        XCTAssertNil(session.library)
+        let request = try XCTUnwrap(session.unlockRequest)
+        do { try await session.unlock(request, pin: "1235"); XCTFail("Incorrect PIN opened the profile") }
+        catch AppError.accessRestricted {}
+        session.unlockRequest = nil
+        do { try await session.unlock(request, pin: "1234"); XCTFail("A cancelled request was accepted") }
+        catch AppError.accessRestricted {}
+        XCTAssertNil(session.library)
+        session.select(profile: original.profileID)
+        let current = try XCTUnwrap(session.unlockRequest)
+        try await session.unlock(current, pin: "1234")
+        XCTAssertEqual(session.library?.account.id, retired.account.id)
+        do { try await session.setProfilePIN(nil, currentPIN: "0000"); XCTFail("Wrong PIN removed lock") }
+        catch AppError.accessRestricted {}
+        try await session.setProfilePIN("4567", currentPIN: "1234")
+        do { try await session.setProfilePIN(nil, currentPIN: "1234"); XCTFail("Old PIN removed lock") }
+        catch AppError.accessRestricted {}
+        try await session.setProfilePIN(nil, currentPIN: "4567")
+        XCTAssertNil(try profiles.readProfiles().first?.lock)
+        try await session.setProfilePIN("1234")
+        session.lockCurrentProfile()
+        session.select(profile: original.profileID)
+        let stale = try XCTUnwrap(session.unlockRequest)
+        var roster = try profiles.readProfiles()
+        roster[0].replaceLock(with: ProfileLock.make(pin: "6789"))
+        profiles.saveProfiles(roster)
+        do { try await session.unlock(stale, pin: "1234"); XCTFail("A replaced PIN was accepted") }
+        catch AppError.accessRestricted {}
+        XCTAssertNil(session.library)
+    }
+
+    func testNextEpisodeUsesProviderSeasonAndDoesNotWrap() async throws {
+        let http = StubHTTPClient()
+        let first = #"{"Id":"a","Name":"First","Type":"Episode","SeriesId":"show","SeasonId":"s1","ParentIndexNumber":1,"IndexNumber":1}"#
+        let second = #"{"Id":"b","Name":"Second","Type":"Episode","SeriesId":"show","SeasonId":"s1","ParentIndexNumber":1,"IndexNumber":2}"#
+        let third = #"{"Id":"c","Name":"Third","Type":"Episode","SeriesId":"show","SeasonId":"s2","ParentIndexNumber":2,"IndexNumber":1}"#
+        http.stub(pathSuffix: "/Shows/show/Episodes", requiring: [.init(name: "SeasonId", value: "s1")],
+                  json: #"{"Items":[\#(first),\#(second)]}"#)
+        http.stub(pathSuffix: "/Shows/show/Episodes", requiring: [.init(name: "SeasonId", value: "s2")],
+                  json: #"{"Items":[\#(third)]}"#)
+        http.stub(pathSuffix: "/Users/u/Items", json: #"{"Items":[{"Id":"s2","Name":"Two","Type":"Season","IndexNumber":2}]}"#)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u", userName: "Me", deviceID: "test", accessToken: "fixture")
+        let library = try MacLibrary(account: store.registerAuthenticatedSession(login).account, store: store, http: http)
+        let episodes = try await library.provider.episodes(inSeason: "s1", ofSeries: "show")
+        let next = try await library.followingEpisode(after: XCTUnwrap(episodes.first))
+        XCTAssertEqual(next?.id, "b")
+        let following = try await library.followingEpisode(after: XCTUnwrap(next))
+        XCTAssertEqual(following?.id, "c")
+        let end = try await library.followingEpisode(after: XCTUnwrap(following))
+        XCTAssertNil(end)
+    }
+
+    func testSwitchRestoreAndRemoveAccountAcrossProfiles() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(profiles: profiles)
+        session.restore { store }
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        for user in ["one", "two"] {
+            session.choosingServer = true
+            try session.connect(UserSession(server: server, userID: user, userName: user, deviceID: "test", accessToken: "fixture"))
+        }
+        let original = session.profileID
+        let first = try XCTUnwrap(session.accounts.first { $0.userName == "one" })
+        XCTAssertEqual(session.accounts.count, 2)
+        let household = try XCTUnwrap(session.library)
+        let combined = try await household.combined { provider in
+            [MediaItem(id: "same", title: "Fixture", kind: .movie)]
+        }
+        XCTAssertTrue(combined.failures.isEmpty)
+        XCTAssertEqual(household.source(first.id)?.account.userName, "one")
+        session.addProfile(named: "Second")
+        XCTAssertNil(household.source(first.id))
+        XCTAssertNil(session.library?.source(first.id))
+        session.play(MediaItem(id: "same", title: "Fixture", kind: .movie).taggingSource(first.id))
+        XCTAssertFalse(session.busy)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(session.failure)
+        session.failure = nil
+        let other = session.profileID
+        XCTAssertNotEqual(original, other)
+        XCTAssertEqual(session.accounts.map(\.userName), ["two"])
+        session.select(profile: other, account: first.id)
+        XCTAssertNotNil(session.failure)
+        XCTAssertEqual(session.library?.account.userName, "two")
+        session.select(profile: original, account: first.id)
+        let restored = MacSession(profiles: profiles)
+        restored.restore { store }
+        XCTAssertEqual(restored.library?.account.id, first.id)
+        restored.select(profile: other)
+        restored.disconnect()
+        XCTAssertNil(restored.library)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: other), [])
+        restored.select(profile: original)
+        XCTAssertEqual(restored.accounts.map(\.id), [first.id])
+        restored.select(profile: other)
+        XCTAssertNil(restored.library)
+    }
+
+    func testRestrictedRosterDoesNotRestoreAdultSession() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        var profile = Profile(name: "Restricted")
+        profile.isKidsProfile = true
+        profiles.saveProfiles([profile])
+        profiles.setActiveProfileID(profile.id)
+        let session = MacSession(profiles: profiles)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertNil(session.library)
+        XCTAssertNil(session.store)
+        XCTAssertNotNil(session.failure)
+    }
+
     func testPlexHomeRestoresViewerAndKeepsMusicLibrary() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/sections", json: """
@@ -29,6 +169,25 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertEqual(library.libraries.first(where: \.isMusic)?.id, "2")
         XCTAssertEqual(library.continuing.first?.resumePosition, 1800)
         XCTAssertEqual(library.recent.first?.id, "101")
+        http.stub(pathSuffix: "/library/sections/watchlist/all", json: """
+        {"MediaContainer":{"size":1,"Metadata":[
+          {"ratingKey":"global","guid":"plex://movie/global","type":"movie","title":"Movie"}]}}
+        """)
+        let local = """
+        {"MediaContainer":{"size":1,"Metadata":[
+          {"ratingKey":"101","guid":"plex://movie/global","type":"movie","title":"Movie"}]}}
+        """
+        http.stub(pathSuffix: "/library/all", json: local)
+        http.stub(pathSuffix: "/library/metadata/101", json: local)
+        let saved = try await library.savedItems()
+        let entry = try XCTUnwrap(saved.first)
+        XCTAssertFalse(entry.locallyValidatedPlayableSource)
+        let detail = try await library.detail(for: entry)
+        let copy = try await library.resolvingFavorite(detail)
+        XCTAssertEqual(copy.id, "101")
+        XCTAssertTrue(copy.isFavorite)
+        XCTAssertTrue(copy.locallyValidatedPlayableSource)
+        XCTAssertTrue(library.canToggleFavorite(copy))
         try store.remove(id: account.id)
         XCTAssertThrowsError(try MacLibrary(account: account, store: store, http: http))
     }
@@ -70,11 +229,42 @@ final class MacLibraryTests: XCTestCase {
             }
             let url = try await library.resolver.resolve(locator)
             XCTAssertEqual(url.path, "/Videos/i1/stream.mp4")
+            let record = DownloadedMediaRecord(
+                identity: .external(source: "fixture", value: "i1"), sourceKind: .managedHTTP,
+                managedHTTPSource: .init(provider: kind, accountID: account.id, itemID: "i1"),
+                localFileName: "media.mp4",
+                snapshot: .init(title: "Fixture", kind: .movie, sourceAccountID: account.id, sourceItemID: "i1", sourceUserID: "u1")
+            )
+            let original = try await library.originalURL(record)
+            XCTAssertEqual(original.path, url.path)
+            var wrongUser = record
+            wrongUser.snapshot.sourceUserID = "another"
+            XCTAssertFalse(library.authorizes(wrongUser))
             library.deactivate()
+            XCTAssertFalse(library.authorizes(record))
             do {
                 _ = try await library.resolver.resolve(locator)
                 XCTFail("An inactive account resolved a playback grant")
             } catch AppError.unauthorized {}
         }
+    }
+
+    func testImportedPlaylistOnlyListsChannelsWithoutTuning() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("channels.m3u")
+        try Data("#EXTM3U\n#EXTINF:-1,Fixture\nhttps://example.invalid/channel.ts\n".utf8).write(to: file)
+        let credential = try IPTVCredential(mode: .file, address: XCTUnwrap(URL(string: "https://imported-playlist.invalid")))
+        let login = try await IPTVProvider.importFile(file, credential: credential, name: "Test", deviceID: "test", cacheDirectory: root)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = try store.registerAuthenticatedSession(login).account
+        let library = try MacLibrary(account: account, store: store, playlistDirectory: root)
+        let source = try XCTUnwrap(library.provider as? any ServerLiveTVProviding)
+        let availability = try await source.liveTVAvailability()
+        XCTAssertTrue(availability.supportsPlayback)
+        let channels = try await source.liveTVChannels()
+        XCTAssertEqual(channels.map(\.name), ["Fixture"])
+        await (library.provider as? any ProviderTeardown)?.teardown()
     }
 }

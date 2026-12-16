@@ -346,7 +346,8 @@ let package = Package(
             name: "AppShellMac",
             dependencies: [
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
-                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic"
+                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
+                "ProviderIPTV", "IPTVGuideRuntime"
             ]
         ),
         .target(
@@ -404,6 +405,10 @@ let package = Package(
         .target(
             name: "ProviderSubsonic",
             dependencies: ["CoreModels", "CoreNetworking"]
+        ),
+        .target(
+            name: "IPTVGuideRuntime",
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureLiveTVCore", "ProviderIPTV"]
         ),
         .target(
             name: "ProviderIPTV",
@@ -905,6 +910,7 @@ let package = Package(
                 "ProviderSubsonic",
                 "ProviderPlex",
                 "ProviderIPTV",
+                "IPTVGuideRuntime",
                 "ProviderShare",
                 "CoreSecureStore",
                 "TraktService",

@@ -1,4 +1,7 @@
 import AppKit
+import CoreModels
+import FeatureAuthCore
+import MediaDownloads
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -6,6 +9,446 @@ import XCTest
 
 @MainActor
 final class MacPlaybackTests: XCTestCase {
+    #if DEBUG
+    func testArtworkSharesWorkUntilLastReaderLeavesAndRetiresWithLibrary() async throws {
+        let bytes = try XCTUnwrap(NSApp.applicationIconImage.tiffRepresentation)
+        let listener = try LoopbackHTTPServer { _ in
+            .init(headers: ["Content-Type": "image/tiff"], body: bytes, delay: .milliseconds(250))
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "fixture", userName: "Fixture", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let cache = library.artwork
+        let first = Task { try await cache.image(url: address, maxPixels: 64, library: library) }
+        let second = Task { try await cache.image(url: address, maxPixels: 64, library: library) }
+        try await eventually("Expected one shared artwork request") { cache.joins == 1 }
+        first.cancel()
+        let image = try await second.value
+        XCTAssertLessThanOrEqual(max(image.width, image.height), 64)
+        do { _ = try await first.value; XCTFail("Cancelled reader received artwork") }
+        catch is CancellationError {}
+        let requests = await listener.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertNotNil(cache.cached(address, maxPixels: 64))
+        XCTAssertNil(cache.cached(address, maxPixels: 512))
+        library.deactivate()
+        XCTAssertNil(cache.cached(address, maxPixels: 64))
+        do { _ = try await cache.image(url: address, maxPixels: 64, library: library); XCTFail("Retired cache loaded artwork") }
+        catch is CancellationError {}
+    }
+    #endif
+    private struct TemporaryStorage: DownloadStorageLocating {
+        let root: URL
+        func pinnedMediaDirectory() throws -> URL { root }
+    }
+
+    private actor OriginalFixture {
+        var interrupted = true
+        func reconnect() { interrupted = false }
+
+        func response(_ request: LoopbackHTTPServer.Request, media: Data) -> LoopbackHTTPServer.Response {
+            switch request.target.split(separator: "?").first {
+            case "/Items/fixture/PlaybackInfo":
+                return .json("""
+                {"MediaSources":[{"Id":"source","Container":"mp4","SupportsDirectPlay":true,
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"}]}]}
+                """)
+            case "/Users/fixture/Items/fixture":
+                return .json(#"{"Id":"fixture","Name":"Fixture","Type":"Movie","RunTimeTicks":350000000}"#)
+            case "/Videos/fixture/stream.mp4":
+                return .init(headers: ["Content-Type": "video/mp4"], body: media, disconnect: interrupted)
+            default: return .init(status: 404)
+            }
+        }
+    }
+
+    func testInterruptedDownloadRestartOfflinePlaybackAndRemoval() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let media = try Data(contentsOf: fixture)
+        let endpoint = OriginalFixture()
+        let listener = try LoopbackHTTPServer { await endpoint.response($0, media: media) }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let storage = TemporaryStorage(root: root)
+        let downloads = try MacDownloads(library: library, profileID: session.profileID, store: state, storageOverride: storage)
+        defer { downloads.retire(); session.closePlayer(); library.deactivate() }
+        await downloads.save(MediaItem(id: "fixture", title: "Fixture", kind: .movie), version: nil)
+        XCTAssertNil(downloads.failure)
+        let deadline = ContinuousClock.now + .seconds(12)
+        while await downloads.registry.all().first?.status.isActive == true && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let interrupted = await downloads.registry.all().first
+        let record = try XCTUnwrap(interrupted)
+        XCTAssertEqual(record.status, .failed)
+        let file = try storage.pinnedFileURL(for: record)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        await endpoint.reconnect()
+        await downloads.queue.resume(identityKey: record.identityKey)
+        let retryDeadline = ContinuousClock.now + .seconds(12)
+        while await downloads.registry.all().first?.status.isActive == true && ContinuousClock.now < retryDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let saved = await downloads.registry.all().first
+        let completed = try XCTUnwrap(saved)
+        XCTAssertEqual(completed.status, .completed)
+        await listener.stop()
+        XCTAssertTrue(FileManager.default.contentsEqual(atPath: file.path, andPath: fixture.path))
+        let other = try MacDownloads(library: library, profileID: "other", store: state, storageOverride: storage)
+        await other.play(completed, session: session)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(other.failure)
+        other.retire()
+        await downloads.play(completed, session: session)
+        let player = try XCTUnwrap(session.player)
+        player.volume = 0
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        try await eventually("Offline frame missing") { player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 1 }
+        session.closePlayer()
+        await player.stop()?.value
+        let progress = await downloads.registry.record(forKey: completed.identityKey)?.snapshot.resumePosition
+        XCTAssertGreaterThan(try XCTUnwrap(progress), 0)
+        await downloads.remove(completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        await downloads.play(completed, session: session)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(downloads.failure)
+    }
+
+    private actor TestLease: LiveTVStreamLease {
+        nonisolated let playbackSource: PlaybackSource
+        var reports: [LiveTVPlaybackUpdate] = []
+        var closes = 0
+
+        init(url: URL) throws { playbackSource = .publicURL(try SecretFreeURLSource(url: url)) }
+        func report(_ update: LiveTVPlaybackUpdate) { reports.append(update) }
+        func close() { closes += 1 }
+    }
+
+    func testLiveReportsDrainBeforeSingleClose() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/live"))
+        let lease = try TestLease(url: url)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: url, provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u", userName: "Test", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let library = try MacLibrary(account: account, store: store)
+        let player = try MacPlayer(url: url, title: "Live", request: .live(lease), provider: library.provider)
+        player.volume = 0
+        player.update(.playing)
+        player.update(.paused)
+        player.update(.playing)
+        player.stop()
+        await player.stop()?.value
+        let states = await lease.reports.map(\.state)
+        let closes = await lease.closes
+        XCTAssertEqual(states, [.started, .paused, .playing])
+        XCTAssertEqual(closes, 1)
+    }
+
+    func testLiveJellyfin() async throws { try await exerciseServer(.jellyfin) }
+    func testLiveEmby() async throws { try await exerciseServer(.emby) }
+    func testLivePlex() async throws { try await exerciseServer(.plex) }
+
+    private struct Connection: Decodable {
+        let baseURL: URL
+        let username: String
+        let password: String?
+        let serverID: String?
+        let userID: String?
+        let token: String?
+    }
+
+    private func login(_ kind: ProviderKind, route: String? = nil) async throws -> UserSession {
+        guard let address = ProcessInfo.processInfo.environment["PLOZZ_MAC_TEST_BROKER"], !address.isEmpty else {
+            throw XCTSkip("An authorized internal server broker is required.")
+        }
+        guard let broker = URL(string: address), broker.scheme == "http", broker.host == "127.0.0.1",
+              broker.user == nil, broker.password == nil, broker.query == nil else { throw AppError.invalidResponse }
+        let endpoint = route.map { broker.appendingPathComponent($0) } ?? broker
+        do {
+            let client = URLSession(configuration: .ephemeral)
+            defer { client.invalidateAndCancel() }
+            let (bytes, response) = try await client.data(from: endpoint.appendingPathComponent(kind.rawValue))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppError.invalidResponse }
+            let config = try JSONDecoder().decode(Connection.self, from: bytes)
+            let server = MediaServer(id: config.serverID ?? "test", name: "Test", baseURL: config.baseURL, provider: kind)
+            let login: UserSession
+            if kind == .plex {
+                login = UserSession(server: server, userID: try XCTUnwrap(config.userID), userName: config.username,
+                                    deviceID: "PlozzMacTests", accessToken: try XCTUnwrap(config.token))
+            } else {
+                login = try await PasswordSignInService(server: server, deviceID: "PlozzMacTests")
+                    .signIn(username: config.username, password: config.password ?? "")
+            }
+            guard login.userName == config.username else { throw AppError.unauthorized }
+            return login
+        } catch { throw AppError.unauthorized }
+    }
+
+    func testLiveCombinedHomeSearchAndSecondaryPlayback() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        for kind in [ProviderKind.jellyfin, .emby, .plex] {
+            session.choosingServer = true
+            try session.connect(try await login(kind, route: "combined"))
+        }
+        let root = try XCTUnwrap(session.library)
+        XCTAssertEqual(root.additional.count, 2)
+        await root.refresh()
+        XCTAssertNil(root.failure)
+        XCTAssertFalse(root.recent.isEmpty)
+        XCTAssertTrue(root.recent.allSatisfy { $0.sourceAccountID != nil && root.source($0.sourceAccountID) != nil })
+        let secondary = try XCTUnwrap(root.additional.first { $0.provider.kind == .jellyfin })
+        XCTAssertTrue(([root] + root.additional).allSatisfy { !$0.libraries.isEmpty })
+        let section = try XCTUnwrap(secondary.libraries.first { $0.kind == .movie })
+        let page = try await secondary.provider.items(in: section.id, kind: .movie, page: .init(limit: 12))
+        let item = try XCTUnwrap(page.items.first { $0.kind == .movie && ($0.runtime ?? 0) > 120 })
+        let hits = try await root.combined { try await $0.search(query: item.title, limit: 20) }
+        XCTAssertTrue(hits.failures.isEmpty)
+        let hit = try XCTUnwrap(hits.value.first {
+            ($0.id == item.id && $0.sourceAccountID == secondary.account.id) ||
+            $0.sources.contains { $0.accountID == secondary.account.id && $0.itemID == item.id }
+        })
+        let selected = hit.source(forAccountID: secondary.account.id).map { hit.selectingSource($0, explicit: true) } ?? hit
+        let detail = try await secondary.detail(for: selected)
+        XCTAssertEqual(detail.id, item.id)
+        session.play(detail)
+        try await eventually("Secondary negotiation stalled") { !session.busy }
+        let player = try XCTUnwrap(session.player)
+        player.volume = 0
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 960, height: 540))
+        window.orderFront(nil)
+        defer { window.close() }
+        try await eventually("Missing secondary frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
+        XCTAssertEqual(player.engine.volume, 0)
+        session.closePlayer()
+        await player.stop()?.value
+        if let music = secondary.provider as? any MusicProvider,
+           let musicSection = secondary.libraries.first(where: \.isMusic) {
+            let page = try await music.musicItems(in: "", kind: .track, page: .init(limit: 8), libraryIDs: [musicSection.id])
+            let songs = page.tracks.filter { ($0.duration ?? 0) > 15 }.map { $0.taggingSource(secondary.account.id) }
+            if songs.count >= 2 {
+                session.playTracks(songs, startingAt: 0)
+                try await eventually("Secondary music stalled") { session.player?.engine.currentTime ?? 0 > 1 }
+                XCTAssertEqual(session.player?.engine.volume, 0)
+                XCTAssertTrue(session.library === root)
+                session.advance(by: 1)
+                try await eventually("Secondary queue stalled") { session.player?.engine.currentTime ?? 0 > 1 }
+                XCTAssertEqual(session.queueIndex, 1)
+                let last = try XCTUnwrap(session.player)
+                session.closePlayer()
+                await last.stop()?.value
+                print("MAC_LIVE combined secondary music queue=passed")
+            }
+        }
+        print("MAC_LIVE combined home/search/secondary playback=passed")
+    }
+
+    @MainActor private final class ScrollProbe: NSObject {
+        let scroll: NSScrollView
+        let distance: CGFloat
+        private var previous: CFTimeInterval?
+        private(set) var gaps: [Double] = []
+        private(set) var travel: CGFloat = 0
+        private(set) var finished = false
+        private let origin: CGFloat
+        private let direction: CGFloat
+        private let horizontal: Bool
+
+        init(scroll: NSScrollView, distance: CGFloat, returning: Bool, horizontal: Bool) {
+            self.scroll = scroll
+            self.distance = distance
+            self.horizontal = horizontal
+            origin = horizontal ? scroll.contentView.bounds.minX : scroll.contentView.bounds.minY
+            direction = returning ? -1 : 1
+        }
+
+        @objc func tick(_ link: CADisplayLink) {
+            guard !finished else { return }
+            let now = CACurrentMediaTime()
+            if let previous { gaps.append((now - previous) * 1000) }
+            previous = now
+            let position = origin + direction * min(distance, CGFloat(gaps.count + 1) * 18)
+            scroll.contentView.scroll(to: horizontal ? NSPoint(x: position, y: 0) : NSPoint(x: 0, y: position))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            travel = abs((horizontal ? scroll.contentView.bounds.minX : scroll.contentView.bounds.minY) - origin)
+            finished = travel >= distance - 1 || gaps.count > Int(distance / 18) + 2
+        }
+    }
+
+    func testLiveArtworkScrolling() async throws {
+        let login = try await login(.jellyfin, route: "scroll")
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        try session.connect(login)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let libraries = try await library.provider.libraries()
+        let section = try XCTUnwrap(libraries.first { $0.kind == .movie })
+        let page = try await library.provider.items(in: section.id, kind: .movie, page: .init(limit: 144))
+        let items = page.items.filter { $0.posterURL != nil }
+        XCTAssertGreaterThanOrEqual(items.count, 90)
+        try await measureScroll(NavigationStack { ScrollView { MacGrid(items: items) } }.environment(session),
+                                library: library, horizontal: false)
+        let rail = NavigationStack {
+            ScrollView {
+                MacRail(title: "Recently Added", items: Array(items.prefix(48)))
+            }
+        }.environment(session)
+        try await measureScroll(rail, library: library, horizontal: true)
+    }
+
+    private func measureScroll(_ content: some View, library: MacLibrary, horizontal: Bool) async throws {
+        let host = NSHostingController(rootView: content.frame(width: 1000, height: 720))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 1000, height: 720))
+        window.orderFront(nil)
+        defer { window.close() }
+        func find(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, let rect = scroll.documentView?.bounds,
+               (horizontal ? rect.width : rect.height) > 3500 { return scroll }
+            for child in view.subviews {
+                if let scroll = find(child) { return scroll }
+            }
+            return nil
+        }
+        try await eventually(horizontal ? "Home rail was not scrollable" : "Poster grid was not scrollable") { find(host.view) != nil }
+        let scroll = try XCTUnwrap(find(host.view))
+        let bounds = try XCTUnwrap(scroll.documentView).bounds
+        let length = horizontal ? bounds.width - scroll.contentView.bounds.width : bounds.height - scroll.contentView.bounds.height
+        let distance = min(4500, length - 100)
+        for pass in 0..<(horizontal ? 2 : 4) {
+            let probe = ScrollProbe(scroll: scroll, distance: distance, returning: !pass.isMultiple(of: 2), horizontal: horizontal)
+            let link = host.view.displayLink(target: probe, selector: #selector(ScrollProbe.tick(_:)))
+            defer { link.invalidate() }
+            let cpu = clock()
+            link.add(to: .main, forMode: .common)
+            try await eventually("Scroll stalled") { probe.finished }
+            let used = Double(clock() - cpu) / Double(CLOCKS_PER_SEC)
+            XCTAssertGreaterThanOrEqual(probe.travel, distance - 1)
+            let gaps = probe.gaps.sorted()
+            XCTAssertGreaterThan(gaps.count, 100)
+            guard !gaps.isEmpty else { return }
+            print("MAC_RUN \(horizontal ? "rail" : "grid") scroll=\(pass) points=\(Int(probe.travel)) samples=\(gaps.count) p50=\(gaps[gaps.count/2]) p95=\(gaps[gaps.count*95/100]) max=\(gaps.last ?? 0) over33=\(gaps.filter { $0 > 33.33 }.count) cpu=\(used)")
+            #if DEBUG
+            print("MAC_RUN artwork decoded=\(library.artwork.decodes) cacheHits=\(library.artwork.hits)")
+            XCTAssertGreaterThan(library.artwork.decodes, 30)
+            if pass > 0 { XCTAssertGreaterThan(library.artwork.hits, 0) }
+            #endif
+        }
+    }
+
+    private func exerciseServer(_ kind: ProviderKind) async throws {
+        let login = try await login(kind)
+        var stage = "account"
+        do {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let session = MacSession(profiles: ProfileStore(defaults: defaults))
+            session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+            session.choosingServer = true
+            try session.connect(login)
+            let library = try XCTUnwrap(session.library)
+            stage = "home"
+            let start = ContinuousClock.now
+            await library.refresh()
+            guard library.loaded, library.failure == nil else { return XCTFail("Home failed") }
+            let home = start.duration(to: .now)
+            stage = "browse"
+            let section = try XCTUnwrap(library.libraries.first { $0.kind == .movie })
+            let page = try await library.provider.items(in: section.id, kind: .movie, page: .init(limit: 12))
+            let item = try XCTUnwrap(page.items.first { $0.kind == .movie && ($0.runtime ?? 0) > 120 })
+            stage = "detail and search"
+            let detail = try await library.provider.item(id: item.id)
+            let hits = try await library.provider.search(query: detail.title, limit: 20)
+            XCTAssertTrue(hits.contains { $0.id == item.id })
+            stage = "playback"
+            let playback = ContinuousClock.now
+            session.play(detail)
+            defer { session.cancelPreparation(); session.closePlayer() }
+            try await eventually("Negotiation timed out") { !session.busy }
+            let player = try XCTUnwrap(session.player)
+            player.volume = 0
+            let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+            window.isReleasedWhenClosed = false
+            window.setContentSize(.init(width: 960, height: 540))
+            window.orderFront(nil)
+            defer { session.closePlayer(); window.close() }
+            try await eventually("No real frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
+            let frame = playback.duration(to: .now)
+            let initial = player.engine.currentTime
+            try await eventually("Clock stalled") { player.engine.currentTime > initial + 3 }
+            XCTAssertEqual(player.engine.volume, 0)
+            player.toggle()
+            try await eventually("Pause failed") { player.state == .paused }
+            let paused = player.engine.currentTime
+            player.skip(10)
+            try await eventually("Seek failed") { abs(player.engine.currentTime - paused - 10) < 1 && !player.engine.isSeeking }
+            player.toggle()
+            try await eventually("Resume failed") { player.state == .playing && player.engine.currentTime > paused + 11 }
+            session.closePlayer()
+            await player.stop()?.value
+            XCTAssertEqual(player.engine.state, .idle)
+            print("MAC_LIVE \(kind.rawValue) home=\(home) frame=\(frame) browse/search/pause/seek/resume/stop=passed")
+            stage = "music browse"
+            if let music = library.provider as? any MusicProvider, let section = library.libraries.first(where: \.isMusic) {
+                let songs = try await music.musicItems(in: "", kind: .track, page: .init(limit: 8), libraryIDs: [section.id])
+                let tracks = songs.tracks.filter { ($0.duration ?? 0) > 15 }
+                if tracks.count >= 2 {
+                    stage = "music queue"
+                    session.playTracks(tracks, startingAt: 0)
+                    try await eventually("First song stalled") { session.player?.engine.currentTime ?? 0 > 1 }
+                    XCTAssertEqual(session.player?.engine.volume, 0)
+                    session.advance(by: 1)
+                    try await eventually("Second song stalled") { session.player?.engine.currentTime ?? 0 > 1 }
+                    XCTAssertEqual(session.queueIndex, 1)
+                    XCTAssertEqual(session.player?.engine.volume, 0)
+                    let second = try XCTUnwrap(session.player)
+                    session.closePlayer()
+                    await second.stop()?.value
+                    print("MAC_LIVE \(kind.rawValue) music queue=passed")
+                }
+            }
+        } catch { XCTFail("Live \(kind.rawValue) failed during \(stage): \(type(of: error))") }
+    }
+
     private func eventually(_ description: String, until predicate: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(12)
         while !predicate() {
@@ -89,11 +532,50 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(player.engine.state, .idle)
     }
 
+    func testSustainedPlaybackWithExternalCaptions() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let caption = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
+        try Data("1\n00:00:00,000 --> 00:00:27,000\nFixture caption\n\n".utf8).write(to: caption)
+        defer { try? FileManager.default.removeItem(at: caption) }
+        let session = MacSession()
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.open(file)
+        let player = try XCTUnwrap(session.player)
+        player.volume = 0
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 1240, height: 800))
+        window.orderFront(nil)
+        defer { session.closePlayer(); window.close() }
+        try await eventually("Missing frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
+        player.importSubtitle(caption)
+        try await eventually("No decoded local caption") {
+            player.engine.activeSubtitleTrackIndex != nil && !player.engine.subtitleCues.isEmpty
+        }
+        let start = ContinuousClock.now
+        let initial = player.engine.currentTime
+        let cpu = clock()
+        for offset in [5.0, 10, 15, 20] {
+            try await eventually("Playback stalled") { player.engine.currentTime >= initial + offset }
+            XCTAssertEqual(player.engine.volume, 0)
+            XCTAssertEqual(player.state, .playing)
+        }
+        let elapsed = start.duration(to: .now)
+        let used = Double(clock() - cpu) / Double(CLOCKS_PER_SEC)
+        print("MAC_RUN sustained=20s wall=\(elapsed) cpu=\(used)")
+        player.chooseSubtitle(nil)
+        try await eventually("Subtitles remained active") { player.engine.activeSubtitleTrackIndex == nil }
+    }
+
     func testRepeatedMutedHDPlaybackAndTeardown() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
-        let session = MacSession()
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 960, height: 540),
-                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.setContentSize(.init(width: 960, height: 540))
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
         defer { session.closePlayer(); window.close() }
@@ -107,7 +589,6 @@ final class MacPlaybackTests: XCTestCase {
                 let player = try XCTUnwrap(session.player)
                 released = player
                 player.volume = 0
-                window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
                 try await eventually("No first frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
                 let frame = start.duration(to: .now)
                 try await eventually("No sustained playback") { player.engine.currentTime >= 1 }
@@ -120,7 +601,6 @@ final class MacPlaybackTests: XCTestCase {
                 }
                 print("MAC_RUN cycle=\(cycle) frame=\(frame) seek=\(seekStart.duration(to: .now))")
                 session.closePlayer()
-                window.contentView = nil
                 XCTAssertEqual(player.engine.state, .idle)
             }
             try await eventually("The player survived teardown") { released == nil }

@@ -67,11 +67,14 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+      - path: App/Resources/Fonts
+        type: folder
       - path: App/Resources/Localizable.xcstrings
     info:
       path: App/PlozzMac/Info.plist
       properties:
         CFBundleIconFile: Plozz.icns
+        ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
         NSLocalNetworkUsageDescription: "Connect to media servers on your local network."
@@ -98,6 +101,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4
         buildPhase: resources
