@@ -66,6 +66,9 @@ private struct LiveTVCategoryManagementView: View {
                 Text("Show overrides regional filtering. Hide keeps the category out of the guide. Automatic follows your country and language choices.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.descriptionBottomInset)
+                    #endif
             }
             LazyVStack(spacing: 16) {
                 ForEach(model.categorySummaries.filter {
@@ -102,6 +105,9 @@ private struct LiveTVCategoryManagementRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            #if os(iOS)
+            .settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.descriptionBottomInset)
+            #endif
             LiveTVCategoryVisibilityControl(
                 selection: Binding(
                     get: { model.organization.categories[summary.id]?.visibility ?? .automatic },

@@ -161,8 +161,9 @@ Standard and 4K are separate Seerr request types. Only users with advanced or
 manage-request rights can choose a specific Radarr (movie) or Sonarr (series)
 server and quality profile.
 
-Ordinary users never send server or profile overrides. A single option retains
-the user's defaults; an unmapped API key seeds the chosen service's defaults.
+Ordinary users never send server or profile overrides. Choosing a server alone
+leaves Seerr's quality rules intact for sessions and mapped users. A single option
+retains the user's defaults; an unmapped API key seeds the chosen service's defaults.
 Cancelling any picker sends nothing. A 4K receipt does not mark the standard
 copy or its seasons as requested. Quality selection applies to existing Request
 actions, not to upgrades of titles already in the library.

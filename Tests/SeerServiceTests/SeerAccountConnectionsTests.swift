@@ -472,7 +472,11 @@ final class SeerAccountConnectionsTests: XCTestCase {
             XCTAssertEqual(outcome, .success(.pending))
             let body = try XCTUnwrap(http.lastSent(pathSuffix: "/request")?.json)
             XCTAssertEqual(body["serverId"] as? Int, askServer ? 4 : 0)
-            XCTAssertEqual(body["profileId"] as? Int, askServer ? 2 : 1)
+            if askServer {
+                XCTAssertNil(body["profileId"], "A server choice must not override Seerr's quality rules.")
+            } else {
+                XCTAssertEqual(body["profileId"] as? Int, 1)
+            }
         }
     }
 

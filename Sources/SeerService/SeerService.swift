@@ -1196,6 +1196,7 @@ public final class SeerService {
         do {
             var quality = SeerRequestQuality(is4k: false)
             var server: SeerServiceServer?
+            var profileID: Int?
             if profileSource != nil, let baseURL = activeConfig.baseURL {
                 let me = try await activeClient.currentUser()
                 try verify(me)
@@ -1255,10 +1256,11 @@ public final class SeerService {
                                 }
                             }
                         }
-                        if seedDefaults || defaults.server.overridesDefault(choiceCount: servers.count)
-                            || defaults.quality.overridesDefault(choiceCount: profiles.count) {
+                        let overrideQuality = defaults.quality.overridesDefault(choiceCount: profiles.count)
+                        if seedDefaults || defaults.server.overridesDefault(choiceCount: servers.count) || overrideQuality {
                             server = details.server
                         }
+                        if seedDefaults || overrideQuality { profileID = quality.profileID }
                     } else if case .fixed = defaults.quality {
                         return .failure(.unavailableSelection)
                     }
@@ -1282,7 +1284,7 @@ public final class SeerService {
                 mediaType: mediaType, mediaId: tmdbID,
                 seasons: isTV ? requestedSeasons.map(SeerSeasons.list) ?? .all : nil,
                 is4k: quality.is4k, serverId: server?.id,
-                profileId: server == nil ? nil : quality.profileID ?? server?.activeProfileId,
+                profileId: profileID ?? (seedDefaults ? server?.activeProfileId : nil),
                 rootFolder: seedDefaults ? server?.activeDirectory : nil,
                 languageProfileId: seedDefaults && isTV ? server?.activeLanguageProfileId : nil
             )
