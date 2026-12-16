@@ -1,6 +1,26 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+/// Home on both native Mac and Designed for iPad leaves the next row in sight.
+public enum DesktopHomeHero {
+    public static let minimumPeek: CGFloat = 96
+    public static let arrowInset: CGFloat = 8
+    public static let arrowSize = CGSize(width: 44, height: 64)
+
+    public static func height(in viewport: CGFloat, accessibilityExtra: CGFloat = 0) -> CGFloat {
+        let preferred = min(max(viewport * 0.82, 480), 1_020)
+        return min(preferred + accessibilityExtra, max(viewport - minimumPeek, 1))
+    }
+
+    public static func artwork(_ image: Image) -> some View {
+        GeometryReader { proxy in
+            image.resizable().scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .clipped()
+        }
+    }
+}
+
 /// Mask the artwork and its scrim together, leaving the real page surface visible underneath.
 public enum HeroArtworkFade {
     public static func start(isLight: Bool) -> CGFloat {

@@ -106,8 +106,10 @@ and never hides age classifications.
 Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
-The artwork and shading dissolve together into the page. Click a dot to jump
-to its title; smaller edge dots reveal more titles. Automatic paging uses
+Home shares the iPad-on-Mac top-aligned artwork and responsive height, leaving
+the first row visible. The artwork and shading dissolve together into the page.
+Click either edge arrow to cycle through titles or a dot to jump directly;
+smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
 The Watchlist row, sidebar and hero actions share one request per account

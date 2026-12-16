@@ -778,7 +778,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let detail = try await rendered("Detail", x: Int(size.width) - 50, y: 70) { color in
                     color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
                 }
-                try assertHeroBlendsIntoPage(detail, size: size)
+                try assertHeroBlendsIntoPage(detail, size: size, detail: true)
                 let background = try XCTUnwrap(detail.colorAt(x: detail.pixelsWide - 20, y: detail.pixelsHigh - 20))
                 XCTAssertGreaterThan(background.alphaComponent, 0.99)
                 let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
@@ -1841,6 +1841,98 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    @Observable fileprivate final class HeroSelection {
+        var id: String? { didSet { changes += 1 } }
+        var changes = 0
+    }
+
+    func testHomeKeepsArtworkTopAndPagesFromBothEdgesAcrossResizes() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "home", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        defer { library.deactivate(); try? FileManager.default.removeItem(at: url) }
+        let art = LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 1280, height: 720)
+            .overlay(alignment: .top) { Color.green.frame(height: 28) }
+        try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
+        _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        let titles = ["Daybreak", "The mountain trail", "Coastline"].map { name in
+            var item = MediaItem(id: name, title: name, kind: .movie, backdropURL: url)
+            item.overview = "A journey through the mountains to the ocean."
+            item.productionYear = 2026
+            return item.taggingSource(library.account.id)
+        }
+        var settings = HeroSettings.default
+        settings.autoAdvance = false
+        viewer.appearance.gradientEnabled = false
+        @Bindable var selection = HeroSelection()
+        func home(_ items: [MediaItem]) -> some View {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 24) {
+                        MacHomeCarousel(titles: items, settings: settings, obscured: false, selectedID: $selection.id)
+                        Color.cyan.frame(height: 140)
+                    }
+                }
+                .background { MacPageBackground() }
+            }
+            .environment(session).macAppearance(viewer.appearance)
+        }
+        let host = NSHostingView(rootView: home(titles))
+        host.sizingOptions = []
+        let window = previewWindow
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await waitFor("No initial hero selection") { selection.id == titles.first?.stablePresentationID }
+        for scheme in [ColorScheme.light, .dark] {
+            viewer.appearance.theme = scheme == .dark ? .dark : .light
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800), CGSize(width: 2300, height: 900)] {
+                window.setContentSize(size)
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                try attach(image, name: "HeroTop-\(scheme == .dark ? "dark" : "light")-\(Int(size.width))")
+                let scale = image.pixelsWide / Int(size.width)
+                for x in [8, Int(size.width / 2), Int(size.width) - 8] {
+                    let top = try XCTUnwrap(image.colorAt(x: x * scale, y: 5 * scale)?.usingColorSpace(.sRGB))
+                    XCTAssertGreaterThan(top.greenComponent - max(top.redComponent, top.blueComponent), 0.09, "Top marker at \(x), \(size)")
+                }
+                let peek = try XCTUnwrap(image.colorAt(x: 90 * scale, y: image.pixelsHigh - 12 * scale)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(peek.blueComponent - peek.redComponent, 0.3, "Missing first row at \(size)")
+                let y = size.height - DesktopHomeHero.height(in: size.height) / 2
+                for (x, target) in [(CGFloat(12), 2), (size.width - 12, 0)] {
+                    try click(window, at: CGPoint(x: x, y: y))
+                    try await waitFor("Edge \(x) did not wrap the carousel at \(size)") {
+                        selection.id == titles[target].stablePresentationID
+                    }
+                    await Task.yield()
+                    host.layoutSubtreeIfNeeded()
+                }
+            }
+        }
+        host.rootView = home([titles[0]])
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        let before = selection.changes
+        for x in [CGFloat(30), host.bounds.width - 30] {
+            try click(window, at: CGPoint(x: x, y: host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) / 2))
+        }
+        XCTAssertEqual(selection.changes, before)
+    }
+
     func testHomeClickChangesDisplayedArtworkAndAutomaticAdvanceWraps() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1899,8 +1991,13 @@ final class MacSetupPresentationTests: XCTestCase {
             return blue ? color.blueComponent > color.redComponent + 0.3 : color.redComponent > color.blueComponent + 0.3
         }
         try await waitFor("The first slide did not render") { isShowing(blue: false) }
-        try click(window, at: CGPoint(x: 504, y: 208))
+        let edge = DesktopHomeHero.height(in: host.bounds.height)
+        try click(window, at: CGPoint(x: 504, y: host.bounds.height - edge + 16))
         try await waitFor("The second dot did not replace the actual Home artwork") { isShowing(blue: true) }
+        try click(window, at: CGPoint(x: 730, y: host.bounds.height - edge / 2))
+        try await waitFor("Next did not wrap to the first backdrop") { isShowing(blue: false) }
+        try click(window, at: CGPoint(x: 235, y: host.bounds.height - edge / 2))
+        try await waitFor("Previous did not wrap to the last backdrop") { isShowing(blue: true) }
         library.hero.settings.autoAdvance = true
         func gauge(_ layer: CALayer?) -> CALayer? {
             guard let layer else { return nil }
@@ -2057,9 +2154,9 @@ final class MacSetupPresentationTests: XCTestCase {
         return CGFloat(first) / CGFloat(scale)
     }
 
-    private func assertHeroBlendsIntoPage(_ bitmap: NSBitmapImageRep, size: CGSize) throws {
+    private func assertHeroBlendsIntoPage(_ bitmap: NSBitmapImageRep, size: CGSize, detail: Bool = false) throws {
         let scale = CGFloat(bitmap.pixelsWide) / size.width
-        let edge = min(440, size.height * 0.6)
+        let edge = detail ? min(440, size.height * 0.6) : DesktopHomeHero.height(in: size.height)
         // Sample the artwork away from both text and the centered paging buttons.
         for inset in [24, 76, 120] {
             func rgb(_ y: CGFloat) throws -> [CGFloat] {

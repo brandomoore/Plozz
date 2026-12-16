@@ -178,9 +178,10 @@ struct MacHomeCarousel: View {
     var body: some View {
         if let item = titles.first(where: { $0.stablePresentationID == selectedID }) ?? titles.first {
             let index = titles.firstIndex { $0.stablePresentationID == item.stablePresentationID } ?? 0
-            let running = titles.count > 1 && settings.autoAdvance && !reduceMotion && !voiceOver
-                && visible && active && !obscured && !focused && !session.busy && session.player == nil
+            let canPage = titles.count > 1 && !obscured && !session.busy
                 && !session.choosingServer && !session.importing && session.unlockRequest == nil && session.failure == nil
+            let running = canPage && settings.autoAdvance && !reduceMotion && !voiceOver
+                && visible && active && !focused && session.player == nil
             let dwell = running && !pointer.isPaused
                 ? Dwell(start: dwellStart, seconds: settings.autoAdvanceSeconds, current: item.stablePresentationID,
                         next: titles[(index + 1) % titles.count].stablePresentationID) : nil
@@ -188,6 +189,23 @@ struct MacHomeCarousel: View {
                 index: index, titles: titles, spoilers: session.spoilers,
                 gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
             ) { select($0.stablePresentationID) } : nil)
+            .overlay {
+                if titles.count > 1 {
+                    HStack(spacing: 0) {
+                        MacHeroArrow(forward: false) { page(from: index, forward: false) }
+                        Spacer(minLength: 0)
+                        MacHeroArrow(forward: true) { page(from: index, forward: true) }
+                    }
+                    .padding(.horizontal, DesktopHomeHero.arrowInset)
+                    .disabled(!canPage)
+                }
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                guard canPage, visible, press.modifiers.intersection([.shift, .command, .option, .control]).isEmpty
+                else { return .ignored }
+                page(from: index, forward: press.key == .rightArrow)
+                return .handled
+            }
             .focused($focused)
             .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
             .onChange(of: item.stablePresentationID, initial: true) { _, id in
@@ -230,10 +248,63 @@ struct MacHomeCarousel: View {
                  dwellDuration: Double(settings.autoAdvanceSeconds), now: now)
     }
 
+    private func page(from index: Int, forward: Bool) {
+        let target = (index + (forward ? 1 : titles.count - 1)) % titles.count
+        select(titles[target].stablePresentationID)
+    }
+
     private func select(_ id: String) {
         selectedID = id
         dwellStart = .now
         pointer.resetSlide(at: dwellStart)
+    }
+
+    private struct MacHeroArrow: View {
+        let forward: Bool
+        let action: () -> Void
+        @State private var hovered = false
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            let label = forward ? Text("Next") : Text("Previous")
+            Button(action: action) {
+                Image(systemName: forward ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.largeTitle)
+                    .frame(width: DesktopHomeHero.arrowSize.width, height: DesktopHomeHero.arrowSize.height)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(ArrowStyle(emphasized: hovered || focused))
+            .focused($focused)
+            .onHover { hovered = $0 }
+            .accessibilityIdentifier(forward ? "home-hero-next" : "home-hero-previous")
+            .accessibilityLabel(label)
+            .help(label)
+        }
+
+        private struct ArrowStyle: ButtonStyle {
+            let emphasized: Bool
+            @Environment(\.themePalette) private var palette
+            @Environment(\.colorSchemeContrast) private var contrast
+            @Environment(\.accessibilityReduceTransparency) private var opaque
+            @Environment(\.legibilityWeight) private var weight
+            @Environment(\.isEnabled) private var enabled
+
+            func makeBody(configuration: Configuration) -> some View {
+                let active = enabled && (emphasized || configuration.isPressed)
+                let solid = opaque || contrast == .increased
+                configuration.label
+                    .fontWeight(weight == .bold ? .semibold : .regular)
+                    .foregroundStyle(active || solid ? Color.white : palette.primaryText.opacity(0.8))
+                    .shadow(color: palette.isLight && !active && !solid ? .white : .black.opacity(0.85), radius: 2)
+                    .background {
+                        if active || solid {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color(white: 0.15).opacity(solid || configuration.isPressed ? 1 : 0.55))
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                        }
+                    }
+            }
+        }
     }
 
     private func resume(_ result: HeroPointerActivity.Resumption?) {

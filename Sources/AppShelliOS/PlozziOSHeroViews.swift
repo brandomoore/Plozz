@@ -116,11 +116,7 @@ enum PlozziOSHeroMetrics {
             : 0
         if isRunningOnMac, style == .landscape, surfaceRole == .home,
            let containerHeight, containerHeight.isFinite, containerHeight > 0 {
-            let preferred = min(max(containerHeight * 0.82, 480), 1_020)
-            return min(
-                preferred + accessibilityExtra,
-                max(containerHeight - HeroStageMetrics.minimumPeek, 1)
-            )
+            return DesktopHomeHero.height(in: containerHeight, accessibilityExtra: accessibilityExtra)
         }
         if style == .compactPortrait {
             return HeroStageMetrics.portraitHomeHeight(
@@ -1255,13 +1251,7 @@ struct PlozziOSHeroArtworkImage: View {
 
     var body: some View {
         if isRunningOnMac, style == .landscape, surfaceRole == .home {
-            GeometryReader { proxy in
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-                    .clipped()
-            }
+            DesktopHomeHero.artwork(image)
         } else if fitsLandscapeArtwork, style == .landscape, surfaceRole == .home {
             ExtendedArtworkFill(image: image, sideCrop: 0)
         } else {

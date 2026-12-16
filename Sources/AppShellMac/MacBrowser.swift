@@ -850,14 +850,21 @@ struct MacHero: View {
             hidesRatings: detail ? spoilers.shouldHideRatings(for: item) : !hero.shouldShowRatings(for: item, spoilerSettings: spoilers)
         )
         Color.clear
-            .containerRelativeFrame(.vertical) { height, _ in min(440, max(270, height * 0.6)) }
+            .containerRelativeFrame(.vertical) { height, _ in
+                detail ? min(440, max(270, height * 0.6)) : DesktopHomeHero.height(in: height)
+            }
             .overlay {
                 MacArtwork(url: artwork.url, maxPixels: 2560, blurred: artwork.blurred) { image in
                     if let image {
-                        Color.clear.overlay { image.resizable().scaledToFill() }
-                            .clipped()
-                            .overlay { HeroLegibilityScrim.landscape(isLight: palette.isLight, wash: 0.30) }
-                            .accessibilityHidden(true)
+                        ZStack {
+                            if detail {
+                                Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
+                            } else {
+                                DesktopHomeHero.artwork(image)
+                            }
+                            HeroLegibilityScrim.landscape(isLight: palette.isLight, wash: 0.30)
+                        }
+                        .accessibilityHidden(true)
                     }
                 }
             }
@@ -917,7 +924,8 @@ struct MacHero: View {
                         }
                     }.controlSize(.large)
                 }
-                .padding(.horizontal, 28).padding(.bottom, pager == nil ? 24 : 40)
+                .padding(.horizontal, pager == nil ? 28 : DesktopHomeHero.arrowSize.width + 2 * DesktopHomeHero.arrowInset)
+                .padding(.bottom, pager == nil ? 24 : 40)
             }
             .overlay(alignment: .bottom) { pager }
     }

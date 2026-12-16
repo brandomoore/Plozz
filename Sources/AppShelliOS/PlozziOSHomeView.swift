@@ -2984,14 +2984,14 @@ struct PlozziOSHeroPagingControls: View {
                 Spacer(minLength: 0)
                 pagingButton(forward: true)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, DesktopHomeHero.arrowInset)
             .disabled(!isEnabled)
         }
     }
 
     private func pagingButton(forward: Bool) -> some View {
         PlozziOSHeroPagingButton(forward: forward, action: { onPage(forward) })
-            .frame(width: 44, height: 64)
+            .frame(width: DesktopHomeHero.arrowSize.width, height: DesktopHomeHero.arrowSize.height)
     }
 }
 
