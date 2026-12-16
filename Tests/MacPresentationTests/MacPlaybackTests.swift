@@ -52,6 +52,46 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
+    func testRestrictedInventoryDoesNotBlockAnotherServersHome() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let slow = try LoopbackHTTPServer { request in
+            if request.target.contains("/Views") {
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[{"Id":"hidden","Name":"Private","CollectionType":"movies"}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { gate.continuation.finish(); await slow.stop() }
+        let fast = try LoopbackHTTPServer { request in
+            if request.target.contains("/Latest") {
+                return .json(#"[{"Id":"ready","Name":"Ready","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await fast.stop() }
+        let session = try localSession()
+        for (id, listener) in [("slow", slow), ("fast", fast)] {
+            let server = MediaServer(id: id, name: id, baseURL: try await listener.start(), provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: server, userID: id, userName: id, deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        let restricted = try XCTUnwrap(root.additional.first)
+        root.home.setEnabled(false, for: "\(restricted.account.id):hidden")
+        let task = Task { await root.refresh() }
+        defer { gate.continuation.finish(); task.cancel(); root.deactivate() }
+        try await eventually("A hidden library blocked a different server") { root.recent.first?.id == "ready" }
+        XCTAssertTrue(restricted.libraries.isEmpty)
+        gate.continuation.finish()
+        await task.value
+        XCTAssertTrue(restricted.libraries.contains { $0.id == "hidden" })
+        XCTAssertFalse(root.visibleLibraries(of: restricted).contains { $0.id == "hidden" })
+        XCTAssertEqual(root.recent.map(\.id), ["ready"])
+        let requests = await slow.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("/Latest") })
+        XCTAssertEqual(requests.filter { $0.target.contains("/Views") }.count, 1)
+    }
+
     func testHomeShowsReadyTitlesWhileSidebarIsPending() async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         let listener = try LoopbackHTTPServer { request in
@@ -91,7 +131,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        let session = MacSession(defaults: defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
@@ -154,7 +194,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        let session = MacSession(defaults: defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Fixture", baseURL: address, provider: .jellyfin)
@@ -299,7 +339,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        let session = MacSession(defaults: defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
         for kind in [ProviderKind.jellyfin, .emby, .plex] {
@@ -403,7 +443,7 @@ final class MacPlaybackTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(profiles: ProfileStore(defaults: defaults))
+        let session = MacSession(defaults: defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         try session.connect(login)
@@ -472,11 +512,17 @@ final class MacPlaybackTests: XCTestCase {
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let session = MacSession(profiles: ProfileStore(defaults: defaults))
+            let session = MacSession(defaults: defaults)
             session.restore { AccountStore(secureStore: InMemorySecureStore()) }
             session.choosingServer = true
             try session.connect(login)
             let library = try XCTUnwrap(session.library)
+            let viewer = try XCTUnwrap(session.viewer)
+            XCTAssertEqual(viewer.step, .libraries)
+            try session.moveSetup(viewer, to: .theme)
+            try session.moveSetup(viewer, to: .lockOffer)
+            try session.moveSetup(viewer, to: nil)
+            XCTAssertFalse(session.needsSetup)
             stage = "home"
             let start = ContinuousClock.now
             await library.refresh()
@@ -560,9 +606,19 @@ final class MacPlaybackTests: XCTestCase {
         NSApp.sendEvent(event)
     }
 
+    private func localSession() throws -> MacSession {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertNil(session.failure)
+        return session
+    }
+
     func testPlayerWindowKeyboardAndMutedPlayback() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
-        let session = MacSession()
+        let session = try localSession()
         let start = ContinuousClock.now
         session.open(url)
         let player = try XCTUnwrap(session.player)
@@ -630,7 +686,7 @@ final class MacPlaybackTests: XCTestCase {
     }
 
     func testLocalFormatChangesAndWindowResizing() async throws {
-        let session = MacSession()
+        let session = try localSession()
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
         window.isReleasedWhenClosed = false
@@ -660,7 +716,7 @@ final class MacPlaybackTests: XCTestCase {
         let caption = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
         try Data("1\n00:00:00,000 --> 00:00:27,000\nFixture caption\n\n".utf8).write(to: caption)
         defer { try? FileManager.default.removeItem(at: caption) }
-        let session = MacSession()
+        let session = try localSession()
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.open(file)
         let player = try XCTUnwrap(session.player)
@@ -733,13 +789,37 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(player.engine.state, .idle)
     }
 
+    private final class PlayerProbe {
+        weak var player: MacPlayer?
+    }
+
+    // Return from the async frame holding the player before checking its lifetime.
+    private func exercisePlayer(_ session: MacSession, url: URL, cycle: Int) async throws -> PlayerProbe {
+        let probe = PlayerProbe()
+        let start = ContinuousClock.now
+        session.open(url)
+        let player = try XCTUnwrap(session.player)
+        probe.player = player
+        player.volume = 0
+        try await eventually("No first frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
+        let frame = start.duration(to: .now)
+        try await eventually("No sustained playback") { player.engine.currentTime >= 1 }
+        XCTAssertEqual(player.engine.volume, 0)
+        let seekStart = ContinuousClock.now
+        player.skip(10)
+        try await eventually("Seek failed") {
+            player.engine.currentTime >= 10 && player.engine.currentTime < 14 &&
+                !player.engine.isSeeking && player.state == .playing
+        }
+        print("MAC_RUN cycle=\(cycle) frame=\(frame) seek=\(seekStart.duration(to: .now))")
+        session.closePlayer()
+        XCTAssertEqual(player.engine.state, .idle)
+        return probe
+    }
+
     func testRepeatedMutedHDPlaybackAndTeardown() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(profiles: ProfileStore(defaults: defaults))
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let session = try localSession()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
         window.setContentSize(.init(width: 960, height: 540))
         window.isReleasedWhenClosed = false
@@ -748,28 +828,8 @@ final class MacPlaybackTests: XCTestCase {
         let runStart = ContinuousClock.now
         let cpuStart = clock()
         for cycle in 1...5 {
-            weak var released: MacPlayer?
-            let start = ContinuousClock.now
-            do {
-                session.open(url)
-                let player = try XCTUnwrap(session.player)
-                released = player
-                player.volume = 0
-                try await eventually("No first frame") { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing }
-                let frame = start.duration(to: .now)
-                try await eventually("No sustained playback") { player.engine.currentTime >= 1 }
-                XCTAssertEqual(player.engine.volume, 0)
-                let seekStart = ContinuousClock.now
-                player.skip(10)
-                try await eventually("Seek failed") {
-                    player.engine.currentTime >= 10 && player.engine.currentTime < 14 &&
-                        !player.engine.isSeeking && player.state == .playing
-                }
-                print("MAC_RUN cycle=\(cycle) frame=\(frame) seek=\(seekStart.duration(to: .now))")
-                session.closePlayer()
-                XCTAssertEqual(player.engine.state, .idle)
-            }
-            try await eventually("The player survived teardown") { released == nil }
+            let probe = try await exercisePlayer(session, url: url, cycle: cycle)
+            try await eventually("The player survived teardown") { probe.player == nil }
         }
         var usage = rusage()
         XCTAssertEqual(getrusage(RUSAGE_SELF, &usage), 0)

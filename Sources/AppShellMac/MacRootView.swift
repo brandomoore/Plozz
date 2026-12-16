@@ -24,10 +24,10 @@ final class MacLibrary {
             && store.token(for: account.id) != nil
     }
     let provider: any MediaProvider
-    let home: HomeLibraryVisibilityModel
-    let appearance: ThemeSettingsModel
-    let playback: PlaybackSettingsModel
-    let subtitles: SubtitleStyleModel
+    private let viewer: MacViewer
+    var home: HomeLibraryVisibilityModel { viewer.home }
+    var playback: PlaybackSettingsModel { viewer.playback }
+    var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
     let artwork = MacArtworkCache()
     var libraries: [MediaLibrary] = []
@@ -43,7 +43,7 @@ final class MacLibrary {
     func include(_ accounts: ArraySlice<Account>, store: AccountStore, profileID: String, localState: DurableLocalStateStore?) {
         for account in accounts where source(account.id) == nil {
             do {
-                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState))
+                additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState, viewer: viewer))
             } catch { unavailableSource = true }
         }
     }
@@ -99,14 +99,12 @@ final class MacLibrary {
 
     init(account: Account, store: AccountStore, http: any HTTPClient = URLSessionHTTPClient(),
          profileID: String = ProfileStore.defaultProfileID, localState: DurableLocalStateStore? = nil,
-         playlistDirectory: URL? = nil) throws {
+         playlistDirectory: URL? = nil, viewer: MacViewer? = nil) throws {
         self.account = account
         self.store = store
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
-        home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(namespace: namespace))
-        appearance = ThemeSettingsModel(store: ThemeSettingsStore(namespace: namespace))
-        playback = PlaybackSettingsModel(store: PlaybackSettingsStore(namespace: namespace))
-        subtitles = SubtitleStyleModel(store: SubtitleStyleStore(namespace: namespace))
+        guard viewer == nil || viewer?.profileID == profileID else { throw AppError.accessRestricted }
+        self.viewer = viewer ?? MacViewer(profileID: profileID)
         let session = try Self.session(for: account, store: store)
         switch account.server.provider {
         case .jellyfin, .emby:
@@ -237,25 +235,34 @@ final class MacLibrary {
         revision = UUID()
     }
 
-    private func refreshSections() async throws -> Bool {
-        let owners = [self] + additional
+    private func refreshSections(excluding restricted: Set<String>) async throws -> Bool {
+        let owners = ([self] + additional).filter { !restricted.contains($0.account.id) }
         let providers = Dictionary(uniqueKeysWithValues: owners.filter(\.authorized).map { ($0.account.id, $0.provider) })
         let result = await Fanout.run(sources: owners.map(\.account.id), fetch: { id -> Result<(String, [MediaLibrary]), AppError> in
             guard let provider = providers[id] else { return .failure(.unauthorized) }
             do { return .success((id, try await provider.libraries())) }
             catch { return .failure((error as? AppError) ?? .invalidResponse) }
         }, merge: { Dictionary(uniqueKeysWithValues: $0) }, onProgress: { [weak self] snapshot in
-            await self?.publishSections(snapshot)
+            await self?.publishSections(snapshot, owners: owners)
         })
         try Task.checkCancellation()
         return result.failures.isEmpty && owners.allSatisfy(\.authorized)
     }
 
-    private func publishSections(_ snapshot: FanoutResult<[String: [MediaLibrary]]>) {
+    private func publishSections(_ snapshot: FanoutResult<[String: [MediaLibrary]]>, owners: [MacLibrary]) {
         guard active, !Task.isCancelled else { return }
-        for owner in [self] + additional where !snapshot.pending.contains(owner.account.id) {
+        for owner in owners where !snapshot.pending.contains(owner.account.id) {
             owner.libraries = owner.authorized ? snapshot.value[owner.account.id] ?? [] : []
         }
+    }
+
+    private func visibleVideoIDs(for id: String) async throws -> [String] {
+        guard let owner = source(id), owner.authorized else { throw AppError.unauthorized }
+        let sections = try await owner.provider.libraries()
+        try Task.checkCancellation()
+        guard owner.authorized else { throw AppError.unauthorized }
+        owner.libraries = sections
+        return visibleLibraries(of: owner).filter { !$0.isMusic }.map(\.id)
     }
 
     var discoveryScope: LibraryMatchScope {
@@ -273,19 +280,18 @@ final class MacLibrary {
                 self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
             }) { provider, _ in try await provider.continueWatching(limit: 24) }
             let scope = discoveryScope
-            // Only restricted feeds need inventory before the first request.
-            let restricted = !home.visibility.disabledKeys.isEmpty
-            async let inventory = refreshSections()
-            if restricted { _ = try await inventory }
-            try Task.checkCancellation()
-            let allowed = Dictionary(uniqueKeysWithValues: ([self] + additional).map {
-                ($0.account.id, visibleLibraries(of: $0).filter { !$0.isMusic }.map(\.id))
-            })
+            // Each restricted feed waits only for its own inventory, never another server's.
+            let restricted = Set(([self] + additional).filter {
+                $0.provider.kind != .subsonic && $0.authorized && !scope.disabledLibraryIDs(for: $0.account.id).isEmpty
+            }.map(\.account.id))
+            async let inventory = refreshSections(excluding: restricted)
             async let added = combined(onResults: { [weak self] items in
                 self?.recent = items
             }) { provider, id in
                 guard !scope.disabledLibraryIDs(for: id).isEmpty else { return try await provider.latest(limit: 36) }
-                guard let ids = allowed[id], !ids.isEmpty else { return [] }
+                guard restricted.contains(id) else { throw AppError.unauthorized }
+                let ids = try await self.visibleVideoIDs(for: id)
+                guard !ids.isEmpty else { return [] }
                 return try await provider.latest(limit: 36, inLibraries: ids).filter { item in
                     ids.contains { provider.contains(item, inLibrary: $0) }
                 }
@@ -327,6 +333,8 @@ final class MacLibrary {
 public final class MacSession {
     private(set) var store: AccountStore?
     private let profiles: ProfileStore
+    private let defaults: UserDefaults
+    private let checkpoints: ProfileSetupCheckpointStore
     @ObservationIgnored private var localState: DurableLocalStateStore?
     private(set) var roster: [Profile] = []
     private(set) var profileID = ProfileStore.defaultProfileID
@@ -346,7 +354,9 @@ public final class MacSession {
     var importing = false
     var choosingServer = false
     var initialProvider: ProviderKind?
-    private(set) var needsSetup = false
+    private(set) var viewer: MacViewer?
+    var needsSetup: Bool { viewer?.step != nil }
+    var appearance: ThemeSettingsModel? { viewer?.appearance }
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
     private(set) var queue: [MusicTrack] = []
@@ -357,10 +367,12 @@ public final class MacSession {
     @ObservationIgnored private var episodeQuality: StreamingQuality = .original
     var busy = false
 
-    public convenience init() { self.init(profiles: ProfileStore()) }
+    public convenience init() { self.init(defaults: .standard) }
 
-    init(profiles: ProfileStore) {
-        self.profiles = profiles
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        profiles = ProfileStore(defaults: defaults)
+        checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
     }
 
     func restore() {
@@ -376,7 +388,14 @@ public final class MacSession {
             let store = try makeStore()
             self.store = store
             roster = try profiles.readProfiles()
-            guard !roster.isEmpty else { return }
+            try validate(roster)
+            if roster.isEmpty {
+                guard store.loadAccounts().isEmpty else { throw AppError.accessRestricted }
+                roster = profiles.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
+                guard roster.count == 1, roster.first?.id == ProfileStore.defaultProfileID,
+                      try profiles.readProfiles() == roster else { throw AppError.invalidResponse }
+                profiles.setActiveAccountIDs([], forProfile: ProfileStore.defaultProfileID)
+            }
             profileID = profiles.activeProfileID(in: roster) ?? ProfileStore.defaultProfileID
             try activate(profileID)
         } catch {
@@ -418,7 +437,8 @@ public final class MacSession {
         if accountID == nil, let index = members.firstIndex(where: { store.token(for: $0.id) != nil }), index != 0 {
             members.insert(members.remove(at: index), at: 0)
         }
-        let next = try members.first.map { try MacLibrary(account: $0, store: store, profileID: id, localState: localState) }
+        let viewer = MacViewer(profileID: id, defaults: defaults)
+        let next = try members.first.map { try MacLibrary(account: $0, store: store, profileID: id, localState: localState, viewer: viewer) }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState)
         if let localState {
             do { try next?.enableDownloads(profileID: id, store: localState) }
@@ -435,14 +455,25 @@ public final class MacSession {
         profiles.setActiveProfileID(id)
         if accountID != nil { profiles.setActiveAccountIDs(members.map(\.id), forProfile: id) }
         library = next
-        needsSetup = next != nil && !profiles.firstRunProfileSetupComplete()
+        let saved = checkpoints.firstUnfinished(for: id)
+        let unfinished = saved != nil || !profiles.firstRunProfileSetupComplete()
+        let step: ProfileSetupCheckpoint?
+        if !unfinished { step = nil }
+        else if saved == .lockOffer && (next != nil || membership == []) { step = .lockOffer }
+        else if next != nil { step = saved == .details ? .details : saved == .theme ? .theme : .libraries }
+        else if saved == .theme && membership == [] { step = .theme }
+        else { step = saved == nil || saved == .details ? .details : .source }
+        viewer.step = step
+        self.viewer = viewer
+        if let step { checkpoints.recordReached(step, for: id) }
     }
 
     func saveProfile(_ original: Profile, name: String, symbol: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var current = try profiles.readProfiles()
         try validate(current)
-        guard !trimmed.isEmpty, original.id == profileID, library?.authorized == true,
+        guard !trimmed.isEmpty, original.id == profileID, viewer != nil, !needsUnlock,
+              try library?.authorized ?? (profiles.readActiveAccountIDs(forProfile: profileID) == []),
               let index = current.firstIndex(of: original) else { throw AppError.accessRestricted }
         current[index].name = trimmed
         if original.avatarSymbol != symbol {
@@ -457,11 +488,28 @@ public final class MacSession {
         guard roster == current else { throw AppError.invalidResponse }
     }
 
-    func finishSetup(for owner: MacLibrary) throws {
-        guard library === owner, owner.authorized else { throw AppError.accessRestricted }
+    func moveSetup(_ owner: MacViewer, to step: ProfileSetupCheckpoint?) throws {
+        guard viewer === owner, owner.profileID == profileID, owner.step != nil, !needsUnlock,
+              unlockRequest == nil, player == nil, !choosingServer else { throw AppError.accessRestricted }
+        let current = try profiles.readProfiles()
+        try validate(current)
+        guard current == roster, profiles.activeProfileID(in: current) == profileID else { throw AppError.accessRestricted }
+        let membership = try profiles.readActiveAccountIDs(forProfile: profileID)
+        if let library {
+            guard library.authorized, membership?.contains(library.account.id) == true else { throw AppError.accessRestricted }
+        } else {
+            guard membership == [], step != .libraries else { throw AppError.accessRestricted }
+        }
+        if let step {
+            checkpoints.recordReached(step, for: profileID)
+            owner.step = step
+            return
+        }
+        guard owner.step == .lockOffer else { throw AppError.accessRestricted }
         profiles.setFirstRunProfileSetupComplete(true)
         guard profiles.firstRunProfileSetupComplete() else { throw AppError.invalidResponse }
-        needsSetup = false
+        checkpoints.clear(for: profileID)
+        owner.step = nil
     }
 
     func select(profile: String, account: String? = nil) {
@@ -489,13 +537,14 @@ public final class MacSession {
         closePlayer()
         library?.deactivate()
         library = nil
+        viewer = nil
         accounts = []
         unlockedProfile = nil
         choosingServer = false
     }
 
     func setProfilePIN(_ pin: String?, currentPIN: String? = nil) async throws {
-        guard let library, player == nil else { throw AppError.accessRestricted }
+        guard let viewer, player == nil, !needsUnlock else { throw AppError.accessRestricted }
         let original = unlockedProfile
         if let original {
             guard let currentPIN, let lock = original.lock, await lock.matchesOffMainActor(pin: currentPIN) else {
@@ -510,7 +559,7 @@ public final class MacSession {
             lock = replacement
         } else { lock = nil }
         try Task.checkCancellation()
-        guard self.library === library, player == nil else { throw AppError.accessRestricted }
+        guard self.viewer === viewer, player == nil else { throw AppError.accessRestricted }
         var current = try profiles.readProfiles()
         try validate(current)
         guard let index = current.firstIndex(where: { $0.id == profileID }), current[index].lock == original?.lock,
@@ -540,6 +589,7 @@ public final class MacSession {
             let profile = Profile(name: name)
             profiles.setActiveAccountIDs([library.account.id], forProfile: profile.id)
             profiles.saveProfiles(current + [profile])
+            checkpoints.recordReached(.details, for: profile.id)
             try activate(profile.id)
         } catch { failure = "Couldn’t add this profile." }
     }
@@ -551,6 +601,7 @@ public final class MacSession {
         let roster = profiles.migrateLegacyIfNeeded(defaultName: account.userName, defaultActiveAccountIDs: [account.id])
         guard roster.contains(where: { $0.id == profileID }) else { throw AppError.accessRestricted }
         profiles.setActiveAccountIDs([account.id] + accounts.map(\.id).filter { $0 != account.id }, forProfile: profileID)
+        if needsSetup { checkpoints.recordReached(.libraries, for: profileID) }
         try activate(profileID)
         choosingServer = false
     }
@@ -731,7 +782,7 @@ public final class MacSession {
         do {
             player = try MacPlayer(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
                                    request: offline.map { .video($0.0) }, provider: offline?.1,
-                                   settings: library?.playback.settings ?? .default, subtitles: library?.subtitles)
+                                   settings: viewer?.playback.settings ?? .default, subtitles: viewer?.subtitles)
             player?.volume = volume
         }
         catch { failure = "Couldn’t open the player." }
@@ -767,8 +818,8 @@ public struct MacRootView: View {
         ZStack {
             if let library = session.library {
                 Group {
-                    if session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
-                        MacFirstRun(library: library, profile: profile)
+                    if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
+                        MacFirstRun(viewer: viewer, profile: profile)
                     } else {
                         MacBrowser(library: library)
                     }
@@ -787,6 +838,10 @@ public struct MacRootView: View {
                             MacMiniPlayer(player: player).id(ObjectIdentifier(player))
                         }
                     }
+            } else if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
+                MacFirstRun(viewer: viewer, profile: profile)
+                    .disabled(session.player != nil)
+                    .accessibilityHidden(session.player != nil)
             } else {
                 MacWelcome()
             }
@@ -807,10 +862,12 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
-        .macAppearance(session.library?.appearance)
+        .macAppearance(session.appearance)
         .focusedSceneValue(\.macSession, session)
         .tint(.primary)
-        .task { session.restore() }
+        .task(id: session.player == nil) {
+            if session.player == nil { session.restore() }
+        }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
         .sheet(item: $session.unlockRequest) { request in
             MacProfilePIN(request: request).environment(session)
@@ -924,14 +981,16 @@ public struct MacPlaybackSettings: View {
         Form {
             Section("Appearance") {
                 MacLogoPicker()
-                if let library = session.library { MacThemeControls(model: library.appearance) }
+                if let appearance = session.appearance { MacThemeControls(model: appearance) }
             }
-            if let library = session.library {
-                @Bindable var playback = library.playback
-                @Bindable var subtitles = library.subtitles
-                Section("Libraries") { MacLibraryChoices(library: library) }
+            if let library = session.library { Section("Libraries") { MacLibraryChoices(library: library) } }
+            if let viewer = session.viewer {
+                @Bindable var playback = viewer.playback
+                @Bindable var subtitles = viewer.subtitles
                 Section("Playback") {
-                    Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
+                    if session.library != nil {
+                        Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
+                    }
                     Picker("Hide controls", selection: $playback.settings.controlsAutoHide) {
                         ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
@@ -941,8 +1000,10 @@ public struct MacPlaybackSettings: View {
                     Picker("Skip forward", selection: $playback.settings.skipForwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
-                        ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                    if session.library != nil {
+                        Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
+                            ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
                     }
                 }
                 Section("Subtitles") {
@@ -972,8 +1033,8 @@ public struct MacPlaybackSettings: View {
                     .monospacedDigit()
             }
         }
-        .formStyle(.grouped).frame(width: 510, height: session.library == nil ? 230 : 580)
-        .macAppearance(session.library?.appearance)
+        .formStyle(.grouped).frame(width: 510, height: session.viewer == nil ? 230 : 580)
+        .macAppearance(session.appearance)
     }
 }
 #endif

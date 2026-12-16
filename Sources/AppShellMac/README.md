@@ -11,8 +11,12 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
-Onboarding opens directly on the provider list. After sign-in, choose
-libraries, edit the profile name and picture, and select an appearance.
+Onboarding starts with a profile name and picture. Connect a server and choose
+libraries, or choose **Not Now** to use local files, then select an appearance
+and optionally set a profile PIN. Local files and all connected servers share
+the current profile's playback and subtitle preferences.
+Back keeps the connected source. Close returns to profile selection. Reopening
+a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
 Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the wordmark by default),
@@ -36,7 +40,9 @@ the Mac shell refuses these profiles rather than bypassing their restrictions.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
 
-Home and search publish results as servers respond. Home keeps the visible
+Home and search publish results as servers respond. A server with hidden
+libraries waits only for its own inventory before fetching Recently Added.
+Home keeps the visible
 hero while its title remains in an enabled row. Repeated skips update the
 timeline immediately and combine pending requests behind one engine seek.
 Video playback prevents display sleep until paused or stopped. Original-file

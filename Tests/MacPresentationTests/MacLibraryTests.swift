@@ -24,29 +24,98 @@ final class MacLibraryTests: XCTestCase {
         }
     }
 
+    func testStandaloneSetupResumesFurthestStepAndKeepsProfileWhenConnectingLater() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults)
+        session.restore { store }
+        let owner = try XCTUnwrap(session.viewer)
+        XCTAssertEqual(owner.step, .details)
+        try session.saveProfile(XCTUnwrap(session.roster.first), name: "Cinema", symbol: "film")
+        try session.moveSetup(owner, to: .source)
+        XCTAssertThrowsError(try session.moveSetup(owner, to: .libraries))
+        try session.moveSetup(owner, to: .theme)
+        owner.appearance.theme = .light
+        owner.playback.settings.controlsAutoHide = .never
+        try session.moveSetup(owner, to: .source)
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        let resumed = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(resumed.step, .theme)
+        XCTAssertEqual(resumed.appearance.theme, .light)
+        XCTAssertNil(restored.library)
+        XCTAssertThrowsError(try restored.moveSetup(owner, to: nil))
+        try restored.moveSetup(resumed, to: .lockOffer)
+        try restored.moveSetup(resumed, to: nil)
+        XCTAssertFalse(restored.needsSetup)
+        restored.choosingServer = true
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        try restored.connect(UserSession(server: server, userID: "u", userName: "Me", deviceID: "test", accessToken: "fixture"))
+        XCTAssertEqual(restored.roster.map(\.name), ["Cinema"])
+        XCTAssertNotNil(restored.library)
+        XCTAssertEqual(restored.appearance?.theme, .light)
+        XCTAssertEqual(restored.library?.playback.settings.controlsAutoHide, .never)
+        XCTAssertFalse(restored.needsSetup)
+    }
+
     func testFirstRunEditsSurviveRestoreAndRejectStaleProfile() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let profiles = ProfileStore(defaults: defaults)
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let session = MacSession(profiles: profiles)
+        let session = MacSession(defaults: defaults)
         session.restore { store }
         session.choosingServer = true
         let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
         try session.connect(UserSession(server: server, userID: "u", userName: "Me", deviceID: "test", accessToken: "fixture"))
         XCTAssertTrue(session.needsSetup)
         let original = try XCTUnwrap(session.roster.first)
-        let owner = try XCTUnwrap(session.library)
+        let owner = try XCTUnwrap(session.viewer)
+        XCTAssertEqual(owner.step, .libraries)
         try session.saveProfile(original, name: "  Movie Night  ", symbol: "film")
         XCTAssertThrowsError(try session.saveProfile(original, name: "Stale", symbol: "tv"))
-        try session.finishSetup(for: owner)
-        let restored = MacSession(profiles: profiles)
+        try session.moveSetup(owner, to: .theme)
+        try session.moveSetup(owner, to: .libraries)
+        session.select(profile: session.profileID)
+        let resumed = try XCTUnwrap(session.viewer)
+        XCTAssertEqual(resumed.step, .theme)
+        XCTAssertThrowsError(try session.moveSetup(owner, to: nil))
+        try session.moveSetup(resumed, to: .lockOffer)
+        try session.moveSetup(resumed, to: nil)
+        let restored = MacSession(defaults: defaults)
         restored.restore { store }
         XCTAssertFalse(restored.needsSetup)
         XCTAssertEqual(restored.roster.first?.name, "Movie Night")
         XCTAssertEqual(restored.roster.first?.avatarSymbol, "film")
-        XCTAssertThrowsError(try restored.finishSetup(for: owner))
+        XCTAssertThrowsError(try restored.moveSetup(owner, to: nil))
+    }
+
+    func testStandalonePINMustUnlockBeforeResumingSetup() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults)
+        session.restore { store }
+        let owner = try XCTUnwrap(session.viewer)
+        try session.moveSetup(owner, to: .source)
+        try session.moveSetup(owner, to: .theme)
+        try session.moveSetup(owner, to: .lockOffer)
+        try await session.setProfilePIN("1234")
+        session.lockCurrentProfile()
+        XCTAssertNil(session.viewer)
+        XCTAssertThrowsError(try session.moveSetup(owner, to: nil))
+        let restored = MacSession(defaults: defaults)
+        restored.restore { store }
+        XCTAssertTrue(restored.needsUnlock)
+        XCTAssertNil(restored.viewer)
+        try await restored.unlock(XCTUnwrap(restored.unlockRequest), pin: "1234")
+        let resumed = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(resumed.step, .lockOffer)
+        try restored.moveSetup(resumed, to: nil)
+        XCTAssertFalse(restored.needsSetup)
     }
 
     func testLockedProfileRequiresCurrentPINAfterRestoreAndCancellation() async throws {
@@ -55,7 +124,7 @@ final class MacLibraryTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let profiles = ProfileStore(defaults: defaults)
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let original = MacSession(profiles: profiles)
+        let original = MacSession(defaults: defaults)
         original.restore { store }
         original.choosingServer = true
         let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
@@ -64,7 +133,7 @@ final class MacLibraryTests: XCTestCase {
         let retired = try XCTUnwrap(original.library)
         original.lockCurrentProfile()
         XCTAssertFalse(retired.active)
-        let session = MacSession(profiles: profiles)
+        let session = MacSession(defaults: defaults)
         session.restore { store }
         XCTAssertTrue(session.needsUnlock)
         XCTAssertNil(session.library)
@@ -127,7 +196,7 @@ final class MacLibraryTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let profiles = ProfileStore(defaults: defaults)
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let session = MacSession(profiles: profiles)
+        let session = MacSession(defaults: defaults)
         session.restore { store }
         let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
         for user in ["one", "two"] {
@@ -138,6 +207,8 @@ final class MacLibraryTests: XCTestCase {
         let first = try XCTUnwrap(session.accounts.first { $0.userName == "one" })
         XCTAssertEqual(session.accounts.count, 2)
         let household = try XCTUnwrap(session.library)
+        XCTAssertTrue(household.playback === household.additional.first?.playback)
+        XCTAssertTrue(household.subtitles === household.additional.first?.subtitles)
         let combined = try await household.combined { provider, _ in
             [MediaItem(id: "same", title: "Fixture", kind: .movie)]
         }
@@ -158,7 +229,7 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNotNil(session.failure)
         XCTAssertEqual(session.library?.account.userName, "two")
         session.select(profile: original, account: first.id)
-        let restored = MacSession(profiles: profiles)
+        let restored = MacSession(defaults: defaults)
         restored.restore { store }
         XCTAssertEqual(restored.library?.account.id, first.id)
         restored.select(profile: other)
@@ -180,7 +251,7 @@ final class MacLibraryTests: XCTestCase {
         profile.isKidsProfile = true
         profiles.saveProfiles([profile])
         profiles.setActiveProfileID(profile.id)
-        let session = MacSession(profiles: profiles)
+        let session = MacSession(defaults: defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertNil(session.library)
         XCTAssertNil(session.store)

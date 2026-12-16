@@ -48,16 +48,25 @@ private struct MacSetupPage<Content: View>: View {
     }
 }
 
-struct MacWelcome: View {
-    @Environment(MacSession.self) private var session
+private struct MacWelcomeHeader: View {
     @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
 
     var body: some View {
+        VStack(spacing: 14) {
+            MacLogo(brand: brand).frame(width: 184, height: 88)
+            Text("Free forever and open source.").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct MacWelcome: View {
+    @Environment(MacSession.self) private var session
+    @State private var editingPIN = false
+    @State private var removingPIN = false
+
+    var body: some View {
         MacSetupPage {
-            VStack(spacing: 14) {
-                MacLogo(brand: brand).frame(width: 184, height: 88)
-                Text("Free forever and open source.").font(.subheadline).foregroundStyle(.secondary)
-            }
+            MacWelcomeHeader()
             if session.store == nil {
                 Button("Retry", action: session.restore)
             } else {
@@ -65,6 +74,13 @@ struct MacWelcome: View {
                 if session.needsUnlock {
                     Button("Unlock Profile", systemImage: "lock") { session.select(profile: session.profileID) }
                 } else {
+                    if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
+                        Menu(profile.name, systemImage: "lock.open") {
+                            Button("Lock Profile", action: session.lockCurrentProfile)
+                            Button("Change Profile PIN…") { editingPIN = true }
+                            Button("Remove Profile PIN…") { removingPIN = true }
+                        }
+                    }
                     MacProviderChoices { provider in
                         session.initialProvider = provider
                         session.choosingServer = true
@@ -76,6 +92,8 @@ struct MacWelcome: View {
         }
         .disabled(session.player != nil)
         .accessibilityHidden(session.player != nil)
+        .sheet(isPresented: $editingPIN) { MacProfilePIN(request: nil, editing: true) }
+        .sheet(isPresented: $removingPIN) { MacProfilePIN(request: nil, editing: true, removing: true) }
     }
 }
 
@@ -200,55 +218,133 @@ struct MacLibraryChoices: View {
     }
 }
 
+@MainActor @Observable
+final class MacViewer {
+    let profileID: String
+    var step: ProfileSetupCheckpoint?
+    let appearance: ThemeSettingsModel
+    let playback: PlaybackSettingsModel
+    let subtitles: SubtitleStyleModel
+    let home: HomeLibraryVisibilityModel
+
+    init(profileID: String, defaults: UserDefaults = .standard) {
+        self.profileID = profileID
+        let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
+        appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
+        playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
+        home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
+    }
+}
+
 struct MacFirstRun: View {
-    let library: MacLibrary
+    let viewer: MacViewer
     let profile: Profile
     @Environment(MacSession.self) private var session
-    @State private var step = Step.libraries
-    private enum Step { case libraries, profile, theme }
+    @State private var paused = false
+    @State private var creatingPIN = false
+
+    private func move(_ step: ProfileSetupCheckpoint?) {
+        do { try session.moveSetup(viewer, to: step) }
+        catch { session.failure = (error as? AppError)?.userMessage ?? "Setup didn’t finish" }
+    }
 
     var body: some View {
         MacSetupPage {
-            switch step {
-            case .libraries:
-                Text("Choose Libraries").font(.largeTitle.bold())
-                if !library.libraries.isEmpty {
-                    VStack(alignment: .leading, spacing: 16) { MacLibraryChoices(library: library) }
-                        .toggleStyle(.switch).padding(24).background(.regularMaterial, in: .rect(cornerRadius: 20))
-                } else if let failure = library.failure {
-                    Text(failure)
-                    Button("Retry") { library.revision = UUID() }
-                } else if !library.loaded { ProgressView() }
-                Button("Continue") { step = .profile }.keyboardShortcut(.defaultAction)
-            case .profile:
-                MacProfileEditor(profile: profile, back: { step = .libraries }) { step = .theme }
-            case .theme:
-                Text("Choose Appearance").font(.largeTitle.bold())
-                MacThemeControls(model: library.appearance)
-                HStack {
-                    Button("Back") { step = .profile }
-                    Button("Continue") {
-                        do { try session.finishSetup(for: library) }
-                        catch { session.failure = "Setup didn’t finish" }
-                    }.keyboardShortcut(.defaultAction)
+            if paused {
+                MacWelcomeHeader()
+                ForEach(session.roster, id: \.id) { viewer in
+                    Button { session.select(profile: viewer.id) } label: {
+                        Label(viewer.name, systemImage: viewer.avatarSymbol)
+                    }
                 }
+                Button("Open File", systemImage: "folder") { session.importing = true }
+            } else {
+                switch viewer.step {
+                case .details:
+                    MacWelcomeHeader()
+                    MacProfileEditor(profile: profile, onboarding: true) { move(.source) }
+                case .source:
+                    MacWelcomeHeader()
+                    if let library = session.library {
+                        Text(verbatim: library.account.server.name).font(.headline)
+                    }
+                    MacProviderChoices { provider in
+                        session.initialProvider = provider
+                        session.choosingServer = true
+                    }
+                    HStack {
+                        Button("Back") { move(.details) }
+                        if session.library != nil {
+                            Button("Continue") { move(.libraries) }.keyboardShortcut(.defaultAction)
+                        } else {
+                            Button("Not Now") { move(.theme) }
+                        }
+                    }
+                case .libraries:
+                    Text("Choose Libraries").font(.largeTitle.bold())
+                    if let library = session.library {
+                        if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
+                            VStack(alignment: .leading, spacing: 16) { MacLibraryChoices(library: library) }
+                                .toggleStyle(.switch).padding(24).background(.regularMaterial, in: .rect(cornerRadius: 20))
+                        }
+                        if let failure = library.failure {
+                            Text(failure)
+                            Button("Retry") { library.revision = UUID() }
+                        } else if !library.loaded { ProgressView() }
+                    }
+                    HStack {
+                        Button("Back") { move(.source) }
+                        Button("Continue") { move(.theme) }.keyboardShortcut(.defaultAction)
+                    }
+                case .theme:
+                    Text("Choose Appearance").font(.largeTitle.bold())
+                    MacThemeControls(model: viewer.appearance)
+                    HStack {
+                        Button("Back") { move(session.library == nil ? .source : .libraries) }
+                        Button("Continue") { move(.lockOffer) }.keyboardShortcut(.defaultAction)
+                    }
+                case .lockOffer:
+                    Image(systemName: "lock").font(.largeTitle)
+                    Text("Profile PIN").font(.largeTitle.bold())
+                    if profile.lock == nil {
+                        Text("Require a PIN to open this profile on this Mac.")
+                        Button("Set Profile PIN…") { creatingPIN = true }.keyboardShortcut(.defaultAction)
+                    }
+                    HStack {
+                        Button("Back") { move(.theme) }
+                        if profile.lock == nil {
+                            Button("Not Now") { move(nil) }
+                        } else {
+                            Button("Continue") { move(nil) }.keyboardShortcut(.defaultAction)
+                        }
+                    }
+                default: EmptyView()
+                }
+                Button("Close") {
+                    if profile.lock != nil { session.lockCurrentProfile() }
+                    else { paused = true }
+                }.keyboardShortcut(.cancelAction)
             }
         }
+        .id(viewer.step)
+        .sheet(isPresented: $creatingPIN) { MacProfilePIN(request: nil) }
+        .onChange(of: ObjectIdentifier(viewer)) { paused = false }
     }
 }
 
 struct MacProfileEditor: View {
     let profile: Profile
-    let back: (() -> Void)?
+    let onboarding: Bool
     let done: () -> Void
     @Environment(MacSession.self) private var session
     @State private var name: String
     @State private var symbol: String
     @State private var error = false
 
-    init(profile: Profile, back: (() -> Void)? = nil, done: @escaping () -> Void) {
+    init(profile: Profile, onboarding: Bool = false, done: @escaping () -> Void) {
         self.profile = profile
-        self.back = back
+        self.onboarding = onboarding
         self.done = done
         _name = State(initialValue: profile.name)
         _symbol = State(initialValue: profile.avatarSymbol)
@@ -271,9 +367,8 @@ struct MacProfileEditor: View {
             }.frame(height: 164)
             if error { Text("Couldn’t save this profile.") }
             HStack {
-                if let back { Button("Back", action: back) }
-                else { Button("Cancel", action: done).keyboardShortcut(.cancelAction) }
-                Button(back == nil ? "Save" : "Continue") {
+                if !onboarding { Button("Cancel", action: done).keyboardShortcut(.cancelAction) }
+                Button(onboarding ? "Continue" : "Save") {
                     do {
                         try session.saveProfile(profile, name: name, symbol: symbol)
                         done()

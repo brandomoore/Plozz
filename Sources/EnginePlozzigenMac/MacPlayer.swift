@@ -451,9 +451,9 @@ package struct MacPlayerView: View {
                     }.padding(.top, 32).padding(.horizontal, 24)
                     Spacer()
                     MacTransport(player: player)
-                        .onHover { over in
-                            player.pointerOverControls = over
-                            player.reveal()
+                        .onHover { [weak player] over in
+                            player?.pointerOverControls = over
+                            player?.reveal()
                         }
                         .padding(24)
                 }
@@ -471,10 +471,11 @@ package struct MacPlayerView: View {
         .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
-        .onContinuousHover { phase in
+        // AppKit may keep the last hover responder until the next pointer event.
+        .onContinuousHover { [weak player, inside = $inside] phase in
             switch phase {
-            case .active: inside = true; player.reveal()
-            case .ended: inside = false
+            case .active: inside.wrappedValue = true; player?.reveal()
+            case .ended: inside.wrappedValue = false
             }
         }
     }
@@ -524,9 +525,10 @@ private struct MacTimeline: View {
     var body: some View {
         HStack {
             Text(Duration.seconds(time), format: .time(pattern: .hourMinuteSecond))
-            Slider(value: $time, in: 0...max(1, duration)) { editing in
+            Slider(value: $time, in: 0...max(1, duration)) { [weak player, position = $time] editing in
+                guard let player else { return }
                 player.scrubbing = editing
-                if !editing { player.seek(time) }
+                if !editing { player.seek(position.wrappedValue) }
                 player.reveal()
             }
             .accessibilityLabel("Playback position").disabled(duration <= 0 || player.isLive)
@@ -549,7 +551,7 @@ private struct MacTimeline: View {
 }
 
 private struct MacTransport: View {
-    @Bindable var player: MacPlayer
+    let player: MacPlayer
 
     var body: some View {
         VStack(spacing: 12) {
@@ -562,7 +564,10 @@ private struct MacTransport: View {
                 }
                 Spacer()
                 Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                Slider(value: $player.volume).frame(width: 95).accessibilityLabel("Volume")
+                // A focused slider's key handler can outlive its presentation.
+                Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
+                                      set: { [weak player] in player?.volume = $0 }))
+                    .frame(width: 95).accessibilityLabel("Volume")
                 if !player.isMusic {
                     MacTracks(player: player)
                     Button("Toggle Full Screen", systemImage: "arrow.up.left.and.arrow.down.right", action: player.toggleFullscreen)
