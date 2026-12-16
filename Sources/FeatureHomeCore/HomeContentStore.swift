@@ -1,6 +1,20 @@
 import Foundation
 import CoreModels
 import CoreNetworking
+@_exported import HeroKit
+
+extension HeroFreshnessCandidatePool {
+    func sanitizedForPersistence() -> HeroFreshnessCandidatePool {
+        durable().mapItems { $0.sanitizingArtworkCredentials() }
+    }
+
+    func orderedItems(for key: HeroConfigurationKey) -> [MediaItem] {
+        InterleaveHeroStrategy().compose(
+            key.sources.map { source in buckets.first { $0.source == source }?.items ?? [] },
+            limit: key.maxItems
+        )
+    }
+}
 
 /// Persists a bounded snapshot of the last successful Home ``HomeViewModel/Content``
 /// **per profile**, so the next launch can paint stable rows immediately while

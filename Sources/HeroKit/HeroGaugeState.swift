@@ -5,7 +5,7 @@ import Foundation
 ///
 /// The gauge has two possible sources — the slide's dwell timer, or a trailer's
 /// own playback clock — and the decision between them caused every bug this type
-/// exists to prevent. It lives here, above both shells, so tvOS and iPhone cannot
+/// exists to prevent. It lives here, above the shells, so the platforms cannot
 /// disagree about it and so the rules can be tested without a running hero.
 public struct HeroGaugeState: Equatable, Sendable {
     /// How far along the bar is, `0...1`.

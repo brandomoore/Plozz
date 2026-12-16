@@ -936,32 +936,13 @@ public struct HomeAggregator: Sendable {
                                        style: .landscape, items: items, isHomeDefault: true)
                     ]
                 case .recentlyAdded:
-                    let page = try await resolved.provider.libraryRecentlyAddedPage(
-                        in: library.library.id, kind: library.library.kind, startIndex: 0,
-                        limit: HomeRecentlyAddedPolicy.requestLimit(
-                            previewRequestLimit, hideWatched: visibility.hideWatchedRecentlyAdded
-                        )
+                    sections = try await resolved.provider.homeRecentSection(
+                        in: library.library, limit: previewRequestLimit, hideWatched: visibility.hideWatchedRecentlyAdded
                     )
-                    let items = visibility.hideWatchedRecentlyAdded
-                        ? try await resolved.provider.recentlyAddedWatchState(page.items) : page.items
-                    sections = items.isEmpty ? [] : [LibrarySection(
-                        id: "recentlyAdded", title: "Recently Added in \(library.library.title)",
-                        localizedTitle: "Recently Added in \(library.library.title)",
-                        style: .poster, items: items
-                    )]
                 case .hubs:
-                    if let customization = visibility.rowCustomization {
-                        sections = try await resolved.provider.homeHubs(
-                            libraryID: library.library.id, kind: library.library.kind, limit: previewRequestLimit,
-                            includeUnpromoted: customization.defaults == .legacy || customization.shown.contains {
-                                $0.libraryKey == library.key && $0.libraryKind == .hubs
-                            }
-                        )
-                    } else {
-                        sections = try await resolved.provider.libraryHubs(
-                            libraryID: library.library.id, kind: library.library.kind, limit: previewRequestLimit
-                        )
-                    }
+                    sections = try await resolved.provider.homeRecommendations(
+                        in: library, limit: previewRequestLimit, customization: visibility.rowCustomization
+                    )
                 }
                 var prepared = sections.filter {
                     !(kind == .hubs && resolved.provider.trackerWatchHistory?.enabled == true && $0.isWatchHistory)

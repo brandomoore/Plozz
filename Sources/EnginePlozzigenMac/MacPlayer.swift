@@ -3,6 +3,7 @@ import AetherEngine
 import struct AetherEngine.SubtitleCue
 import AppKit
 import AVKit
+import Combine
 import CoreModels
 import CoreNetworking
 import EngineTransport
@@ -117,7 +118,11 @@ package final class MacPlayer {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var inactivity = PlaybackControlsInactivity()
     @ObservationIgnored private var seekTask: Task<Void, Never>?
-    private(set) var pendingPosition: Double?
+    fileprivate let seekPosition = CurrentValueSubject<Double?, Never>(nil)
+    private(set) var pendingPosition: Double? {
+        get { seekPosition.value }
+        set { seekPosition.send(newValue) }
+    }
     @ObservationIgnored private var lastReport: Task<Void, Never>?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var started = false
@@ -517,6 +522,8 @@ package struct MacPlayerView: View {
                 ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")
             } else {
                 MacPlaybackStatus(engine: player.engine)
+                    .frame(width: 32, height: 32)
+                    .allowsHitTesting(false)
             }
             if player.controls {
                 VStack {
@@ -560,20 +567,35 @@ package struct MacPlayerView: View {
     }
 }
 
-private struct MacPlaybackStatus: View {
+private struct MacPlaybackStatus: NSViewRepresentable {
     let engine: AetherEngine
-    @State private var waiting = false
 
-    var body: some View {
-        ZStack {
-            if waiting { ProgressView() }
-        }
-        .allowsHitTesting(false)
-        .onReceive(engine.$playbackPhase) { phase in
+    final class Coordinator {
+        weak var engine: AetherEngine?
+        var phase: AnyCancellable?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSProgressIndicator {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = false
+        return spinner
+    }
+
+    func updateNSView(_ spinner: NSProgressIndicator, context: Context) {
+        guard context.coordinator.engine !== engine else { return }
+        context.coordinator.engine = engine
+        context.coordinator.phase = engine.$playbackPhase.map { phase in
             switch phase {
-            case .loading, .seeking, .rebuffering, .stalled: waiting = true
-            default: waiting = false
+            case .loading, .seeking, .rebuffering, .stalled: true
+            default: false
             }
+        }.removeDuplicates().sink { [weak spinner] waiting in
+            if waiting { spinner?.startAnimation(nil) }
+            else { spinner?.stopAnimation(nil) }
         }
     }
 }
@@ -596,36 +618,85 @@ private struct MacSkipAction: View {
     }
 }
 
-private struct MacTimeline: View {
+private struct MacTimeline: NSViewRepresentable {
     let player: MacPlayer
-    @State private var time: Double = 0
-    @State private var duration: Double = 0
 
-    var body: some View {
-        HStack {
-            Text(Duration.seconds(time), format: .time(pattern: .hourMinuteSecond))
-            Slider(value: $time, in: 0...max(1, duration)) { [weak player, position = $time] editing in
-                guard let player else { return }
-                player.scrubbing = editing
-                if !editing { player.seek(position.wrappedValue) }
-                player.reveal()
-            }
-            .accessibilityLabel("Playback position").disabled(duration <= 0 || player.isLive)
-            if player.isLive { Text("Live") }
-            else { Text(Duration.seconds(duration), format: .time(pattern: .hourMinuteSecond)) }
-        }.monospacedDigit()
-        .onChange(of: player.pendingPosition, initial: true) { _, target in
-            guard !player.scrubbing else { return }
-            let position = target ?? player.engine.currentTime
-            if position.isFinite { time = max(0, position) }
+    final class Position: NSSlider {
+        weak var player: MacPlayer?
+        let elapsed = NSTextField(labelWithString: "")
+        let total = NSTextField(labelWithString: "")
+        var subscriptions: Set<AnyCancellable> = []
+        private var displayedSecond: Double?
+
+        override func mouseDown(with event: NSEvent) {
+            guard let player, isEnabled else { return }
+            let before = doubleValue
+            player.scrubbing = true
+            player.reveal()
+            super.mouseDown(with: event)
+            player.scrubbing = false
+            if doubleValue != before { player.seek(doubleValue) }
+            player.reveal()
         }
-        .onReceive(player.engine.clock.$currentTime) { value in
-            guard !player.scrubbing, player.pendingPosition == nil, value.isFinite else { return }
-            if value.rounded(.down) != time.rounded(.down) || abs(value - time) >= 0.1 {
-                time = max(0, value)
+
+        @objc func changed() {
+            display(doubleValue)
+            if player?.scrubbing == false { player?.seek(doubleValue) }
+        }
+
+        func display(_ value: Double) {
+            guard value.isFinite else { return }
+            let time = max(0, value)
+            if doubleValue != time { doubleValue = time }
+            let second = time.rounded(.down)
+            if displayedSecond != second {
+                displayedSecond = second
+                elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: .hourMinuteSecond))
+                setAccessibilityValueDescription(elapsed.stringValue)
             }
         }
-        .onReceive(player.engine.$duration) { duration = $0.isFinite ? max(0, $0) : 0 }
+    }
+
+    func makeCoordinator() -> Position { Position() }
+
+    func makeNSView(context: Context) -> NSStackView {
+        let slider = context.coordinator
+        slider.isContinuous = true
+        slider.target = slider
+        slider.action = #selector(Position.changed)
+        slider.setAccessibilityLabel(String(localized: "Playback position"))
+        slider.setAccessibilityIdentifier("playback-position")
+        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for label in [slider.elapsed, slider.total] {
+            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            label.textColor = player.isMusic ? .labelColor : .white
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        let stack = NSStackView(views: [slider.elapsed, slider, slider.total])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.setHuggingPriority(.defaultLow, for: .horizontal)
+        return stack
+    }
+
+    func updateNSView(_ view: NSStackView, context: Context) {
+        let slider = context.coordinator
+        guard slider.player !== player else { return }
+        slider.subscriptions.removeAll()
+        slider.player = player
+        player.engine.$duration.removeDuplicates().sink { [weak slider, weak player] duration in
+            guard let slider, let player else { return }
+            let seconds = duration.isFinite ? max(0, duration) : 0
+            slider.maxValue = max(1, seconds)
+            slider.isEnabled = seconds > 0 && !player.isLive
+            slider.total.stringValue = player.isLive ? String(localized: "Live")
+                : Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+            if !player.scrubbing { slider.display(player.pendingPosition ?? player.engine.currentTime) }
+        }.store(in: &slider.subscriptions)
+        player.seekPosition.combineLatest(player.engine.clock.$currentTime).sink { [weak slider, weak player] target, time in
+            guard let slider, player?.scrubbing == false else { return }
+            slider.display(target ?? time)
+        }.store(in: &slider.subscriptions)
     }
 }
 
@@ -634,7 +705,7 @@ private struct MacTransport: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            MacTimeline(player: player)
+            MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 20) {
                 Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
                     .help(player.playing ? "Pause" : "Play")

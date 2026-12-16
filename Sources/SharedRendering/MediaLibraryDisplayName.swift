@@ -20,7 +20,7 @@ public extension MediaLibrary {
         return Text(localizedTitle)
     }
 
-    /// Resolves the same name for UIKit and accessibility using the view's locale.
+    /// Resolves the same name for native controls and accessibility using the view's locale.
     func displayName(in locale: Locale) -> String {
         guard var resource = synthesizedName?.title else { return title }
         resource.locale = locale

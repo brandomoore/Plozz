@@ -605,7 +605,7 @@ public struct InterleaveHeroStrategy: HeroRankingStrategy {
 /// Cross-source de-duplication for the hero, reusing the app's one shared
 /// identity definition (``MediaItemIdentity``) so the same title appearing in,
 /// say, both Continue Watching and Watchlist collapses to a single hero slide.
-enum HeroDedupe {
+package enum HeroDedupe {
     static func groups(_ items: [MediaItem]) -> [[MediaItem]] {
         var groups: [(tokens: Set<String>, items: [MediaItem])] = []
         for item in items {
@@ -636,7 +636,7 @@ enum HeroDedupe {
     /// raw-id fallback (so items with no resolvable identity still de-dupe with
     /// an exact same-server twin). Two items are "the same" when any token
     /// overlaps.
-    static func tokens(for item: MediaItem) -> Set<String> {
+    package static func tokens(for item: MediaItem) -> Set<String> {
         // Every token is scoped by kind so a film and a series of the same name stay
         // apart. A show's own parts must NOT be separated that way, though: the hero
         // shows one slide per *show*, and Continue Watching offers an episode where

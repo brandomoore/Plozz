@@ -348,7 +348,7 @@ let package = Package(
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
-                "SharedRendering", "FeatureDiscoveryCore"
+                "SharedRendering", "FeatureDiscoveryCore", "HeroKit", "MetadataKit"
             ]
         ),
         .target(
@@ -509,8 +509,13 @@ let package = Package(
             dependencies: ["CoreModels", "CoreUI", "FeatureAuthCore", "ProviderPlex", "ProviderSilo", "ProviderSubsonic"]
         ),
         .target(
+            name: "HeroKit",
+            dependencies: ["CoreModels", "CoreNetworking"]
+        ),
+        .target(
             name: "FeatureHomeCore",
             dependencies: [
+                "HeroKit",
                 "CoreModels",
                 "CoreNetworking",
                 // For `PersonDetailViewModel`, which lives here rather than in

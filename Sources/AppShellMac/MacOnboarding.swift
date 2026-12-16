@@ -265,18 +265,19 @@ struct MacLibraryChoices: View {
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
             if !library.additional.isEmpty { Text(owner.account.server.name).font(.headline) }
-            ForEach(owner.libraries) { section in
-                let key = "\(owner.account.id):\(section.id)"
-                Toggle(isOn: Binding(get: { library.home.isEnabled(key) }, set: {
-                    library.home.setEnabled($0, for: key)
+            ForEach(owner.accountLibraries) { entry in
+                let section = entry.library
+                Toggle(isOn: Binding(get: { library.home.isEnabled(entry.key) }, set: {
+                    library.home.setEnabled($0, for: entry.key)
                     library.recent = []
                     library.revision = UUID()
                 })) {
                     if onboarding {
-                        Label(section.title, systemImage: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Label { section.displayName } icon: {
+                            Image(systemName: section.isMusic ? "music.note" : section.kind == .series ? "tv" : "film")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        Text(verbatim: section.title)
+                        section.displayName
                     }
                 }
             }
@@ -292,6 +293,9 @@ final class MacViewer {
     let playback: PlaybackSettingsModel
     let subtitles: SubtitleStyleModel
     let home: HomeLibraryVisibilityModel
+    let hero: HeroSettingsModel
+    let spoilers: SpoilerSettingsModel
+    let detailPage: DetailPageSettingsModel
 
     init(profileID: String, defaults: UserDefaults = .standard) {
         self.profileID = profileID
@@ -300,6 +304,9 @@ final class MacViewer {
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
+        hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
+        spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
+        detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
     }
 }
 

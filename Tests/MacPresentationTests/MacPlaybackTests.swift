@@ -158,25 +158,27 @@ final class MacPlaybackTests: XCTestCase {
         catch is CancellationError {}
     }
     #endif
-    private struct TemporaryStorage: DownloadStorageLocating {
+    struct TemporaryStorage: DownloadStorageLocating {
         let root: URL
         func pinnedMediaDirectory() throws -> URL { root }
     }
 
-    private actor OriginalFixture {
+    actor OriginalFixture {
         var interrupted = true
         func reconnect() { interrupted = false }
 
         func response(_ request: LoopbackHTTPServer.Request, media: Data) -> LoopbackHTTPServer.Response {
             switch request.target.split(separator: "?").first {
-            case "/Items/fixture/PlaybackInfo":
+            case "/Items/fixture/PlaybackInfo", "/Items/alternate/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"source","Container":"mp4","SupportsDirectPlay":true,
                  "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264"}]}]}
                 """)
             case "/Users/fixture/Items/fixture":
                 return .json(#"{"Id":"fixture","Name":"Fixture","Type":"Movie","RunTimeTicks":350000000}"#)
-            case "/Videos/fixture/stream.mp4":
+            case "/Users/fixture/Items/alternate":
+                return .json(#"{"Id":"alternate","Name":"The final ascent","Type":"Episode","RunTimeTicks":350000000}"#)
+            case "/Videos/fixture/stream.mp4", "/Videos/alternate/stream.mp4":
                 return .init(headers: ["Content-Type": "video/mp4"], body: media, disconnect: interrupted)
             default: return .init(status: 404)
             }
@@ -332,8 +334,16 @@ final class MacPlaybackTests: XCTestCase {
             return .init(status: 207, headers: ["Content-Type": "application/xml"], body: Data(xml.utf8))
         }
         guard path == file else { return .init(status: 405) }
-        var headers = ["Content-Type": "video/mp4", "Accept-Ranges": "bytes", "ETag": etag]
+        if request.method == "GET", request.headers["range"] == nil { return .init(status: 400) }
+        return mediaResponse(request, media: media, type: "video/mp4", etag: etag)
+    }
+
+    nonisolated static func mediaResponse(
+        _ request: LoopbackHTTPServer.Request, media: Data, type: String, etag: String
+    ) -> LoopbackHTTPServer.Response {
+        var headers = ["Content-Type": type, "Accept-Ranges": "bytes", "ETag": etag]
         if request.method == "HEAD" { return .init(headers: headers, body: media) }
+        if request.method == "GET", request.headers["range"] == nil { return .init(headers: headers, body: media) }
         guard request.method == "GET", let range = request.headers["range"], range.hasPrefix("bytes=") else {
             return .init(status: 400)
         }
@@ -452,7 +462,19 @@ final class MacPlaybackTests: XCTestCase {
         let restored = try XCTUnwrap(session.library)
         let resumed = try await restored.detail(for: detail)
         XCTAssertEqual(try XCTUnwrap(resumed.resumePosition), position, accuracy: 0.5)
-        session.play(resumed)
+        restored.hero.settings.isEnabled = false
+        restored.home.setContinueWatchingAction(.play)
+        restored.home.applyRows(.init(enabled: [.global(.continueWatching)],
+                                      disabled: [.global(.recentlyAdded), .libraries]),
+                                choices: MacHome.choices(for: restored))
+        try await eventually("The original profile did not recover its Continue Watching card") {
+            restored.loaded && restored.continuing.first?.id == resumed.id
+        }
+        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        try click(window, at: .init(x: 280, y: try XCTUnwrap(window.contentView).bounds.height - 93))
+        try await eventually("Clicking Continue Watching did not start playback") { session.busy || session.player != nil }
         try await eventually("WebDAV resume negotiation stalled") { !session.busy }
         let replay = try XCTUnwrap(session.player)
         let expected = restored.playback.settings.resumeRewindInterval.applied(to: position)

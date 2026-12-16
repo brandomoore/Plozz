@@ -503,16 +503,8 @@ struct HomeSectionSettingsView: View {
             }
             if choice.id == .global(.continueWatching) {
                 ContinueWatchingArtworkPicker(style: Binding(
-                    get: {
-                        if visibility.continueWatchingLayout == .portrait { return .portraitPosters }
-                        return visibility.continueWatchingShowsSeriesArtwork ? .logoAndArtwork : .thumbnail
-                    },
-                    set: { option in
-                        if option.layout == .landscape {
-                            visibility.setContinueWatchingShowsSeriesArtwork(option.showsSeriesArtwork)
-                        }
-                        visibility.setContinueWatchingLayout(option.layout)
-                    }
+                    get: { visibility.continueWatchingArtworkStyle },
+                    set: { visibility.continueWatchingArtworkStyle = $0 }
                 ), playbackDetails: visibility.continueWatchingPlaybackDetails,
                    captions: cards.captions, isShowcase: previewsShowcase)
                 .settingsSearchAnchor("continue-artwork-layout")

@@ -1,5 +1,5 @@
-#if canImport(UIKit)
-import UIKit
+import Foundation
+import QuartzCore
 
 /// Fills the hero's active paging pill by handing the animation to Core
 /// Animation, rather than recomputing it on every frame.
@@ -174,4 +174,3 @@ public enum HeroPagingGauge {
         layer.add(animation, forKey: animationKey)
     }
 }
-#endif

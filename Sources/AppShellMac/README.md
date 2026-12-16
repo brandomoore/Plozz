@@ -39,7 +39,7 @@ playback preparation.
 | Area | Current scope |
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
-| Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Customize Home can hide or reorder Continue Watching, Watchlist and Recently Added. |
+| Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Search and Watchlist identify the source account when multiple accounts are connected. |
 | Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Selected server's channel list and guide where available. Opening the guide does not tune a channel. |
@@ -74,10 +74,34 @@ playback ends Picture in Picture rather than keeping a second player alive.
 
 Home and search publish results as servers respond. A server with hidden
 libraries waits only for its own inventory before fetching Recently Added.
-Home keeps the visible hero while its title remains in an enabled row.
+Settings > Home controls featured titles separately from the rows below.
+Customize Home can reorder or hide shared and per-library rows, including
+Recently Added, Next Up and provider recommendations. Optional recommendations
+are discovered when the editor opens. Turning off **Include Next Up** in
+Home settings makes separate Next Up rows available for supported series
+libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
+Continue Watching uses the shared per-profile artwork, playback details and
+click preferences. By default it shows artwork with a logo and opens details. Choose
+thumbnails or posters, progress only, or direct playback. Right-click a
+playable card to access both actions or restart a partly watched title.
+In Settings > Appearance, spoiler protection hides episode titles and summaries
+until completion, including in Downloads and the player. Blur mode uses a
+separately cached, softened bitmap. Placeholder mode uses series artwork
+without requesting the episode still. In-progress episodes keep their thumbnails.
+Hiding external scores until watched is independent of episode protection
+and never hides age classifications.
+Mac uses the shared HeroKit selection, watch-history and identity rules for
+Continue Watching, Recently Added, Watchlist and random picks from enabled
+libraries. The selected title stays in place while it remains in the lineup.
 The artwork and shading dissolve together into the page. Click a dot to jump
-to its title; smaller edge dots reveal more titles. The Watchlist row, sidebar
-and Plex membership checks share one request per account until refresh.
+to its title; smaller edge dots reveal more titles. Automatic paging uses
+the shared Core Animation fill. Pointer movement pauses progress; playback,
+inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
+The Watchlist row, sidebar and hero actions share one request per account
+until refresh. When both Watchlist sources are off, non-Plex heroes use
+the individual title instead of downloading all favorites.
+Hosted tests supply their own windows and accounts instead of
+opening the signed-in app behind the test.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
 Repeated skips update the
@@ -92,8 +116,11 @@ profiles or servers retires the cache and cancels outstanding requests.
 
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
-`MacSetupPresentationTests` captures AppKit-hosted onboarding at 760×480 and
-1240×800 in both appearances, plus the native Settings window. Inspect the
+`MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
+grids, details, Watchlist and search at 760×480 and 1240×800 in both appearances,
+plus the native Settings window. It opens identically named libraries from
+two accounts, types into native search, measures the partial card at the edge
+of each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.

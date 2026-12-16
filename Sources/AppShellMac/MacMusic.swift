@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import CoreNetworking
+import CoreImage
 import EnginePlozzigenMac
 import ImageIO
 import SwiftUI
@@ -233,18 +234,23 @@ final class MacArtworkCache {
         images.removeAllObjects()
     }
 
-    func cached(_ url: URL, maxPixels: Int) -> Image? {
-        guard !retired, let image = images.object(forKey: "\(maxPixels):\(url.absoluteString)" as NSString) else { return nil }
+    private func cacheKey(_ url: URL, maxPixels: Int, blurred: Bool) -> String {
+        "\(blurred ? "spoiler" : String(maxPixels)):\(url.absoluteString)"
+    }
+
+    func cached(_ url: URL, maxPixels: Int, blurred: Bool = false) -> Image? {
+        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
+        guard !retired, let image = images.object(forKey: key as NSString) else { return nil }
         #if DEBUG
         hits += 1
         #endif
         return Image(decorative: image, scale: 1)
     }
 
-    func image(url: URL, maxPixels: Int, library: MacLibrary) async throws -> CGImage {
+    func image(url: URL, maxPixels: Int, library: MacLibrary, blurred: Bool = false) async throws -> CGImage {
         try Task.checkCancellation()
         guard !retired, library.active, library.artwork === self else { throw CancellationError() }
-        let key = "\(maxPixels):\(url.absoluteString)"
+        let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
         if let image = images.object(forKey: key as NSString) { return image }
         let reader = UUID()
         let task: Task<CGImage, Error>
@@ -255,7 +261,7 @@ final class MacArtworkCache {
             joins += 1
             #endif
         } else {
-            task = Task { try await load(url, maxPixels: maxPixels, library: library, key: key) }
+            task = Task { try await load(url, maxPixels: maxPixels, library: library, key: key, blurred: blurred) }
             transfers[key] = Transfer(task: task, readers: [reader])
         }
         defer { release(reader, key: key) }
@@ -274,7 +280,7 @@ final class MacArtworkCache {
         transfers.removeValue(forKey: key)?.task.cancel()
     }
 
-    private func load(_ url: URL, maxPixels: Int, library: MacLibrary, key: String) async throws -> CGImage {
+    private func load(_ url: URL, maxPixels: Int, library: MacLibrary, key: String, blurred: Bool) async throws -> CGImage {
         let fetch: @Sendable () async throws -> Data
         let managedOwner: MacLibrary?
         if let reference = AuthenticatedArtworkReference(url: url) {
@@ -298,7 +304,7 @@ final class MacArtworkCache {
         let image = try await slots.runUnlessCancelled { () async throws -> CGImage in
             let data = try await fetch()
             try Task.checkCancellation()
-            return try await Self.decode(data, maxPixels: maxPixels)
+            return try await Self.decode(data, maxPixels: maxPixels, blurred: blurred)
         }
         try Task.checkCancellation()
         guard !retired, library.active else { throw CancellationError() }
@@ -310,29 +316,38 @@ final class MacArtworkCache {
         return image
     }
 
-    @concurrent private static func decode(_ data: Data, maxPixels: Int) async throws -> CGImage {
+    private nonisolated static let blurContext = CIContext(options: [.cacheIntermediates: false])
+
+    @concurrent private static func decode(_ data: Data, maxPixels: Int, blurred: Bool) async throws -> CGImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            kCGImageSourceThumbnailMaxPixelSize: blurred ? 128 : maxPixels,
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             throw AppError.invalidResponse
         }
-        return image
+        guard blurred else { return image }
+        // Never hand the original still to a protected view, even while compositing or resizing.
+        let sourceImage = CIImage(cgImage: image)
+        let softened = sourceImage.clampedToExtent().applyingGaussianBlur(sigma: 10)
+        guard let result = blurContext.createCGImage(softened, from: sourceImage.extent) else { throw AppError.invalidResponse }
+        return result
     }
 }
 
 struct MacArtwork<Content: View>: View {
     let url: URL?
     var maxPixels = 560
+    var blurred = false
     @ViewBuilder let content: (Image?) -> Content
     @Environment(MacSession.self) private var session
     private struct Request: Equatable {
         let url: URL
         let maxPixels: Int
+        let blurred: Bool
         let owner: ObjectIdentifier
     }
     @State private var resolved: (Request, Image)?
@@ -340,16 +355,19 @@ struct MacArtwork<Content: View>: View {
     var body: some View {
         let library = session.library
         let request = library.flatMap { owner in
-            url.map { Request(url: $0, maxPixels: maxPixels, owner: ObjectIdentifier(owner)) }
+            url.map { Request(url: $0, maxPixels: maxPixels, blurred: blurred, owner: ObjectIdentifier(owner)) }
         }
-        let visible = resolved?.0 == request ? resolved?.1 : url.flatMap { library?.artwork.cached($0, maxPixels: maxPixels) }
+        let visible = resolved?.0 == request ? resolved?.1 : url.flatMap {
+            library?.artwork.cached($0, maxPixels: maxPixels, blurred: blurred)
+        }
         content(visible)
             .task(id: request) {
                 guard let request, let library else { resolved = nil; return }
                 guard resolved?.0 != request else { return }
                 if let visible { resolved = (request, visible); return }
                 do {
-                    let image = try await library.artwork.image(url: request.url, maxPixels: maxPixels, library: library)
+                    let image = try await library.artwork.image(url: request.url, maxPixels: maxPixels, library: library,
+                                                               blurred: request.blurred)
                     try Task.checkCancellation()
                     guard session.library === library else { return }
                     resolved = (request, Image(decorative: image, scale: 1))

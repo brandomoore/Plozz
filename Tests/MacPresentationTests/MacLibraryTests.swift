@@ -10,6 +10,66 @@ import SwiftUI
 
 @MainActor
 final class MacLibraryTests: XCTestCase {
+    func testFeaturedTitlesRespectProfileSourcesWatchHistoryAndLibraryScope() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "guest", defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/u1/Items", json: """
+        {"Items":[{"Id":"pick","Name":"Random pick","Type":"Movie","BackdropImageTags":["wide"]}],"TotalRecordCount":1}
+        """)
+        let library = try MacLibrary(account: account, store: store, http: http, profileID: "guest", viewer: viewer)
+        defer { library.deactivate() }
+        library.libraries = [.init(id: "1", title: "Films", kind: .movie), .init(id: "2", title: "Series", kind: .series)]
+        viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
+        let key = try XCTUnwrap(library.heroRandomKey)
+        XCTAssertEqual(key.libraries.map(\.libraryID), ["1"])
+        let picks = await library.randomTitles(for: key)
+        XCTAssertEqual(picks.first?.sourceAccountID, account.id)
+        XCTAssertEqual(picks.first?.id, "pick")
+        let secondDraw = await library.randomTitles(for: key)
+        XCTAssertEqual(secondDraw, picks)
+        XCTAssertEqual(http.sentPaths.count, 1)
+        viewer.home.setEnabled(false, for: "\(account.id):1")
+        XCTAssertNil(library.heroRandomKey)
+        let retired = await library.randomTitles(for: key)
+        XCTAssertTrue(retired.isEmpty)
+        func movie(_ id: String) -> MediaItem {
+            MediaItem(id: id, title: id, kind: .movie, backdropURL: server.baseURL).taggingSource(account.id)
+        }
+        var watched = movie("Completed")
+        watched.hasBeenPlayed = true
+        var poster = movie("Poster")
+        poster.backdropURL = nil
+        poster.posterURL = server.baseURL
+        library.continuing = [movie("Resume")]
+        library.recent = [watched, poster, movie("New"), movie("Second")]
+        viewer.hero.settings.sources = [.recentlyAdded, .watchlist]
+        viewer.hero.settings.maxItems = 2
+        viewer.hero.settings.autoAdvanceSeconds = 24
+        viewer.home.setGlobalRowEnabled(false, for: .watchlist)
+        let saved = [movie("New"), movie("Saved")]
+        XCTAssertEqual(library.featuredTitles(saved: saved, random: []).map(\.id), ["New", "Second"])
+        XCTAssertEqual(library.featuredTitles(saved: [movie("Saved")], random: []).map(\.id), ["New", "Saved"])
+        let selected = movie("Second").stablePresentationID
+        XCTAssertEqual(library.featuredTitles(saved: [movie("Saved")], random: [], retaining: selected).map(\.id),
+                       ["New", "Second"])
+        library.recent[3].hasBeenPlayed = true
+        XCTAssertEqual(library.featuredTitles(saved: [movie("Saved")], random: [], retaining: selected).map(\.id),
+                       ["New", "Saved"])
+        viewer.hero.settings.hideWatched = false
+        XCTAssertEqual(library.featuredTitles(saved: [], random: []).map(\.id), ["Completed", "New"])
+        XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).hero.settings, viewer.hero.settings)
+        XCTAssertEqual(MacViewer(profileID: ProfileStore.defaultProfileID, defaults: defaults).hero.settings, .default)
+        viewer.hero.settings.isEnabled = false
+        XCTAssertTrue(library.featuredTitles(saved: saved, random: picks).isEmpty)
+    }
+
     func testPlexServerSelectionRestoresAllChosenServersAndRejectsStaleMembership() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -544,7 +604,9 @@ final class MacLibraryTests: XCTestCase {
         let login = UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture")
         let account = try store.registerAuthenticatedSession(login).account
         let http = StubHTTPClient()
-        http.stubPresentation("show", json: #"{"Id":"show","Type":"Series","Name":"Show","UserData":{"IsFavorite":true}}"#)
+        let show = #"{"Items":[{"Id":"show","Type":"Series","Name":"Show","UserData":{"IsFavorite":true}}],"TotalRecordCount":1}"#
+        // Jellyfin uses the same path for the series and its Watchlist membership.
+        http.stubSequence(pathSuffix: "/Users/u1/Items", jsons: [show, show, show, #"{"Items":[],"TotalRecordCount":0}"#])
         http.stub(pathSuffix: "/Users/u1/FavoriteItems/show", json: "{}")
         let library = try MacLibrary(account: account, store: store, http: http)
         defer { library.deactivate() }
@@ -560,6 +622,31 @@ final class MacLibraryTests: XCTestCase {
         try await library.toggle(subject, favorite: true)
         XCTAssertEqual(http.sentPaths.last, "/Users/u1/FavoriteItems/show")
         XCTAssertEqual(http.sentMethods.last, .delete)
+        let reloaded = try await library.heroWatchlistItem(episode.taggingSource(account.id))
+        XCTAssertFalse(reloaded.isFavorite, "A stale series record must not override refreshed membership.")
+        XCTAssertTrue(http.sentQueryItems.last?.contains(URLQueryItem(name: "Filters", value: "IsFavorite")) == true)
+    }
+
+    func testHiddenWatchlistOnlyLoadsTheFeaturedTitle() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let http = StubHTTPClient()
+        http.stubPresentation("film", json: #"{"Id":"film","Type":"Movie","Name":"Film","UserData":{"IsFavorite":true}}"#)
+        let viewer = MacViewer(profileID: "guest", defaults: defaults)
+        viewer.home.setGlobalRowEnabled(false, for: .watchlist)
+        viewer.hero.settings.sources = [.continueWatching]
+        let library = try MacLibrary(account: account, store: store, http: http, profileID: "guest", viewer: viewer)
+        defer { library.deactivate() }
+        let title = MediaItem(id: "film", title: "Film", kind: .movie).taggingSource(account.id)
+        let resolved = try await library.heroWatchlistItem(title)
+        XCTAssertTrue(resolved.isFavorite)
+        XCTAssertEqual(http.sentQueryItems.count, 1)
+        XCTAssertTrue(http.sentQueryItems[0].contains(URLQueryItem(name: "Ids", value: "film")))
     }
 
     func testManagedHomeSearchResumeAndPlaybackGrant() async throws {

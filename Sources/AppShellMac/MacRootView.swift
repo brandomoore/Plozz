@@ -5,6 +5,7 @@ import CoreNetworking
 import CoreSecureStore
 import EnginePlozzigenMac
 import FeatureAuthCore
+import HeroKit
 import IPTVGuideRuntime
 import MediaTransportCore
 import ProviderIPTV
@@ -67,6 +68,9 @@ final class MacLibrary {
     let provider: any MediaProvider
     private let viewer: MacViewer
     var home: HomeLibraryVisibilityModel { viewer.home }
+    var hero: HeroSettingsModel { viewer.hero }
+    let randomRolls = HeroRandomRollStore()
+    let shelves = MacHomeShelves()
     var playback: PlaybackSettingsModel { viewer.playback }
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
@@ -208,6 +212,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        shelves.retire()
         invalidateWatchlist()
         artwork.invalidate()
         additional.forEach { $0.deactivate() }
@@ -307,7 +312,14 @@ final class MacLibrary {
         }
         let title = target.kind == item.kind ? target : try await detail(for: target)
         guard title.id == target.id else { throw AppError.invalidResponse }
-        let result = try await resolvingFavorite(title)
+        var result = try await resolvingFavorite(title)
+        if provider.kind != .plex, savedRequest != nil || home.isGlobalRowEnabled(.watchlist)
+            || (hero.effectiveSettings.isActive && hero.effectiveSettings.isEnabled(.watchlist)) {
+            result.isFavorite = try await savedItems().contains { $0.id == title.id && $0.kind == title.kind }
+        } else if provider.kind != .plex, target.kind == item.kind {
+            result = try await detail(for: target)
+            guard result.id == target.id else { throw AppError.invalidResponse }
+        }
         guard authorized, canToggleFavorite(result) else { throw AppError.accessRestricted }
         return result
     }
@@ -384,25 +396,38 @@ final class MacLibrary {
     func refresh() async {
         failure = nil
         do {
+            let visibility = home.visibility
             async let history = combined(onResults: { [weak self] items in
                 self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-            }) { provider, _ in try await provider.continueWatching(limit: 24) }
+            }) { provider, _ in
+                try await provider.homeContinueWatching(
+                    limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
+                        || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
+                )
+            }
             let scope = discoveryScope
             // Each restricted feed waits only for its own inventory, never another server's.
             let restricted = Set(([self] + additional).filter {
                 $0.provider.kind != .subsonic && $0.authorized && !scope.disabledLibraryIDs(for: $0.account.id).isEmpty
             }.map(\.account.id))
             async let inventory = refreshSections(excluding: restricted)
+            let limit = HomeRecentlyAddedPolicy.requestLimit(36, hideWatched: visibility.hideWatchedRecentlyAdded)
             async let added = combined(onResults: { [weak self] items in
                 self?.recent = items
             }) { provider, id in
-                guard !scope.disabledLibraryIDs(for: id).isEmpty else { return try await provider.latest(limit: 36) }
-                guard restricted.contains(id) else { throw AppError.unauthorized }
-                let ids = try await self.visibleVideoIDs(for: id)
-                guard !ids.isEmpty else { return [] }
-                return try await provider.latest(limit: 36, inLibraries: ids).filter { item in
-                    ids.contains { provider.contains(item, inLibrary: $0) }
+                let items: [MediaItem]
+                if scope.disabledLibraryIDs(for: id).isEmpty {
+                    items = try await provider.latest(limit: limit)
+                } else {
+                    guard restricted.contains(id) else { throw AppError.unauthorized }
+                    let ids = try await self.visibleVideoIDs(for: id)
+                    guard !ids.isEmpty else { return [] }
+                    items = try await provider.latest(limit: limit, inLibraries: ids).filter { item in
+                        ids.contains { provider.contains(item, inLibrary: $0) }
+                    }
                 }
+                try Task.checkCancellation()
+                return visibility.hideWatchedRecentlyAdded ? try await provider.recentlyAddedWatchState(items) : items
             }
             let complete = try await inventory
             try Task.checkCancellation()
@@ -852,6 +877,8 @@ public final class MacSession {
         episode = nil
     }
 
+    var spoilers: SpoilerSettings { viewer?.spoilers.settings ?? .default }
+
     func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false) {
         guard !busy, player == nil || player?.isMusic == true else { return }
         guard library?.source(item.sourceAccountID) != nil else { failure = AppError.accessRestricted.userMessage; return }
@@ -862,7 +889,7 @@ public final class MacSession {
         if player?.isMusic == true { closePlayer() }
         episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
         episodeQuality = quality
-        prepare(title: item.title, accountID: item.sourceAccountID) { library in
+        prepare(title: spoilers.title(for: item), accountID: item.sourceAccountID) { library in
             guard item.sourceAccountID == nil || item.sourceAccountID == library.account.id,
                   version?.isExternalSource != true,
                   version?.sourceAccountID == nil || version?.sourceAccountID == library.account.id else {
@@ -1217,7 +1244,7 @@ public struct MacMediaCommands: Commands {
 
 public struct MacPlaybackSettings: View {
     let session: MacSession
-    enum Page { case appearance, libraries, playback, subtitles }
+    enum Page { case appearance, home, libraries, playback, subtitles }
     @State private var page: Page = .appearance
     @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
 
@@ -1232,7 +1259,10 @@ public struct MacPlaybackSettings: View {
         VStack(spacing: 0) {
             Picker("Settings", selection: $page) {
                 Text("Appearance").tag(Page.appearance)
-                if session.library != nil { Text("Libraries").tag(Page.libraries) }
+                if session.library != nil {
+                    Text("Home").tag(Page.home)
+                    Text("Libraries").tag(Page.libraries)
+                }
                 Text("Playback").tag(Page.playback)
                 if session.viewer != nil { Text("Subtitles").tag(Page.subtitles) }
             }.labelsHidden().pickerStyle(.segmented).padding([.horizontal, .top], 20)
@@ -1243,7 +1273,25 @@ public struct MacPlaybackSettings: View {
                     if let appearance = session.appearance {
                         Section("Theme") { MacThemeControls(model: appearance) }
                     }
+                    if let viewer = session.viewer {
+                        @Bindable var spoilers = viewer.spoilers
+                        @Bindable var detail = viewer.detailPage
+                        Section("Details") {
+                            Toggle("Show ratings", isOn: $detail.settings.showsHeaderRatings)
+                        }
+                        Section("Spoilers") {
+                            Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)
+                            if spoilers.settings.isEnabled {
+                                Picker("Episode artwork", selection: $spoilers.settings.mode) {
+                                    ForEach(SpoilerSettings.Mode.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                                }
+                            }
+                            Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
+                        }
+                    }
                 }
+            case .home:
+                if let library = session.library { MacHomeSettings(library: library) }
             case .libraries:
                 if let library = session.library { Form { MacLibraryChoices(library: library) } }
             case .playback: playbackForm
@@ -1255,7 +1303,7 @@ public struct MacPlaybackSettings: View {
             }
         }
         .onChange(of: session.viewer?.profileID) { page = .appearance }
-        .onChange(of: session.library == nil) { if page == .libraries { page = .appearance } }
+        .onChange(of: session.library == nil) { if page == .libraries || page == .home { page = .appearance } }
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
         .scrollContentBackground(.hidden)

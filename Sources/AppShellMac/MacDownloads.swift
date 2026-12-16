@@ -77,11 +77,8 @@ final class MacDownloads {
             }
             let source = ManagedHTTPDownloadSource(provider: library.provider.kind, accountID: account.id,
                                                    itemID: version?.sourceItemID ?? item.id, mediaSourceID: version?.playbackMediaSourceID)
-            let snapshot = PinnedMediaSnapshot(title: item.title, kind: item.kind, year: item.productionYear,
-                                               sourceAccountID: account.id, sourceItemID: source.itemID, sourceUserID: account.userID,
-                                               seriesID: item.seriesID, seasonNumber: item.seasonNumber, episodeNumber: item.episodeNumber,
-                                               runtime: item.runtime, seasonID: item.seasonID, overview: item.overview,
-                                               officialRating: item.officialRating, genres: item.genres, resumePosition: item.resumePosition)
+            var snapshot = PinnedMediaSnapshot(item: item.taggingSource(account.id), sourceUserID: account.userID)
+            snapshot.sourceItemID = source.itemID
             try await queue.enqueue(.managedHTTP(identity: identity, source: source, snapshot: snapshot,
                                                   versionID: version?.id, versionLabel: version?.displayLabel,
                                                   expectedBytes: version?.sizeBytes, fileExtension: version?.container))
@@ -104,7 +101,7 @@ final class MacDownloads {
                 throw AppError.accessRestricted
             }
             request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
-            session.open(url, title: current.snapshot.title, offline: (request, offline))
+            session.open(url, title: session.spoilers.title(for: request.item), offline: (request, offline))
         } catch {
             if !Task.isCancelled { failure = "This download is unavailable. Download it again." }
         }
@@ -206,19 +203,53 @@ private final class OriginalFileDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct MacDownloadLabel {
+    let title: String
+    let detail: String?
+
+    init(_ record: DownloadedMediaRecord, spoilers: SpoilerSettings) {
+        let snapshot = record.snapshot
+        let item = MediaItem(id: record.identityKey, title: snapshot.title, kind: snapshot.kind,
+                             seasonNumber: snapshot.seasonNumber, episodeNumber: snapshot.episodeNumber,
+                             isPlayed: snapshot.isPlayed ?? false)
+        let hidden = spoilers.shouldHideText(for: item)
+        let series = item.kind == .episode ? snapshot.seriesTitle : nil
+        title = series ?? spoilers.title(for: item)
+        let episode = series != nil && !hidden ? item.title : nil
+        let parts = [item.seasonEpisodeLabel, episode, hidden ? nil : record.versionLabel].compactMap { $0 }
+        detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
 struct MacDownloadsView: View {
     let downloads: MacDownloads
     @Environment(MacSession.self) private var session
     @State private var removal: DownloadedMediaRecord?
 
     var body: some View {
-        List(downloads.records) { record in
+        List {
+            Text("Downloads").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            ForEach(downloads.records) { record in row(record) }
+        }
+        .scrollContentBackground(.hidden)
+        .overlay {
+            if downloads.records.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle") }
+        }
+        .confirmationDialog("Remove this download?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+                            titleVisibility: .visible, presenting: removal) { record in
+            Button("Remove", role: .destructive) { Task { await downloads.remove(record) } }
+        }
+    }
+
+    private func row(_ record: DownloadedMediaRecord) -> some View {
+        let label = MacDownloadLabel(record, spoilers: session.spoilers)
+        return HStack {
+            VStack(alignment: .leading) {
+                Text(verbatim: label.title).font(.headline)
+                if let detail = label.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+            }
+            Spacer()
             HStack {
-                VStack(alignment: .leading) {
-                    Text(record.snapshot.title).font(.headline)
-                    if let label = record.versionLabel { Text(label).foregroundStyle(.secondary) }
-                }
-                Spacer()
                 switch record.status {
                 case .completed:
                     Button("Play") { Task { await downloads.play(record, session: session) } }
@@ -234,16 +265,10 @@ struct MacDownloadsView: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                Button("Remove", systemImage: "trash") { removal = record }.labelStyle(.iconOnly)
-            }.padding(.vertical, 8)
+                Button("Remove", systemImage: "trash") { removal = record }.labelStyle(.iconOnly).help("Remove")
+            }.buttonStyle(.bordered)
         }
-        .overlay {
-            if downloads.records.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle") }
-        }
-        .confirmationDialog("Remove this download?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
-                            titleVisibility: .visible, presenting: removal) { record in
-            Button("Remove", role: .destructive) { Task { await downloads.remove(record) } }
-        }
+        .padding(.vertical, 8)
     }
 }
 #endif

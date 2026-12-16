@@ -1,9 +1,11 @@
 import AppKit
+import AVFoundation
 import CoreImage
 import CoreModels
 @testable import EnginePlozzigenMac
 import FeatureAuthCore
 import FeatureDiscoveryCore
+import MediaDownloads
 import ProviderPlex
 import ProviderSilo
 import SharedRendering
@@ -12,7 +14,36 @@ import XCTest
 @testable import AppShellMac
 
 @MainActor
+private func firstView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+    if let match = view as? T { return match }
+    for child in view.subviews {
+        if let match = firstView(type, in: child) { return match }
+    }
+    return nil
+}
+
+@MainActor
+func click(_ window: NSWindow, at point: CGPoint) throws {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        window.sendEvent(event)
+    }
+}
+
+@MainActor
 final class MacSetupPresentationTests: XCTestCase {
+    private lazy var previewWindow: NSWindow = {
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        // Ordering dozens of previews in rapid succession can exhaust AppKit's animation workers.
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        addTeardownBlock { @MainActor in window.close() }
+        return window
+    }()
+
     private struct ThemeProbe: View {
         @Environment(\.themePalette) private var palette
         @Environment(\.colorScheme) private var scheme
@@ -241,6 +272,20 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         player.toggle()
         try await waitFor("Couldn't pause") { player.state == .paused }
+        let slider = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
+        XCTAssertTrue(slider.isEnabled)
+        slider.doubleValue = 8
+        XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+        XCTAssertEqual(player.pendingPosition, 8)
+        try await waitFor("Native timeline did not seek while paused") {
+            player.pendingPosition == nil && player.state == .paused && abs(player.engine.currentTime - 8) < 0.5
+        }
+        player.skip(4)
+        XCTAssertEqual(slider.doubleValue, 12, accuracy: 0.5)
+        try await waitFor("Timeline did not settle after a skip") {
+            player.pendingPosition == nil && abs(slider.doubleValue - player.engine.currentTime) < 0.1
+        }
         for width in [760, 1240] {
             let above = width == 760
             window.setContentSize(CGSize(width: width, height: above ? 480 : 800))
@@ -269,9 +314,74 @@ final class MacSetupPresentationTests: XCTestCase {
                 return true
             }
             try attach(XCTUnwrap(snapshot), name: "Player-dark-\(width)")
+            XCTAssertGreaterThan(slider.bounds.width, CGFloat(width) * 0.6)
         }
         XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).subtitles.style.secondary?.placement, .below)
         XCTAssertNil(MacViewer(profileID: "another", defaults: defaults).subtitles.style.secondary)
+    }
+
+    func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".wav")
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 320000))
+        buffer.frameLength = buffer.frameCapacity
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
+        let media = try Data(contentsOf: file)
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasPrefix("/Audio/") {
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "audio/wav", etag: "\"audio\"")
+            }
+            if path.hasPrefix("/Users/u/Items/") {
+                return .json(#"{"Id":"\#(path.split(separator: "/").last ?? "")","Name":"Song","Type":"Audio","Container":"wav"}"#)
+            }
+            return .init(status: 204)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Concerts", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        session.playTracks([.init(id: "1", title: "Midnight sky"), .init(id: "2", title: "Northern lights")], startingAt: 0)
+        for index in 0...1 {
+            try await waitFor("No music player") { session.player?.isMusic == true }
+            let player = try XCTUnwrap(session.player)
+            XCTAssertEqual(player.engine.volume, 0)
+            let scheme: ColorScheme = index == 0 ? .light : .dark
+            let host = NSHostingView(rootView: MacMiniPlayer(player: player).environment(session)
+                .environment(\.colorScheme, scheme).frame(maxWidth: .infinity, maxHeight: .infinity))
+            host.sizingOptions = []
+            let window = previewWindow
+            let width = index == 0 ? 760 : 1240
+            window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            window.setContentSize(.init(width: CGFloat(width), height: 114))
+            window.contentView = host
+            window.orderFront(nil)
+            defer { window.orderOut(nil); window.contentView = nil }
+            try await waitFor("Audio did not start") { player.state == .playing && player.engine.currentTime > 0.1 }
+            XCTAssertEqual(session.queueIndex, index)
+            let slider = try XCTUnwrap(firstView(NSSlider.self, in: host))
+            XCTAssertEqual(slider.maxValue, 20, accuracy: 0.5)
+            player.seek(9)
+            try await waitFor("Mini-player didn't seek") { player.pendingPosition == nil && abs(slider.doubleValue - 9) < 0.5 }
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try attach(bitmap, name: "Mini-\(scheme == .light ? "light" : "dark")-\(width)")
+            if index == 0 { session.advance(by: 1) }
+        }
+        let paths = await server.requests.map { String($0.target.prefix { $0 != "?" }) }
+        XCTAssertTrue(paths.contains("/Audio/1/universal") && paths.contains("/Audio/2/universal"))
     }
 
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {
@@ -296,6 +406,7 @@ final class MacSetupPresentationTests: XCTestCase {
         library.loaded = true
         let viewer = try XCTUnwrap(session.viewer)
         let account = library.account
+        viewer.hero.settings.sources = [.continueWatching, .recentlyAdded]
         library.home.setGlobalRowEnabled(false, for: .watchlist)
         library.liveTV = .init(status: .available, channelCount: 3)
         let artwork = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
@@ -344,7 +455,11 @@ final class MacSetupPresentationTests: XCTestCase {
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
                 try await render("Home-\(label)", size: size, scheme: scheme) {
-                    NavigationStack { MacHome(library: library) }.environment(session)
+                    NavigationStack {
+                        MacHome(library: library, openDetails: { _ in XCTFail("Unexpected detail") }) { _ in
+                            XCTFail("Unexpected selection")
+                        }
+                    }.environment(session)
                 }
                 try await render("Browser-\(label)", size: size, scheme: scheme, inspect: { bitmap in
                     try self.assertHeroBlendsIntoPage(bitmap, size: size)
@@ -378,17 +493,19 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             viewer.appearance.gradientEnabled = true
-            for page in [MacPlaybackSettings.Page.appearance, .libraries, .playback, .subtitles] {
+            viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: true)
+            viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
+            for page in [MacPlaybackSettings.Page.appearance, .home, .libraries, .playback, .subtitles] {
                 try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-560",
                                  size: CGSize(width: 560, height: 580), scheme: scheme) {
                     MacPlaybackSettings(session: session, page: page).defaultAppStorage(defaults)
                 }
             }
+            viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: false)
+            library.home.setGlobalRowEnabled(true, for: .recentlyAdded)
             try await render("Rows-\(scheme == .dark ? "dark" : "light")-430",
-                             size: CGSize(width: 430, height: 280), scheme: scheme) {
-                MacHome.MacHomeRows(home: library.home, choices: HomeRowChoice.shared.filter {
-                    [.global(.continueWatching), .global(.recentlyAdded), .global(.watchlist)].contains($0.id)
-                })
+                             size: CGSize(width: 430, height: 380), scheme: scheme) {
+                MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library))
             }
             for section in [MacSubtitleSettings.Section.background, .secondary] {
                 try await render("Caption\(section)-\(scheme == .dark ? "dark" : "light")-560",
@@ -462,6 +579,721 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testLibraryCardsOpenGridAndDetailAlongsideLoadedWatchlist() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func art(_ colors: [Color], _ symbol: String) throws -> Data {
+            let image = LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay { Image(systemName: symbol).font(.system(size: 56)).foregroundStyle(.white.opacity(0.75)) }
+                .frame(width: 480, height: 360)
+            return try XCTUnwrap(ImageRenderer(content: image).nsImage?.tiffRepresentation)
+        }
+        let libraryArt = try art([.mint, .teal], "film")
+        let poster = try art([.orange, .red], "sun.max.fill")
+        let backdrop = try art([.blue, .indigo], "water.waves")
+        let movie = """
+        {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
+         "BackdropImageTags":["wide"],"ProductionYear":2026,"Genres":["Documentary"],"RunTimeTicks":54000000000,
+         "Overview":"A summer voyage along the Arctic coast.","LocalTrailerCount":0,"SpecialFeatureCount":1,
+         "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor"}],"UserData":{"IsFavorite":true}}
+        """
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.split(separator: "?").first
+            if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: libraryArt) }
+            if path?.contains("/Images/") == true {
+                return .init(headers: ["Content-Type": "image/tiff"], body: request.target.contains("Backdrop") ? backdrop : poster)
+            }
+            switch path {
+            case "/Users/u1/Items", "/Users/u2/Items", "/Items":
+                if path == "/Users/u2/Items", request.target.contains("IsFavorite") {
+                    return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+                }
+                if !request.target.contains("Ids=sun") {
+                    return .json(#"{"Items":[{"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"}}],"TotalRecordCount":1}"#)
+                }
+                return .json(#"{"Items":[\#(movie)],"TotalRecordCount":1}"#)
+            case "/Users/u1/Items/sun/SpecialFeatures", "/Users/u2/Items/sun/SpecialFeatures":
+                return .json(#"[{"Id":"extra","Name":"Behind the scenes","Type":"Video","ExtraType":"BehindTheScenes"}]"#)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let family = MediaServer(id: "family", name: "Family", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: family, userID: "u2", userName: "Guest", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = true
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        library.liveTV = .init(status: .available, channelCount: 3)
+        library.loaded = true
+        library.libraries = [.init(id: "0", title: "Films", kind: .movie, imageURL: address.appendingPathComponent("cover"))]
+        let secondary = try XCTUnwrap(library.additional.first)
+        XCTAssertTrue(library.authorized && secondary.authorized)
+        let names = ["Films", "Animation", "Shorts", "Classics", "Nature", "Travel", "Comedy"]
+        secondary.libraries = names.enumerated().map { index, name in
+            MediaLibrary(id: "\(index)", title: name, kind: .movie, imageURL: address.appendingPathComponent("cover"))
+        }
+        let choices = MacHome.choices(for: library)
+        library.home.applyRows(.init(enabled: [.libraries, .global(.watchlist)],
+                                     disabled: [.global(.continueWatching), .global(.recentlyAdded)]), choices: choices)
+        for scheme in [ColorScheme.light, .dark] {
+            viewer.appearance.theme = scheme == .dark ? .dark : .light
+            for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
+                let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
+                let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+                    .defaultAppStorage(defaults).macAppearance(viewer.appearance).environment(\.appearsActive, true))
+                host.sizingOptions = []
+                let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                window.contentView = host
+                window.makeKeyAndOrderFront(nil)
+                defer { window.close() }
+                func capture(_ area: CGRect? = nil) -> NSBitmapImageRep? {
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    let rect = area ?? host.bounds
+                    guard let bitmap = host.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+                    host.cacheDisplay(in: rect, to: bitmap)
+                    return bitmap
+                }
+                func rendered(_ topic: String, x: Int, y: Int, matches: (NSColor) -> Bool) async throws -> NSBitmapImageRep {
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    let rect = CGRect(x: CGFloat(x) - 2, y: (host.isFlipped ? CGFloat(y) : size.height - CGFloat(y)) - 2,
+                                      width: 4, height: 4)
+                    while ContinuousClock.now < deadline {
+                        let sample = try XCTUnwrap(capture(rect))
+                        if let color = sample.colorAt(x: sample.pixelsWide / 2, y: sample.pixelsHigh / 2)?.usingColorSpace(.sRGB),
+                           matches(color) { break }
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
+                    let image = try XCTUnwrap(capture())
+                    try attach(image, name: "\(topic)-\(label)")
+                    let scale = image.pixelsWide / Int(size.width)
+                    let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                    let requests = await listener.requests.map { $0.target.prefix { $0 != "?" } }
+                    return try XCTUnwrap(matches(color) ? image : nil, "\(topic) missing artwork; fixture paths: \(requests)")
+                }
+                let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
+                let home = try await rendered("Shelves", x: 256, y: 350, matches: orange)
+                let scale = home.pixelsWide / Int(size.width)
+                let cardWidth = try assertQuarterCard(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
+                let user = scheme == .dark ? "u2" : "u1"
+                let beforeGrid = await listener.requests.count
+                let secondOffset = cardWidth + 16
+                try click(window, at: .init(x: 265 + (user == "u2" ? secondOffset : 0), y: size.height - 90))
+                _ = try await rendered("Grid", x: 256, y: 120, matches: orange)
+                let gridRequests = await listener.requests.dropFirst(beforeGrid)
+                XCTAssertTrue(gridRequests.contains {
+                    $0.target.hasPrefix("/Users/\(user)/Items?") && $0.target.contains("ParentId=0")
+                })
+                let requestCount = await listener.requests.count
+                try click(window, at: .init(x: 265, y: size.height - 124))
+                let deadline = ContinuousClock.now + .seconds(5)
+                while !(await listener.requests.dropFirst(requestCount).contains {
+                    $0.target.hasPrefix("/Users/\(user)/Items/sun/SpecialFeatures")
+                }) {
+                    guard ContinuousClock.now < deadline else { return XCTFail("Detail never requested extras") }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let detail = try await rendered("Detail", x: Int(size.width) - 50, y: 70) { color in
+                    color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
+                }
+                try assertHeroBlendsIntoPage(detail, size: size)
+                let background = try XCTUnwrap(detail.colorAt(x: detail.pixelsWide - 20, y: detail.pixelsHigh - 20))
+                XCTAssertGreaterThan(background.alphaComponent, 0.99)
+                let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
+                XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
+                sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+                _ = try await rendered("Saved", x: 256, y: 120, matches: orange)
+                sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                let frame = try XCTUnwrap(host.superview)
+                try await waitFor("Search did not expose a keyboard input") { firstView(NSSearchField.self, in: frame) != nil }
+                let field = try XCTUnwrap(firstView(NSSearchField.self, in: frame))
+                XCTAssertTrue(window.makeFirstResponder(field))
+                let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+                let beforeSearch = await listener.requests.count
+                editor.insertText("Midnight", replacementRange: editor.selectedRange())
+                _ = try await rendered("Search", x: 256, y: 100, matches: orange)
+                let queries = await listener.requests.dropFirst(beforeSearch).filter { $0.target.contains("searchTerm=Midnight") }
+                XCTAssertEqual(Set(queries.map { String($0.target.prefix { $0 != "?" }) }), ["/Users/u1/Items", "/Users/u2/Items"])
+            }
+        }
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("IsFavorite") }.count, 2)
+    }
+
+    func testLibraryFeedCancellationAndRetirementRejectLateRows() async throws {
+        for retire in [false, true] {
+            let gate = AsyncStream.makeStream(of: Void.self)
+            let started = expectation(description: "Rows started")
+            started.expectedFulfillmentCount = 4
+            let listener = try LoopbackHTTPServer { request in
+                started.fulfill()
+                for await _ in gate.stream { break }
+                return .json(#"[{"Id":"late","Type":"Movie","Name":"Late response"}]"#)
+            }
+            addTeardownBlock { gate.continuation.finish(); await listener.stop() }
+            let store = AccountStore(secureStore: InMemorySecureStore())
+            let server = MediaServer(id: "s", name: "Server", baseURL: try await listener.start(), provider: .jellyfin)
+            let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let root = try MacLibrary(account: store.registerAuthenticatedSession(login).account, store: store,
+                                      viewer: MacViewer(profileID: ProfileStore.defaultProfileID, defaults: defaults))
+            root.libraries = (1...6).map { .init(id: "\($0)", title: "Movies", kind: .movie) }
+            let requests = root.shelfRequests(discovering: false)
+            let task = Task { await root.shelves.load(requests, for: root) }
+            await fulfillment(of: [started], timeout: 5)
+            if retire { root.deactivate() } else { task.cancel() }
+            gate.continuation.finish()
+            await task.value
+            let count = await listener.requests.count
+            XCTAssertEqual(count, 4)
+            XCTAssertFalse(root.shelves.loading)
+            XCTAssertTrue(root.shelves.failures.isEmpty)
+            XCTAssertTrue(requests.allSatisfy { root.shelves.section(for: $0.id) == nil })
+            if !retire { root.deactivate() }
+        }
+    }
+
+    func testLibraryFeedsSplitNextUpAndRestoreAccountScopedOrder() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let art = Rectangle().fill(Color.indigo.gradient)
+            .overlay { Image(systemName: "moon.stars").font(.largeTitle).foregroundStyle(.white) }
+            .frame(width: 480, height: 270)
+        let bytes = try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation)
+        let episodes = (1...8).map { number in
+            """
+            {"Id":"e\(number)","Type":"Episode","Name":"Night flight","SeriesName":"Skyline \(number)",
+             "ParentIndexNumber":1,"IndexNumber":2,"ImageTags":{"Primary":"cover"}}
+            """
+        }.joined(separator: ",")
+        let movies = (1...8).map { number in
+            #"{"Id":"m\#(number)","Name":"Mountain \#(number)","Type":"Movie","ImageTags":{"Primary":"cover"}}"#
+        }.joined(separator: ",")
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: bytes) }
+            switch path {
+            case "/Users/u1/Views": return .json(#"{"Items":[{"Id":"same","Name":"Series","CollectionType":"tvshows"}]}"#)
+            case "/Users/u2/Views": return .json(#"{"Items":[{"Id":"same","Name":"Films","CollectionType":"movies"}]}"#)
+            case "/Shows/NextUp" where request.target.contains("UserId=u1"):
+                return .json(#"{"Items":[\#(episodes)]}"#)
+            case "/Users/u1/Items/Latest" where request.target.contains("ParentId=same"):
+                return .init(status: 403)
+            case "/Users/u2/Items/Latest":
+                return .json(#"[{"Id":"watched","Type":"Movie","Name":"Done","UserData":{"Played":true}},\#(movies)]"#)
+            case "/Users/u1/Items/Latest": return .json("[]")
+            case "/Movies/Recommendations":
+                return .json(#"[{"RecommendationType":"SimilarToLikedItem","BaselineItemName":"Alpine","Items":[\#(movies)]}]"#)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        session.restore { store }
+        for (user, name) in [("u2", "Family"), ("u1", "Cinema")] {
+            session.choosingServer = true
+            let server = MediaServer(id: name, name: name, baseURL: address, provider: .jellyfin)
+            try session.connect(UserSession(server: server, userID: user, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        session.choosingServer = false
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        let home = root.home
+        home.setHideWatchedRecentlyAdded(true)
+        await root.refresh()
+        XCTAssertEqual(root.continuing.first?.id, "e1")
+        XCTAssertFalse(root.shelfRequests(discovering: false).contains { $0.kind == .nextUp || $0.kind == .hubs })
+        home.setMergeNextUpIntoContinueWatching(false)
+        await root.refresh()
+        XCTAssertTrue(root.continuing.isEmpty)
+        let first = try XCTUnwrap(root.accountLibraries.first)
+        let second = try XCTUnwrap(root.additional.first?.accountLibraries.first)
+        let next = HomeRowID.library(first.key, kind: .nextUp)
+        let failed = HomeRowID.library(first.key, kind: .recentlyAdded)
+        let recent = HomeRowID.library(second.key, kind: .recentlyAdded)
+        let recommendation = HomeRowID.library(key: second.key, section: "recommendation:SimilarToLikedItem:0")
+        let shelves = root.shelves
+        await shelves.load(root.shelfRequests(discovering: true), for: root)
+        XCTAssertEqual(Set(shelves.failures.keys), [failed])
+        XCTAssertEqual(shelves.section(for: next)?.items.first?.sourceAccountID, first.accountID)
+        XCTAssertEqual(shelves.section(for: recent)?.items.first?.id, "m1")
+        XCTAssertEqual(shelves.section(for: recent)?.items.first?.sourceAccountID, second.accountID)
+        XCTAssertEqual(shelves.section(for: recommendation)?.items.first?.libraryID, "same")
+        let choices = MacHome.choices(for: root)
+        let order = [next, recommendation, recent, HomeRowID.global(.continueWatching)]
+        home.applyRows(.init(enabled: order, disabled: choices.map(\.id).filter { !order.contains($0) }), choices: choices)
+        let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
+        XCTAssertEqual(restored.home.visibility.rowSections(choices: choices).enabled, order)
+        XCTAssertTrue(MacViewer(profileID: "another", defaults: defaults).home.visibility.mergesNextUpRows)
+        await shelves.load(root.shelfRequests(discovering: false), for: root)
+        XCTAssertTrue(shelves.failures.isEmpty)
+        for row in [next, recommendation] {
+            for item in try XCTUnwrap(shelves.section(for: row)).items {
+                let url = try XCTUnwrap(item.posterURL)
+                _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+            }
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            viewer.appearance.theme = scheme == .dark ? .dark : .light
+            for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
+                let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
+                try await render("Feeds-\(label)", size: size, scheme: scheme, inspect: { image in
+                    _ = try self.assertQuarterCard(image, scale: image.pixelsWide / Int(size.width)) {
+                        $0.blueComponent > $0.redComponent + 0.2
+                    }
+                }) {
+                    MacBrowser(library: root).environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
+                }
+            }
+            try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-560",
+                             size: CGSize(width: 560, height: 580), scheme: scheme) {
+                MacPlaybackSettings(session: session, page: .home)
+            }
+        }
+        home.setMergeNextUpIntoContinueWatching(true)
+        XCTAssertFalse(home.visibility.rowSections(choices: choices).enabled.contains(next))
+        home.setMergeNextUpIntoContinueWatching(false)
+        XCTAssertEqual(home.visibility.rowSections(choices: choices).enabled, order)
+        home.setEnabled(false, for: second.key)
+        await shelves.load(root.shelfRequests(discovering: true), for: root)
+        XCTAssertNil(shelves.section(for: recommendation))
+        XCTAssertNil(shelves.section(for: recent))
+        XCTAssertNotNil(shelves.section(for: next))
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("/Shows/NextUp") && $0.target.contains("ParentId=same") }.count, 1)
+        XCTAssertEqual(requests.filter { $0.target.contains("/Movies/Recommendations") }.count, 1)
+        let cached = root.shelfRequests(discovering: false)
+        try store.remove(id: first.accountID)
+        await shelves.load(cached, for: root)
+        XCTAssertNil(shelves.section(for: next))
+        XCTAssertNotNil(shelves.failures[next])
+        let afterRemoval = await listener.requests.count
+        XCTAssertEqual(afterRemoval, requests.count)
+    }
+
+    func testContinueWatchingArtworkAndRecentlyAddedRewatchAcrossProfiles() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "films", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.loaded = true
+        library.liveTV = .init(status: .available, channelCount: 3)
+        library.hero.settings.isEnabled = false
+        let home = library.home
+        home.applyRows(.init(enabled: [.global(.continueWatching), .global(.recentlyAdded)],
+                             disabled: [.global(.watchlist)]), choices: MacHome.choices(for: library))
+        var files: [URL] = []
+        defer { for url in files { try? FileManager.default.removeItem(at: url) } }
+        func art(_ color: Color, symbol: String) async throws -> URL {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+            files.append(url)
+            let surface = color.gradient
+            let art = Rectangle().fill(surface).overlay {
+                Image(systemName: symbol).font(.system(size: 68)).foregroundStyle(.white.opacity(0.8))
+            }.frame(width: 600, height: 400)
+            try XCTUnwrap(ImageRenderer(content: art).nsImage?.tiffRepresentation).write(to: url)
+            _ = try await library.artwork.image(url: url, maxPixels: 560, library: library)
+            return url
+        }
+        let wide = try await art(.blue, symbol: "water.waves")
+        let still = try await art(.orange, symbol: "sun.max.fill")
+        let portrait = try await art(.green, symbol: "mountain.2.fill")
+        let logo = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        files.append(logo)
+        let mark = Text(verbatim: "OCEAN\nCURRENTS").font(.system(size: 58, weight: .black, design: .rounded))
+            .multilineTextAlignment(.center).foregroundStyle(.yellow).padding(8)
+        try XCTUnwrap(ImageRenderer(content: mark).nsImage?.tiffRepresentation).write(to: logo)
+        _ = try await library.artwork.image(url: logo, maxPixels: 560, library: library)
+        library.continuing = (1...8).map { index in
+            var episode = MediaItem(id: "ep\(index)", title: "Hidden coves", kind: .episode)
+            episode.parentTitle = "Ocean currents"
+            episode.seasonNumber = 2
+            episode.episodeNumber = index
+            episode.runtime = 3600
+            episode.resumePosition = Double(index * 400)
+            episode.fallbackArtworkURL = wide
+            episode.posterURL = still
+            episode.seriesPosterURL = portrait
+            episode.logoURL = logo
+            return episode.taggingSource(library.account.id)
+        }
+        var completed = MediaItem(id: "done", title: "Completed", kind: .movie, posterURL: still)
+        completed.isPlayed = true
+        var rewatch = MediaItem(id: "again", title: "Watching again", kind: .movie, posterURL: wide)
+        rewatch.isPlayed = true
+        rewatch.runtime = 1800
+        rewatch.resumePosition = 900
+        library.recent = [completed, rewatch].map { $0.taggingSource(library.account.id) }
+        let viewer = try XCTUnwrap(session.viewer)
+        for scheme in [ColorScheme.light, .dark] {
+            viewer.appearance.theme = scheme == .dark ? .dark : .light
+            for style in ContinueWatchingArtworkStyle.allCases {
+                home.continueWatchingArtworkStyle = style
+                home.setContinueWatchingPlaybackDetails(style == .portraitPosters ? .progressOnly : .detailed)
+                home.setHideWatchedRecentlyAdded(style != .thumbnail)
+                let size = CGSize(width: style == .portraitPosters ? 1240 : 760, height: style == .portraitPosters ? 800 : 480)
+                let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
+                try await render("Resume\(style.rawValue)-\(label)", size: size, scheme: scheme, inspect: { image in
+                    let scale = image.pixelsWide / Int(size.width)
+                    func sample(_ y: Int) throws -> NSColor {
+                        try XCTUnwrap(image.colorAt(x: 256 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                    }
+                    let card = try sample(85)
+                    let logoPixels = (90..<136).reduce(0) { count, y in
+                        count + (275..<413).filter { x in
+                            guard let color = image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { return false }
+                            return color.redComponent > 0.85 && color.greenComponent > 0.7
+                                && color.greenComponent > color.blueComponent + 0.4
+                        }.count
+                    }
+                    if style == .logoAndArtwork { XCTAssertGreaterThan(logoPixels, 200) }
+                    else { XCTAssertEqual(logoPixels, 0) }
+                    _ = try self.assertQuarterCard(image, scale: scale) { pixel in
+                        switch style {
+                        case .logoAndArtwork: pixel.blueComponent > pixel.redComponent + 0.4
+                        case .thumbnail: pixel.redComponent > pixel.blueComponent + 0.4
+                        case .portraitPosters: pixel.greenComponent > pixel.blueComponent + 0.15
+                        }
+                    }
+                    switch style {
+                    case .portraitPosters: XCTAssertGreaterThan(card.greenComponent, card.blueComponent + 0.15)
+                    case .thumbnail: XCTAssertGreaterThan(card.redComponent, card.blueComponent + 0.4)
+                    case .logoAndArtwork: XCTAssertGreaterThan(card.blueComponent, card.redComponent + 0.4)
+                    }
+                    let recent = try sample(style == .portraitPosters ? 490 : 375)
+                    if style == .thumbnail { XCTAssertGreaterThan(recent.redComponent, recent.blueComponent + 0.4) }
+                    else { XCTAssertGreaterThan(recent.blueComponent, recent.redComponent + 0.4) }
+                }) {
+                    MacBrowser(library: library).environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
+                }
+            }
+        }
+        let restored = MacViewer(profileID: session.profileID, defaults: defaults).home
+        XCTAssertTrue(restored.visibility.hideWatchedRecentlyAdded)
+        XCTAssertEqual(restored.continueWatchingArtworkStyle, .portraitPosters)
+        XCTAssertEqual(restored.continueWatchingPlaybackDetails, .progressOnly)
+        let guest = MacViewer(profileID: "guest", defaults: defaults).home
+        XCTAssertFalse(guest.visibility.hideWatchedRecentlyAdded)
+        XCTAssertEqual(guest.continueWatchingArtworkStyle, .logoAndArtwork)
+    }
+
+    func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let endpoint = MacPlaybackTests.OriginalFixture()
+        await endpoint.reconnect()
+        let listener = try LoopbackHTTPServer { await endpoint.response($0, media: media) }
+        addTeardownBlock { await listener.stop() }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let server = MediaServer(id: "library", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: server, userID: "fixture", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.spoilers.settings.isEnabled = true
+        let downloads = try MacDownloads(library: library, profileID: session.profileID,
+                                         store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
+                                         storageOverride: MacPlaybackTests.TemporaryStorage(root: directory))
+        let observation = Task { await downloads.observe() }
+        defer { observation.cancel(); downloads.retire(); session.closePlayer(); library.deactivate() }
+        let episode = MediaItem(id: "primary", title: "The final ascent", kind: .episode, parentTitle: "On the ridge",
+                                seasonNumber: 2, episodeNumber: 4, seriesID: "ridge", seasonID: "winter", runtime: 35)
+        let version = MediaVersion(id: "combined", name: episode.title, height: 1080, container: "mp4",
+                                   sourceItemID: "alternate", sourceAccountID: library.account.id, providerMediaSourceID: "source")
+        await downloads.save(episode, version: version)
+        XCTAssertNil(downloads.failure)
+        try await waitFor("Episode transfer did not finish") { downloads.records.first?.status.isActive == false }
+        let record = try XCTUnwrap(downloads.records.first)
+        XCTAssertEqual(record.status, .completed)
+        XCTAssertEqual(record.snapshot.sourceItemID, "alternate")
+        XCTAssertEqual(record.snapshot.isPlayed, false)
+        XCTAssertEqual(record.managedHTTPSource?.mediaSourceID, "source")
+        XCTAssertNotNil(record.versionLabel)
+        let label = MacDownloadLabel(record, spoilers: session.spoilers)
+        XCTAssertEqual(label.title, episode.parentTitle)
+        XCTAssertEqual(label.detail, episode.seasonEpisodeLabel)
+        let paths = await listener.requests.map(\.target)
+        XCTAssertTrue(paths.contains { $0.hasPrefix("/Videos/alternate/stream.mp4") })
+        await listener.stop()
+        for scheme in [ColorScheme.light, .dark] {
+            let width = scheme == .light ? 760 : 1240
+            try await render("Downloads-\(scheme == .light ? "light" : "dark")-\(width)",
+                             size: .init(width: CGFloat(width), height: scheme == .light ? 480 : 800), scheme: scheme) {
+                MacDownloadsView(downloads: downloads).environment(session).background { MacPageBackground() }
+            }
+        }
+        await downloads.play(record, session: session)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        XCTAssertEqual(player.title, String(localized: session.spoilers.maskedTitle(for: episode)))
+        guard case .video(let request) = player.request else { return XCTFail("Expected downloaded video") }
+        XCTAssertEqual(request.item.selectedVersionID, version.id)
+        XCTAssertEqual(request.item.id, "alternate")
+        XCTAssertEqual(request.item.parentTitle, episode.parentTitle)
+        XCTAssertEqual(request.item.seasonEpisodeLabel, episode.seasonEpisodeLabel)
+        XCTAssertTrue(try XCTUnwrap(request.streamURL).isFileURL)
+        try await render("Offline-dark-760", size: .init(width: 760, height: 480), scheme: .dark, beforeClose: {
+            try await self.waitFor("Offline episode did not advance") {
+                player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 1
+            }
+        }) { MacPlayerView(player: player, close: session.closePlayer) }
+        session.closePlayer()
+        await player.stop()?.value
+        let updated = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertGreaterThan(try XCTUnwrap(updated?.snapshot.resumePosition), 0)
+        XCTAssertEqual(updated?.snapshot.isPlayed, false)
+        try await downloads.registry.updatePlayback(accountID: library.account.id, itemID: "alternate",
+                                                    resumePosition: nil, played: true, clearResume: true, sourceUserID: "fixture")
+        try await waitFor("Watched state did not reach Downloads") { downloads.records.first?.snapshot.isPlayed == true }
+        let watched = MacDownloadLabel(try XCTUnwrap(downloads.records.first), spoilers: session.spoilers)
+        XCTAssertTrue(watched.detail?.contains(episode.title) == true)
+        await downloads.remove(record)
+    }
+
+    func testSpoilerProtectionUsesSeriesArtWithoutRequestingTheEpisode() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let blue = try XCTUnwrap(ImageRenderer(content: Rectangle().fill(Color.blue.gradient)
+            .frame(width: 760, height: 400)).nsImage?.tiffRepresentation)
+        let still = try XCTUnwrap(ImageRenderer(content: Color.orange.overlay {
+            Image(systemName: "sun.max.fill").font(.system(size: 140)).foregroundStyle(.white)
+        }.frame(width: 760, height: 400)).nsImage?.tiffRepresentation)
+        let listener = try LoopbackHTTPServer { request in
+            .init(headers: ["Content-Type": "image/tiff"], body: request.target == "/series" ? blue : still)
+        }
+        addTeardownBlock { await listener.stop() }
+        let address = try await listener.start()
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "library", name: "Cinema", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        defer { library.deactivate() }
+        library.loaded = true
+        library.hero.settings.sources = [.continueWatching]
+        library.hero.settings.autoAdvance = false
+        library.hero.settings.showsRatings = true
+        library.home.continueWatchingArtworkStyle = .thumbnail
+        library.home.setGlobalRowEnabled(false, for: .watchlist)
+        library.home.setGlobalRowEnabled(true, for: .recentlyAdded)
+        let series = address.appendingPathComponent("series")
+        let image = address.appendingPathComponent("episode")
+        var episode = MediaItem(id: "e1", title: "Race to the summit", kind: .episode,
+                                overview: "The team makes a surprising discovery.", parentTitle: "On the ridge",
+                                seasonNumber: 1, episodeNumber: 3, officialRating: "TV-G", runtime: 1800,
+                                posterURL: image, backdropURL: image)
+        episode.logoURL = address.appendingPathComponent("logo")
+        episode.fallbackArtworkURL = series
+        episode.ratings = [.init(source: .imdb, value: 8.2, scale: .outOfTen)]
+        episode = episode.taggingSource(library.account.id)
+        viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder, hideRatingsUntilWatched: true)
+        XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).spoilers.settings, session.spoilers)
+        XCTAssertEqual(MacViewer(profileID: "another", defaults: defaults).spoilers.settings, .default)
+        enum State: String, CaseIterable { case placeholder, blur, started, finished }
+        for state in State.allCases {
+            if state == .blur { viewer.spoilers.settings.mode = .blur }
+            if state == .started { episode.resumePosition = 600 }
+            if state == .finished {
+                episode.isPlayed = true
+                episode.resumePosition = nil
+                library.hero.settings.hideWatched = false
+                episode.logoURL = nil
+            }
+            let expected = episode.isPlayed ? episode.title : String(localized: session.spoilers.maskedTitle(for: episode))
+            XCTAssertEqual(session.spoilers.title(for: episode), expected)
+            library.continuing = [episode]
+            library.recent = [episode]
+            let placeholder = state == .placeholder
+            for pixels in [560, 2560] {
+                _ = try await library.artwork.image(url: placeholder ? series : image, maxPixels: pixels,
+                                                    library: library, blurred: state == .blur)
+            }
+            for scheme in [ColorScheme.light, .dark] {
+                viewer.appearance.theme = scheme == .dark ? .dark : .light
+                let size = scheme == .dark ? CGSize(width: 1240, height: 800) : CGSize(width: 760, height: 480)
+                let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
+                try await render("Spoiler\(state.rawValue.capitalized)-\(label)", size: size, scheme: scheme, inspect: { bitmap in
+                    let scale = bitmap.pixelsWide / Int(size.width)
+                    let pixel = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide - 40 * scale, y: 60 * scale)?.usingColorSpace(.sRGB))
+                    let difference = pixel.blueComponent - pixel.redComponent
+                    XCTAssertGreaterThan(placeholder ? difference : -difference, 0.2)
+                    if !placeholder {
+                        let middle = (bitmap.pixelsWide + 205 * scale) / 2
+                        let y = Int(min(220, size.height * 0.3)) * scale
+                        let blues = try (0...60).map { offset in
+                            try XCTUnwrap(bitmap.colorAt(x: middle + offset * scale, y: y)?.usingColorSpace(.sRGB)).blueComponent
+                        }
+                        let edge = try XCTUnwrap(zip(blues, blues.dropFirst(3)).map { abs($0 - $1) }.max())
+                        if state == .blur { XCTAssertLessThan(edge, 0.05) }
+                        else { XCTAssertGreaterThan(edge, 0.15) }
+                    }
+                    try self.assertHeroBlendsIntoPage(bitmap, size: size)
+                }) {
+                    MacBrowser(library: library).environment(session).macAppearance(viewer.appearance)
+                }
+                if placeholder {
+                    try await render("SpoilerSettings-\(scheme == .dark ? "dark" : "light")-560",
+                                     size: .init(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+                        MacPlaybackSettings(session: session)
+                    }
+                }
+            }
+            let paths = await listener.requests.map(\.target)
+            XCTAssertTrue(paths.contains("/series"))
+            XCTAssertEqual(paths.contains("/episode"), !placeholder)
+            XCTAssertFalse(paths.contains("/logo"))
+        }
+    }
+
+    func testHomeClickChangesDisplayedArtworkAndAutomaticAdvanceWraps() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        library.home.setGlobalRowEnabled(false, for: .watchlist)
+        library.hero.settings.sources = [.continueWatching]
+        library.hero.settings.autoAdvance = false
+        library.hero.settings.autoAdvanceSeconds = 4
+        library.loaded = true
+        var files = [URL]()
+        defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+        for (title, color) in [("Golden hour", Color.orange), ("Ocean currents", Color.blue)] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+            files.append(url)
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 760, height: 300)).nsImage?.tiffRepresentation).write(to: url)
+            _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+            library.continuing.append(MediaItem(id: title, title: title, kind: .movie, backdropURL: url).taggingSource(library.account.id))
+        }
+        library.liveTV = .init(status: .available, channelCount: 3)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.appearance.theme = .dark
+        // XCTest can run in the background; drive window activity without activating the app.
+        func browser(active: Bool) -> some View {
+            MacBrowser(library: library).environment(session).defaultAppStorage(defaults)
+                .macAppearance(viewer.appearance).environment(\.appearsActive, active)
+        }
+        let host = NSHostingView(rootView: browser(active: true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 480),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
+        window.contentView = host
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func capture(_ area: CGRect? = nil) -> NSBitmapImageRep? {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let rect = area ?? host.bounds
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+            host.cacheDisplay(in: rect, to: bitmap)
+            return bitmap
+        }
+        func isShowing(blue: Bool) -> Bool {
+            let sample = CGRect(x: 680, y: host.isFlipped ? 60 : 420, width: 4, height: 4)
+            guard let b = capture(sample), let color = b.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+            else { return false }
+            return blue ? color.blueComponent > color.redComponent + 0.3 : color.redComponent > color.blueComponent + 0.3
+        }
+        try await waitFor("The first slide did not render") { isShowing(blue: false) }
+        try click(window, at: CGPoint(x: 504, y: 208))
+        try await waitFor("The second dot did not replace the actual Home artwork") { isShowing(blue: true) }
+        library.hero.settings.autoAdvance = true
+        func gauge(_ layer: CALayer?) -> CALayer? {
+            guard let layer else { return nil }
+            if layer.animation(forKey: HeroPagingGauge.animationKey) != nil { return layer }
+            for child in layer.sublayers ?? [] {
+                if let match = gauge(child) { return match }
+            }
+            return nil
+        }
+        try await waitFor("The active dot did not fill") {
+            guard let width = gauge(host.layer)?.presentation()?.bounds.width else { return false }
+            return width > 13 && width < HeroPagingIndicatorMetrics.activeWidth
+        }
+        try attach(try XCTUnwrap(capture()), name: "Clicked-dark-760")
+        let surface = try XCTUnwrap(firstView(MacHeroTrackingArea.Surface.self, in: host))
+        XCTAssertGreaterThan(surface.visibleRect.width, 500)
+        XCTAssertGreaterThan(surface.visibleRect.height, 250)
+        XCTAssertTrue(surface.trackingAreas.contains { $0.options.contains([.mouseMoved, .mouseEnteredAndExited, .inVisibleRect]) })
+        func move(x: CGFloat, y: CGFloat) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: CGPoint(x: x, y: y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            surface.mouseMoved(with: event)
+        }
+        try move(x: 650, y: 375)
+        try await waitFor("Pointer movement did not pause the gauge") { gauge(host.layer) == nil }
+        try await Task.sleep(for: .milliseconds(900))
+        try move(x: 610, y: 370)
+        try await Task.sleep(for: .milliseconds(850))
+        XCTAssertNil(gauge(host.layer), "Movement must extend the idle deadline")
+        try await waitFor("An idle pointer did not resume the gauge") { gauge(host.layer) != nil }
+        try move(x: 605, y: 370)
+        try await waitFor("Movement after idle did not pause the gauge") { gauge(host.layer) == nil }
+        let exit = ContinuousClock.now
+        surface.mouseExited(with: try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseExited, location: CGPoint(x: 650, y: 50), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, trackingNumber: 1, userData: nil)))
+        try await waitFor("Leaving the hero did not resume the gauge") { gauge(host.layer) != nil }
+        XCTAssertLessThan(exit.duration(to: .now), .seconds(1))
+        XCTAssertTrue(isShowing(blue: true))
+        host.rootView = browser(active: false)
+        try await waitFor("An inactive window kept rotating") { gauge(host.layer) == nil }
+        try await Task.sleep(for: .seconds(library.hero.settings.autoAdvanceSeconds) + .milliseconds(150))
+        XCTAssertNil(gauge(host.layer))
+        XCTAssertTrue(isShowing(blue: true))
+        host.rootView = browser(active: true)
+        try await waitFor("The active window did not restart the gauge") { gauge(host.layer) != nil }
+        XCTAssertTrue(isShowing(blue: true))
+        try await waitFor("The last slide did not advance back to the first") { isShowing(blue: false) }
+    }
+
     func testClickingSmallEdgeDotsSelectsTheRepresentedTitleAfterWindowMoves() async throws {
         let titles = (0..<10).map { MediaItem(id: String($0), title: "Movie \($0)", kind: .movie) }
         var selected: MediaItem?
@@ -482,13 +1314,7 @@ final class MacSetupPresentationTests: XCTestCase {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(
-                    with: type, location: CGPoint(x: x, y: 30), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                window.sendEvent(event)
-            }
+            try click(window, at: CGPoint(x: x, y: 30))
             try await waitFor("Click from slide \(index) did not select \(target)") {
                 selected?.id == titles[target].id
             }
@@ -496,6 +1322,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private func render<Content: View>(_ name: String, size: CGSize, scheme: ColorScheme, qr: URL? = nil,
+                                      scrollToEnd: Bool = false,
                                       inspect: (NSBitmapImageRep) throws -> Void = { _ in },
                                       beforeClose: () async throws -> Void = {},
                                       @ViewBuilder content: () -> Content) async throws {
@@ -505,13 +1332,15 @@ final class MacSetupPresentationTests: XCTestCase {
             .background(qr == nil ? Color(nsColor: .windowBackgroundColor) : Color.gray)
             .tint(palette.accent).environment(\.themePalette, palette).environment(\.colorScheme, scheme))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = previewWindow
+        window.setContentSize(size)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = host
         window.orderFront(nil)
-        defer { window.close() }
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
         await Task.yield()
         func capture() throws -> NSBitmapImageRep {
             host.layoutSubtreeIfNeeded()
@@ -521,6 +1350,17 @@ final class MacSetupPresentationTests: XCTestCase {
             return bitmap
         }
         var bitmap = try capture()
+        if scrollToEnd {
+            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+            let document = try XCTUnwrap(scroll.documentView)
+            let clip = scroll.contentView
+            let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
+            clip.scroll(to: NSPoint(x: 0, y: end))
+            scroll.reflectScrolledClipView(clip)
+            await Task.yield()
+            bitmap = try capture()
+            XCTAssertEqual(clip.bounds.minY, end, accuracy: 2)
+        }
         if let qr {
             let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
                                                     options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
@@ -539,6 +1379,20 @@ final class MacSetupPresentationTests: XCTestCase {
         try attach(bitmap, name: name)
         try inspect(bitmap)
         try await beforeClose()
+    }
+
+    private func assertQuarterCard(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
+        var runs: [Int] = []
+        var width = 0
+        for x in 210 * scale ..< image.pixelsWide {
+            let pixel = try XCTUnwrap(image.colorAt(x: x, y: 77 * scale)?.usingColorSpace(.sRGB))
+            if matches(pixel) { width += 1 }
+            else if width > 0 { runs.append(width); width = 0 }
+        }
+        XCTAssertGreaterThanOrEqual(runs.count, 2)
+        let first = try XCTUnwrap(runs.first)
+        XCTAssertEqual(Double(width) / Double(first), 0.25, accuracy: 0.02)
+        return CGFloat(first) / CGFloat(scale)
     }
 
     private func assertHeroBlendsIntoPage(_ bitmap: NSBitmapImageRep, size: CGSize) throws {

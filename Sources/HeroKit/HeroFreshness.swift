@@ -46,7 +46,7 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
         record(aliases: Self.aliases(for: item), at: date)
     }
 
-    mutating func merge(_ accepted: Self) {
+    package mutating func merge(_ accepted: Self) {
         for entry in accepted.entries.reversed() {
             record(aliases: Set(entry.aliases), at: entry.lastSeenAt)
         }
@@ -83,7 +83,7 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
         Set(HeroDedupe.tokens(for: item).map(digest))
     }
 
-    static func digest(_ value: String) -> String {
+    package static func digest(_ value: String) -> String {
         let digits = Array("0123456789abcdef".utf8)
         var encoded: [UInt8] = []
         encoded.reserveCapacity(64)
@@ -198,6 +198,7 @@ public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
         settings: HeroSettings,
         freshness: HeroFreshnessSnapshot = .disabled,
         watchMutations: [MediaItemMutation] = [],
+        retaining presentationID: String? = nil,
         isEligible: (HeroSourceKind, MediaItem) -> Bool = { _, _ in true }
     ) -> [MediaItem] {
         guard settings.isActive else { return [] }
@@ -211,7 +212,18 @@ public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
             let eligible = HeroArtworkEligibility.filterDirect([reconciled])[0]
             return freshness.ranked(eligible, source: source, settings: settings)
         }
-        return InterleaveHeroStrategy().compose(perSource, limit: settings.maxItems)
+        var selection = InterleaveHeroStrategy().compose(perSource, limit: settings.maxItems)
+        // Late sources can push the displayed title past the cap. Only pin a
+        // current, eligible copy; never revive a removed or now-watched title.
+        if let presentationID, !selection.isEmpty,
+           !selection.contains(where: { $0.stablePresentationID == presentationID }),
+           let current = perSource.joined().first(where: { $0.stablePresentationID == presentationID }) {
+            let tokens = HeroDedupe.tokens(for: current)
+            if selection.allSatisfy({ tokens.isDisjoint(with: HeroDedupe.tokens(for: $0)) }) {
+                selection[selection.count - 1] = current
+            }
+        }
+        return selection
     }
 
     public func updatingItems(_ items: [MediaItem]) -> HeroFreshnessCandidatePool {
@@ -258,16 +270,5 @@ public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
         HeroFreshnessCandidatePool(buckets: buckets.filter { $0.source != .continueWatching }.map {
             Bucket(source: $0.source, items: HeroDurableSnapshot.filter($0.items))
         })
-    }
-
-    func sanitizedForPersistence() -> HeroFreshnessCandidatePool {
-        durable().mapItems { $0.sanitizingArtworkCredentials() }
-    }
-
-    func orderedItems(for key: HeroConfigurationKey) -> [MediaItem] {
-        InterleaveHeroStrategy().compose(
-            key.sources.map { source in buckets.first { $0.source == source }?.items ?? [] },
-            limit: key.maxItems
-        )
     }
 }
