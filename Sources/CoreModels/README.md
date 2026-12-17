@@ -124,6 +124,9 @@ checks, not an atomic transaction with either remote service.
   `UserSession`, `Account`, `Profile`, `MusicTrack`, `Person`, etc.
 - `MusicQueueOrder` shares occurrence identity, reversible shuffle and
   queue edits between the native Mac and mobile/TV music transports.
+- An explicit `MediaItemMutation.played` change updates both the played
+  badge and the completion flag used by Unwatched. Progress alone does not
+  clear an earlier completion.
 - `MediaItem` retains optional confirmed original language, series production
   status and whole-title catalog season/episode totals. These are independent
   of local ownership, unwatched counts, schedules and playable audio languages.

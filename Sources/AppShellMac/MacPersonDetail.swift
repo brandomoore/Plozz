@@ -105,29 +105,38 @@ struct MacPersonPortrait: View {
 
 struct MacBrowseLinks<Route: Hashable, Content: View>: View {
     let key: KeyPath<Route, String>
+    var itemIDs: [String]? = nil
     @ViewBuilder let content: (FocusState<String?>.Binding, @escaping (Route) -> Void) -> Content
     @Environment(\.macBrowserPath) private var path
-    @State private var origin: (id: String, depth: Int)?
+    @State private var origin: (id: String, depth: Int, index: Int?)?
     @FocusState private var focused: String?
+
+    private var returnID: String? {
+        guard let origin else { return nil }
+        guard let itemIDs, let index = origin.index, !itemIDs.contains(origin.id) else { return origin.id }
+        // A watch filter may remove the selected title while Details is open.
+        return itemIDs.isEmpty ? nil : itemIDs[min(index, itemIDs.count - 1)]
+    }
 
     private func open(_ route: Route) {
         guard let path, origin == nil || origin?.depth == path.wrappedValue.count else { return }
-        origin = (route[keyPath: key], path.wrappedValue.count)
+        let id = route[keyPath: key]
+        origin = (id, path.wrappedValue.count, itemIDs?.firstIndex(of: id))
         path.wrappedValue.append(route)
     }
 
     var body: some View {
         content($focused, open)
-            .defaultFocus($focused, origin?.id, priority: .userInitiated)
+            .defaultFocus($focused, returnID, priority: .userInitiated)
             .onChange(of: path?.wrappedValue.count) { _, depth in
                 guard let origin, depth == origin.depth else { return }
-                focused = origin.id
+                focused = returnID
             }
             .onChange(of: focused) { previous, id in
                 // The native stack can give the first visible card focus after the pop.
                 guard let origin, path?.wrappedValue.count == origin.depth, id != nil else { return }
+                if previous == nil { focused = returnID }
                 self.origin = nil
-                if previous == nil { focused = origin.id }
             }
     }
 }

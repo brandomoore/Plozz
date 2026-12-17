@@ -28,12 +28,16 @@ extension MacLibrary {
         if let seed, seed.id == subject.id, seed.sourceAccountID == id, seed.kind == subject.kind {
             origin.sources += seed.sources
         }
-        return .tagged(tag, excluding: origin, accounts: accounts, disabledKeys: disabled,
-                       discover: { await Self.tagLibraries($0) }) { [weak self, weak session] in
+        let model = HomeRowBrowseModel.tagged(tag, excluding: origin, accounts: accounts, disabledKeys: disabled,
+                                               discover: { await Self.tagLibraries($0) }) { [weak self, weak session] in
             guard let self, let session, session.library === self, session.profileID == self.profileID,
                   session.unlockRequest == nil, self.home.visibility.disabledKeys == disabled else { return false }
             return ids.allSatisfy { self.source($0)?.authorized == true }
         }
+        // The grid's view task is suspended behind Details. Its route still
+        // owns the model, so keep a weak subscription on each contributing owner.
+        for id in ids { source(id)?.tagBrowsers.add(model) }
+        return model
     }
 
     private nonisolated static func tagLibraries(_ accounts: [ResolvedAccount]) async -> FanoutResult<[AggregatedLibrary]> {
@@ -111,7 +115,8 @@ struct MacTagGrid: View {
                     }
                     .padding(.horizontal, 28)
                     if !matches.isEmpty {
-                        MacBrowseLinks(key: \MacTitleRoute.item.stablePresentationID) { focus, open in
+                        MacBrowseLinks(key: \MacTitleRoute.item.stablePresentationID,
+                                       itemIDs: matches.map(\.stablePresentationID)) { focus, open in
                             MacGrid(items: matches, library: library, focus: focus) { item in
                                 guard model.scopeIsCurrent, !library.visibleSearchItems([item]).isEmpty else { return }
                                 open(MacTitleRoute(item: item))

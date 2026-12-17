@@ -418,6 +418,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         var copy = item
         if let played {
             copy.isPlayed = played
+            copy.librarySortValues?.watched = played
             if item.kind == .series || item.kind == .season {
                 copy.unwatchedEpisodeCount = played ? 0 : nil
             }

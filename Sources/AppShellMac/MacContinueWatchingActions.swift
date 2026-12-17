@@ -170,10 +170,7 @@ struct MacContinueWatchingTarget {
                 guard actions.contains(action) else { throw AppError.accessRestricted }
                 switch action {
                 case .markWatched, .markUnwatched:
-                    guard let writer = owner.provider as? any WatchStateProviding else { throw AppError.accessRestricted }
-                    try await writer.setPlayed(action == .markWatched, itemID: item.id, kind: item.kind, capturedAt: Date())
-                    try validate()
-                    owner.revision = UUID()
+                    try await owner.setPlayed(action == .markWatched, for: item)
                 case .removeFromContinueWatching:
                     guard let remover = owner.provider as? any ContinueWatchingRemovable else { throw AppError.accessRestricted }
                     if owner.provider.kind == .jellyfin {

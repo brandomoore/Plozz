@@ -8,6 +8,7 @@ import FeatureAuthCore
 import FeatureLiveTVCore
 import FeatureSearchCore
 import HeroKit
+import HomeBrowseKit
 import IPTVGuideRuntime
 import MediaTransportCore
 import PlaybackSelectionKit
@@ -77,6 +78,7 @@ final class MacLibrary {
     let randomRolls = HeroRandomRollStore()
     let shelves = MacHomeShelves()
     let customRowRequests = ConcurrencyLimiter(limit: 3)
+    let tagBrowsers = NSHashTable<HomeRowBrowseModel>.weakObjects()
     var playback: PlaybackSettingsModel { viewer.playback }
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
@@ -560,14 +562,28 @@ final class MacLibrary {
     }
 
     func toggle(_ item: MediaItem, favorite: Bool) async throws {
+        guard favorite else { return try await setPlayed(!item.isPlayed, for: item) }
         guard authorized, item.sourceAccountID == account.id else { throw AppError.unauthorized }
-        if favorite, canToggleFavorite(item), let source = provider as? any WatchlistProviding {
-            try await source.setWatchlisted(!item.isFavorite, item: item)
-        } else if !favorite, item.locallyValidatedPlayableSource, let source = provider as? any WatchStateProviding {
-            try await source.setPlayed(!item.isPlayed, itemID: item.id, kind: item.kind, capturedAt: Date())
-        } else { throw AppError.accessRestricted }
+        guard canToggleFavorite(item), let source = provider as? any WatchlistProviding else { throw AppError.accessRestricted }
+        try await source.setWatchlisted(!item.isFavorite, item: item)
         guard authorized else { throw AppError.unauthorized }
         revision = UUID()
+    }
+
+    func setPlayed(_ played: Bool, for item: MediaItem) async throws {
+        guard authorized, item.sourceAccountID == account.id else { throw AppError.unauthorized }
+        guard item.locallyValidatedPlayableSource, let source = provider as? any WatchStateProviding else {
+            throw AppError.accessRestricted
+        }
+        try await source.setPlayed(played, itemID: item.id, kind: item.kind, capturedAt: Date())
+        try await WatchMutationDeliveryAuthorization.check()
+        guard authorized else { throw AppError.unauthorized }
+        revision = UUID()
+        let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(account.id):\(item.id)"],
+                                         played: played, resumePosition: 0, playedPercentage: played ? 1 : 0, kind: item.kind)
+        for model in tagBrowsers.allObjects where model.scopeIsCurrent {
+            await model.applyMutation(mutation)
+        }
     }
 
     private func refreshSections(excluding restricted: Set<String>) async throws -> Bool {

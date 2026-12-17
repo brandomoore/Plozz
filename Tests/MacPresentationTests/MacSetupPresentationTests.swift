@@ -46,6 +46,53 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 }
 
 @MainActor
+extension XCTestCase {
+    func queueClick(_ window: NSWindow, at point: CGPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
+
+    func choose(_ item: String, in submenu: String? = nil, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in },
+                open: () throws -> Void) async throws {
+        let chosen = expectation(description: "Selected \(item)")
+        let ended = expectation(description: "Closed the menu")
+        var dismissed: AnyCancellable?
+        let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+            .first().sink { notice in
+                guard let menu = notice.object as? NSMenu else { return }
+                dismissed = NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification, object: menu)
+                    .first().sink { _ in ended.fulfill() }
+                let select: @MainActor @Sendable () -> Void = {
+                    defer { chosen.fulfill(); menu.cancelTrackingWithoutAnimation() }
+                    let target: NSMenu
+                    if let submenu {
+                        guard let child = menu.item(withTitle: submenu)?.submenu else {
+                            return XCTFail("Missing \(submenu) in \(menu.items.map(\.title))")
+                        }
+                        target = child
+                    } else { target = menu }
+                    inspect(target)
+                    guard let entry = target.item(withTitle: item), entry.isEnabled else {
+                        return XCTFail("Missing \(item) in \(target.items.map(\.title))")
+                    }
+                    target.performActionForItem(at: target.index(of: entry))
+                }
+                // AppKit can enter its nested tracking loop before the next main-queue turn.
+                RunLoop.main.perform(inModes: [.eventTracking, .default]) {
+                    MainActor.assumeIsolated { select() }
+                }
+            }
+        defer { observer.cancel(); dismissed?.cancel() }
+        try open()
+        await fulfillment(of: [chosen, ended], timeout: 3)
+    }
+}
+
+@MainActor
 final class MacSetupPresentationTests: XCTestCase {
     private lazy var previewWindow: NSWindow = {
         let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -1528,50 +1575,6 @@ final class MacSetupPresentationTests: XCTestCase {
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.contains("IsFavorite") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("Limit=18") && $0.target.contains("ParentId=") })
-    }
-
-    private func queueClick(_ window: NSWindow, at point: CGPoint) throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-            NSApp.postEvent(event, atStart: false)
-        }
-    }
-
-    private func choose(_ item: String, in submenu: String? = nil, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in },
-                        open: () throws -> Void) async throws {
-        let chosen = expectation(description: "Selected \(item)")
-        let ended = expectation(description: "Closed the menu")
-        var dismissed: AnyCancellable?
-        let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
-            .first().sink { notice in
-                guard let menu = notice.object as? NSMenu else { return }
-                dismissed = NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification, object: menu)
-                    .first().sink { _ in ended.fulfill() }
-                let select: @MainActor @Sendable () -> Void = {
-                    defer { chosen.fulfill(); menu.cancelTrackingWithoutAnimation() }
-                    let target: NSMenu
-                    if let submenu {
-                        guard let child = menu.item(withTitle: submenu)?.submenu else {
-                            return XCTFail("Missing \(submenu) in \(menu.items.map(\.title))")
-                        }
-                        target = child
-                    } else { target = menu }
-                    inspect(target)
-                    guard let entry = target.item(withTitle: item), entry.isEnabled else {
-                        return XCTFail("Missing \(item) in \(target.items.map(\.title))")
-                    }
-                    target.performActionForItem(at: target.index(of: entry))
-                }
-                // AppKit can enter its nested tracking loop before the next main-queue turn.
-                RunLoop.main.perform(inModes: [.eventTracking, .default]) {
-                    MainActor.assumeIsolated { select() }
-                }
-            }
-        defer { observer.cancel(); dismissed?.cancel() }
-        try open()
-        await fulfillment(of: [chosen, ended], timeout: 3)
     }
 
     func testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts() async throws {

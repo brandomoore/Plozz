@@ -384,6 +384,166 @@ final class MacBrowsePolishTests: XCTestCase {
         }
     }
 
+    func testTagFilterDropsOnlyTheWatchedCopyAndRestoresKeyboardFocus() async throws {
+        func poster(_ color: Color, _ symbol: String) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: Rectangle().fill(color.gradient)
+                .frame(width: 220, height: 330)
+                .overlay { Image(systemName: symbol).font(.system(size: 72)).foregroundStyle(.white) }
+            ).nsImage?.tiffRepresentation)
+        }
+        let posters = try ["lake": poster(.blue, "water.waves"), "peak": poster(.orange, "mountain.2.fill"),
+                           "moon": poster(.purple, "moon.stars.fill")]
+        let lake = #"{"Id":"lake","Name":"Blue Lake","Type":"Movie","Tags":["Night"],"ImageTags":{"Primary":"lake"}}"#
+        let peak = #"{"Id":"42","Name":"High Peak","Type":"Movie","Tags":["Night"],"ImageTags":{"Primary":"peak"},"ProviderIds":{"Tmdb":"701"}}"#
+        let moon = #"{"Id":"42","Name":"Moonrise","Type":"Movie","Tags":["Night"],"ImageTags":{"Primary":"moon"},"ProviderIds":{"Tmdb":"702"}}"#
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+            }
+            if path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") { return .json("[]") }
+            if path.contains("/Images/Primary"), let art = posters.first(where: { request.target.contains("tag=\($0.key)") }) {
+                return .init(headers: ["Content-Type": "image/tiff"], body: art.value)
+            }
+            if path.contains("/PlayedItems/") { return .init(status: path.contains("/east/") ? 204 : 404) }
+            let east = path.contains("/east/")
+            if request.target.contains("Tags=Night") {
+                let items = east ? peak : "\(moon),\(lake)"
+                return .json(#"{"Items":[\#(items)],"TotalRecordCount":\#(east ? 1 : 2)}"#)
+            }
+            if request.target.contains("Ids=42") {
+                return .json(#"{"Items":[\#(east ? peak : moon)]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        for id in ["east", "west"] {
+            let media = MediaServer(id: id, name: id.capitalized, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        session.viewer?.appearance.theme = .dark
+        let origin = MediaItem(id: "origin", title: "Opening", kind: .movie, sourceAccountID: root.account.id, libraryID: "films")
+        let model = try XCTUnwrap(root.tagBrowser("Night", excluding: origin, seed: nil, session: session))
+        let host = NSHostingView(rootView: FilteredTagHost(library: root, model: model)
+            .environment(session).macAppearance(session.appearance)
+            .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = host
+        window.setContentSize(.init(width: 760, height: 480))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func capture(_ name: String) throws {
+            let image = try renderedShelf(host)
+            let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                          uniformTypeIdentifier: "public.png")
+            attachment.name = "TagWatch-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func color(_ x: CGFloat) -> NSColor? {
+            host.layoutSubtreeIfNeeded()
+            let area = CGRect(x: x, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
+            guard let image = host.bitmapImageRepForCachingDisplay(in: area) else { return nil }
+            host.cacheDisplay(in: area, to: image)
+            return image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+        }
+        try await waitFor("Missing tags") { model.items.count == 3 && !model.isLoading }
+        func fromTop(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            host.convert(.init(x: x, y: host.isFlipped ? y : host.bounds.height - y), to: nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        try await choose("Name", in: "Sort By") {
+            try queueClick(window, at: fromTop(560, 35))
+        }
+        try await waitFor("Name sort wasn't applied") {
+            guard let pixel = color(238) else { return false }
+            return model.appliedQuery.sort?.field == .name && pixel.redComponent > pixel.blueComponent + 0.5
+        }
+        try await choose("Unwatched", in: "Watch status") {
+            try queueClick(window, at: fromTop(690, 35))
+        }
+        try await waitFor("Unwatched filter wasn't applied") {
+            guard let pixel = color(238) else { return false }
+            return model.appliedQuery.filters.filter == .unwatched && pixel.redComponent > pixel.blueComponent + 0.5
+        }
+        XCTAssertEqual(model.items.map(\.title), ["Blue Lake", "High Peak", "Moonrise"])
+        let query = model.query
+        try capture("Before")
+        let initialReads = await server.requests.filter { $0.target.contains("Tags=Night") }.count
+        let revision = root.revision
+        try click(window, at: fromTop(238, 114))
+        try await waitFor("High Peak didn't open on the east server") {
+            let requests = await server.requests
+            return requests.contains { $0.target.hasPrefix("/Users/east/Items?") && $0.target.contains("Ids=42") }
+                && requests.contains { $0.target.contains("SpecialFeatures") }
+        }
+        try capture("Detail")
+        try click(window, at: fromTop(136, 269))
+        try await waitFor("Watched action did not commit") { root.revision != revision }
+        try goBack(window)
+        try await waitFor("Unwatched didn't remove just the east copy") {
+            guard model.items.map(\.title) == ["Blue Lake", "Moonrise"], let pixel = color(238) else { return false }
+            return pixel.blueComponent > pixel.greenComponent + 0.35 && pixel.redComponent > pixel.greenComponent + 0.25
+        }
+        XCTAssertEqual(model.items.last?.sourceAccountID, root.account.id)
+        XCTAssertEqual(model.query, query)
+        XCTAssertEqual(model.appliedQuery, query)
+        try capture("After")
+        let prior = await server.requests
+        XCTAssertEqual(prior.filter { $0.target.contains("Tags=Night") }.count, initialReads)
+        let writes = prior.filter { $0.target.contains("/PlayedItems/") }
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first?.method, "POST")
+        XCTAssertTrue(writes.first?.target.hasPrefix("/Users/east/PlayedItems/42") == true)
+        let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        window.sendEvent(space)
+        try await waitFor("Space did not open the surviving card in the same slot") {
+            await server.requests.dropFirst(prior.count).contains {
+                $0.target.hasPrefix("/Users/west/Items?") && $0.target.contains("Ids=42")
+            }
+        }
+        let survivor = try XCTUnwrap(model.items.last)
+        do {
+            try await root.toggle(survivor, favorite: false)
+            XCTFail("Failed watch write was accepted")
+        } catch AppError.notFound {}
+        XCTAssertEqual(model.items.map(\.title), ["Blue Lake", "Moonrise"])
+    }
+
+    private struct FilteredTagHost: View {
+        let library: MacLibrary
+        let model: HomeRowBrowseModel
+        @State private var path = NavigationPath()
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                MacTagGrid(library: library, model: model)
+                    .navigationDestination(for: MacTitleRoute.self) { route in
+                        if let owner = library.source(route.item.sourceAccountID) {
+                            MacDetail(library: owner, item: route.item)
+                        }
+                    }
+            }
+            .environment(\.macBrowserPath, $path)
+            .background { MacPageBackground() }
+        }
+    }
+
     private struct TagHost: View {
         let library: MacLibrary
         let item: MediaItem
