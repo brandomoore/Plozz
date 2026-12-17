@@ -202,7 +202,9 @@ public struct TrailersAndMusicSettingsView: View {
                     } label: {
                         TrailerSettingsDisclosure(
                             title: CinemaPreviewSettings.title,
-                            detail: "Play movie trailers before starting a movie or episode.",
+                            detail: cinemaSupport.hasServer
+                                ? "Play trailers and pre-rolls before a movie or episode."
+                                : "Play movie trailers before starting a movie or episode.",
                             value: cinemaSupport.isEnabled(playback.settings.cinemaPreviews) ? Text("On") : Text("Off")
                         )
                     }
@@ -225,7 +227,7 @@ public struct TrailersAndMusicSettingsView: View {
                         fallbackFor: background.settings.trailerSources.allowsServerTrailers
                             ? [] : ["hero-trailers", "hero-trailers-muted"]
                     )
-                Toggle("Autoplay on Home", isOn: Binding(
+                Toggle("Autoplay in Home hero", isOn: Binding(
                     get: { background.settings.homeTrailerPlaybackEnabled },
                     set: { background.settings.homeTrailerEnabled = $0 }
                 ))
@@ -279,7 +281,7 @@ public struct TrailersAndMusicSettingsView: View {
     }
 
     private var detailPicker: some View {
-        let picker = Picker("Detail background", selection: Binding(
+        let picker = Picker("Autoplay on detail pages", selection: Binding(
             get: { background.settings.effectiveDetailMode },
             set: { background.settings.detailMode = $0 }
         )) {
@@ -287,7 +289,7 @@ public struct TrailersAndMusicSettingsView: View {
                 Text($0.displayName).tag($0)
             }
         }
-        return SettingsMenuRow(title: "Detail background", value: Text(background.settings.effectiveDetailMode.displayName)) {
+        return SettingsMenuRow(title: "Autoplay on detail pages", value: Text(background.settings.effectiveDetailMode.displayName)) {
             picker
         }
     }

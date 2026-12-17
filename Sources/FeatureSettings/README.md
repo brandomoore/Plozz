@@ -245,13 +245,16 @@ The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
 
 **Settings → Trailers & music → Trailers before playback** shows On or Off
-and opens a separate page. It starts off and is independent of Home and detail trailers.
+and opens a separate page independent of Home and detail trailers.
+**Play trailers & pre-rolls** defaults to **Server** before movies on supported
+servers. Saved choices, including Off, are preserved. Server never adds library
+picks: Jellyfin and Emby choose their own movie or episode queues, and Plex
+movie queues default to **Pre-roll only** until the viewer requests trailers.
 **Automatic** uses the playing server’s trailers or pre-rolls first. If none
 are available, Plozz picks trailers from the profile’s movie libraries.
-**Server only** never falls back: Jellyfin and Emby can supply movie or episode
-queues; Plex supplies movie queues only. Plex also supports **Pre-roll only**.
 **Plozz** skips server queues and works with network shares and Silo too.
-With no native queue provider, enabling selects Plozz without a one-option menu.
+With no native queue provider, **Play trailers** starts off. Enabling it
+selects Plozz without a one-option menu.
 The count applies to Plozz picks and Plex movies, not to Jellyfin or Emby.
 
 With multiple eligible libraries, Automatic and Plozz link to **Plozz trailer libraries**.
@@ -403,7 +406,9 @@ titles identified as anime or tagged as animation. Keep other format limits in t
 [playback reference](../../docs/playback-engines.md), not in the row.
 
 Movie & show details and Home → Hero both link to **Trailers & music**.
-Under **Home & details**, turning **Trailer sources** off suppresses manual
+Under **Home & details**, **Autoplay in Home hero** controls the carousel's
+background trailers. **Autoplay on detail pages** independently selects
+Trailer, Theme music or Off. Turning **Trailer sources** off suppresses manual
 trailer actions and background autoplay without erasing surface preferences,
 disabling theme music or changing trailers before playback.
 Server only permits local/server trailers, excluding YouTube links even when

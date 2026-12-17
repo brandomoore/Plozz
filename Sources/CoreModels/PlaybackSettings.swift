@@ -654,8 +654,13 @@ public extension PlaybackSettings {
         self.upNextLeadSeconds =
             (try? container.decodeIfPresent(Int.self, forKey: .upNextLeadSeconds))
             .flatMap { $0 } ?? defaults.upNextLeadSeconds
-        self.cinemaPreviews = (try? container.decode(CinemaPreviewSettings.self, forKey: .cinemaPreviews))
-            ?? defaults.cinemaPreviews
+        // Only a missing preference inherits autoplay. Preserve saved Off and fail closed on unknown formats.
+        if container.contains(.cinemaPreviews) {
+            self.cinemaPreviews = (try? container.decode(CinemaPreviewSettings.self, forKey: .cinemaPreviews))
+                ?? .init(isEnabled: false)
+        } else {
+            self.cinemaPreviews = defaults.cinemaPreviews
+        }
         // Prefer the new preference; fall back to the legacy boolean (true →
         // original, false → device) so installs that predate the dropdown keep
         // their prefer-original choice; default to `.original` when neither is set.

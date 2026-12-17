@@ -138,8 +138,9 @@ final class LiveCinemaPreviewTests: XCTestCase {
         let store = PlaybackSettingsStore(defaults: defaults, namespace: sources.profileID)
         let model = PlaybackSettingsModel(store: store)
         var settings = model.settings.cinemaPreviews
-        guard !settings.isEnabled, settings.trailerCount == 2,
-              try await queue(settings, before: item, sources: sources).isEmpty else { throw Failure.settings }
+        guard settings.isEnabled, settings.source == .server, settings.trailerCount == 0 else { throw Failure.settings }
+        settings.isEnabled = false
+        guard try await queue(settings, before: item, sources: sources).isEmpty else { throw Failure.settings }
         settings.isEnabled = true
         settings.source = mode
         settings.playBefore = .episodes

@@ -454,7 +454,9 @@ final class SettingsInteractionTests: XCTestCase {
                 ))
         }
         background.tap()
-        XCTAssertTrue(app.navigationBars["Movie & show details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Trailers & music"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["detail-background"].label, "Autoplay on detail pages")
+        XCTAssertEqual(app.switches["hero-trailers"].label, "Autoplay in Home hero")
         if UIDevice.current.userInterfaceIdiom == .phone { app.buttons["BackButton"].tap() }
         if UIDevice.current.userInterfaceIdiom == .phone {
             app.collectionViews["settings-search-results"].swipeDown()
@@ -3241,8 +3243,13 @@ final class SettingsInteractionTests: XCTestCase {
         playback.tap()
         let enabled = app.switches["cinema-previews-enabled"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(enabled.value as? String, "0")
-        tapNativeSwitch(enabled)
+        XCTAssertEqual(enabled.value as? String, "1")
+        XCTAssertEqual(enabled.label, "Play trailers & pre-rolls")
+        let source = app.buttons["cinema-previews-source"]
+        XCTAssertEqual(source.value as? String, "Server")
+        XCTAssertEqual(app.buttons["cinema-previews-count"].value as? String, "Pre-roll only")
+        capture("trailers-server-default")
+        selectCustomization(source, expecting: "Automatic")
         let libraries = app.buttons["cinema-previews-libraries"]
         reveal(libraries)
         capture("trailers-automatic")
@@ -3279,27 +3286,30 @@ final class SettingsInteractionTests: XCTestCase {
         openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
         app.buttons["cinema-previews"].tap()
         let enabled = app.switches["cinema-previews-enabled"]
-        tapNativeSwitch(enabled)
         let source = app.buttons["cinema-previews-source"]
         let scope = app.buttons["cinema-previews-before"]
         let count = app.buttons["cinema-previews-count"]
         let libraries = app.buttons["cinema-previews-libraries"]
         let movies = app.switches["Hide watched movies"]
         let trailers = app.switches["Hide watched trailers"]
-        XCTAssertEqual(source.value as? String, "Automatic")
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertFalse(libraries.exists)
+        XCTAssertFalse(movies.exists)
+        XCTAssertFalse(trailers.exists)
+        selectCustomization(source, expecting: "Automatic")
         XCTAssertEqual(count.value as? String, "2")
         XCTAssertEqual(scope.value as? String, "Movies")
         tapNativeSwitch(movies)
         XCTAssertEqual(trailers.value as? String, "1")
         selectCustomization(scope, expecting: "Episodes")
-        selectCustomization(source, expecting: "Server only")
+        selectCustomization(source, expecting: "Server")
         XCTAssertFalse(libraries.exists)
         XCTAssertFalse(scope.exists)
         selectCustomization(count, expecting: "Pre-roll only")
         XCTAssertFalse(movies.exists)
         XCTAssertFalse(trailers.exists)
         selectCustomization(source, expecting: "Plozz")
-        XCTAssertEqual(count.value as? String, "1")
+        XCTAssertEqual(count.value as? String, "2")
         XCTAssertEqual(scope.value as? String, "Movies")
         XCTAssertEqual(movies.value as? String, "0")
         tapNativeSwitch(trailers)

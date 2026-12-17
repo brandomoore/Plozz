@@ -273,7 +273,8 @@ option where applicable. Library cases require positive scoped discovery,
 exclusion, restoration and a stable catalog: after natural completion the
 finished trailers must disappear with **Hide watched trailers** on and
 return with it off. Outside `automatic-webdav`, playback requests one trailer;
-the initial discovery check uses the default maximum of two.
+the initial discovery check uses up to two trailers for Plex and library picks.
+Jellyfin and Emby choose their own count.
 
 They require the expected provider, account and media locator, ordinary watch
 reporting suppressed on previews, an attached player surface, rendered video

@@ -2,17 +2,25 @@ import CoreModels
 import XCTest
 
 final class CinemaPreviewSettingsTests: XCTestCase {
-    func testOlderAndUnrecognizedPreviewSettingsDoNotEnablePreviewsOrResetPlayback() throws {
+    func testMissingPreferenceInheritsServerPreviewsButSavedOffAndUnknownSettingsStayOff() throws {
+        let older = try JSONDecoder().decode(PlaybackSettings.self, from: Data(#"{"showUpNextCard":false}"#.utf8))
+        XCTAssertFalse(older.showUpNextCard)
+        XCTAssertEqual(older.cinemaPreviews, CinemaPreviewSettings(
+            isEnabled: true, source: .server, playBefore: .movies, trailerCount: 0
+        ))
+        let saved = #"{"cinemaPreviews":{"isEnabled":false,"source":"automatic","trailerCount":3,"playBefore":"both"}}"#
+        let playback = try JSONDecoder().decode(PlaybackSettings.self, from: Data(saved.utf8))
+        XCTAssertEqual(playback.cinemaPreviews, CinemaPreviewSettings(
+            isEnabled: false, source: .automatic, playBefore: .both, trailerCount: 3
+        ))
         for json in [
-            #"{"showUpNextCard":false}"#,
+            #"{"showUpNextCard":false,"cinemaPreviews":null}"#,
+            #"{"showUpNextCard":false,"cinemaPreviews":{"source":"automatic"}}"#,
             #"{"showUpNextCard":false,"cinemaPreviews":{"isEnabled":true,"source":"future"}}"#
         ] {
             let playback = try JSONDecoder().decode(PlaybackSettings.self, from: Data(json.utf8))
             XCTAssertFalse(playback.showUpNextCard)
-            XCTAssertEqual(playback.cinemaPreviews, CinemaPreviewSettings(
-                isEnabled: false, source: .automatic, playBefore: .movies, trailerCount: 2,
-                hideWatchedMovies: true, hideWatchedTrailers: true
-            ))
+            XCTAssertFalse(playback.cinemaPreviews.isEnabled)
         }
     }
 
@@ -23,7 +31,7 @@ final class CinemaPreviewSettingsTests: XCTestCase {
         XCTAssertEqual(settings.source, .server)
         XCTAssertEqual(settings.trailerCount, 0)
         settings.source = .plozz
-        XCTAssertEqual(settings.trailerCount, 1)
+        XCTAssertEqual(settings.trailerCount, 2)
         settings.trailerCount = -1
         XCTAssertEqual(settings.trailerCount, 1)
         settings.trailerCount = 20
@@ -50,6 +58,10 @@ final class CinemaPreviewSettingsTests: XCTestCase {
         let entries = ProfileSettingsTransfer.capture(namespace: "guest", defaults: defaults)
         ProfileSettingsTransfer.apply(entries, namespace: "receiver", defaults: defaults)
         XCTAssertEqual(PlaybackSettingsStore(defaults: defaults, namespace: "receiver").load().cinemaPreviews, previews)
+        XCTAssertEqual(primary.load().cinemaPreviews, .init(isEnabled: true, source: .server, trailerCount: 0))
+        let primaryModel = PlaybackSettingsModel(store: primary)
+        primaryModel.settings.cinemaPreviews.isEnabled = false
         XCTAssertFalse(primary.load().cinemaPreviews.isEnabled)
+        XCTAssertEqual(guest.load().cinemaPreviews, previews)
     }
 }

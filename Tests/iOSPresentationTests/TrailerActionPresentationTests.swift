@@ -72,8 +72,8 @@ final class TrailerActionPresentationTests: XCTestCase {
                 XCTAssertTrue(text.contains("Trailers & music"), text)
                 XCTAssertTrue(text.contains("Trailers before playback"), text)
                 XCTAssertTrue(text.contains("Trailer sources"), text)
-                XCTAssertTrue(text.contains("Autoplay on Home"), text)
-                XCTAssertTrue(text.contains("Detail background"), text)
+                XCTAssertTrue(text.contains("Autoplay in Home hero"), text)
+                XCTAssertTrue(text.contains("Autoplay on detail pages"), text)
                 XCTAssertTrue(lines.contains { $0.contains("Theme music volume") },
                               "The slider must not squeeze its title onto two lines: \(lines)")
                 XCTAssertTrue(text.contains("Play preview"), text)
