@@ -42,7 +42,7 @@ final class MacAppearanceControlsTests: XCTestCase {
             MacLogoPicker()
         }
         .frame(width: width, height: height, alignment: .top)
-        .background { MacPageBackground(settings: true) }
+        .background { MacPageBackground() }
         .macAppearance(model)
         .defaultAppStorage(defaults)
         .environment(\.locale, Locale(identifier: "en_US"))
@@ -90,8 +90,8 @@ final class MacAppearanceControlsTests: XCTestCase {
         }
 
         // Sample the unobstructed welcome background, not the grouped Settings surface.
-        func blue() throws -> CGFloat {
-            let patch = try bitmap(.init(x: 30, y: controlsHeight - 7, width: 3, height: 3))
+        func blue(offset: CGFloat = 5) throws -> CGFloat {
+            let patch = try bitmap(.init(x: width * 0.6, y: controlsHeight + offset, width: 3, height: 3))
             return try XCTUnwrap(patch.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)).blueComponent
         }
 
@@ -119,12 +119,14 @@ final class MacAppearanceControlsTests: XCTestCase {
         let systemBlue = try XCTUnwrap(measured[.system])
         let swatch = CGRect(x: width * 0.56, y: 26, width: width * 0.17, height: 20)
         let flat = try pixels(swatch)
-        try press(x: width - 26, top: controlsHeight - 22)
+        try press(x: width - 17, top: controlsHeight - 10)
         try await wait("Gradient switch didn't update both the swatch and the welcome background") {
             try model.gradientEnabled && abs(blue() - systemBlue) > 0.018 && pixels(swatch) != flat
         }
 
-        let gradientRow = CGRect(x: 12, y: controlsHeight - 34, width: 160, height: 28)
+        XCTAssertEqual(try blue(offset: -10), try blue(), accuracy: 0.02,
+                       "The toggle should inherit the page background, not draw a separate gradient")
+        let gradientRow = CGRect(x: 0, y: controlsHeight - 20, width: 160, height: 20)
         let original = try pixels(gradientRow)
         try press(x: width / 2, top: controlsHeight + 52)
         try await wait("The logo picker didn't save the selected mark") {

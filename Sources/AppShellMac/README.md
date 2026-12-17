@@ -23,7 +23,8 @@ Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
 the same theme palettes, mesh, preview swatches and onboarding renderer.
-Setup and Settings preview the theme and gradient. Logo previews stay in the logo picker.
+Setup and Settings preview gradients in the swatches and page background,
+not behind the switch. Logo previews stay in the logo picker.
 Theme, logo and Continue Watching choices share `MacPreviewPicker`. Its card
 and inset preview use the same `CardGeometry` as mobile Settings. Artwork
 clips, player rollovers and selection borders use the same continuous shape.

@@ -25,16 +25,10 @@ struct MacThemeControls: View {
         .macSetting("theme")
 
         Toggle(isOn: $model.gradientEnabled) {
-            Text("Gradient backgrounds").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Gradient Backgrounds").frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(MacSettingsSwitchStyle())
-        .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("gradient-backgrounds")
-        .padding(MacAppearanceMetrics.spacing)
-        .background {
-            MacPageBackground().environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
-                .clipShape(CardGeometry.card)
-        }
         .macSetting("gradient-backgrounds")
     }
 }
