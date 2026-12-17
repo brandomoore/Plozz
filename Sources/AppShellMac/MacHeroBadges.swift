@@ -3,6 +3,26 @@ import CoreModels
 import SharedRendering
 import SwiftUI
 
+struct MacContentRatingToggle: View {
+    @Bindable var model: ContentRatingSettingsModel
+
+    var body: some View {
+        Toggle(isOn: $model.showsRatings) {
+            WrappingHStackLayout(spacing: 8, lineSpacing: 5) {
+                Text("Show content ratings")
+                HStack(spacing: 5) {
+                    MacHeroCertificate(badge: MediaBadge("PG-13", style: .rating))
+                    MacHeroCertificate(badge: MediaBadge("R", style: .rating))
+                }
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
+        }
+        .accessibilityLabel(Text("Show content ratings") + Text(verbatim: ", PG-13, R"))
+        .accessibilityIdentifier("show-content-ratings")
+    }
+}
+
 struct MacHeroCertificate: View {
     let badge: MediaBadge
 

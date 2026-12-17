@@ -1,11 +1,81 @@
 import AppKit
 import CoreModels
+import FeatureAuthCore
 import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
 
 final class MacHeroBadgeTests: XCTestCase {
+    @MainActor
+    func testHidingClassificationMatchesAnUnratedTitleWithoutLosingScoresOrAge() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        var movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, productionYear: 2025,
+                              officialRating: "PG-13", genres: ["Adventure"], runtime: 5_400)
+        movie.ratings = [.init(source: .imdb, value: 8.1, scale: .outOfTen)]
+        movie.familyGuidance = .init(recommendedAge: 12, qualityRating: 4)
+        var unrated = movie
+        unrated.officialRating = nil
+        func render(_ item: MediaItem, name: String? = nil) throws -> [NSBitmapImageRep] {
+            let metadata = MacHeroMetadata(item: item, detail: true, spoilers: .default, ratings: item.ratings,
+                                           logoSize: .default, textSize: .default, familyGuidanceAge: item.familyGuidance?.recommendedAge)
+            let card = MacCardFace(item: item, style: .featured, titleLogo: .off).frame(width: 280)
+            let information = MacDetailInformation(item: item, version: nil, spoilers: .default)
+            func image(_ content: some View) throws -> NSBitmapImageRep {
+                let renderer = ImageRenderer(content: content
+                    .frame(width: 560, alignment: .leading).fixedSize(horizontal: true, vertical: true)
+                    .padding(16).foregroundStyle(Color.white).background(ThemePalette.dark.backgroundBase)
+                    .environment(session).macMediaPreferences(viewer)
+                    .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+                    .environment(\.locale, Locale(identifier: "en_US")))
+                renderer.scale = 2
+                return NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            }
+            if let name {
+                let preview = try image(VStack(alignment: .leading, spacing: 20) {
+                    metadata.padding(.horizontal, 28)
+                    information
+                })
+                let shot = XCTAttachment(data: try XCTUnwrap(preview.representation(using: .png, properties: [:])),
+                                         uniformTypeIdentifier: "public.png")
+                shot.name = "Classification-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            return try [image(metadata), image(card), image(information)]
+        }
+        let shown = try render(movie, name: "Shown")
+        let reference = try render(unrated)
+        viewer.contentRatings.showsRatings = false
+        let hidden = try render(movie, name: "Hidden")
+        // Compare rendered glyphs, not PNG encodings or dithering in the card scrim.
+        func ink(_ image: NSBitmapImageRep) throws -> Set<Int> {
+            let width = image.pixelsWide
+            let height = image.pixelsHigh
+            var samples = [UInt8](repeating: 0, count: width * height)
+            let cgImage = try XCTUnwrap(image.cgImage)
+            try samples.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(cgImage, in: .init(x: 0, y: 0, width: width, height: height))
+            }
+            return Set(samples.indices.filter { samples[$0] > 150 })
+        }
+        for (index, surface) in ["hero", "featured card", "information"].enumerated() {
+            let expected = try ink(reference[index])
+            XCTAssertGreaterThan(try ink(shown[index]).symmetricDifference(expected).count, 100,
+                                 "Missing initial classification on \(surface)")
+            XCTAssertLessThan(try ink(hidden[index]).symmetricDifference(expected).count, 20,
+                              "Hiding classifications also changed other \(surface) metadata")
+        }
+        XCTAssertEqual(movie.officialRating, "PG-13")
+    }
+
     @MainActor
     func testFullInformationPreservesAllScoresAndConcealsUnwatchedTitles() throws {
         var movie = MediaItem(id: "coast", title: "The Coast", kind: .movie, productionYear: 2025)

@@ -1451,7 +1451,7 @@ struct MacHeroCopy {
     }
 }
 
-private struct MacHeroMetadata: View {
+struct MacHeroMetadata: View {
     let item: MediaItem
     let detail: Bool
     let spoilers: SpoilerSettings
@@ -1460,6 +1460,7 @@ private struct MacHeroMetadata: View {
     let textSize: HeroTextSize
     var version: MediaVersion?
     var familyGuidanceAge: Double?
+    @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.themePalette) private var palette
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 15
@@ -1471,9 +1472,10 @@ private struct MacHeroMetadata: View {
             MacHeroWordmark(title: copy.title, url: copy.logoURL, size: logoSize)
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            if item.ratingBadge != nil || !copy.facts.isEmpty {
+            let certificate = showsContentRatings ? item.ratingBadge : nil
+            if certificate != nil || !copy.facts.isEmpty {
                 HStack(spacing: 10) {
-                    if let badge = item.ratingBadge {
+                    if let badge = certificate {
                         MacHeroCertificate(badge: badge)
                             .layoutPriority(1)
                     }
@@ -2158,6 +2160,7 @@ struct MacCardFace: View {
     var showsCaption = true
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
+    @Environment(\.plozzShowsContentRatings) private var showsContentRatings
 
     private var imageURL: URL? {
         if style == .poster { return item.posterURL ?? item.backdropURL }
@@ -2207,7 +2210,7 @@ struct MacCardFace: View {
                             }
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(Text(verbatim: title))
-                            let rating = item.ratingBadge.map { ContentRatingPresentation($0.label).text }
+                            let rating = showsContentRatings ? item.ratingBadge.map { ContentRatingPresentation($0.label).text } : nil
                             let metadata = [item.seasonEpisodeLabel, hidden ? nil : item.genres.first,
                                             item.productionYear.map(String.init), rating].compactMap { $0 }
                             if !metadata.isEmpty {

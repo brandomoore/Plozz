@@ -49,7 +49,8 @@ struct MacSettingsCatalog {
             }
         }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels",
-                          "detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "hide-ratings", "spoilers"])
+                          "detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "content-ratings",
+                          "hide-ratings", "spoilers"])
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.appearance, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.appearance, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
@@ -128,6 +129,7 @@ struct MacSettingsCatalog {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
         let section: LocalizedStringResource?
         switch entry.page {
+        case .allScreens: section = "All screens"
         case .playerTabs: section = "Player tabs"
         case .continueWatching: section = "Continue Watching"
         case .heroContent: section = "Featured sources"

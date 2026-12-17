@@ -337,6 +337,7 @@ final class MacViewer {
     let home: HomeLibraryVisibilityModel
     let cards: CardStyleSettingsModel
     let watchStatus: WatchStatusIndicatorSettingsModel
+    let contentRatings: ContentRatingSettingsModel
     let hero: HeroSettingsModel
     let spoilers: SpoilerSettingsModel
     let detailPage: DetailPageSettingsModel
@@ -362,6 +363,7 @@ final class MacViewer {
         watchStatus = WatchStatusIndicatorSettingsModel(
             store: WatchStatusIndicatorSettingsStore(defaults: defaults, namespace: namespace)
         )
+        contentRatings = ContentRatingSettingsModel(store: ContentRatingSettingsStore(defaults: defaults, namespace: namespace))
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))

@@ -1596,6 +1596,13 @@ public final class MacSession {
     }
 }
 
+extension View {
+    func macMediaPreferences(_ viewer: MacViewer?) -> some View {
+        environment(\.plozzShowsContentRatings, viewer?.contentRatings.showsRatings ?? ContentRatingSettingsStore.defaultShowsRatings)
+            .environment(\.plozzShowsProgressBars, viewer?.watchStatus.showsProgressBars ?? WatchStatusIndicatorSettingsStore.defaultShowsProgressBars)
+    }
+}
+
 public struct MacRootView: View {
     @State private var session: MacSession
 
@@ -1659,7 +1666,7 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
-        .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+        .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)
         .task(id: session.player == nil) {
             if session.player == nil { session.restore() }
@@ -1937,7 +1944,7 @@ public struct MacPlaybackSettings: View {
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
         .environment(session)
-        .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+        .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
         .macAppearance(session.appearance)
@@ -2055,7 +2062,9 @@ private struct MacAppearanceSettings: View {
                                       ratings: $detail.settings, expanded: ratingsExpanded)
                     if session.library != nil { MacRelatedControl(preference: viewer.related) }
                 }
-                MacSettingsSection(title: "Spoilers", systemImage: "eye.slash") {
+                MacSettingsSection(title: "All screens", systemImage: "rectangle.on.rectangle") {
+                    MacContentRatingToggle(model: viewer.contentRatings)
+                        .macSetting("content-ratings")
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
                         .macSetting("hide-ratings")
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)

@@ -42,16 +42,7 @@ private struct MetadataTextScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
-private struct ContentRatingVisibilityKey: EnvironmentKey {
-    static let defaultValue = ContentRatingSettingsStore.defaultShowsRatings
-}
-
 extension EnvironmentValues {
-    public var plozzShowsContentRatings: Bool {
-        get { self[ContentRatingVisibilityKey.self] }
-        set { self[ContentRatingVisibilityKey.self] = newValue }
-    }
-
     public var mediaBadgeScale: CGFloat {
         get { self[MediaBadgeScaleKey.self] }
         set { self[MediaBadgeScaleKey.self] = newValue }

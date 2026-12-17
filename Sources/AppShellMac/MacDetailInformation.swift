@@ -10,6 +10,7 @@ struct MacDetailInformation: View {
     var tagLibrary: MacLibrary?
     var seed: MediaItem?
     @Environment(\.macBrowserPath) private var path
+    @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -28,7 +29,8 @@ struct MacDetailInformation: View {
         if !spoilers.shouldHideText(for: item) {
             let tags = MediaDetailFact.uniqueValues(item.tags, options: .caseInsensitive)
             let browsable = !tags.isEmpty && path != nil && tagLibrary?.canBrowseTags(for: item, seed: seed) == true
-            let details = MediaDetailFact.details(for: item, locale: locale, showsContentRatings: true, includesTags: !browsable)
+            let details = MediaDetailFact.details(for: item, locale: locale, showsContentRatings: showsContentRatings,
+                                                  includesTags: !browsable)
             let crew = MediaDetailFact.crew(for: item)
             let overview = item.overview?.overviewPlainText.trimmingCharacters(in: .whitespacesAndNewlines)
             let scores = ratings

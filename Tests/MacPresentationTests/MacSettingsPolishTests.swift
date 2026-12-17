@@ -109,7 +109,7 @@ final class MacSettingsPolishTests: XCTestCase {
             try command("f", 3)
             for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
                                 ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
-                                ("movie details IMDb", "detail-rating-source-imdb")] {
+                                ("movie details IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings")] {
                 try await wait("Search didn't receive keyboard focus") { field(in: host)?.currentEditor() != nil }
                 let editor = try XCTUnwrap(field(in: host)?.currentEditor() as? NSTextView)
                 editor.insertText(query, replacementRange: .init(location: 0, length: editor.string.utf16.count))
@@ -137,8 +137,88 @@ final class MacSettingsPolishTests: XCTestCase {
                 XCTAssertEqual(viewer.cards.captions, captions)
                 XCTAssertFalse(viewer.related.enabled)
                 XCTAssertEqual(viewer.detailPage.settings, .default)
+                XCTAssertTrue(viewer.contentRatings.showsRatings)
             }
         }
+    }
+
+    func testContentRatingControlFollowsProfileAndRestoresOnRelaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        let original = try XCTUnwrap(session.viewer)
+        let home = original.hero.settings
+        let detail = original.detailPage.settings
+        let spoilers = original.spoilers.settings
+        XCTAssertTrue(original.contentRatings.showsRatings)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
+            .environment(\.locale, Locale(identifier: "en_US")).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func editor(in view: NSView) -> NSTextView? {
+            if let field = view as? NSSearchField { return field.currentEditor() as? NSTextView }
+            for child in view.subviews {
+                if let result = editor(in: child) { return result }
+            }
+            return nil
+        }
+        func wait(_ ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(15))
+            } while ContinuousClock.now < deadline
+            XCTFail("Content rating controls did not settle")
+            throw AppError.invalidResponse
+        }
+        try await wait { !host.subviews.isEmpty }
+        let find = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        XCTAssertTrue(window.performKeyEquivalent(with: find))
+        try await wait { editor(in: host) != nil }
+        let input = try XCTUnwrap(editor(in: host))
+        input.insertText("show content ratings", replacementRange: input.selectedRange())
+        try await wait { input.string == "show content ratings" }
+        input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait { editor(in: host) == nil }
+        try click(window, at: .init(x: 512, y: 580 - 289))
+        try await wait { !original.contentRatings.showsRatings }
+        XCTAssertFalse(original.contentRatings.showsRatings)
+        XCTAssertEqual(original.hero.settings, home)
+        XCTAssertEqual(original.detailPage.settings, detail)
+        XCTAssertEqual(original.spoilers.settings, spoilers)
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, original.profileID)
+        XCTAssertTrue(guest.contentRatings.showsRatings)
+        session.select(profile: original.profileID)
+        XCTAssertEqual(session.viewer?.contentRatings.showsRatings, false)
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        XCTAssertEqual(restored.profileID, original.profileID)
+        XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, false)
+        restored.select(profile: guest.profileID)
+        XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, true)
     }
 
     func testDetailHeaderControlsPersistWithoutChangingHomeOrAnotherProfile() async throws {

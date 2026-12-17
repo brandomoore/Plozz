@@ -19,6 +19,10 @@ private struct PlozzProgressBarsKey: EnvironmentKey {
     static let defaultValue = WatchStatusIndicatorSettingsStore.defaultShowsProgressBars
 }
 
+private struct ContentRatingVisibilityKey: EnvironmentKey {
+    static let defaultValue = ContentRatingSettingsStore.defaultShowsRatings
+}
+
 private struct PlozzWatchIndicatorColorKey: EnvironmentKey {
     static let defaultValue: WatchIndicatorColor = .default
 }
@@ -28,6 +32,11 @@ private struct PlozzEpisodeCountBadgeStyleKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    var plozzShowsContentRatings: Bool {
+        get { self[ContentRatingVisibilityKey.self] }
+        set { self[ContentRatingVisibilityKey.self] = newValue }
+    }
+
     var plozzShowsProgressBars: Bool {
         get { self[PlozzProgressBarsKey.self] }
         set { self[PlozzProgressBarsKey.self] = newValue }

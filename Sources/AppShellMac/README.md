@@ -46,6 +46,9 @@ artwork behind the toolbar without scaling the controls.
 age guidance, rating count, sources and order. The featured area has its own
 controls under **Settings > Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
+**Appearance > All screens > Show content ratings** controls classifications
+such as PG-13 on Home, featured cards and Details for the current profile.
+It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
