@@ -1825,15 +1825,6 @@ public struct MacRootView: View {
                     .id(ObjectIdentifier(library))
                     .disabled(session.player?.isMusic == false || (session.busy && !session.preparingMusic))
                     .accessibilityHidden(session.player?.isMusic == false)
-                    .safeAreaInset(edge: .bottom) {
-                        if let player = session.player, player.isMusic {
-                            MacMiniPlayer(player: player).id(ObjectIdentifier(player))
-                        } else if session.preparingMusic {
-                            MacMusicLoadingBar()
-                        } else if let suspended = session.musicReturn {
-                            MacMusicReturnBar(suspended: suspended)
-                        }
-                    }
             } else if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
                 MacFirstRun(viewer: viewer, profile: profile)
                     .disabled(session.player != nil)

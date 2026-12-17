@@ -259,7 +259,7 @@ package final class MacPlayer {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var displayActivity: DisplayActivity?
-    private(set) var playing = false
+    package private(set) var playing = false
     private(set) var segments: [MediaSegment] = []
 
     private final class DisplayActivity {
@@ -778,7 +778,7 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacMusicTransport(player: player)
+                MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
             } else {
                 video
             }
@@ -830,14 +830,14 @@ private enum MacVideoLayout {
     static let captionInset: CGFloat = 68
 }
 
-struct MacPlayerGlass<Surface: Shape>: ViewModifier {
+package struct MacPlayerGlass<Surface: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let shape: Surface
 
     init(_ shape: Surface) { self.shape = shape }
-    init() where Surface == Capsule { shape = Capsule() }
+    package init() where Surface == Capsule { shape = Capsule() }
 
-    @ViewBuilder func body(content: Content) -> some View {
+    @ViewBuilder package func body(content: Content) -> some View {
         if opaque {
             content.background(Color(nsColor: .windowBackgroundColor), in: shape)
         } else if #available(macOS 26, *) {
@@ -1112,6 +1112,10 @@ private struct MacTimeline: NSViewRepresentable {
         var subscriptions: Set<AnyCancellable> = []
         private var displayedSecond: Double?
         private var duration: Double = 0
+        private var timePattern: Duration.TimeFormatStyle.Pattern {
+            if duration.rounded() >= 3_600 { return .hourMinuteSecond }
+            return player?.isMusic == true && duration.rounded() < 600 ? .minuteSecond : .minuteSecond(padMinuteToLength: 2)
+        }
 
         override func keyDown(with event: NSEvent) {
             guard isEnabled, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
@@ -1157,7 +1161,7 @@ private struct MacTimeline: NSViewRepresentable {
             isEnabled = seconds > 0
             displayedSecond = nil
             if player?.isMusic == true {
-                total.stringValue = Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+                total.stringValue = isEnabled ? Duration.seconds(seconds).formatted(.time(pattern: timePattern)) : "–:––"
             }
         }
 
@@ -1168,14 +1172,10 @@ private struct MacTimeline: NSViewRepresentable {
             let second = time.rounded(.down)
             if displayedSecond != second {
                 displayedSecond = second
-                if player?.isMusic == true {
-                    elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: .hourMinuteSecond))
-                } else {
-                    let pattern: Duration.TimeFormatStyle.Pattern = duration.rounded() >= 3_600
-                        ? .hourMinuteSecond : .minuteSecond(padMinuteToLength: 2)
-                    elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: pattern))
+                elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: timePattern))
+                if player?.isMusic != true {
                     let remaining = max(0, duration.rounded() - second)
-                    total.stringValue = isEnabled ? "−" + Duration.seconds(remaining).formatted(.time(pattern: pattern)) : "–:––"
+                    total.stringValue = isEnabled ? "−" + Duration.seconds(remaining).formatted(.time(pattern: timePattern)) : "–:––"
                 }
                 setAccessibilityValueDescription(elapsed.stringValue)
             }
@@ -1195,14 +1195,13 @@ private struct MacTimeline: NSViewRepresentable {
         slider.controlSize = .small
         // Keep the native thin track without shrinking the pointer target.
         slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
-        if !player.isMusic {
-            slider.trackFillColor = .labelColor
-            slider.toolTip = String(localized: "Playback position")
-            slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
-            slider.total.setAccessibilityLabel(String(localized: "Remaining time"))
-        }
+        slider.trackFillColor = .labelColor
+        slider.toolTip = String(localized: "Playback position")
+        slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
+        slider.total.setAccessibilityLabel(player.isMusic ? String(localized: "Duration") : String(localized: "Remaining time"))
         for label in [slider.elapsed, slider.total] {
-            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize,
+            let style: NSFont.TextStyle = player.isMusic ? .caption1 : .callout
+            label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize,
                                                     weight: .medium)
             label.textColor = .labelColor
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -1210,7 +1209,7 @@ private struct MacTimeline: NSViewRepresentable {
         let stack = NSStackView(views: [slider.elapsed, slider, slider.total])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 8
+        stack.spacing = player.isMusic ? 4 : 8
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
         return stack
     }
@@ -1243,7 +1242,7 @@ struct MacPlayerVolume: View {
     let player: MacPlayer
 
     var body: some View {
-        HStack(spacing: player.isMusic ? 20 : 8) {
+        HStack(spacing: 8) {
             Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .accessibilityHidden(true)
             // A focused slider's key handler can outlive its presentation.
@@ -1257,25 +1256,14 @@ struct MacPlayerVolume: View {
     }
 }
 
-private struct MacMusicTransport: View {
+package struct MacPlayerSkipActions: View {
     let player: MacPlayer
 
-    var body: some View {
-        VStack(spacing: 12) {
-            MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 20) {
-                Button("Play/Pause", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
-                    .help(player.playing ? "Pause" : "Play")
-                Button("Skip Back \(player.backward.title)", systemImage: "gobackward", action: player.skipBackward)
-                    .help("Skip Back \(player.backward.title)")
-                Button("Skip Forward \(player.forward.title)", systemImage: "goforward", action: player.skipForward)
-                    .help("Skip Forward \(player.forward.title)")
-                Spacer()
-                MacPlayerVolume(width: 95, player: player)
-            }
-            .labelStyle(.iconOnly).buttonStyle(MacVideoButtonStyle()).font(.title2)
-        }
-        .padding(8).background(.regularMaterial, in: .rect(cornerRadius: 22))
+    package init(player: MacPlayer) { self.player = player }
+
+    package var body: some View {
+        Button("Skip Back \(player.backward.title)", systemImage: player.backward.backwardSymbol, action: player.skipBackward)
+        Button("Skip Forward \(player.forward.title)", systemImage: player.forward.forwardSymbol, action: player.skipForward)
     }
 }
 
