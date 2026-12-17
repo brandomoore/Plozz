@@ -196,6 +196,11 @@ public enum HomeContentPageLoader {
             return shelves
         }
 
+        /// A combined feed may have returned a usable subset while an owner was offline.
+        package func invalidateSnapshots(_ kinds: Set<HomeGlobalRow>) {
+            for kind in kinds { snapshots[kind] = nil }
+        }
+
         private func snapshot(_ kind: HomeGlobalRow) async throws -> [MediaItem] {
             if let items = snapshots[kind] { return items }
             let items = kind == .recentlyAdded && expandsRecentlyAdded

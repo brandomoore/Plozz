@@ -19,6 +19,7 @@ public actor HomeContentPager {
         var position = 0
         var seen = Set<String>()
         var emitted: [MediaItem] = []
+        var refreshedSnapshot = false
     }
 
     public nonisolated let sources: [HomeContentSource]
@@ -46,7 +47,15 @@ public actor HomeContentPager {
     }
 
     public nonisolated func loadNext(limit: Int) async throws -> Snapshot {
-        try await gate.runUnlessCancelled { try await self.advance(limit: limit) }
+        try await loadNext(limit: limit, from: nil)
+    }
+
+    /// Advance only the selected feeds, leaving other offsets and buffered cards
+    /// untouched. The snapshot is cumulative; failures belong to this attempt.
+    package nonisolated func loadNext(
+        limit: Int, from sourceIDs: Set<HomeContentSource.ID>?, refreshing snapshots: Set<HomeGlobalRow> = []
+    ) async throws -> Snapshot {
+        try await gate.runUnlessCancelled { try await self.advance(limit: limit, from: sourceIDs, refreshing: snapshots) }
     }
 
     public nonisolated static func interleave<T>(_ groups: [[T]]) -> [T] {
@@ -220,26 +229,42 @@ public actor HomeContentPager {
         )
     }
 
-    private func advance(limit: Int) async throws -> Snapshot {
+    private func advance(
+        limit: Int, from sourceIDs: Set<HomeContentSource.ID>?, refreshing snapshots: Set<HomeGlobalRow>
+    ) async throws -> Snapshot {
         guard limit > 0, limit <= PageRequest.defaultLimit else { throw AppError.invalidResponse }
         try Task.checkCancellation()
         var next = cursors
         var nextTurn = turn
         var consumedTotal = 0
         var failures: [HomeContentSource.ID: AppError] = [:]
+        var recoveredSources: [String: [MediaSourceRef]] = [:]
         var scanned = 0
         var merged = items
+        let included = sources.map { sourceIDs?.contains($0.id) ?? true }
+        let selected = sources.indices.filter { included[$0] }
+        // Refreshed snapshots can insert new cards before the previous end.
+        // Retain seen IDs, pending cards and the committed prefix while rescanning.
+        if !snapshots.isEmpty {
+            for index in selected where sources[index].home.map(snapshots.contains) == true {
+                next[index].offset = 0
+                next[index].refreshedSnapshot = true
+            }
+        }
+        // A single combined feed can now have a different primary owner for
+        // an existing title, so its account-local presentation ID isn't enough.
+        let mergeSources = sources.count > 1 || next.first?.refreshedSnapshot == true
         let target = items.count + limit
-        let scanBudget = limit * max(4, sources.count) + (sources.count > 1 ? 20 * sources.count : 0)
-        while merged.count < target, !sources.isEmpty {
+        let scanBudget = limit * max(4, selected.count) + (selected.count > 1 ? 20 * selected.count : 0)
+        while merged.count < target, !selected.isEmpty {
             try Task.checkCancellation()
             let remaining = target - merged.count
             let uniqueAdded = max(1, merged.count - items.count)
             let overlap = max(1, (consumedTotal + uniqueAdded - 1) / uniqueAdded)
-            let initialBatch = (limit + sources.count - 1) / sources.count
-            let batchSize = sources.count == 1 ? min(20, remaining)
-                : min(20, max(initialBatch, (remaining * overlap + sources.count - 1) / sources.count))
-            let needed = next.indices.filter {
+            let initialBatch = (limit + selected.count - 1) / selected.count
+            let batchSize = selected.count == 1 ? min(20, remaining)
+                : min(20, max(initialBatch, (remaining * overlap + selected.count - 1) / selected.count))
+            let needed = selected.filter {
                 next[$0].position == next[$0].buffer.count
                     && next[$0].offset != nil && failures[sources[$0].id] == nil
             }
@@ -286,7 +311,13 @@ public actor HomeContentPager {
                               page.items.count <= (filtersInventory ? sources[index].inventoryPageLimit : batchSize)
                         else { throw AppError.invalidResponse }
                         var seen = next[index].seen
-                        let fresh = page.items.filter { seen.insert($0.stablePresentationID).inserted }
+                        let fresh = page.items.filter { item in
+                            if seen.insert(item.stablePresentationID).inserted { return true }
+                            if next[index].refreshedSnapshot, item.hasMultipleSources {
+                                recoveredSources[item.stablePresentationID] = item.sources
+                            }
+                            return false
+                        }
                         next[index].seen = seen
                         next[index].offset = page.nextOffset
                         next[index].buffer = fresh
@@ -307,6 +338,7 @@ public actor HomeContentPager {
                 let index = nextTurn
                 nextTurn = (nextTurn + 1) % sources.count
                 visited += 1
+                guard included[index] else { continue }
                 if next[index].position < next[index].buffer.count {
                     let item = next[index].buffer[next[index].position]
                     emitted.append(item)
@@ -323,17 +355,24 @@ public actor HomeContentPager {
             }
             if consumed > 0 {
                 consumedTotal += consumed
-                merged = sources.count == 1 ? merged + emitted
+                merged = !mergeSources ? merged + emitted
                     : MediaItemMerger.merge(merged + emitted, serverInfo: { serverInfo[$0] }, identitySources: identitySources)
                 // Don't hold visible matches behind a full scan of another, possibly untagged, catalog.
                 if filtersInventory, merged.count > items.count { break }
             }
             if reachedScanBoundary { break }
-            let canContinue = next.indices.contains {
+            let canContinue = selected.contains {
                 next[$0].position < next[$0].buffer.count
                     || (scanned < scanBudget && next[$0].offset != nil && failures[sources[$0].id] == nil)
             }
             if !canContinue { break }
+        }
+        if !recoveredSources.isEmpty {
+            // The same primary can now expose a second playable copy. Enrich
+            // the committed card rather than consuming a second grid slot.
+            merged = MediaItemMerger.merge(merged, serverInfo: { serverInfo[$0] }) { item in
+                identitySources(item) + (recoveredSources[item.stablePresentationID] ?? [])
+            }
         }
         try Task.checkCancellation()
         cursors = next

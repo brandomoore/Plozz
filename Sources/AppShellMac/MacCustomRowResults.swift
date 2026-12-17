@@ -21,6 +21,8 @@ struct MacCustomRowDestination: View {
 }
 
 struct MacCustomRowResults: View {
+    private enum Request { case next, retry }
+
     let library: MacLibrary
     let section: CollectionSection
     var expanded = false
@@ -30,7 +32,9 @@ struct MacCustomRowResults: View {
     @State private var more = false
     @State private var partial = false
     @State private var failure: AppError?
-    @State private var loading = true
+    @State private var request: Request? = .next
+
+    private var showsLoadMore: Bool { more && (expanded || items.isEmpty) }
 
     var body: some View {
         let title = section.localizedTitle.map(Text.init) ?? Text(verbatim: section.title)
@@ -50,38 +54,48 @@ struct MacCustomRowResults: View {
             }
             status.padding(.horizontal, inset)
         }
-        .task(id: loading) {
-            guard library.active, loading else { return }
+        .task(id: request) {
+            guard library.active, let request else { return }
             failure = nil
             do {
                 let traversal = try pager ?? library.customRowPager(for: section, expanded: expanded)
-                let result = try await traversal.loadNext(limit: expanded ? PageRequest.defaultLimit : 20)
-                guard !Task.isCancelled, library.active else { return }
                 pager = traversal
+                let result = try await traversal.loadNext(limit: expanded ? PageRequest.defaultLimit : 20,
+                                                          retry: request == .retry)
+                guard !Task.isCancelled, library.active else { return }
                 items = result.items
                 more = result.hasMore
                 partial = result.partial
             } catch {
                 guard !Task.isCancelled, library.active else { return }
-                failure = error is CancellationError ? .cancelled : (error as? AppError) ?? .invalidResponse
+                let reason = error is CancellationError ? AppError.cancelled : (error as? AppError) ?? .invalidResponse
+                if reason.deniesLibraryAccess || reason == .cancelled {
+                    items = []
+                    more = false
+                    partial = false
+                    pager = nil
+                }
+                failure = reason
             }
-            loading = false
+            self.request = nil
         }
     }
 
     @ViewBuilder private var status: some View {
-        if loading {
+        if request != nil {
             ProgressView().controlSize(.small)
-        } else if failure != nil || partial {
+        } else if failure != nil || partial || showsLoadMore {
             HStack {
-                Text(failure?.userMessage ?? "Some sources couldn’t load.")
-                Button("Retry") {
-                    if partial { pager = nil }
-                    loading = true
+                if failure != nil || partial {
+                    Text(failure?.userMessage ?? "Some sources couldn’t load.")
+                    if failure != nil || pager?.canRetry == true {
+                        Button("Retry") { request = .retry }
+                    }
+                }
+                if showsLoadMore {
+                    Button("Load more") { request = .next }
                 }
             }
-        } else if more && (expanded || items.isEmpty) {
-            Button("Load more") { loading = true }
         } else if items.isEmpty {
             Text("No titles in this row.").foregroundStyle(.secondary)
         }

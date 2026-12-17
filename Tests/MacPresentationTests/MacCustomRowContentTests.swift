@@ -1,5 +1,7 @@
+import AppKit
 import CoreModels
 import FeatureAuthCore
+import SwiftUI
 import XCTest
 @testable import AppShellMac
 
@@ -162,5 +164,235 @@ final class MacCustomRowContentTests: XCTestCase {
             _ = try await pager.loadNext(limit: 1)
             XCTFail("A refreshed Home reused the previous snapshot")
         } catch is CancellationError {}
+    }
+
+    func testRetryKeepsCommittedCardsAndRefusesAChangedViewer() async throws {
+        let (library, http, store) = try fixture()
+        defer { library.deactivate() }
+        let items = #"{"Items":[{"Id":"one","Name":"First","Type":"Movie"}],"TotalRecordCount":1}"#
+        http.stub(pathSuffix: "/Users/viewer/Items", json: items)
+        let section = CollectionSection(sources: [source(.library(.movie), in: library), source(.playlist("missing"), in: library)])
+        let pager = try library.customRowPager(for: section, expanded: true)
+        let first = try await pager.loadNext(limit: 5)
+        XCTAssertEqual(first.items.map(\.id), ["one"])
+        XCTAssertTrue(first.partial)
+        XCTAssertFalse(first.hasMore)
+        let retry = try await pager.loadNext(limit: 5, retry: true)
+        XCTAssertEqual(retry.items, first.items)
+        XCTAssertTrue(retry.partial)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/Users/viewer/Items" }.count, 1)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/Playlists/missing/Items" }.count, 2)
+        let before = http.sentPaths.count
+        try store.remove(id: library.account.id)
+        do {
+            _ = try await pager.loadNext(limit: 5, retry: true)
+            XCTFail("A retired account could recover the old grid")
+        } catch AppError.unauthorized {}
+        XCTAssertEqual(http.sentPaths.count, before)
+    }
+
+    func testSortedRetryNeverPublishesAPrefixOrRereadsSuccessfulPages() async throws {
+        let (library, http, _) = try fixture()
+        defer { library.deactivate() }
+        let path = "/Users/viewer/Items"
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "0")],
+                  json: #"{"Items":[{"Id":"z","Name":"Zulu","Type":"Movie"}],"TotalRecordCount":2}"#)
+        let section = CollectionSection(sources: [source(.library(.movie), in: library)],
+                                        query: .init(sort: .init(field: .name, direction: .ascending)))
+        let pager = try library.customRowPager(for: section, expanded: true)
+        do {
+            _ = try await pager.loadNext(limit: 1)
+            XCTFail("A sorted row must wait for the last page")
+        } catch AppError.notFound {}
+        http.stub(pathSuffix: path, requiring: [.init(name: "StartIndex", value: "1")],
+                  json: #"{"Items":[{"Id":"a","Name":"Alpha","Type":"Movie"}],"TotalRecordCount":2}"#)
+        let first = try await pager.loadNext(limit: 1, retry: true)
+        XCTAssertEqual(first.items.map(\.id), ["a"])
+        let last = try await pager.loadNext(limit: 1)
+        XCTAssertEqual(last.items.map(\.id), ["a", "z"])
+        XCTAssertFalse(last.hasMore || last.partial)
+        XCTAssertEqual(http.sentQueryItems.compactMap { $0.first { $0.name == "StartIndex" }?.value }, ["0", "1", "1"])
+    }
+
+    private actor Films {
+        var offline = true
+        var east: [Int] = []
+        var west: [Int] = []
+
+        func recover() { offline = false }
+
+        func page(_ request: LoopbackHTTPServer.Request) -> LoopbackHTTPServer.Response {
+            guard let url = URLComponents(string: request.target), url.path.hasSuffix("/Items"),
+                  let parameters = url.queryItems else { return .init(status: 404) }
+            func number(_ name: String) -> Int? {
+                parameters.first { $0.name == name }?.value.flatMap(Int.init)
+            }
+            guard let start = number("StartIndex"), let limit = number("Limit") else { return .init(status: 400) }
+            let isWest = url.path.contains("/west/")
+            if isWest {
+                west.append(start)
+                if offline { return .init(status: 404) }
+            } else {
+                east.append(start)
+            }
+            let count = isWest ? 3 : 62
+            let items = (start..<max(start, min(start + limit, count))).map { index in
+                let id = isWest && index > 0 ? 100 + index : index
+                return #"{"Id":"\#(id)","Name":"Film \#(id)","Type":"Movie","ImageTags":{"Primary":"art"},"ProviderIds":{"Tmdb":"\#(id + 1)"}}"#
+            }.joined(separator: ",")
+            return .json(#"{"Items":[\#(items)],"TotalRecordCount":\#(count),"StartIndex":\#(start)}"#)
+        }
+    }
+
+    private func mixedSession(_ films: Films, order: [String] = ["east", "west"]) async throws -> MacSession {
+        let posters = try [("sun.max.fill", Color.orange), ("sailboat.fill", .blue),
+                           ("mountain.2.fill", .green), ("moon.stars.fill", .purple)].map { symbol, color in
+            try XCTUnwrap(ImageRenderer(content:
+                LinearGradient(colors: [color, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .frame(width: 180, height: 270).overlay {
+                        Image(systemName: symbol).font(.system(size: 58)).foregroundStyle(.white)
+                    }).nsImage?.tiffRepresentation)
+        }
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Images/Primary"),
+               let id = request.target.split(separator: "/").compactMap({ Int($0) }).first, id >= 0 {
+                let poster = id > 100 ? id - 99 : id % 4
+                guard posters.indices.contains(poster) else { return .init(status: 404) }
+                return .init(headers: ["Content-Type": "image/tiff"], body: posters[poster])
+            }
+            return await films.page(request)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        for id in order {
+            let media = MediaServer(id: id, name: id.capitalized, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        return session
+    }
+
+    func testPartialWatchlistRetryKeepsAllPriorPagesAndReadsOnlyTheFailedOwner() async throws {
+        for order in [["east", "west"], ["west", "east"]] {
+            try await recoverWatchlist(order: order)
+        }
+    }
+
+    private func recoverWatchlist(order: [String]) async throws {
+        let films = Films()
+        let session = try await mixedSession(films, order: order)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let pager = try library.customRowPager(for: .init(sources: [.init(home: .watchlist)]), expanded: true)
+        let first = try await pager.loadNext(limit: 60)
+        XCTAssertEqual(first.items.count, 60)
+        XCTAssertTrue(first.partial && first.hasMore)
+        let second = try await pager.loadNext(limit: 60)
+        XCTAssertEqual(second.items.count, 62)
+        XCTAssertTrue(second.partial && !second.hasMore)
+        await films.recover()
+        let recovered = try await pager.loadNext(limit: 60, retry: true)
+        XCTAssertFalse(recovered.hasMore || recovered.partial)
+        XCTAssertEqual(recovered.items.count, 64)
+        XCTAssertEqual(Set(recovered.items.map(\.id)).count, 64)
+        XCTAssertEqual(recovered.items.first { $0.id == "0" }?.sources.count, 2)
+        XCTAssertEqual(recovered.items.prefix(62).map(\.id), second.items.map(\.id))
+        let healthy = await films.east
+        let retried = await films.west
+        XCTAssertEqual(healthy, [0])
+        XCTAssertEqual(retried, [0, 0])
+    }
+
+    func testMountedMixedRowPagesHealthyServerThenRecoversWithoutRestarting() async throws {
+        let films = Films()
+        let session = try await mixedSession(films)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let sources = ([library] + library.additional).map { owner in
+            owner.libraries = [.init(id: "films", title: "Films", kind: .movie)]
+            return source(.library(.movie), in: owner, user: owner.account.userID)
+        }
+        let section = CollectionSection(name: "Weekend", sources: sources)
+        try library.home.saveCollectionSection(section, catalog: HomeSectionCatalog(libraries: library.homeLibraries))
+        let host = NSHostingView(rootView: NavigationStack {
+            MacCustomRowDestination(library: library, id: section.id)
+        }.frame(width: 760, height: 520).background { MacPageBackground() }
+            .environment(session).macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 520),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(.init(width: 760, height: 520))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, (scroll.documentView?.bounds.height ?? 0) > 2_000 { return scroll }
+            for child in view.subviews {
+                if let match = findScroll(child) { return match }
+            }
+            return nil
+        }
+        func wait(_ message: String, until ready: () async -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(6)
+            while !(await ready()) {
+                guard ContinuousClock.now < deadline else { XCTFail(message); throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await wait("Healthy server did not fill the grid") { findScroll(host) != nil }
+        let scroll = try XCTUnwrap(findScroll(host))
+        let document = try XCTUnwrap(scroll.documentView)
+        func bottom(_ name: String, columns: Int) async throws {
+            try await wait("Could not reach the row footer") {
+                scroll.contentView.scroll(to: .init(x: 0, y: document.bounds.height - scroll.contentView.bounds.height))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                guard abs(document.visibleRect.maxY - document.bounds.maxY) < 1 else { return false }
+                return (0..<4).allSatisfy { column in
+                    let rect = CGRect(x: 60 + CGFloat(column) * 180, y: host.isFlipped ? 265 : 251, width: 4, height: 4)
+                    guard let image = host.bitmapImageRepForCachingDisplay(in: rect) else { return false }
+                    host.cacheDisplay(in: rect, to: image)
+                    guard let color = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return false }
+                    if column >= columns { return color.brightnessComponent < 0.12 }
+                    return color.saturationComponent > 0.4 && color.brightnessComponent > 0.45
+                }
+            }
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "Custom-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        try await bottom("Partial", columns: 4)
+        XCTAssertEqual(host.bounds.width, 760)
+        let firstHeight = document.bounds.height
+        try click(window, at: .init(x: 311, y: 29))
+        try await wait("Load more was blocked by the unavailable owner") { document.bounds.height > firstHeight + 100 }
+        try await bottom("More", columns: 2)
+        let failedStarts = await films.west
+        XCTAssertEqual(failedStarts, [0])
+        await films.recover()
+        let secondHeight = document.bounds.height
+        try click(window, at: .init(x: 241, y: 29))
+        try await wait("Retry didn't finish the failed source") {
+            let starts = await films.west
+            return starts.count == 2 && document.bounds.height < secondHeight - 10
+        }
+        try await bottom("Recovered", columns: 4)
+        let healthyStarts = await films.east
+        let retriedStarts = await films.west
+        XCTAssertEqual(healthyStarts, [0, 20, 40, 60])
+        XCTAssertEqual(retriedStarts, [0, 0])
+        XCTAssertGreaterThan(document.bounds.height, firstHeight + 100)
     }
 }

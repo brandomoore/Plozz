@@ -88,17 +88,23 @@ extension MacLibrary {
 final class MacCustomRowPager {
     private let scope: Scope
     private let pager: HomeContentPager
+    private let session: HomeContentPageLoader.Session
+    private var failedSources = Set<HomeContentSource.ID>()
+    private var continuing: Set<HomeContentSource.ID>
+    var canRetry: Bool { !failedSources.isEmpty || !scope.incompleteSnapshots.isEmpty }
     private var sorted: [MediaItem]?
     private var displayed = 0
 
     fileprivate init(library: MacLibrary, section: CollectionSection, expanded: Bool) throws {
         let scope = try Scope(library: library, section: section)
         self.scope = scope
+        continuing = Set(scope.sources.map(\.id))
         let session = HomeContentPageLoader.Session(
-            accounts: scope.accounts, visibility: scope.visibility,
+            accounts: scope.accounts, visibility: scope.visibility, cachesPages: !section.query.isDefault,
             expandsRecentlyAdded: expanded || !section.query.isDefault,
             homeSnapshot: { try await scope.snapshot($0) }
         )
+        self.session = session
         let requests = library.customRowRequests
         pager = HomeContentPager(sources: scope.sources, serverInfo: scope.accounts.sourceServerInfo()) { source, start, limit in
             let load: @Sendable () async throws -> HomeRowPage = {
@@ -110,32 +116,39 @@ final class MacCustomRowPager {
         }
     }
 
-    func loadNext(limit: Int) async throws -> (items: [MediaItem], hasMore: Bool, partial: Bool) {
+    func loadNext(limit: Int, retry: Bool = false) async throws -> (items: [MediaItem], hasMore: Bool, partial: Bool) {
         guard (1...PageRequest.defaultLimit).contains(limit) else { throw AppError.invalidResponse }
         try scope.check()
-        if sorted == nil {
-            let result: HomeContentPager.Snapshot
-            do {
-                result = try await pager.load(
-                    limit: limit, query: scope.section.query, watchlistDates: scope.section.usesWatchlistDates
-                )
-            } catch AppError.cancelled {
-                throw CancellationError()
-            }
+        if scope.section.query.isDefault {
+            let recovering = (retry || continuing.isEmpty) && canRetry
+            let refresh = recovering ? scope.incompleteSnapshots : []
+            let requested = recovering ? failedSources.union(refresh.map { HomeContentSource(home: $0).id }) : continuing
+            if !refresh.isEmpty { await session.invalidateSnapshots(refresh) }
+            let result = try await pager.loadNext(limit: limit, from: requested, refreshing: refresh)
             try scope.check()
-            if result.items.isEmpty, let failure = scope.sources.compactMap({ result.failures[$0.id] }).first {
+            failedSources.subtract(requested)
+            failedSources.formUnion(result.failures.keys)
+            continuing = result.continuingSources.subtracting(failedSources)
+            if result.items.isEmpty, continuing.isEmpty,
+               let failure = scope.sources.compactMap({ result.failures[$0.id] }).first {
                 throw failure
             }
-            if scope.section.query.isDefault {
-                let hasMore = !result.continuingSources.subtracting(result.failures.keys).isEmpty
-                return (result.items, hasMore, scope.partial || !result.failures.isEmpty)
-            }
-            // Sorts and filters need complete membership, never a sorted prefix.
-            sorted = result.items
+            return (result.items, !continuing.isEmpty, scope.sources.count != scope.section.sources.count || canRetry)
         }
-        let items = sorted ?? []
+        // Sorts and filters need complete membership, never a sorted prefix.
+        let items: [MediaItem]
+        if let sorted {
+            items = sorted
+        } else {
+            do {
+                items = try await pager.load(limit: limit, query: scope.section.query,
+                                             watchlistDates: scope.section.usesWatchlistDates).items
+            } catch AppError.cancelled { throw CancellationError() }
+            try scope.check()
+            sorted = items
+        }
         displayed = min(items.count, displayed + limit)
-        return (Array(items.prefix(displayed)), displayed < items.count, scope.partial)
+        return (Array(items.prefix(displayed)), displayed < items.count, false)
     }
 
     @MainActor
@@ -147,7 +160,7 @@ final class MacCustomRowPager {
         let sources: [HomeContentSource]
         let revision: UUID
         let snapshotRevision: UUID?
-        var partial: Bool
+        var incompleteSnapshots = Set<HomeGlobalRow>()
 
         init(library: MacLibrary, section: CollectionSection) throws {
             try Task.checkCancellation()
@@ -165,7 +178,6 @@ final class MacCustomRowPager {
             revision = library.revision
             snapshotRevision = sources.contains { $0.home == .continueWatching || $0.home == .recentlyAdded }
                 ? library.customRowSnapshotRevision : nil
-            partial = sources.count != section.sources.count
         }
 
         func check(_ source: HomeContentSource? = nil) throws {
@@ -195,10 +207,10 @@ final class MacCustomRowPager {
             let items: [MediaItem]
             let failure: AppError?
             switch kind {
-            case .continueWatching where library.homeRequest.history:
+            case .continueWatching where library.homeRequest.history && !incompleteSnapshots.contains(kind):
                 items = library.continuing
                 failure = library.homeSnapshotFailures[kind]
-            case .recentlyAdded where library.homeRequest.recent:
+            case .recentlyAdded where library.homeRequest.recent && !incompleteSnapshots.contains(kind):
                 items = library.recent
                 failure = library.homeSnapshotFailures[kind]
             case .continueWatching:
@@ -219,9 +231,9 @@ final class MacCustomRowPager {
             try check()
             if let failure {
                 if failure == .cancelled { throw CancellationError() }
+                incompleteSnapshots.insert(kind)
                 if items.isEmpty || !section.query.isDefault { throw failure }
-                partial = true
-            }
+            } else { incompleteSnapshots.remove(kind) }
             let ids = Set(accounts.map(\.account.id))
             guard items.allSatisfy({ item in
                 item.sourceAccountID.map(ids.contains) == true

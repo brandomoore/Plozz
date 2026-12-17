@@ -159,6 +159,9 @@ whole row or filter by media and watch status. Done in the picker returns to
 the draft; Save adds it to this profile. Use the pencil to edit, arrows to
 move, and the switch to hide or restore it without losing its configuration.
 Server sources stay tied to their original account and viewer.
+In a default-order row, **Load more** continues the available sources while
+**Retry** resumes the failed ones without replacing cards already shown.
+A sorted or filtered row waits for every source before showing results.
 
 Settings > Home and the Continue Watching row editor preview the same three
 card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
