@@ -172,6 +172,7 @@ final class PlayerOrientationTests: XCTestCase {
         coordinator.reconcile()
         let player = try XCTUnwrap(coordinator.host)
         XCTAssertTrue(player.orientation.isPlaybackActive)
+        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
         let underlay = try XCTUnwrap(anchor.view.subviews.first { $0.accessibilityIdentifier == "player-opening-underlay" })
         XCTAssertGreaterThan(underlay.bounds.height, underlay.bounds.width)
         XCTAssertFalse(underlay.isUserInteractionEnabled)
@@ -266,6 +267,7 @@ final class PlayerOrientationTests: XCTestCase {
             coordinator.reconcile()
             try await waitUntil { coordinator.host?.orientation.isAvailable == true }
             let player = try XCTUnwrap(coordinator.host)
+            XCTAssertEqual(player.orientation.isRotatingIntoPlayback, preference != .portrait)
             try await waitUntil { player.transitionCoordinator == nil }
             XCTAssertTrue(player.orientation.isPlaybackActive)
             XCTAssertEqual(player.supportedInterfaceOrientations, PlozziOSPlayerOrientation.mask(for: preference))
@@ -274,6 +276,8 @@ final class PlayerOrientationTests: XCTestCase {
                 else { return false }
                 return !PlozziOSPlayerOrientation.mask(for: preference).intersection(current).isEmpty
             }
+            try await waitUntil { !player.orientation.isRotatingIntoPlayback }
+            XCTAssertEqual(player.view.bounds.size, window.bounds.size)
             player.orientation.close()
             try await waitUntil { coordinator.host == nil && anchor.presentedViewController == nil }
             try await waitUntil { scene.effectiveGeometry.interfaceOrientation == .portrait }
@@ -421,6 +425,7 @@ final class PlayerOrientationTests: XCTestCase {
 
         // Selection resumes preparation before SwiftUI commits the sheet dismissal.
         player.orientation.beginPlayback()
+        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(scene.effectiveGeometry.interfaceOrientation, .portrait)
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
@@ -430,7 +435,7 @@ final class PlayerOrientationTests: XCTestCase {
             picker.dismiss(animated: true) { continuation.resume() }
         }
         try await waitUntil(diagnostics: { self.orientationState(player, window, scene) }) {
-            scene.effectiveGeometry.interfaceOrientation.isLandscape
+            scene.effectiveGeometry.interfaceOrientation.isLandscape && !player.orientation.isRotatingIntoPlayback
         }
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
     }
@@ -478,6 +483,7 @@ final class PlayerOrientationTests: XCTestCase {
             orientation.beginPlayback()
             if rejectsPermanently {
                 try await waitUntil { requests == 3 && orientation.hasGeometryRequestFailed }
+                try await waitUntil { !orientation.isRotatingIntoPlayback }
                 try await Task.sleep(for: .milliseconds(350))
                 XCTAssertEqual(requests, 3, "Rejected geometry must not create an unbounded retry loop.")
                 XCTAssertEqual(orientation.supportedMask, .landscape)

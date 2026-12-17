@@ -215,6 +215,18 @@ struct PlozziOSPlayerView: View {
                     .accessibilityHidden(controlsHideClose)
             }
         }
+        // The fullscreen cover and the window can finish rotating on different
+        // frames. Keep preparation running behind the incoming black surface.
+        .accessibilityHidden(orientation.isRotatingIntoPlayback)
+        .allowsHitTesting(!orientation.isRotatingIntoPlayback)
+        .overlay {
+            if orientation.isRotatingIntoPlayback {
+                Color.black.ignoresSafeArea()
+                    .transition(.opacity)
+            }
+        }
+        .animation(orientation.isRotatingIntoPlayback ? nil : .easeOut(duration: 0.15),
+                   value: orientation.isRotatingIntoPlayback)
         .seerRequestDestination(appModel.seerService)
         .adaptiveStatusOverlay(isPresented: cinema.player != nil && appModel.transientStatusPresenter.message != nil) {
             TransientStatusView(presenter: appModel.transientStatusPresenter)

@@ -71,6 +71,7 @@ final class PlozziOSPlayerOrientation {
     private(set) var isPlaybackActive: Bool
     private(set) var hasGeometryRequestFailed = false
     private(set) var isAvailable = false
+    private(set) var isRotatingIntoPlayback = false
     @ObservationIgnored weak var host: PlozziOSOrientationHostingController?
     @ObservationIgnored var close: () -> Void = {}
 
@@ -144,12 +145,25 @@ final class PlozziOSPlayerOrientation {
     func beginPlayback() {
         guard !isPlaybackActive else { return }
         isPlaybackActive = true
+        if isAvailable, !requestedMask.contains(.portrait),
+           host?.viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation.isPortrait == true {
+            prepareLandscapeEntrance()
+        }
         host?.applyOrientation()
+    }
+
+    fileprivate func prepareLandscapeEntrance() {
+        isRotatingIntoPlayback = true
+    }
+
+    fileprivate func finishLandscapeEntrance() {
+        isRotatingIntoPlayback = false
     }
 
     func updateAvailability(_ value: Bool) {
         guard isAvailable != value else { return }
         isAvailable = value
+        if !value { finishLandscapeEntrance() }
         host?.applyOrientation()
     }
 
@@ -401,6 +415,13 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
                 let mask = self.geometryMask
                 if let current = PlozziOSPlayerOrientation.mask(for: self.currentInterfaceOrientation(scene)),
                    !mask.intersection(current).isEmpty {
+                    if self.orientation.isRotatingIntoPlayback {
+                        // The host already has landscape bounds while UIKit is
+                        // still rotating its window. Wait for both to agree.
+                        guard self.transitionCoordinator == nil,
+                              self.view.window?.bounds.size == self.view.bounds.size else { continue }
+                        self.orientation.finishLandscapeEntrance()
+                    }
                     self.orientation.clearGeometryFailure()
                     return
                 }
@@ -413,7 +434,10 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
                 }
                 guard self.canRequestGeometry else { continue }
                 guard requests == 0 || self.orientation.hasGeometryRequestFailed else { continue }
-                guard requests < 3 else { return }
+                guard requests < 3 else {
+                    self.orientation.finishLandscapeEntrance()
+                    return
+                }
                 guard ContinuousClock.now >= nextRequest else { continue }
                 requests += 1
                 nextRequest = .now + .milliseconds(200)
@@ -425,6 +449,7 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
                 }
             }
             PlozzLog.playback.error("Player orientation did not settle before the presentation deadline.")
+            self?.orientation.finishLandscapeEntrance()
         }
     }
 
@@ -789,6 +814,9 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
                 preference: preference, isPlaybackActive: !choosesVersionFirst
             )
             orientation.updateAvailability(supportsPreference)
+            let rotating = supportsPreference && !orientation.supportedMask.contains(.portrait)
+                && presenter.view.bounds.height > presenter.view.bounds.width
+            if rotating { orientation.prepareLandscapeEntrance() }
             orientation.close = { [weak self] in self?.close(request.id) }
             let host = PlozziOSOrientationHostingController(
                 rootView: makeContent(request, orientation), orientation: orientation
@@ -798,8 +826,6 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
             transitioning = true
             // UIKit lays out the presenting page for landscape before the player
             // covers it. Keep the last portrait frame above that live reflow.
-            let rotating = supportsPreference && !orientation.supportedMask.contains(.portrait)
-                && presenter.view.bounds.height > presenter.view.bounds.width
             let underlay = rotating ? presenter.view.snapshotView(afterScreenUpdates: false) : nil
             if let underlay {
                 underlay.frame = presenter.view.bounds

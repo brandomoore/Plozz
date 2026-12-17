@@ -3364,25 +3364,26 @@ struct PlozziOSHeroMetadata: View {
             }
 
             if content != .identity {
-                if effectiveRatingBadge != nil || !contextParts.isEmpty {
-                    HStack(spacing: 10 * textScale) {
+                if effectiveRatingBadge != nil || !contextParts.isEmpty || reservesSeriesMetadata {
+                    HStack(spacing: effectiveRatingBadge == nil ? 0 : 10 * textScale) {
                         if let badge = effectiveRatingBadge {
                             MediaBadgeChip(badge: badge)
+                        } else if reservesSeriesMetadata {
+                            // Runtime often arrives before the taller certificate.
+                            MediaBadgeChip(badge: MediaBadge("", style: .rating))
+                                .hidden()
+                                .frame(width: 0)
                         }
                         if !contextParts.isEmpty {
                             Text(contextParts.joined(separator: "  ·  "))
                                 .font(metadataFont.weight(.medium))
                                 .lineLimit(usesCompactDetailLayout ? 2 : 1)
                                 .fixedSize(horizontal: false, vertical: true)
+                        } else if reservesSeriesMetadata {
+                            Text(verbatim: " ").font(metadataFont).hidden()
                         }
                     }
                     .foregroundStyle(palette.primaryText.opacity(0.92))
-                } else if reservesSeriesMetadata {
-                    HStack {
-                        MediaBadgeChip(badge: MediaBadge("", style: .rating))
-                        Text(verbatim: " ").font(metadataFont)
-                    }
-                    .hidden()
                 }
 
                 if let descriptionText {

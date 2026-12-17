@@ -226,6 +226,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                     .disabled(viewModel.cinemaSession?.isInteracting == true)
                 }
                 .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
+                .environment(\.playerWaitsForWindowInsets, true)
             }
 
             if controlsVisible && !isScrubbing && !isCardOpen && !showsUpNext {

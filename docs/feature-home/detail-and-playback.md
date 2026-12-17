@@ -228,8 +228,10 @@ Compact series pages reserve the facts, synopsis and badge rows when opened
 from a sparse episode card. The trailer slot participates in action fitting
 before lookup completes. On a portrait-to-landscape player presentation, the
 last portrait frame covers the page's layout change until presentation ends.
-The player owns a single Close button through loading and transport startup;
-the transport reserves its space and controls its normal visibility.
+Playback prepares during rotation. Reveal the player only once the scene and
+window agree on its orientation and geometry. The player owns a single Close
+button through loading and transport startup; the transport reserves its space
+and waits for window insets before drawing the adjacent controls.
 
 The native push is the mobile detail entrance. The title or ready logo, synopsis,
 badges, actions, and rows appear as soon as each is available, without an extra
