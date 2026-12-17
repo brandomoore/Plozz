@@ -20,7 +20,9 @@ It participates alongside the other
   a Plozz profile map onto a Plex Home user (with optional PIN gate).
 - `PlexConnectionResolver` + `PlexConnectionSelector` — pick the best
   reachable server connection from `plex.tv` (LAN vs WAN vs relayed),
-  prioritising local & direct over relayed.
+  prioritising local & direct over relayed. On a confirmed cellular-only iOS
+  path, the resolver tries remote addresses, then unknown hosts, then LAN
+  addresses. Mixed, VPN, and unknown paths keep LAN-first ordering.
 - `PlexDeviceProfile` — the client identity sent to Plex.tv and media servers.
   Defaults report the runtime device family, friendly device name, OS version,
   and app bundle version on both platforms. The per-install client identifier

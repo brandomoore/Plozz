@@ -70,6 +70,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         capabilities: MediaCapabilities = .detected(),
         hybridEngineEnabled: Bool = false,
         connectionRefresh: PlexConnectionResolver.Refresh? = nil,
+        cellularOnlyPath: @escaping @Sendable () -> Bool = { false },
         probe: HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
         playbackFailureDiagnostics: PlaybackFailureDiagnostics = .shared,
         themeArchiveResolver: @escaping @Sendable (String?) async -> URL? = {
@@ -110,6 +111,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 token: session.accessToken,
                 probe: probe,
                 refresh: connectionRefresh,
+                cellularOnlyPath: cellularOnlyPath,
                 reachableSeed: reachableSeed,
                 onReachable: { url in
                     UserDefaults.standard.set(url.absoluteString, forKey: reachableKey)
