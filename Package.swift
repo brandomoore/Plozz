@@ -349,7 +349,7 @@ let package = Package(
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
-                "PlaybackSelectionKit"
+                "PlaybackSelectionKit", "HomeBrowseKit"
             ]
         ),
         .target(
@@ -518,9 +518,14 @@ let package = Package(
             dependencies: ["CoreModels", "CoreNetworking"]
         ),
         .target(
+            name: "HomeBrowseKit",
+            dependencies: ["CoreModels", "CoreNetworking"]
+        ),
+        .target(
             name: "FeatureHomeCore",
             dependencies: [
                 "HeroKit",
+                "HomeBrowseKit",
                 "PlaybackSelectionKit",
                 "CoreModels",
                 "CoreNetworking",

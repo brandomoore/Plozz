@@ -6,6 +6,7 @@ import EnginePlozzigenMac
 import FeatureLiveTVCore
 import FeatureSearchCore
 import HeroKit
+import HomeBrowseKit
 import MetadataKit
 import PlaybackSelectionKit
 import SharedRendering
@@ -296,6 +297,10 @@ struct MacBrowser: View {
                 }
                 .navigationDestination(for: MacPersonRoute.self) { route in
                     MacPersonDetail(library: library, route: route)
+                        .background { MacPageBackground() }
+                }
+                .navigationDestination(for: HomeRowBrowseModel.self) { model in
+                    MacTagGrid(library: library, model: model)
                         .background { MacPageBackground() }
                 }
             }
@@ -2239,6 +2244,7 @@ struct MacGrid: View {
     var library: MacLibrary?
     var landscape = false
     var captionView: CardCaptionView = .browse
+    var focus: FocusState<String?>.Binding?
     var open: ((MediaItem) -> Void)?
 
     private func caption(for item: MediaItem) -> String? {
@@ -2255,8 +2261,15 @@ struct MacGrid: View {
         let size: GridItem.Size = landscape ? .adaptive(minimum: 220, maximum: 340) : .adaptive(minimum: 135, maximum: 210)
         LazyVGrid(columns: [GridItem(size, spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 20) {
             ForEach(items, id: \.stablePresentationID) { item in
-                MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
-                          captionView: captionView, open: open)
+                let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
+                                       captionView: captionView, open: open)
+                if let focus, let open {
+                    poster.focusable(true, interactions: .edit)
+                        .focused(focus, equals: item.stablePresentationID)
+                        .onKeyPress(keys: [.return, .space], phases: .down) { _ in open(item); return .handled }
+                } else {
+                    poster
+                }
             }
         }.padding(.horizontal, 28)
     }
@@ -2835,7 +2848,7 @@ struct MacDetailCredits: View {
 
     var body: some View {
         if !credits.isEmpty {
-            MacPersonLinks { focus, open in
+            MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
                 MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128, itemCount: credits.count) { width in
                     ForEach(credits) { credit in
                         let person = credit.person
@@ -2983,7 +2996,7 @@ struct MacDetail: View {
                         }
                         if [.movie, .series, .episode, .video].contains(resolved.kind) {
                             MacDetailInformation(item: resolved, version: selectedVersion ?? heroItem.selectedVersion,
-                                                 spoilers: session.spoilers)
+                                                 spoilers: session.spoilers, tagLibrary: session.library, seed: item)
                         }
                     }
                 }

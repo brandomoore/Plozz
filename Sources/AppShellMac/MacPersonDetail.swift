@@ -11,7 +11,7 @@ struct MacPersonRoute: Hashable {
     let nativeIDs: [String: [String]]
     private let activation: ObjectIdentifier
     private let disabled: Set<String>
-    fileprivate var linkID: String { "\(accountID):\(person.id)" }
+    var linkID: String { "\(accountID):\(person.id)" }
 
     @MainActor init(person: MediaPerson, owner: MacLibrary, sources: SearchPersonSources? = nil) {
         self.person = person
@@ -103,15 +103,16 @@ struct MacPersonPortrait: View {
     }
 }
 
-struct MacPersonLinks<Content: View>: View {
-    @ViewBuilder let content: (FocusState<String?>.Binding, @escaping (MacPersonRoute) -> Void) -> Content
+struct MacBrowseLinks<Route: Hashable, Content: View>: View {
+    let key: KeyPath<Route, String>
+    @ViewBuilder let content: (FocusState<String?>.Binding, @escaping (Route) -> Void) -> Content
     @Environment(\.macBrowserPath) private var path
     @State private var origin: (id: String, depth: Int)?
     @FocusState private var focused: String?
 
-    private func open(_ route: MacPersonRoute) {
+    private func open(_ route: Route) {
         guard let path, origin == nil || origin?.depth == path.wrappedValue.count else { return }
-        origin = (route.linkID, path.wrappedValue.count)
+        origin = (route[keyPath: key], path.wrappedValue.count)
         path.wrappedValue.append(route)
     }
 
@@ -164,7 +165,7 @@ struct MacSearchPeople: View {
     let shouldOpen: (SearchPerson) -> Bool
 
     var body: some View {
-        MacPersonLinks { focus, open in
+        MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
             ForEach(people) { hit in
                 if let id = hit.accountID, let owner = library.source(id) {
                     MacPersonLink(route: MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources),

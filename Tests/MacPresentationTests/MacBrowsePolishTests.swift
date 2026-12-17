@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 import XCTest
@@ -8,6 +9,210 @@ import XCTest
 
 @MainActor
 final class MacBrowsePolishTests: XCTestCase {
+    func testTagGridMatchesSparseLibrariesSortsFiltersAndRetiresWithViewer() async throws {
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Movies","CollectionType":"movies"},{"Id":"private","Name":"Hidden","CollectionType":"movies"}]}"#)
+            }
+            guard request.target.contains("Tags=Night"), request.target.contains("ParentId=films") else {
+                return .init(status: 400)
+            }
+            if path.contains("/east/") {
+                if request.target.contains("StartIndex=0") {
+                    return .json(#"{"Items":[{"Id":"seed","Name":"Origin","Type":"Movie","Tags":["Night"]},{"Id":"wrong","Name":"Partial","Type":"Movie","Tags":["Night sky"]}],"TotalRecordCount":4}"#)
+                }
+                return .json(#"{"Items":[{"Id":"late","Name":"Aurora","Type":"Movie","Tags":[" NIGHT "]},{"Id":"copy","Name":"Shore","Type":"Movie","ProviderIds":{"Tmdb":"9"},"Tags":["Night"]}],"TotalRecordCount":4}"#)
+            }
+            return .json(#"{"Items":[{"Id":"alternate","Name":"Origin","Type":"Movie","ProviderIds":{"Tmdb":"1"},"Tags":["Night"]},{"Id":"seaside","Name":"Shore","Type":"Movie","ProviderIds":{"Tmdb":"9"},"Tags":["Night"]},{"Id":"seed","Name":"Journey","Type":"Series","Tags":["Night"]}],"TotalRecordCount":3}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        for id in ["east", "west"] {
+            let media = MediaServer(id: id, name: id, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let owners = [root] + root.additional
+        let east = try XCTUnwrap(owners.first { $0.account.userID == "east" })
+        for owner in owners { root.home.setEnabled(false, for: "\(owner.account.id):private") }
+        let origin = MediaItem(id: "seed", title: "Origin", kind: .movie, tags: ["Night"], providerIDs: ["Tmdb": "1"],
+                               sourceAccountID: east.account.id, libraryID: "films")
+        let model = try XCTUnwrap(root.tagBrowser("Night", excluding: origin, seed: nil, session: session))
+        await model.load()
+        XCTAssertNil(model.error)
+        model.query.sort = .init(field: .name, direction: .ascending)
+        await model.load()
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.items.map(\.title), ["Aurora", "Journey", "Shore"])
+        XCTAssertTrue(model.items.allSatisfy { $0.libraryID == "films" })
+        model.query.media = .shows
+        await model.load()
+        XCTAssertEqual(model.items.map(\.title), ["Journey"])
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("ParentId=private") })
+        XCTAssertTrue(requests.contains { $0.target.contains("StartIndex=2") })
+        root.home.setEnabled(false, for: "\(east.account.id):films")
+        XCTAssertTrue(model.items.isEmpty)
+        var sparse = origin
+        sparse.libraryID = nil
+        XCTAssertNil(root.tagBrowser("Night", excluding: sparse, seed: origin, session: session))
+        root.home.setEnabled(true, for: "\(east.account.id):films")
+        session.addProfile(named: "Other")
+        XCTAssertFalse(model.scopeIsCurrent)
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertNil(root.tagBrowser("Night", excluding: origin, seed: nil, session: session))
+    }
+
+    func testMountedTagOpensTitleAndReturnsToSameGridAndFocusedTag() async throws {
+        let poster = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.orange, .red], startPoint: .top, endPoint: .bottom)
+                .frame(width: 220, height: 330).overlay {
+                    Image(systemName: "moon.stars.fill").font(.system(size: 72)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let night = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 220, height: 330).overlay {
+                    Image(systemName: "sparkles").font(.system(size: 78)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let source = #"{"Id":"origin","Type":"Movie","Name":"First Light","ProductionYear":2024,"Overview":"The crew reaches the edge of the solar system.","Genres":["Science Fiction","Adventure"],"Studios":[{"Name":"Horizon Pictures"}],"Tags":["A long tag that should wrap naturally when there is not enough room for every word in the window without clipping","Space travel","SPACE TRAVEL","First contact","Exploration","Deep space"]}"#
+        let movie = #"{"Id":"moon","Type":"Movie","Name":"Moonrise","ProductionYear":2025,"Tags":["Space travel"],"ImageTags":{"Primary":"art"}}"#
+        let show = #"{"Id":"star","Type":"Series","Name":"Starlight","ProductionYear":2023,"Tags":["Space travel"],"ImageTags":{"Primary":"art"}}"#
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") { return .json("[]") }
+            if path.hasSuffix("/Views") { return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#) }
+            if path.contains("/Images/Primary") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: path.contains("/star/") ? night : poster)
+            }
+            if request.target.contains("Ids=origin") { return .json(#"{"Items":[\#(source)]}"#) }
+            if request.target.contains("Ids=moon") { return .json(#"{"Items":[\#(movie)]}"#) }
+            if request.target.contains("Tags=Space%20travel") {
+                return .json(#"{"Items":[\#(source),\#(show),\#(movie)],"TotalRecordCount":3}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let media = MediaServer(id: "s", name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: media, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let item = try await root.provider.item(id: "origin").taggingSource(root.account.id)
+        XCTAssertTrue(item.tags.contains("Space travel"))
+        for width in [760, 1240] {
+            session.viewer?.appearance.theme = width == 760 ? .dark : .light
+            let host = NSHostingView(rootView: TagHost(library: root, item: item)
+                .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceTransparency, true))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 650),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            func capture(_ name: String) throws {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                              uniformTypeIdentifier: "public.png")
+                attachment.name = "Tag-\(name)-\(width)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            func hasPoster() -> Bool {
+                host.layoutSubtreeIfNeeded()
+                let area = CGRect(x: 238, y: host.isFlipped ? 114 : host.bounds.height - 118, width: 4, height: 4)
+                guard let image = host.bitmapImageRepForCachingDisplay(in: area) else { return false }
+                host.cacheDisplay(in: area, to: image)
+                guard let pixel = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.redComponent > pixel.blueComponent + 0.55
+            }
+            func scroll() -> NSScrollView? { firstView(NSScrollView.self, in: host) }
+            try await waitFor("Missing scrollable tag section") {
+                host.layoutSubtreeIfNeeded()
+                return (scroll()?.documentView?.bounds.height ?? 0) > host.bounds.height + 50
+            }
+            let rail = try XCTUnwrap(scroll())
+            let document = try XCTUnwrap(rail.documentView)
+            try await waitFor("Detail did not scroll to tags") {
+                host.layoutSubtreeIfNeeded()
+                document.scroll(.init(x: 0, y: document.bounds.height - rail.contentView.bounds.height))
+                return rail.contentView.bounds.minY > 30 && abs(rail.contentView.bounds.maxY - document.bounds.maxY) < 1
+            }
+            await Task.yield()
+            let offset = rail.contentView.bounds.minY
+            try capture("List")
+            try click(window, at: .init(x: width == 760 ? 74 : 811, y: 54))
+            try await waitFor("Tag did not show the matching poster") { hasPoster() }
+            try capture("Grid")
+            let before = await server.requests.count
+            try click(window, at: .init(x: 238, y: host.bounds.height - 114))
+            try await waitFor("Tag result did not open Moonrise") {
+                let requested = await server.requests.dropFirst(before).contains { $0.target.contains("Ids=moon") }
+                return requested && !hasPoster()
+            }
+            try goBack(window)
+            try await waitFor("Back did not restore tag grid") { hasPoster() }
+            let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+            let prior = await server.requests.count
+            window.sendEvent(space)
+            try await waitFor("Keyboard focus didn't return to the matching movie") {
+                let fetched = await server.requests.dropFirst(prior).contains { $0.target.contains("Ids=moon") }
+                return fetched && !hasPoster()
+            }
+            try goBack(window)
+            try await waitFor("The grid did not survive the second open") { hasPoster() }
+            let count = await server.requests.filter { $0.target.contains("Tags=") }.count
+            try goBack(window)
+            try await waitFor("Back lost tag scroll position") {
+                guard let current = scroll(), !hasPoster() else { return false }
+                return abs(current.contentView.bounds.minY - offset) < 3
+            }
+            window.sendEvent(space)
+            try await waitFor("Space did not reopen the focused tag") { hasPoster() }
+            let reopened = await server.requests.filter { $0.target.contains("Tags=") }
+            XCTAssertEqual(reopened.count, count + 1)
+        }
+    }
+
+    private struct TagHost: View {
+        let library: MacLibrary
+        let item: MediaItem
+        @State private var path = NavigationPath()
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                MacDetail(library: library, item: item)
+                    .navigationDestination(for: HomeRowBrowseModel.self) { model in
+                        MacTagGrid(library: library, model: model)
+                    }
+                    .navigationDestination(for: MacTitleRoute.self) { route in
+                        MacDetail(library: library, item: route.item)
+                    }
+            }
+            .environment(\.macBrowserPath, $path)
+            .background { MacPageBackground() }
+        }
+    }
+
     func testPeopleKeepNamesakesSeparateAndDropLateCreditsOnProfileSwitch() async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         defer { gate.continuation.finish() }

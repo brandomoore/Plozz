@@ -49,6 +49,9 @@ Card labels in Related and Known for can be set separately.
 Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
+Select a tag to browse matching movies and shows across enabled libraries.
+Sort or filter the grid without changing the original page. Back returns
+to the same tag. Providers without tag browsing keep tags as text.
 
 **Related titles** is off by default per profile. When enabled, movie and
 series pages use public catalog IDs for TMDB (when configured) and AniList

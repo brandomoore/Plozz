@@ -7,6 +7,9 @@ struct MacDetailInformation: View {
     let item: MediaItem
     let version: MediaVersion?
     let spoilers: SpoilerSettings
+    var tagLibrary: MacLibrary?
+    var seed: MediaItem?
+    @Environment(\.macBrowserPath) private var path
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -23,12 +26,14 @@ struct MacDetailInformation: View {
 
     var body: some View {
         if !spoilers.shouldHideText(for: item) {
-            let details = MediaDetailFact.details(for: item, locale: locale, showsContentRatings: true, includesTags: true)
+            let tags = MediaDetailFact.uniqueValues(item.tags, options: .caseInsensitive)
+            let browsable = !tags.isEmpty && path != nil && tagLibrary?.canBrowseTags(for: item, seed: seed) == true
+            let details = MediaDetailFact.details(for: item, locale: locale, showsContentRatings: true, includesTags: !browsable)
             let crew = MediaDetailFact.crew(for: item)
             let overview = item.overview?.overviewPlainText.trimmingCharacters(in: .whitespacesAndNewlines)
             let scores = ratings
             let playback = [version?.displayLabel, version?.audioLabel, version?.bitrateLabel].compactMap { $0 }
-            if overview?.isEmpty == false || !scores.isEmpty || guidance != nil || !details.isEmpty || !crew.isEmpty || !playback.isEmpty {
+            if overview?.isEmpty == false || !scores.isEmpty || guidance != nil || !details.isEmpty || !crew.isEmpty || !playback.isEmpty || browsable {
                 VStack(alignment: .leading, spacing: 22) {
                     if let overview, !overview.isEmpty {
                         section(LocalizedStringResource("mediaDetail.section.about", defaultValue: "About")) {
@@ -74,6 +79,11 @@ struct MacDetailInformation: View {
                     if !playback.isEmpty {
                         section("Playback") {
                             Text(verbatim: playback.joined(separator: " · ")).textSelection(.enabled)
+                        }
+                    }
+                    if browsable, let tagLibrary {
+                        section("Tags") {
+                            MacDetailTags(library: tagLibrary, subject: item, seed: seed, tags: tags)
                         }
                     }
                 }

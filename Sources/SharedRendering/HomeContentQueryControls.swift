@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)
 import CoreModels
 import SwiftUI
 
@@ -47,3 +48,4 @@ public struct HomeContentFilterOptions: View {
         }
     }
 }
+#endif

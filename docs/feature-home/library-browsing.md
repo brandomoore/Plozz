@@ -14,6 +14,11 @@ grid as **View All**. It shows other movies and series with that tag in the
 current profile's enabled libraries, combining matching copies across servers.
 Back returns to the title. Offline, tags remain visible as text.
 
+`HomeBrowseKit` owns the shared `HomeRowBrowseModel`, including tag matching,
+source exclusion, paging and whole-result sorting. `FeatureHomeCore` supplies
+Home's discovery adapter for TV and mobile. Native Mac uses the current
+viewer’s authorized providers and the same query controls and wrapping layout.
+
 Matches use the whole tag name, ignoring case and surrounding whitespace.
 Jellyfin and Emby can filter on the server. Network shares use indexed NFO
 tags. Plex results depend on freeform tags supplied in library listings;
