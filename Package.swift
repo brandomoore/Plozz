@@ -921,6 +921,7 @@ let package = Package(
             name: "AppRuntime",
             dependencies: [
                 "ShareRuntimeCore",
+                "HeroKit",
                 "CoreModels",
                 "CoreNetworking",
                 "CoreUI",

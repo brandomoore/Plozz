@@ -490,15 +490,17 @@ final class MacLibrary {
         return items
     }
 
+    nonisolated static func watchlistCandidate(for item: MediaItem, provider: any MediaProvider) async -> MediaItem? {
+        guard !item.locallyValidatedPlayableSource, let plex = provider as? PlexProvider,
+              let guid = item.providerIDs["PlexGuid"], !guid.isEmpty,
+              let copy = await plex.libraryItem(matchingAnyOf: [guid]), copy.kind == item.kind,
+              copy.providerIDs["PlexGuid"] == guid else { return nil }
+        return copy
+    }
+
     func detail(for item: MediaItem) async throws -> MediaItem {
         guard authorized, item.sourceAccountID == nil || item.sourceAccountID == account.id else { throw AppError.accessRestricted }
-        var id = item.id
-        if let plex = provider as? PlexProvider, !item.locallyValidatedPlayableSource,
-           let guid = item.providerIDs["PlexGuid"],
-           let copy = await plex.libraryItem(matchingAnyOf: [guid]), copy.kind == item.kind,
-           copy.providerIDs["PlexGuid"] == guid {
-            id = copy.id
-        }
+        let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
         try Task.checkCancellation()
         guard authorized else { throw AppError.accessRestricted }
         let full = try await provider.item(id: id).taggingSource(account.id)
@@ -1155,7 +1157,7 @@ public final class MacSession {
               player === current || (current == nil && player?.isMusic == true) else { return }
         guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
         guard item.locallyValidatedPlayableSource, !item.opensExternalSource else {
-            failure = "This title isn’t available on this server."
+            failure = "Title unavailable"
             return
         }
         suspendMusic()
@@ -2098,14 +2100,14 @@ public struct MacMediaCommands: Commands {
         CommandMenu("Playback") {
             Group {
                 Button("Play/Pause") { session?.player?.toggle() }
-                Button("Skip Back") { session?.player?.skipBackward() }
+                Button("Jump back") { session?.player?.skipBackward() }
                     .disabled(session?.player?.isLive == true)
-                Button("Skip Forward") { session?.player?.skipForward() }
+                Button("Jump forward") { session?.player?.skipForward() }
                     .disabled(session?.player?.isLive == true)
                 Divider()
                 Button("Toggle Full Screen") { session?.player?.toggleFullscreen() }
                     .disabled(session?.player?.isMusic == true)
-                Button("Close Player") { session?.closePlayer() }
+                Button("Close player") { session?.closePlayer() }
             }.disabled(session?.player == nil)
         }
     }
@@ -2421,11 +2423,11 @@ private struct MacPlayerSettings: View {
                         }
                         .macSetting("resume-rewind")
                     }
-                    Picker("Skip back", selection: $playback.settings.skipBackwardInterval) {
+                    Picker("Jump back", selection: $playback.settings.skipBackwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .macSetting("skip-backward")
-                    Picker("Skip forward", selection: $playback.settings.skipForwardInterval) {
+                    Picker("Jump forward", selection: $playback.settings.skipForwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .macSetting("skip-forward")

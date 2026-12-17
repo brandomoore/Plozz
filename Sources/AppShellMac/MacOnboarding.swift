@@ -453,7 +453,7 @@ struct MacFirstRun: View {
                         }
                     }
                 case .libraries:
-                    Text("Choose Libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Choose libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if let library = session.library {
                         if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
                             VStack(alignment: .leading) { MacLibraryChoices(library: library, onboarding: true) }

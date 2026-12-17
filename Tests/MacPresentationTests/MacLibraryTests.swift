@@ -545,6 +545,14 @@ final class MacLibraryTests: XCTestCase {
         let entry = try XCTUnwrap(saved.first)
         XCTAssertEqual(combined.value.first?.id, entry.id)
         XCTAssertFalse(entry.locallyValidatedPlayableSource)
+        let request = try XCTUnwrap(MacHeroLibraryRequest(entry, in: library))
+        let target = await request.resolve(in: library)
+        XCTAssertEqual(target?.id, "101")
+        XCTAssertEqual(target?.sourceAccountID, account.id)
+        XCTAssertEqual(target?.heroCTA(seerConnected: false), .play)
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/library/metadata/101") }.count, 1)
+        XCTAssertFalse(http.sentPaths.contains { $0.hasSuffix("/library/metadata/global") })
+        XCTAssertNil(MacHeroLibraryRequest(try XCTUnwrap(target), in: library))
         let detail = try await library.detail(for: entry)
         let copy = try await library.resolvingFavorite(detail)
         XCTAssertEqual(copy.id, "101")
@@ -555,6 +563,8 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix(path) }.count, 1)
         library.revision = UUID()
         XCTAssertFalse(library.canToggleFavorite(copy))
+        let retired = await request.resolve(in: library)
+        XCTAssertNil(retired)
         http.error = .invalidResponse
         do {
             _ = try await library.savedItems()
@@ -572,6 +582,40 @@ final class MacLibraryTests: XCTestCase {
             XCTFail("A removed account must not return its cached Watchlist.")
         } catch { XCTAssertEqual(error as? AppError, .accessRestricted) }
         XCTAssertThrowsError(try MacLibrary(account: account, store: store, http: http))
+    }
+
+    func testWatchlistHeroRejectsConflictingAndHiddenLiveCopies() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "guest", defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .plex)
+        let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let http = StubHTTPClient()
+        let library = try MacLibrary(account: account, store: store, http: http, profileID: "guest", viewer: viewer)
+        defer { library.deactivate() }
+        var entry = MediaItem(id: "global", title: "Film", kind: .movie, locallyValidatedPlayableSource: false,
+                              sourceAccountID: account.id)
+        XCTAssertNil(MacHeroLibraryRequest(entry, in: library))
+        entry.providerIDs["PlexGuid"] = "plex://movie/global"
+        func record(_ guid: String, section: Int) -> String {
+            """
+            {"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"42","guid":"plex://movie/\(guid)",
+             "type":"movie","title":"Film","librarySectionID":\(section)}]}}
+            """
+        }
+        http.stub(pathSuffix: "/library/all", json: record("global", section: 1))
+        http.stubSequence(pathSuffix: "/library/metadata/42", jsons: [record("different", section: 1), record("global", section: 2)])
+        viewer.home.setEnabled(false, for: "\(account.id):2")
+        let request = try XCTUnwrap(MacHeroLibraryRequest(entry, in: library))
+        let conflict = await request.resolve(in: library)
+        XCTAssertNil(conflict)
+        let hidden = await request.resolve(in: library)
+        XCTAssertNil(hidden)
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/library/metadata/42") }.count, 2)
     }
 
     func testExplicitVersionCheckHydratesMissingFileChoicesOnTheOwningServer() async throws {

@@ -1344,7 +1344,7 @@ private struct MacPlaybackOptions: View {
     @State private var titles: [TitleInfo] = []
 
     var body: some View {
-        MacPlayerMenuButton(title: "Playback Options", symbol: "ellipsis", identifier: "player-playback-options") {
+        MacPlayerMenuButton(title: "Playback options", symbol: "ellipsis", identifier: "player-playback-options") {
             if let menu = player.streamMenu, menu.versions.count > 1 {
                 Section {
                     Picker("Version", selection: Binding(get: { menu.selectedID }, set: { id in

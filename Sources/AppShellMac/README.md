@@ -38,7 +38,10 @@ Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
 Home and Details use the same Play or Resume button, with native Liquid
-Glass on macOS 26 and later. For a show or season, Play resolves an episode
+Glass on macOS 26 and later. For a catalog-only Watchlist slide, Mac checks
+the visible title against enabled libraries using the shared HeroKit resolver.
+Play needs a live, matching movie or show on an authorized server. A saved
+title alone is not a playback source. For a show or season, Play resolves an episode
 on the selected server; it never sends the container to the player. Detail
 badges reflect the selected file when available. Watch state, Watchlist,
 downloads, show navigation and trailers appear as supported. Use **More

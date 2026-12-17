@@ -194,7 +194,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(186, 244)
+            try tap(166, 250)
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }

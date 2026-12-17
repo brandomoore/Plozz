@@ -103,11 +103,10 @@ struct MacSettingsCatalog {
             }
         }
         let titles: [String: LocalizedStringResource] = [
-            "card-labels": "Card labels", "skip-backward": "Skip back", "skip-forward": "Skip forward",
+            "card-labels": "Card labels",
             "spoiler-treatment": "Episode artwork",
             "spoilers": "Hide spoilers for unwatched episodes",
-            "hero-enabled": "Show featured titles", "hero-hide-watched": "Hide watched titles",
-            "hero-items": "Maximum titles", "hero-advance-seconds": "Change every",
+            "hero-hide-watched": "Hide watched titles",
             "home-row-arrangement": "Customize Home", "continue-action": "When selected",
             "profile-library-inclusion": "Media libraries", "window-enabled": "Show background",
             "dual-distinct": "Use a different size and color", "dual-size": "Relative size",
@@ -133,8 +132,9 @@ struct MacSettingsCatalog {
         case .allScreens: section = "All screens"
         case .playerTabs: section = "Player tabs"
         case .continueWatching: section = "Continue Watching"
-        case .heroContent: section = "Featured sources"
-        case .hero, .heroRatings, .homeFiltering: section = "Featured titles"
+        case .heroContent: section = "Hero content sources"
+        case .heroRatings: section = "Appearance"
+        case .hero, .homeFiltering: section = "Hero"
         case .detail: section = "Movie & show details"
         case .cardLabels, .homeLabels: section = "Card labels"
         case .subtitleStyle:

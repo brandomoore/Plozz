@@ -246,7 +246,7 @@ private struct MacShareLocations: View {
             Section("Folder") {
                 Text(verbatim: model.currentPath).font(.body.monospaced()).textSelection(.enabled)
                 if model.canNavigateUp {
-                    Button("Up One Level", systemImage: "arrow.up", action: model.navigateUp)
+                    Button("Up one level", systemImage: "arrow.up", action: model.navigateUp)
                 }
             }
         } else if model.showsManualRootEntry && model.locationLoad != .loading && model.locationLoad != .idle {

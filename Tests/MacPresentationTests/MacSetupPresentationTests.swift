@@ -1936,7 +1936,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let rect = view.convert(view.bounds, to: nil)
                 try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
             }
-            try await choose("Name", in: "Sort by", open: openMenu)
+            try await choose("Name", in: "Sort By", open: openMenu)
             try await waitFor("Watchlist sort didn't change") { library.watchlistBrowse.preferences.sort == choice.sort }
             try await choose("Movies", in: "Filter", open: openMenu)
             try await rendered("Movies", filtered: true, custom: true)
@@ -2251,7 +2251,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(bitmap, name: "LiveFavorites-\(label)")
                 let favoriteRow = try XCTUnwrap(table.rowView(atRow: 1, makeIfNecessary: false))
                 let actions = try XCTUnwrap(firstView(NSPopUpButton.self, in: favoriteRow))
-                try await choose("Hide Channel", inspect: { menu in
+                try await choose("Hide channel", inspect: { menu in
                     XCTAssertEqual(menu.item(withTitle: "Watch this channel")?.isEnabled, true)
                     XCTAssertEqual(menu.item(withTitle: "Remove from Favorites")?.isEnabled, true)
                 }) { actions.performClick(nil) }
@@ -2276,7 +2276,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertFalse(hiddenRequests.contains { $0.target.hasPrefix("/LiveTv/Programs?") })
                 try clickChannelControl(table, inset: 70)
                 try await waitFor("Show Channel did not restore the station") { !model.hiddenChannelIDs.contains(station.id) }
-                try await selectFilter("All Channels", rows: 3)
+                try await selectFilter("All channels", rows: 3)
                 let edited = await listener.requests.dropFirst(before)
                 XCTAssertFalse(edited.contains { $0.target.contains("PlaybackInfo") })
                 sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
@@ -3988,6 +3988,33 @@ final class MacSetupPresentationTests: XCTestCase {
             try click(window, at: CGPoint(x: x, y: host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) / 2))
         }
         XCTAssertEqual(selection.changes, before)
+    }
+
+    func testHeroResumeButtonFitsCompactMovieDurationWithoutShrinkingTheControl() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, runtime: 6240, resumePosition: 420)
+        for opaque in [false, true] {
+            var size = CGSize.zero
+            try await render("HeroResume-\(opaque ? "opaque" : "standard")", size: .init(width: 240, height: 64),
+                             scheme: .dark, beforeCapture: {
+                try await self.waitFor("Missing resume button") { size.width > 0 }
+            }) {
+                MacHeroPlay(item: movie, detail: false, version: nil, quality: .original)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .environment(session)
+                    .environment(\.locale, Locale(identifier: "en_US"))
+                    .environment(\.appearsActive, true)
+                    .environment(\._accessibilityReduceTransparency, opaque)
+            }
+            XCTAssertLessThanOrEqual(size.width, 148, "Keep the full 1h 37m resume control compact")
+            XCTAssertGreaterThan(size.width, 110, "Do not fall back to a text-only button")
+            XCTAssertGreaterThanOrEqual(size.height, 26)
+        }
     }
 
     func testRubberBandKeepsHomeAndDetailArtworkAtTheWindowEdge() async throws {

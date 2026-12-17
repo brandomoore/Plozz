@@ -39,7 +39,7 @@ struct MacSignIn: View {
     var body: some View {
         VStack(spacing: 0) {
             if !selected {
-                MacProviderSheet(title: Text("Connect Server"), height: 288, width: 660) {
+                MacProviderSheet(title: Text("Connect a server"), height: 288, width: 660) {
                     MacProviderChoices { kind = $0; selected = true }
                 } actions: {}
             } else if kind == .mediaShare {
@@ -99,7 +99,7 @@ struct MacSignIn: View {
                     TextField("Server URL", text: $model.address, prompt: Text(verbatim: "https://music.local"))
                     TextField("Username", text: $model.username).textContentType(.username)
                     SecureField(model.usesAPIKey ? "API Key" : "Password", text: $model.password)
-                    Toggle("Use API Key", isOn: $model.usesAPIKey)
+                    Toggle("Use API key", isOn: $model.usesAPIKey)
                 }
                 .formStyle(.columns)
                 .autocorrectionDisabled()
@@ -726,7 +726,7 @@ struct MacSiloForm: View {
                 SecureField("PIN", text: $pin).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {
-                Button("Choose Another Profile") {
+                Button("Choose another profile") {
                     pin = ""
                     model.chooseAnotherProfile()
                 }.disabled(model.checkingPIN)

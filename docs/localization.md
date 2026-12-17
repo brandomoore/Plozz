@@ -17,14 +17,16 @@ essentially no copy of their own. That matters because of an asymmetry:
 
 So the app reads from one place, but the toolchain writes to ~46. Plozz resolves
 this by keeping **one app-owned catalog**, `App/Resources/Localizable.xcstrings`,
-referenced by both the tvOS and iOS app targets, and bridging the gap with
+referenced by the tvOS, iOS and native macOS app targets, and bridging the gap with
 `tools/l10n-sync.py`.
 
 Consequences worth internalising:
 
 - A string written in `FeatureSettings` is translated in the **app** catalog. Do not
   add per-module `.xcstrings` files.
-- Both app targets reference the **same** catalog file, so tvOS and iOS cannot drift.
+- Reuse the same resource or exact catalog key on Mac for the same action,
+  including capitalization and punctuation. The extraction builds cover tvOS
+  and iOS, so validating the catalog does not prove coverage of Mac-only copy.
 - The **Top Shelf extension is a separate bundle and process.** Its strings do *not*
   belong in the app catalog and are excluded by the sync tool.
 

@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import HeroKit
 
 /// Builds the shared on-demand cross-server source probe used by both app shells.
 public func crossServerSourceResolver(
@@ -52,80 +53,8 @@ public func heroLibraryTargetResolver(
     visibility: @escaping @Sendable () async -> HomeLibraryVisibility = { .default },
     allowsDiscovery: @escaping @Sendable () async -> Bool = { true }
 ) -> (@Sendable (MediaItem) async -> MediaItem?)? {
-    guard !accounts.isEmpty else { return nil }
-    let serverInfo = accounts.sourceServerInfo()
-    return { item in
-        guard !Task.isCancelled, !item.locallyValidatedPlayableSource,
-              item.kind == .movie || item.kind == .series,
-              MediaItemIdentity.hasStrongRetargetIdentity(item),
-              identitySources(item).isEmpty,
-              await allowsDiscovery() else { return nil }
-        let initialVisibility = await visibility()
-        let recovered = await withTaskGroup(of: (Int, MediaItem?).self) { group in
-            for (index, account) in accounts.enumerated() {
-                group.addTask {
-                    let prefix = "\(account.account.id):"
-                    let disabled = initialVisibility.disabledKeys.compactMap {
-                        $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil
-                    }.sorted()
-                    let lookup = Task<MediaItem?, Never> {
-                        let resolution = await CrossServerSourceResolver.resolveWithEvidence(
-                            primary: item, otherAccountIDs: [account.account.id],
-                            search: { _, query in
-                                await searchWithDeadline(
-                                    account.provider, query: query, limit: 25, seconds: 4,
-                                    excludingLibraries: disabled
-                                )
-                            },
-                            serverInfo: { serverInfo[$0] }
-                        )
-                        guard !Task.isCancelled, !resolution.sources.isEmpty else { return nil }
-                        let verification = HeroDiscoveryRuntime(
-                            accounts: [account], identitySources: { _ in resolution.sources },
-                            allowsDiscovery: allowsDiscovery
-                        )
-                        let verified = await verification.resolveLibrarySources(
-                            in: [item], visibility: initialVisibility
-                        )
-                        return verified.first(where: \.locallyValidatedPlayableSource)
-                    }
-                    // Each account shares one budget across title variants and
-                    // verification. A slow account cannot erase a verified peer.
-                    let deadline = DispatchWorkItem { lookup.cancel() }
-                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 4, execute: deadline)
-                    let result = await withTaskCancellationHandler {
-                        await lookup.value
-                    } onCancel: {
-                        lookup.cancel()
-                    }
-                    deadline.cancel()
-                    guard !Task.isCancelled else { return (index, nil) }
-                    guard !lookup.isCancelled else {
-                        PlozzLog.app.error("Hero library recovery timed out for an account; its copy remains unverified.")
-                        return (index, nil)
-                    }
-                    return (index, result)
-                }
-            }
-            var byIndex: [Int: MediaItem] = [:]
-            for await (index, result) in group { byIndex[index] = result }
-            return accounts.indices.compactMap { byIndex[$0] }
-        }
-        guard await allowsDiscovery(), await visibility() == initialVisibility,
-              !Task.isCancelled else { return nil }
-        var verified: [MediaItem] = []
-        for copy in recovered {
-            guard !verified.contains(where: {
-                HeroDiscoveryIdentityVerification.hasConflictingStrongIdentity($0, copy)
-            }) else {
-                PlozzLog.app.error("Hero library recovery ignored conflicting cross-account identity.")
-                continue
-            }
-            verified.append(copy)
-        }
-        guard !verified.isEmpty else { return nil }
-        return MediaItemMerger.mergeGroup(verified)
-    }
+    makeHeroLibraryTargetResolver(in: accounts, identitySources: identitySources,
+                                  visibility: visibility, allowsDiscovery: allowsDiscovery)
 }
 
 /// A cross-account library search for the Related row: one query fanned out to

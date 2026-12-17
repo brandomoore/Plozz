@@ -4,6 +4,43 @@ import Foundation
 import HeroKit
 import Observation
 
+/// The slide keeps its catalog identity and artwork; only the verified copy can play.
+struct MacHeroLibraryRequest: Equatable {
+    let item: MediaItem
+    let revision: UUID
+    let scope: LibraryMatchScope
+
+    @MainActor init?(_ item: MediaItem, in root: MacLibrary?) {
+        guard let root, root.active, root.hero.allowsDiscovery, root.source(item.sourceAccountID) != nil,
+              !item.hasPlayableLibraryTarget(), !item.opensExternalSource, !item.isUpcomingUnaired,
+              item.kind == .movie || item.kind == .series,
+              MediaItemIdentity.hasStrongRetargetIdentity(item) else { return nil }
+        self.item = item
+        revision = root.revision
+        scope = root.discoveryScope
+    }
+
+    @MainActor func resolve(in root: MacLibrary) async -> MediaItem? {
+        let accounts = root.customRowAccounts
+        guard item.sourceAccountID.map({ id in accounts.contains { $0.account.id == id } }) ?? true else { return nil }
+        let current: @MainActor @Sendable () -> Bool = {
+            root.active && root.revision == revision && root.discoveryScope == scope && root.hero.allowsDiscovery
+                && accounts.allSatisfy { root.source($0.account.id)?.authorized == true }
+        }
+        guard current(), let resolve = makeHeroLibraryTargetResolver(
+            in: accounts, identitySources: { _ in [] },
+            exactCandidate: { account, item in await MacLibrary.watchlistCandidate(for: item, provider: account.provider) },
+            visibility: { await root.home.visibility }, allowsDiscovery: { await current() }
+        ) else { return nil }
+        guard let copy = await resolve(item), !Task.isCancelled, current(),
+              let owner = copy.sourceAccountID, !copy.id.isEmpty, copy.hasLibraryPrimary,
+              !copy.opensExternalSource, !copy.isUpcomingUnaired, !copy.isTrailer, !copy.isExtra,
+              scope.allows(accountID: owner, libraryID: copy.libraryID),
+              HeroDiscoveryIdentityVerification.matches(item, copy) else { return nil }
+        return copy
+    }
+}
+
 @MainActor @Observable
 final class MacHeroPlayback {
     private(set) var resolving = false
@@ -29,7 +66,7 @@ final class MacHeroPlayback {
     func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality, detail: Bool = false) async {
         guard !Task.isCancelled, !resolving, !session.busy else { return }
         guard let root = session.library, let owner = Self.source(for: item, session: session) else {
-            session.failure = "This title isn’t available on this server."
+            session.failure = "Title unavailable"
             return
         }
         if let known = Self.knownTarget(for: item, in: root) {
@@ -56,7 +93,7 @@ final class MacHeroPlayback {
             session.play(target, quality: quality)
         } catch {
             guard current(), !(error is CancellationError), (error as? AppError) != .cancelled else { return }
-            session.failure = (error as? AppError)?.userMessage ?? "Couldn’t load episodes."
+            session.failure = (error as? AppError)?.userMessage ?? "Couldn’t Load Episodes"
         }
     }
 

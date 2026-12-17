@@ -554,11 +554,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                         self.watchlistIntents[key] = nil
                         presentFeedback(
                             "exclamationmark.triangle.fill",
-                            LocalizedStringResource(
-                                "watchlist.feedback.failed",
-                                defaultValue: "Couldn't update Watchlist",
-                                comment: "Transient message shown when saving a title to, or removing it from, the Watchlist did not succeed."
-                            )
+                            .watchlistUpdateFailed
                         )
                         self.watchlistFailureFeedback.removeValue(forKey: key)?()
                         return

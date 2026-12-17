@@ -176,11 +176,11 @@ struct MacBrowser: View {
                             Text("\(account.server.name) · \(account.userName)").tag(account.id)
                         }
                     }.disabled(session.player != nil)
-                    Button("Connect Server") { session.choosingServer = true }.disabled(session.player != nil)
+                    Button("Connect a server") { session.choosingServer = true }.disabled(session.player != nil)
                     Button("Open File…") { session.importing = true }.disabled(session.player != nil)
                     Menu("Playback") {
                         @Bindable var playback = library.playback
-                        Toggle("Autoplay Next Episode", isOn: $playback.settings.autoPlayNextEpisode)
+                        Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
                         Toggle("Show Skip Buttons", isOn: Binding(
                             get: { playback.settings.skipMarkersEnabled },
                             set: { playback.settings.setSkipMarkersEnabled($0) }
@@ -374,14 +374,14 @@ private struct MacLiveTV: View {
     private var channelFilter: some View {
         Menu {
             Picker("Channels", selection: $filter) {
-                Text("All Channels").tag(Filter.all)
+                Text("All channels").tag(Filter.all)
                 Text("Favorites").tag(Filter.favorites)
                 Text("Recent").tag(Filter.recent)
                 Text("Hidden").tag(Filter.hidden)
             }.pickerStyle(.inline).labelsHidden()
         } label: {
             switch filter {
-            case .all: Label("All Channels", systemImage: "line.3.horizontal.decrease")
+            case .all: Label("All channels", systemImage: "line.3.horizontal.decrease")
             case .favorites: Label("Favorites", systemImage: "star")
             case .recent: Label("Recent", systemImage: "clock")
             case .hidden: Label("Hidden", systemImage: "eye.slash")
@@ -412,17 +412,17 @@ private struct MacLiveTV: View {
             if !query.isEmpty {
                 Label("No matching channels", systemImage: "magnifyingglass")
                 Spacer()
-                Button("Clear Search") { query = "" }.buttonStyle(.borderless)
+                Button("Clear search") { query = "" }.buttonStyle(.borderless)
             } else {
                 switch filter {
-                case .all: Label("No channels found", systemImage: "tv")
+                case .all: Label("No channels available", systemImage: "tv")
                 case .favorites: Label("Star a channel to add it to Favorites.", systemImage: "star")
                 case .recent: Label("Channels you watch appear here.", systemImage: "clock")
                 case .hidden: Label("No hidden channels", systemImage: "eye.slash")
                 }
                 if filter != .all {
                     Spacer()
-                    Button("All Channels") { filter = .all }.buttonStyle(.borderless)
+                    Button("All channels") { filter = .all }.buttonStyle(.borderless)
                 }
             }
         }
@@ -485,7 +485,7 @@ private struct MacLiveTV: View {
                             .frame(width: 64, height: 46).accessibilityHidden(true)
                         MacLiveChannelRow.Station(channel: channel)
                         Spacer()
-                        Button("Show Channel") { model.showChannel(channel.id) }
+                        Button("Show channel") { model.showChannel(channel.id) }
                             .buttonStyle(.bordered)
                             .disabled(model.scanHiddenChannelIDs.contains(channel.id))
                     }.padding(.vertical, 8).selectionDisabled()
@@ -769,7 +769,7 @@ private struct MacLiveChannelRow: View {
             Label { favoriteTitle } icon: { Image(systemName: "star") }
         }
         Divider()
-        Button("Hide Channel", systemImage: "eye.slash") {
+        Button("Hide channel", systemImage: "eye.slash") {
             if let editableChannel { model.hideChannel(editableChannel) }
         }
     }
@@ -1289,7 +1289,7 @@ struct MacHeroPager: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: Metrics.morphDuration), value: index)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Featured titles")
+        .accessibilityLabel("Hero item")
     }
 }
 
@@ -1312,6 +1312,7 @@ private struct MacHeroPull: ViewModifier {
 struct MacHero: View {
     let item: MediaItem
     let detail: Bool
+    var libraryTarget: MediaItem?
     var version: MediaVersion?
     var quality: StreamingQuality = .original
     var detailActions: MacDetailActions?
@@ -1326,6 +1327,7 @@ struct MacHero: View {
     var body: some View {
         let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers)
+        let target = libraryTarget ?? item
         let hero = session.viewer?.hero.effectiveSettings ?? .default
         let preferences = detail ? session.viewer?.detailPage.settings ?? .default : hero.ratingPreferences
         let logoSize = detail ? preferences.logoSize : hero.logoSize
@@ -1369,15 +1371,15 @@ struct MacHero: View {
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 12) {
-                    MacHeroMetadata(item: item, detail: detail, spoilers: spoilers,
+                    MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
                                     ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
                                     familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                         from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
                     HStack(spacing: 10) {
-                        if [.movie, .episode, .video, .series, .season].contains(item.kind),
-                           item.locallyValidatedPlayableSource, !item.opensExternalSource, !item.isMetadataOnlyEpisode {
-                            MacHeroPlay(item: item, detail: detail, version: version, quality: quality)
-                                .id(item.stablePresentationID)
+                        if [.movie, .episode, .video, .series, .season].contains(target.kind),
+                           target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
+                            MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
+                                .id(target.stablePresentationID)
                         }
                         if detail {
                             detailActions
@@ -1388,7 +1390,7 @@ struct MacHero: View {
                                 MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
                                     .fixedSize()
                             }
-                            NavigationLink(value: MacTitleRoute(item: item)) { Label("Details", systemImage: "info.circle") }
+                            NavigationLink(value: MacTitleRoute(item: target)) { Label("Details", systemImage: "info.circle") }
                                 .modifier(MacHeroButton(circular: true))
                                 .labelStyle(.iconOnly)
                                 .help("Details")
@@ -1598,7 +1600,7 @@ private struct MacHeroButton: ViewModifier {
     }
 }
 
-private struct MacHeroPlay: View {
+struct MacHeroPlay: View {
     let item: MediaItem
     let detail: Bool
     let version: MediaVersion?
@@ -1637,12 +1639,12 @@ private struct MacHeroPlayLabel: View {
 
     var body: some View {
         let lightButton = active ? !palette.isLight : palette.isLight
-        HStack(spacing: 9) {
+        HStack {
             Image(systemName: "play.fill")
             if let progress = item.resumeProgressFraction, let remaining = item.resumeRemainingText {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        ResumeProgressCapsule(progress: progress, onLight: lightButton, width: 60, height: 5)
+                    HStack {
+                        ResumeProgressCapsule(progress: progress, onLight: lightButton, width: 40, height: 5)
                         if let episode = item.seasonEpisodeLabel {
                             Text(verbatim: "\(episode) · \(remaining)").monospacedDigit()
                         } else {
@@ -1659,7 +1661,6 @@ private struct MacHeroPlayLabel: View {
                 if let episode = item.seasonEpisodeLabel { Text(verbatim: episode).monospacedDigit() }
             }
         }
-        .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
         .lineLimit(1)
     }
@@ -1683,9 +1684,14 @@ private struct MacHeroWatchlist: View {
 
     var body: some View {
         let saved = resolved?.isFavorite ?? false
-        let label: LocalizedStringKey = failed ? "Retry Watchlist" : saved ? "Remove from Watchlist" : "Add to Watchlist"
-        Button(label, systemImage: failed ? "arrow.clockwise" : saved ? "bookmark.fill" : "bookmark") {
+        let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
+        let label: LocalizedStringResource = failed ? "Retry" : action.title
+        Button {
             if failed { retry = UUID() } else { pendingChange = resolved }
+        } label: {
+            Label { Text(label) } icon: {
+                Image(systemName: failed ? "arrow.clockwise" : saved ? "bookmark.fill" : "bookmark")
+            }
         }
         .modifier(MacHeroButton(circular: true))
         .labelStyle(.iconOnly).help(Text(label))
@@ -1711,7 +1717,7 @@ private struct MacHeroWatchlist: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 failed = true
-                session.failure = "Couldn’t update the Watchlist."
+                session.failure = .watchlistUpdateFailed
             }
         }
     }
@@ -1905,7 +1911,7 @@ private struct MacLiveRail: View {
                 }.disabled(catalog.loading)
             }.padding(.horizontal, 28)
         } else if channels.isEmpty && !catalog.loading {
-            Text("No channels found").foregroundStyle(.secondary).padding(.horizontal, 28)
+            Text("No channels available").foregroundStyle(.secondary).padding(.horizontal, 28)
         }
     }
 }
@@ -2334,7 +2340,7 @@ private struct MacBrowseSort: View {
     let fields: [SortField]
 
     var body: some View {
-        Picker("Sort by", selection: Binding(get: { sort.field }, set: {
+        Picker("Sort By", selection: Binding(get: { sort.field }, set: {
             sort = .init(field: $0, direction: $0.defaultDirection)
         })) {
             ForEach(fields, id: \.self) { Text($0.displayName).tag($0) }
@@ -2451,7 +2457,7 @@ private struct MacSectionPage: View {
                     ContentUnavailableView("No playlists in this library.", systemImage: "list.and.film")
                 } else if items.isEmpty, !request.filters.isEmpty {
                     ContentUnavailableView {
-                        Label("No matching titles", systemImage: "line.3.horizontal.decrease.circle")
+                        Label("No titles match these filters.", systemImage: "line.3.horizontal.decrease.circle")
                     } actions: {
                         Button("Clear Filters", action: clearFilters)
                     }
@@ -2698,7 +2704,7 @@ private struct MacWatchlist: View {
                         ProgressView().frame(maxWidth: .infinity)
                     } else if query.filter != .all, items?.isEmpty == false {
                         ContentUnavailableView {
-                            Label("No matching titles", systemImage: "line.3.horizontal.decrease.circle")
+                            Label("No titles match these filters.", systemImage: "line.3.horizontal.decrease.circle")
                         } actions: {
                             Button("Clear Filters") { browse.preferences.filter = .all }
                         }
@@ -2749,7 +2755,7 @@ private struct MacSourceDetail: View {
                                 Text("\(account.server.name) · \(account.userName)").tag(copy.id)
                             }
                         }
-                    }.frame(maxWidth: 220).help("Choose Server")
+                    }.frame(maxWidth: 220).help("Choose server")
                 }
             }
     }
@@ -3007,7 +3013,7 @@ struct MacDetail: View {
                             if !Task.isCancelled { versionError = true }
                         }
                     }
-                if versionError { Text("Couldn’t load versions.").padding(.horizontal, 28) }
+                if versionError { Text("Couldn't load versions").padding(.horizontal, 28) }
                 if let resolved {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {

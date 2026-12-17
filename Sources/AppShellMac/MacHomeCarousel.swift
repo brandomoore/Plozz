@@ -95,15 +95,15 @@ struct MacHomeSettings: View {
                 Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
                     .macSetting("home-row-arrangement")
             }
-            MacSettingsSection(title: "Featured titles", systemImage: "rectangle.stack") {
-                Toggle("Show featured titles", isOn: $hero.settings.isEnabled)
+            MacSettingsSection(title: "Hero", systemImage: "rectangle.stack") {
+                Toggle("Show hero", isOn: $hero.settings.isEnabled)
                     .macSetting("hero-enabled")
                 if hero.settings.isEnabled {
                     Toggle("Hide watched titles", isOn: $hero.settings.hideWatched)
                         .macSetting("hero-hide-watched")
-                    LabeledContent("Maximum titles") {
+                    LabeledContent("Items to show") {
                         Text(hero.settings.maxItems, format: .number).monospacedDigit().accessibilityHidden(true)
-                        Stepper("Maximum titles", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
+                        Stepper("Items to show", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
                             .labelsHidden()
                     }
                     .macSetting("hero-items")
@@ -111,9 +111,9 @@ struct MacHomeSettings: View {
                         .macSetting("hero-auto-advance")
                     if hero.settings.autoAdvance {
                         let interval = Text(Duration.seconds(hero.settings.autoAdvanceSeconds), format: .units(allowed: [.seconds]))
-                        LabeledContent("Change every") {
+                        LabeledContent("Seconds per item") {
                             interval.monospacedDigit().accessibilityHidden(true)
-                            Stepper("Change every", value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
+                            Stepper("Seconds per item", value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
                                 .labelsHidden().accessibilityValue(interval)
                         }
                         .macSetting("hero-advance-seconds")
@@ -121,14 +121,14 @@ struct MacHomeSettings: View {
                 }
             }
             if hero.settings.isEnabled {
-                MacSettingsSection(title: "Featured appearance", systemImage: "textformat.size") {
+                MacSettingsSection(title: "Appearance", systemImage: "textformat.size") {
                     Toggle("Show ratings", isOn: $hero.settings.showsRatings)
                         .macSetting("hero-ratings")
                     MacHeaderControls(logo: $hero.settings.logoSize, text: $hero.settings.textSize,
                                       ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings,
                                       expanded: ratingsExpanded)
                 }
-                MacSettingsSection(title: "Featured sources", systemImage: "square.stack") {
+                MacSettingsSection(title: "Hero content sources", systemImage: "square.stack") {
                     ForEach(library.macFeaturedSources) { source in
                         Toggle(isOn: Binding(get: { hero.settings.isEnabled(source) },
                                              set: { hero.settings.setEnabled(source, enabled: $0) })) {
@@ -138,7 +138,7 @@ struct MacHomeSettings: View {
                     }
                 }
                 if hero.settings.isEnabled(.randomFromLibrary), !libraries.isEmpty {
-                    MacSettingsSection(title: "Random from Library", systemImage: "shuffle") {
+                    MacSettingsSection(title: HeroSourceKind.randomFromLibrary.displayName, systemImage: "shuffle") {
                         let keys = Set(libraries.map(\.key))
                         Toggle("All libraries on Home", isOn: Binding(
                             get: { hero.settings.randomLibraryKeys.isEmpty },
@@ -224,6 +224,7 @@ struct MacHomeCarousel: View {
     @State private var pointer = HeroPointerActivity()
     @State private var pending: Selection?
     @State private var slide: MacHeroSlide?
+    @State private var verified: (request: MacHeroLibraryRequest, copy: MediaItem)?
     @State private var foregroundVisible = true
     @FocusState private var focused: Bool
 
@@ -255,7 +256,9 @@ struct MacHomeCarousel: View {
             let pendingTitle = pending.flatMap { request in titles.first { $0.stablePresentationID == request.target } }
             let validPending = pendingTitle.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == pending?.artwork
             let request = canPage && validPending && slide == nil ? pending : nil
-            MacHero(item: item, detail: false, pager: titles.count > 1 ? MacHeroPager(
+            let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
+            MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
+                    pager: titles.count > 1 ? MacHeroPager(
                 index: index, titles: titles, spoilers: session.spoilers,
                 gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
             ) { target in
@@ -264,6 +267,13 @@ struct MacHomeCarousel: View {
                 select(target.stablePresentationID, forward: destination > index)
             } : nil, slide: validSlide ? slide : nil, foregroundVisible: foregroundVisible || !validSlide,
                     finishSlide: finishSlide)
+            .task(id: lookup) {
+                verified = nil
+                guard let lookup, let root = session.library, session.viewer === root.viewer,
+                      let copy = await lookup.resolve(in: root), !Task.isCancelled,
+                      session.library === root, session.viewer === root.viewer, session.unlockRequest == nil else { return }
+                verified = (lookup, copy)
+            }
             .overlay {
                 if titles.count > 1 {
                     HStack(spacing: 0) {

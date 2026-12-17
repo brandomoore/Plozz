@@ -85,7 +85,7 @@ struct MacPlayerHeader: View {
                 }
                 .buttonStyle(MacVideoButtonStyle(.pill))
                 .modifier(MacPlayerGlass())
-                .accessibilityLabel("Close Player").help("Close Player")
+                .accessibilityLabel("Close player").help("Close player")
                 .onHover(perform: hover)
 
                 PlayerPill(title: info.title, subtitle: info.subtitle, art: info.artwork, square: false,
