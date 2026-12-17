@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 import FeatureShareOnboarding
 import HomeBrowseKit
+import MetadataKit
 import SharedRendering
 import SwiftUI
 
@@ -391,6 +392,15 @@ final class MacViewer {
         SeriesTrackMemory(store: trackStore, accountFallbackID: accountID,
                           rememberAudio: playback.settings.rememberAudioTrackPerSeries,
                           rememberSubtitle: playback.settings.rememberSubtitleTrackPerSeries)
+    }
+
+    func subtitleSelection(for item: MediaItem, remembered: RememberedSubtitleSelection?) -> SubtitleStartupSelection? {
+        guard let remembered, !item.isExtra, !item.isTrailer else { return nil }
+        let behavior = SubtitleBehaviorStore(defaults: defaults, namespace: namespace).load()
+        let policy = SubtitlePolicyStore(defaults: defaults, namespace: namespace).resolvedPolicy(behavior: behavior)
+        return SubtitleStartupSelection(remembered: remembered,
+                                        rule: policy.effectiveRule(for: ContentClassifier.subtitleCategory(for: item)),
+                                        behavior: behavior)
     }
 
     func hiddenLiveTVAccounts() throws -> Set<String> {

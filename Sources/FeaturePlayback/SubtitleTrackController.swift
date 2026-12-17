@@ -532,8 +532,8 @@ final class SubtitleTrackController {
                     && LanguageMatch.matches($0.language, chosen.language)
             }
         }
-        let chosen = Self.preferredTrack(remembered: remembered, rule: rule, behavior: host.trackBehavior,
-                                         select: renderableSelection)
+        let chosen = SubtitleStartupSelection(remembered: remembered, rule: rule, behavior: host.trackBehavior)
+            .preferredTrack(select: renderableSelection)
         guard let chosen else {
             engine.selectSubtitleTrack(nil)
             host.trackSubtitleOverlay.clearPrimary()
@@ -542,22 +542,6 @@ final class SubtitleTrackController {
             return
         }
         selectSubtitleOption(id: chosen.id, userInitiated: false)
-    }
-
-    private static func preferredTrack(
-        remembered: RememberedSubtitleSelection?, rule: SubtitlePolicy.Rule?, behavior: SubtitleBehavior,
-        select: (SubtitleMode, String?) -> MediaTrack?
-    ) -> MediaTrack? {
-        if let remembered {
-            switch remembered {
-            case .off: return nil
-            case let .language(lang, _):
-                let mode = remembered.mode(over: rule?.mode ?? behavior.subtitleMode)
-                let track = select(mode, lang)
-                if mode == .forcedOnly || LanguageMatch.matches(track?.language, lang) { return track }
-            }
-        }
-        return select(rule?.mode ?? behavior.subtitleMode, rule?.preferredLanguage ?? behavior.resolvedPreferredLanguage)
     }
 
     private func initialPlozzigenTracks(_ embedded: [MediaTrack], request: PlaybackRequest) -> [MediaTrack] {
@@ -603,11 +587,9 @@ final class SubtitleTrackController {
         guard let host, pendingImageSubtitleMatch == nil,
               host.trackStyle.permitsFrameSubtitle, host.trackLiveSubtitles.offset == 0 else { return nil }
         let tracks = initialPlozzigenTracks(probed, request: request)
-        let winner = Self.preferredTrack(remembered: host.trackRememberedSubtitle(for: request.item),
-                                   rule: host.trackEffectiveSubtitleRule(for: request.item), behavior: host.trackBehavior) {
-            tracks.defaultSubtitleSelection(mode: $0, preferredLanguage: $1,
-                                            hearingImpairedPreference: host.trackBehavior.hearingImpairedPreference)
-        }
+        let winner = SubtitleStartupSelection(remembered: host.trackRememberedSubtitle(for: request.item),
+                                              rule: host.trackEffectiveSubtitleRule(for: request.item),
+                                              behavior: host.trackBehavior).preferredTrack(in: tracks)
         guard let winner, !winner.isExternal, probed.contains(where: { $0.id == winner.id }) else { return nil }
         return winner.id
     }

@@ -1803,17 +1803,8 @@ public final class PlayerViewModel {
                     for: item, originalLanguage: await resolvedOriginalAudioLanguage(for: item)
                 )
                 seriesMemory.configureAudio(in: &options, for: item, languages: languages)
-                let rule = effectiveSubtitleRule(for: item)
-                options.subtitleMode = rule.mode
-                options.subtitleLanguage = rule.preferredLanguage
-                if let remembered = rememberedSubtitle(for: item) {
-                    switch remembered {
-                    case .off: options.subtitlesOff = true
-                    case .language(let language, _):
-                        options.subtitleMode = remembered.mode(over: rule.mode)
-                        options.subtitleLanguage = language
-                    }
-                }
+                SubtitleStartupSelection(remembered: rememberedSubtitle(for: item),
+                                         rule: effectiveSubtitleRule(for: item), behavior: behavior).configure(&options)
             }
             if let snapshot = streamingTrackSnapshot, itemID == self.itemID {
                 options.audioTrack = snapshot.audio

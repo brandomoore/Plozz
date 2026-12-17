@@ -18,6 +18,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().contains("theme"))
         XCTAssertTrue(ids().contains("audio-language"))
         XCTAssertFalse(ids().contains("remember-audio"))
+        XCTAssertFalse(ids().contains("subtitle-remember"))
         XCTAssertTrue(ids().isDisjoint(with: ["resume-rewind", "home-row-arrangement", "top-shelf", "version-selection"]))
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
@@ -26,6 +27,7 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { session.library?.deactivate() }
         let viewer = try XCTUnwrap(session.viewer)
         XCTAssertTrue(ids().contains("remember-audio"))
+        XCTAssertTrue(ids().contains("subtitle-remember"))
         viewer.playback.settings.audioLanguagePreference = .language("pt-BR")
         viewer.playback.settings.rememberAudioTrackPerSeries = false
         let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)

@@ -597,6 +597,112 @@ final class MacSetupPresentationTests: XCTestCase {
         _ = try await start("en")
     }
 
+    func testSeriesSubtitlesFollowPrimaryRoleNotStreamNumber() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "embedded", withExtension: "mp4"))
+        let movie = try Data(contentsOf: file)
+        let listener = try LoopbackHTTPServer { request in
+            let path = String(request.target.prefix { $0 != "?" })
+            let id = path.split(separator: "/").last(where: { ["one", "two", "three"].contains($0) }) ?? "one"
+            if path.hasPrefix("/Users/u/Items/"), path != "/Users/u/Items/Latest" {
+                return .json("""
+                {"Id":"\(id)","Name":"Episode","Type":"Episode","SeriesId":"show","SeriesName":"Orbit"}
+                """)
+            }
+            if path.hasSuffix("/PlaybackInfo") {
+                return .json("""
+                {"MediaSources":[{"Id":"cut","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[
+                {"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720},
+                {"Index":1,"Type":"Audio","Codec":"aac","Language":"eng","Channels":2},
+                {"Index":2,"Type":"Subtitle","Codec":"mov_text","Language":"eng","IsDefault":true},
+                {"Index":\(id == "one" ? 4 : 7),"Type":"Subtitle","Codec":"subrip","IsExternal":true,
+                 "Language":"\(id == "three" ? "fra" : "eng")","IsForced":true},
+                {"Index":9,"Type":"Subtitle","Codec":"subrip","IsExternal":true,"Language":"deu"}]}]}
+                """)
+            }
+            if path.hasSuffix("/stream.mp4") {
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: String(id))
+            }
+            if path.contains("/Subtitles/") {
+                if path.contains("/9/") { return .init(status: 404) }
+                let caption = Data("1\n00:00:00,000 --> 00:00:11,000\nForced dialogue\n\n".utf8)
+                return MacPlaybackTests.mediaResponse(request, media: caption, type: "application/x-subrip", etag: "srt")
+            }
+            if path.hasPrefix("/Sessions/Playing") { return .init(status: 204) }
+            return .json(path.hasSuffix("/Latest") ? "[]" : #"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        let memory = viewer.trackMemory(accountID: library.account.id)
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        window.orderBack(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        var item = MediaItem(id: "one", title: "Episode", originalLanguage: "en", kind: .episode, seriesID: "show")
+        func start(_ id: String, negotiated: Int?) async throws -> MacPlayer {
+            session.closePlayer()
+            item.id = id
+            session.play(item, version: MediaVersion(id: "cut"))
+            try await waitFor("No initialized episode") { !session.busy && session.player?.state == .playing }
+            let player = try XCTUnwrap(session.player)
+            try await waitFor("Missing full English decoder track") {
+                player.engine.subtitleTracks.contains { !$0.isExternal } && player.engine.currentTime > 0.1
+            }
+            XCTAssertEqual(player.engine.volume, 0)
+            guard case .video(let request) = player.request else { throw AppError.invalidResponse }
+            let options = try XCTUnwrap(request.streamingOptions)
+            XCTAssertEqual(options.subtitleTrack?.id, negotiated)
+            XCTAssertEqual(options.subtitlesOff, negotiated == nil)
+            return player
+        }
+        func select(_ player: MacPlayer, id: Int, secondary: Bool = false) throws {
+            let track = try XCTUnwrap(player.sidecars.first { $0.id == id })
+            player.selectMenuTrack(.init(track: track, title: track.displayTitle), secondary: secondary)
+        }
+
+        let first = try await start("one", negotiated: 2)
+        try select(first, id: 4)
+        let forced = RememberedSubtitleSelection.language("en", forced: true)
+        try await waitFor("Manual forced selection was not decoded and saved") {
+            !first.engine.subtitleCues.isEmpty && memory.rememberedSubtitle(for: item) == forced
+        }
+        XCTAssertNil(viewer.trackMemory(accountID: "other").rememberedSubtitle(for: item))
+        XCTAssertNil(MacViewer(profileID: "other", defaults: defaults).trackMemory(accountID: library.account.id)
+            .rememberedSubtitle(for: item))
+
+        let second = try await start("two", negotiated: 7)
+        try await waitFor("Renumbered forced track did not render") {
+            second.engine.subtitleTracks.contains { $0.id == second.engine.activeSubtitleTrackIndex && $0.isForced }
+                && !second.engine.subtitleCues.isEmpty
+        }
+        let third = try await start("three", negotiated: nil)
+        XCTAssertNil(third.engine.activeSubtitleTrackIndex, "Neither full English nor forced French is a match")
+        try select(third, id: 7, secondary: true)
+        try await waitFor("Secondary subtitle not selected") { third.engine.activeSecondarySubtitleTrackIndex != nil }
+        third.selectSubtitleOff(secondary: true)
+        try select(third, id: 9)
+        try await waitFor("Broken sidecar was not reported") { third.subtitleFailed }
+        XCTAssertEqual(memory.rememberedSubtitle(for: item), forced)
+        third.selectSubtitleOff(secondary: false)
+        XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).trackMemory(accountID: library.account.id)
+            .rememberedSubtitle(for: item), .off)
+        let off = try await start("two", negotiated: nil)
+        XCTAssertNil(off.engine.activeSubtitleTrackIndex)
+        viewer.playback.settings.rememberSubtitleTrackPerSeries = false
+        let disabled = try await start("one", negotiated: 2)
+        try select(disabled, id: 4)
+        try await waitFor("Disabled memory should not prevent manual selection") { !disabled.engine.subtitleCues.isEmpty }
+        XCTAssertEqual(memory.rememberedSubtitle(for: item), .off)
+    }
+
     private func silentWave() throws -> Data {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { try? FileManager.default.removeItem(at: file) }

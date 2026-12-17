@@ -9,6 +9,7 @@ struct MacSubtitleSettings: View {
     let supportsLiveTV: Bool
     @State var live = false
     @State var section = Section.text
+    var playback: PlaybackSettingsModel?
     @State private var confirmingReset = false
     @Environment(\.themePalette) private var palette
 
@@ -57,6 +58,12 @@ struct MacSubtitleSettings: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             Form {
+                if !editingLive, let playback {
+                    @Bindable var playback = playback
+                    Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
+                        .toggleStyle(MacSettingsSwitchStyle())
+                        .macSetting("subtitle-remember")
+                }
                 switch section {
                 case .text: textControls(style)
                 case .background: backgroundControls(style.background)

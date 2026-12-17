@@ -93,6 +93,11 @@ Manual movie selections are remembered. With **Remember audio per series** on,
 the next episode matches the chosen language, role and mix instead of reusing
 a stream number. Only manual changes update the preference.
 
+**Remember subtitles per series** in Settings > Subtitles saves a manual
+primary language or Off for the current profile. Forced selections stay off
+when the next episode has no matching forced track. Changing secondary
+subtitles does not replace the primary choice.
+
 | Area | Current scope |
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |

@@ -1227,6 +1227,12 @@ public final class MacSession {
                 // repair. The Mac URL player cannot attach that loader.
                 var options = StreamingPlaybackOptions(quality: quality, codec: library.provider.kind == .emby ? .preferH264 : .automatic)
                 memory.configureAudio(in: &options, for: versionItem, languages: languages, continuing: continuing)
+                if let continuation {
+                    continuation.configureSubtitles(in: &options)
+                } else {
+                    viewer.subtitleSelection(for: versionItem, remembered: memory.rememberedSubtitle(for: versionItem))?
+                        .configure(&options)
+                }
                 options.startPosition = restart ? 0 : continuation?.position
                     ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
@@ -1608,7 +1614,12 @@ public final class MacSession {
         if !player.isMusic {
             player.deviceDefaults = defaults
             player.preferences = viewer?.playback
-            player.trackMemory = viewer?.trackMemory(accountID: owner?.account.id ?? selectedItem?.sourceAccountID)
+            if let viewer {
+                let memory = viewer.trackMemory(accountID: owner?.account.id ?? selectedItem?.sourceAccountID)
+                player.configureTrackMemory(memory) { item in
+                    viewer.subtitleSelection(for: item, remembered: memory.rememberedSubtitle(for: item))
+                }
+            }
             if let owner, let root = library {
                 player.onVideoStart = { [weak self, weak root, weak owner] item in
                     guard let self, let root, let owner, self.library === root, self.unlockRequest == nil,
@@ -2208,7 +2219,8 @@ public struct MacPlaybackSettings: View {
                 MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false,
                                     live: target?.id == "live-subtitle-style",
                                     section: target?.subtitlePage == .background ? .background
-                                        : target?.subtitlePage == .dual ? .secondary : .text)
+                                        : target?.subtitlePage == .dual ? .secondary : .text,
+                                    playback: session.library == nil ? nil : viewer.playback)
                     .id(ObjectIdentifier(viewer))
             }
         }

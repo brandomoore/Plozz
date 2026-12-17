@@ -65,6 +65,7 @@ struct MacSettingsCatalog {
             add(.subtitles, ["dual-size", "dual-color"])
         }
         if let library, library.active, library.profileID == viewer.profileID {
+            add(.subtitles, ["subtitle-remember"])
             add(.appearance, ["mac-related"])
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
                                        keywords: "recommendations similar movies shows anime TMDB AniList",

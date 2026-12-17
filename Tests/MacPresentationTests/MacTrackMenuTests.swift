@@ -43,5 +43,8 @@ final class MacTrackMenuTests: XCTestCase {
         let secondary = rows.filter { $0.isAvailable(secondary: true, other: 7, bitmapPrimary: false) }
         XCTAssertEqual(secondary.map(\.title), ["French (ASS)"])
         XCTAssertFalse(rows.contains { $0.isAvailable(secondary: true, other: 9, bitmapPrimary: true) })
+        var forced = tracks[1]
+        forced.isForced = true
+        XCTAssertEqual([tracks[0], forced].defaultSubtitleSelection(mode: .forcedOnly, preferredLanguage: "fr"), forced)
     }
 }
