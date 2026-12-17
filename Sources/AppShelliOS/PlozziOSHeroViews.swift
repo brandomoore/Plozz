@@ -414,16 +414,25 @@ struct PlozziOSHomeHeroSlide: View {
 }
 
 struct PlozziOSHeroRequest {
+    enum Readiness { case checking, ready, unavailable, retrySeasons }
+
     var cta: HeroCTA
     var isRequesting: Bool
     var actingName: String?
     var onRequest: (MediaItem) -> Void
     var requestTitle: LocalizedStringResource = "Request"
     var unavailableStatus: LocalizedStringResource?
+    var readiness: Readiness = .ready
     /// The current season summary. The shared Seasons sheet owns per-season actions.
     var seasonAvailability: MediaRequestAvailability? = nil
     /// Home and detail heroes open the same season manager.
     var onOpenSeasonRequests: (() -> Void)? = nil
+
+    var actionReadiness: Readiness {
+        guard onOpenSeasonRequests != nil else { return cta == .request ? readiness : .ready }
+        if readiness == .ready, seasonAvailability == nil { return .checking }
+        return readiness
+    }
 }
 
 /// The shared Seerr request / download-status CTA for both the Home and detail
@@ -433,11 +442,16 @@ struct PlozziOSHeroRequest {
 /// actually downloading. Renders nothing for owned/unavailable titles.
 struct PlozziOSHeroRequestButton: View {
     @Environment(\.themePalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     let item: MediaItem
     let request: PlozziOSHeroRequest
 
     var body: some View {
-        if let onOpenSeasonRequests = request.onOpenSeasonRequests {
+        if request.actionReadiness == .unavailable {
+            EmptyView()
+        } else if request.actionReadiness == .checking {
+            placeholder
+        } else if let onOpenSeasonRequests = request.onOpenSeasonRequests {
             Button(action: onOpenSeasonRequests) {
                 if let availability = request.seasonAvailability {
                     PlozziOSSeasonRequestSummaryLabel(
@@ -447,7 +461,7 @@ struct PlozziOSHeroRequestButton: View {
                         )
                     )
                 } else {
-                    Label("Season Requests", systemImage: "list.bullet")
+                    Label("Retry Seasons", systemImage: "arrow.clockwise")
                 }
             }
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
@@ -493,6 +507,33 @@ struct PlozziOSHeroRequestButton: View {
                 EmptyView()
             }
         }
+    }
+
+    private var placeholder: some View {
+        let seasons = request.onOpenSeasonRequests != nil
+        let title: LocalizedStringResource = seasons ? "Request Seasons" : request.requestTitle
+        return Button {} label: {
+            Group {
+                if seasons {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus.circle")
+                        Text(title)
+                    }
+                } else {
+                    Label(title, systemImage: "plus.circle")
+                }
+            }
+            .hidden()
+            .overlay {
+                PlayResumeButtonLabel(
+                    title: title, progress: nil, remainingText: nil, onLight: colorScheme == .light,
+                    spacing: 10, isPlaceholder: true, crossfadesPlaceholder: true
+                )
+            }
+        }
+        .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
+        .disabled(true)
+        .accessibilityLabel("Loading")
     }
 
     private func statusPill<Content: View>(

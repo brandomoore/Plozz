@@ -59,14 +59,31 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
         }
     }
 
-    func testUnresolvedSeasonCoverageOffersStatusInsteadOfSuggestingARequest() {
+    func testUnresolvedSeasonCoverageReservesADisabledPlaceholder() {
         launch([])
         let loading = app.buttons["hero-loading-seasons"]
-        XCTAssertEqual(loading.label, "Season Requests")
-        XCTAssertEqual(app.buttons["hero-seasons"].label, "Request Seasons")
-        loading.tap()
-        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Request Season 2"].exists)
+        XCTAssertEqual(loading.label, "Loading")
+        XCTAssertFalse(loading.isEnabled)
+        let ready = app.buttons["hero-seasons"]
+        XCTAssertEqual(ready.label, "Request Seasons")
+        XCTAssertTrue(ready.isEnabled)
+        XCTAssertEqual(loading.frame.width, ready.frame.width, accuracy: 1)
+        XCTAssertEqual(loading.frame.height, ready.frame.height, accuracy: 1)
+    }
+
+    func testMovieRequestWaitsForLibraryOwnership() {
+        launch(["--checking-library"])
+        let movie = app.buttons["hero-movie"]
+        XCTAssertFalse(movie.isEnabled)
+        XCTAssertEqual(movie.label, "Loading")
+        let size = movie.frame.size
+        app.terminate()
+        launch([])
+        let ready = app.buttons["hero-movie"]
+        XCTAssertTrue(ready.isEnabled)
+        XCTAssertEqual(ready.label, "Request as Fixture Viewer")
+        XCTAssertEqual(size.width, ready.frame.width, accuracy: 1)
+        XCTAssertEqual(size.height, ready.frame.height, accuracy: 1)
     }
 
     func testSeasonButtonOpensSharedSheetAndRequestsOnlySelectedMissingSeasons() {
