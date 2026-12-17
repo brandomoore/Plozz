@@ -212,6 +212,8 @@ private struct PlayerSound: View {
     let player: MacPlayer
     let compact: Bool
 
+    private var volume: some View { MacPlayerVolume(width: 120, player: player) }
+
     var body: some View {
         HStack(spacing: 4) {
             if player.pip.active || player.pip.possible {
@@ -230,11 +232,11 @@ private struct PlayerSound: View {
                                               set: { [weak player] shown in
                     if !shown, player?.panel == .volume { player?.dismissPanel() }
                 }), arrowEdge: .bottom) {
-                    MacPlayerVolume(width: 110, player: player).padding()
+                    volume.padding()
                 }
                 .onDisappear { if player.panel == .volume { player.dismissPanel() } }
             } else {
-                MacPlayerVolume(width: 66, player: player).padding(.leading, 5)
+                volume.padding(.leading, 5)
             }
         }
         .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly).font(.headline)

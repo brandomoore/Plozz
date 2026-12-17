@@ -426,10 +426,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 return true
             }
             try attach(XCTUnwrap(snapshot), name: "Player-dark-\(width)")
-            XCTAssertGreaterThan(slider.bounds.width, 240)
+            XCTAssertGreaterThan(slider.bounds.width, 280)
         }
         let timeline = slider.convert(slider.bounds, to: nil)
-        let captionsButton = CGPoint(x: host.bounds.midX + 220, y: timeline.midY)
+        let captionsButton = CGPoint(x: host.bounds.midX + 250, y: timeline.midY)
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
         try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
@@ -465,7 +465,11 @@ final class MacSetupPresentationTests: XCTestCase {
         player.reveal()
         host.layoutSubtreeIfNeeded()
         let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
-        let point = CGPoint(x: host.bounds.midX + 188, y: timeline.convert(timeline.bounds, to: nil).midY)
+        let point = CGPoint(x: host.bounds.midX + 250, y: timeline.convert(timeline.bounds, to: nil).midY)
+        try await choose("Later", in: "Subtitle Timing") {
+            try queueClick(window, at: CGPoint(x: point.x - 36, y: point.y))
+        }
+        try await waitFor("First track control was not Subtitles") { player.subtitleDelay == 0.25 }
         try await choose(label, inspect: { menu in
             XCTAssertEqual(menu.items.filter { $0.state == .on }.count, 1)
             XCTAssertEqual(menu.item(withTitle: label)?.state, .off)
@@ -559,7 +563,7 @@ final class MacSetupPresentationTests: XCTestCase {
         first.reveal()
         host.layoutSubtreeIfNeeded()
         let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
-        let point = CGPoint(x: host.bounds.midX + 188, y: timeline.convert(timeline.bounds, to: nil).midY)
+        let point = CGPoint(x: host.bounds.midX + 250, y: timeline.convert(timeline.bounds, to: nil).midY)
         try await choose("Portuguese (Dolby Digital+ Atmos)") { try queueClick(window, at: point) }
         try await waitFor("Manual dub did not become active") { first.engine.activeAudioTrackIndex == alternate.id }
         XCTAssertEqual(memory.rememberedAudioLanguage(for: item), "pt")
@@ -1394,6 +1398,10 @@ final class MacSetupPresentationTests: XCTestCase {
             try await render("Black\(scheme == .dark ? "Mesh" : "Flat")-dark-760",
                              size: CGSize(width: 760, height: 480), scheme: scheme, inspect: { bitmap in
                 try self.assertHeroBlendsIntoPage(bitmap, size: CGSize(width: 760, height: 480))
+                let scale = bitmap.pixelsWide / 760
+                let sidebar = try XCTUnwrap(bitmap.colorAt(x: 120 * scale, y: 422 * scale)?.usingColorSpace(.sRGB))
+                let footer = try XCTUnwrap(bitmap.colorAt(x: 120 * scale, y: 460 * scale)?.usingColorSpace(.sRGB))
+                XCTAssertEqual(footer.brightnessComponent, sidebar.brightnessComponent, accuracy: 0.04)
             }) {
                 MacBrowser(library: library).environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
             }
@@ -3232,7 +3240,7 @@ final class MacSetupPresentationTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             let bounds = host.convert(host.bounds, to: nil)
-            try queueClick(window, at: CGPoint(x: bounds.midX + 252 + dx, y: bounds.minY + 34 + dy))
+            try queueClick(window, at: CGPoint(x: bounds.midX + 286 + dx, y: bounds.minY + 34 + dy))
         }
         var menuCapture: NSBitmapImageRep?
         try await choose("Version 1 · 720p", inspect: { menu in

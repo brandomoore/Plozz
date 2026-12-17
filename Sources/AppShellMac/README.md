@@ -23,7 +23,7 @@ Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
 the same theme palettes, mesh, preview swatches and onboarding renderer.
-Setup and Settings preview the theme, gradient and selected mark together.
+Setup and Settings preview the theme and gradient. Logo previews stay in the logo picker.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 
@@ -249,14 +249,14 @@ Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, sidebar and hero actions share one request per account
 until refresh. When both Watchlist sources are off, non-Plex heroes use
 the individual title instead of downloading all favorites.
-Hosted tests supply their own windows and accounts instead of
-opening the signed-in app behind the test.
+Hosted tests use isolated accounts. Window-chrome tests mount them in the
+app's main SwiftUI scene; other fixtures supply their own windows.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
 On macOS 26 and later the video controls use native Liquid Glass. Earlier systems
 use material, with an opaque alternative for Reduce Transparency. Transport,
-audio, subtitles and playback options share a centered bar up to 552 points wide;
-volume stays at the top, collapsing to a speaker button when space is tight.
+subtitles, audio and playback options share a centered bar up to 624 points wide.
+The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
 Windowed video keeps the standard close, minimize and zoom buttons next to
 Back without the browser toolbar. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist

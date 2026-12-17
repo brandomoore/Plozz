@@ -122,17 +122,18 @@ final class MacAppearanceControlsTests: XCTestCase {
         let systemBlue = try XCTUnwrap(measured[.system])
         let swatch = CGRect(x: width * 0.56, y: 26, width: width * 0.17, height: 20)
         let flat = try pixels(swatch)
-        try press(x: width - 26, top: controlsHeight - (compact ? 32 : 40))
+        try press(x: width - 26, top: controlsHeight - 22)
         try await wait("Gradient switch didn't update both the swatch and the welcome background") {
             try model.gradientEnabled && abs(blue() - systemBlue) > 0.018 && pixels(swatch) != flat
         }
 
-        let mark = CGRect(x: 12, y: controlsHeight - 51, width: 96, height: 38)
-        let original = try pixels(mark)
+        let gradientRow = CGRect(x: 12, y: controlsHeight - 34, width: 160, height: 28)
+        let original = try pixels(gradientRow)
         try press(x: width / 2, top: controlsHeight + 52)
-        try await wait("Changing the logo didn't update the mounted preview") {
-            try defaults.string(forKey: "com.plozz.logo") == PlozzLogoChoice.mascot.rawValue && pixels(mark) != original
+        try await wait("The logo picker didn't save the selected mark") {
+            defaults.string(forKey: "com.plozz.logo") == PlozzLogoChoice.mascot.rawValue
         }
+        XCTAssertEqual(try pixels(gradientRow), original, "Logo selection must not change the gradient control")
         let shot = XCTAttachment(data: try pixels(host.bounds), uniformTypeIdentifier: "public.png")
         shot.name = "Appearance-\(scheme == .light ? "light" : "dark")-\(Int(width))"
         shot.lifetime = .keepAlways

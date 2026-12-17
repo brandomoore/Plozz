@@ -5,14 +5,28 @@ import SwiftUI
 struct PlozzMacApp: App {
     @State private var session = MacSession()
 
+    // Hosted tests can exercise the real scene without restoring the signed-in account.
+    @MainActor @Observable
+    final class HostedWindow {
+        var session: MacSession?
+    }
+
+    static let hostedWindow = HostedWindow()
+
+    private var windowSession: MacSession? {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
+            return Self.hostedWindow.session
+        }
+        return session
+    }
+
     var body: some Scene {
         Window("Plozz", id: "main") {
-            // Hosted tests mount their own windows and explicitly supply their accounts.
-            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
-                Color.clear
-            } else {
+            if let session = windowSession {
                 MacRootView(session: session)
                     .frame(minWidth: 760, minHeight: 480)
+            } else {
+                Color.clear
             }
         }
         .defaultSize(width: 1240, height: 800)

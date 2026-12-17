@@ -7,6 +7,7 @@ import ScreenCaptureKit
 import SwiftUI
 import XCTest
 @testable import EnginePlozzigenMac
+@testable import PlozzMac
 
 @MainActor
 func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
@@ -223,6 +224,7 @@ final class MacPlayerChromeTests: XCTestCase {
 
     func testTitleDrawersUseMatchingArtworkAndSwitchEpisodes() async throws {
         let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let alternate = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4")))
         func artwork(_ colors: [Color], size: CGSize) throws -> Data {
             let art = LinearGradient(colors: colors, startPoint: .bottomLeading, endPoint: .topTrailing)
                 .frame(width: size.width, height: size.height)
@@ -251,7 +253,7 @@ final class MacPlayerChromeTests: XCTestCase {
             case "/Users/u/Items/Resume":
                 return .json("""
                 {"Items":[{"Id":"coast","Type":"Movie","Name":"The Coast","RunTimeTicks":36000000000,
-                 "BackdropImageTags":["blue"],"UserData":{"PlaybackPositionTicks":13000000000}}]}
+                 "BackdropImageTags":["blue"],"UserData":{"PlaybackPositionTicks":13000000000}}],"TotalRecordCount":1}
                 """)
             case "/Shows/show/Episodes": return .json(#"{"Items":[\#(episodes.joined(separator: ","))]}"#)
             case "/Users/u/Items/e0": return .json(episodes[0])
@@ -266,7 +268,8 @@ final class MacPlayerChromeTests: XCTestCase {
                  "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}
                 """)
             case "/Videos/e0/stream.mp4", "/Videos/e1/stream.mp4":
-                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "episode")
+                return MacPlaybackTests.mediaResponse(request, media: path.contains("/e1/") ? alternate : movie,
+                                                      type: "video/mp4", etag: path)
             case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped":
                 return .init(status: 204)
             default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
@@ -288,24 +291,20 @@ final class MacPlayerChromeTests: XCTestCase {
         viewer.playback.settings.versionSelectionMode = .serverOrder
         let season = try await library.provider.episodes(inSeason: "one", ofSeries: "show")
         let item = try XCTUnwrap(season.first).taggingSource(library.account.id)
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.toolbarStyle = .unifiedCompact
-        let controller = NSHostingController(rootView: MacRootView(session: session))
-        controller.sizingOptions = []
-        window.contentViewController = controller
-        let host = controller.view
-        window.setContentSize(.init(width: 760, height: 480))
         session.choosingServer = false
         viewer.step = nil
+        PlozzMacApp.hostedWindow.session = session
+        defer { session.cancelPreparation(); session.closePlayer(); PlozzMacApp.hostedWindow.session = nil; library.deactivate() }
+        func mainWindow() -> NSWindow? {
+            NSApp.windows.first { $0.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true }
+        }
+        try await waitFor("Missing SwiftUI main scene") { mainWindow() != nil }
+        let window = try XCTUnwrap(mainWindow())
+        let host = try XCTUnwrap(window.contentView)
+        let originalFrame = window.frame
+        defer { window.setFrame(originalFrame, display: true) }
+        window.setContentSize(.init(width: 760, height: 480))
         window.makeKeyAndOrderFront(nil)
-        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
         func browsingControlsVisible() -> Bool {
             window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
         }
@@ -316,26 +315,36 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)
-        player.toggle()
-        try await waitFor("Episode did not pause") { player.state == .paused && player.engine.duration > 30 }
-        XCTAssertFalse(browsingControlsVisible())
-        for size in [CGSize(width: 1240, height: 800), CGSize(width: 760, height: 480)] {
-            window.setContentSize(size)
+        XCTAssertTrue(player.window === window)
+        try await waitFor("Movie did not advance in the actual scene") { player.engine.currentTime > 0.5 }
+        func checkWindowControls(_ name: String) async throws {
+            XCTAssertFalse(browsingControlsVisible())
             let frame = try XCTUnwrap(host.superview)
             frame.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             let image = try await compositedFixture(window)
-            try attach(image, name: "Windowed-\(Int(size.width))")
+            try attach(image, name: name)
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 let button = try XCTUnwrap(window.standardWindowButton(kind))
                 let rect = button.convert(button.bounds, to: nil)
-                XCTAssertTrue(button.isEnabled && !button.isHiddenOrHasHiddenAncestor && button.alphaValue > 0.95,
-                              "Missing window button \(kind.rawValue) at \(rect)")
+                XCTAssertTrue(button.isEnabled && !button.isHiddenOrHasHiddenAncestor, "Missing window button at \(rect)")
+                var view: NSView? = button
+                while let current = view {
+                    XCTAssertGreaterThan(current.alphaValue, 0.95, "Invisible ancestor of window button at \(rect)")
+                    view = current.superview
+                }
                 XCTAssertLessThan(rect.maxX, 80)
                 let target = frame.hitTest(frame.convert(.init(x: rect.midX, y: rect.midY), from: nil))
                 XCTAssertTrue(target === button || target?.isDescendant(of: button) == true,
                               "Window button \(kind.rawValue) is covered by \(String(describing: target))")
             }
+        }
+        try await checkWindowControls("Scene-Playing")
+        player.toggle()
+        try await waitFor("Episode did not pause") { player.state == .paused && player.engine.duration > 30 }
+        for size in [CGSize(width: 1240, height: 800), CGSize(width: 760, height: 480)] {
+            window.setContentSize(size)
+            try await checkWindowControls("Windowed-\(Int(size.width))")
         }
         let panel = try XCTUnwrap(player.panelContent)
         XCTAssertEqual(panel.info.title, "Orbit")
@@ -360,6 +369,7 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Missing Continue Watching") { panel.shelf(.continueWatching) != nil }
         let stillURL = try XCTUnwrap(item.posterURL)
         try await waitFor("Title and Info artwork never loaded") { library.artwork.cached(stillURL, maxPixels: 448) != nil }
+        try await checkWindowControls("Scene-Info")
         let song = SongMatch(title: "Afterglow", artist: "June Vale", artworkURL: address.appending(path: "cover.png"),
                              appleMusicURL: address.appending(path: "matched-track"))
         player.songs.model.state = .found(song)
@@ -369,9 +379,9 @@ final class MacPlayerChromeTests: XCTestCase {
         try tap(500, 29)
         try await waitFor("Music did not replace the title drawer") { player.panel == .song }
         try await snapshot("Music")
-        try await inspectSongMenu { try tap(620, 150) }
+        try await inspectSongMenu { try tap(594, 150) }
         XCTAssertEqual(player.panel, .song)
-        try tap(620, 84)
+        try tap(594, 84)
         try await waitFor("Music drawer close button didn't dismiss") { player.panel == nil }
         try tap(500, 29)
         try await waitFor("Music did not reopen after close") { player.panel == .song }
@@ -408,6 +418,10 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(session.player?.engine.volume, 0)
         XCTAssertEqual(player.engine.state, .idle)
         XCTAssertNil(player.panelContent)
+        try await waitFor("The second episode did not present both soundtracks") {
+            session.player?.engine.audioTracks.count == 2 && (session.player?.engine.currentTime ?? 0) > 0.5
+        }
+        try await checkWindowControls("Scene-BothTracks")
         session.closePlayer()
         try await waitFor("Browser toolbar did not return", until: browsingControlsVisible)
     }
@@ -727,17 +741,17 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         let surface = try XCTUnwrap(window.contentView)
         let timeline = try XCTUnwrap(timeline(in: surface))
-        let play = CGPoint(x: surface.bounds.midX - 220, y: timeline.convert(timeline.bounds, to: nil).midY)
+        let play = CGPoint(x: surface.bounds.midX - 250, y: timeline.convert(timeline.bounds, to: nil).midY)
         try click(window, at: play)
         try await waitFor("Bottom Play did not resume playback") { player.state == .playing }
         try click(window, at: play)
         try await waitFor("Bottom Pause did not pause playback") { player.state == .paused }
         let beforeSkip = player.engine.currentTime
-        try click(window, at: .init(x: play.x - 32, y: play.y))
+        try click(window, at: .init(x: play.x - 36, y: play.y))
         try await waitFor("Skip Back lost the configured interval") {
             abs(player.engine.currentTime - (beforeSkip - 15)) < 0.5 && player.pendingPosition == nil
         }
-        try click(window, at: .init(x: play.x + 32, y: play.y))
+        try click(window, at: .init(x: play.x + 36, y: play.y))
         try await waitFor("Skip Forward lost the configured interval") {
             abs(player.engine.currentTime - (beforeSkip + 15)) < 0.5 && player.pendingPosition == nil
         }
@@ -765,7 +779,7 @@ final class MacPlayerChromeTests: XCTestCase {
                     return self.timeline(in: host)?.isEnabled == true
                 }
                 let slider = try XCTUnwrap(self.timeline(in: host))
-                XCTAssertEqual(slider.bounds.width, 260, accuracy: 8)
+                XCTAssertEqual(slider.bounds.width, 302, accuracy: 8)
                 XCTAssertEqual(slider.doubleValue, 17, accuracy: 0.5)
                 XCTAssertEqual(slider.trackFillColor, .labelColor)
                 let fields = try XCTUnwrap((slider.superview as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSTextField })

@@ -1896,7 +1896,6 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
-        .toolbar(session.player?.isMusic == false ? .hidden : .automatic, for: .windowToolbar)
         .background(MacPlaybackWindow(playingVideo: session.player?.isMusic == false))
         .windowToolbarFullScreenVisibility(.onHover)
     }
@@ -1936,7 +1935,8 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         @objc private func updateChrome() {
             guard playingVideo, let window else { restoreToolbar(); return }
-            // Hide the browser items, not the titlebar that owns the standard window buttons.
+            // SwiftUI's .toolbar(.hidden) hides the entire titlebar in a Window scene,
+            // including the traffic lights. Hide only the browser's NSToolbar.
             if let toolbar = window.toolbar, toolbar.isVisible {
                 hiddenToolbar = toolbar
                 toolbar.isVisible = false

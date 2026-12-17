@@ -762,7 +762,7 @@ package struct MacPlayerView: View {
 
 private enum MacVideoLayout {
     static let inset: CGFloat = 16
-    static let barWidth: CGFloat = 552
+    static let barWidth: CGFloat = 624
     static let button: CGFloat = 28
     static let sliderTarget: CGFloat = 28
     static let captionInset: CGFloat = 68
@@ -961,7 +961,7 @@ private struct MacVideoTransport: View {
     let player: MacPlayer
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: player.isLive ? 4 : 8) {
             if !player.isLive {
                 Button("Skip Back \(player.backward.title)", systemImage: player.backward.backwardSymbol, action: player.skipBackward)
                     .help("Skip Back \(player.backward.title)")
@@ -978,14 +978,14 @@ private struct MacVideoTransport: View {
                 Label("Live", systemImage: "antenna.radiowaves.left.and.right")
                     .labelStyle(.titleAndIcon).font(.headline).padding(.horizontal, 8)
             }
-            MacTracks(player: player, kind: .audio)
             MacTracks(player: player, kind: .subtitles)
+            MacTracks(player: player, kind: .audio)
             MacTracks(player: player)
         }
         .font(.title3.weight(.medium))
         .labelStyle(.iconOnly)
         .buttonStyle(MacVideoButtonStyle())
-        .padding(.horizontal, 10).padding(.vertical, 4)
+        .padding(.horizontal, player.isLive ? 10 : 12).padding(.vertical, 4)
         .frame(maxWidth: player.isLive ? nil : MacVideoLayout.barWidth)
         .modifier(MacPlayerGlass())
     }

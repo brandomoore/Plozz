@@ -236,8 +236,7 @@ struct MacBrowser: View {
                 .padding(.leading, 14)
                 .padding(.trailing, 10)
                 .padding(.vertical, 6)
-                .background(.bar)
-                .background(palette.backgroundBase)
+                .background { MacPageBackground() }
                 .overlay(alignment: .top) { Divider() }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)

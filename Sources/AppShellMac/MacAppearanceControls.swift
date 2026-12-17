@@ -25,34 +25,18 @@ struct MacThemeControls: View {
         .accessibilityLabel("Theme")
         .macSetting("theme")
 
-        MacBackgroundPreview(gradient: $model.gradientEnabled, compact: compact)
-            .macSetting("gradient-backgrounds")
-    }
-}
-
-/// Show the actual welcome mark and page behind a working control, including
-/// when the Settings form's own grouped surface covers the window background.
-private struct MacBackgroundPreview: View {
-    @Binding var gradient: Bool
-    let compact: Bool
-    @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
-
-    var body: some View {
-        HStack(spacing: MacAppearanceMetrics.spacing) {
-            MacLogo(brand: brand)
-                .frame(width: compact ? 100 : 136, height: compact ? 44 : 60)
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
-            Toggle("Gradient backgrounds", isOn: $gradient)
-                .toggleStyle(MacSettingsSwitchStyle())
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("gradient-backgrounds")
+        Toggle(isOn: $model.gradientEnabled) {
+            Text("Gradient backgrounds").frame(maxWidth: .infinity, alignment: .leading)
         }
+        .toggleStyle(MacSettingsSwitchStyle())
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("gradient-backgrounds")
         .padding(MacAppearanceMetrics.spacing)
         .background {
-            MacPageBackground().environment(\.gradientBackgroundsEnabled, gradient)
+            MacPageBackground().environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
                 .clipShape(.rect(cornerRadius: MacAppearanceMetrics.cornerRadius))
         }
+        .macSetting("gradient-backgrounds")
     }
 }
 
