@@ -854,9 +854,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertEqual(player.state, .paused)
                 try await choose("Repeat", inspect: { menu in
                     XCTAssertNotNil(menu.item(withTitle: "Shuffle"))
-                    XCTAssertNotNil(menu.item(withTitle: "Close Player"))
-                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Skip Back") })
-                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Skip Forward") })
+                    XCTAssertNotNil(menu.item(withTitle: "Close player"))
+                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Jump back") })
+                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Jump forward") })
                 }) {
                     try queueClick(window, at: control(in: window, offset: -90))
                 }

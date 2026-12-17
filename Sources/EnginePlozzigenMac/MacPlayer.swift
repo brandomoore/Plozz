@@ -1016,20 +1016,36 @@ package struct MacVideoButtonStyle: ButtonStyle {
     }
 }
 
+private struct MacJumpButton: View {
+    let player: MacPlayer
+    let forward: Bool
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let interval = forward ? player.forward : player.backward
+        let action = forward ? Text("Jump forward") : Text("Jump back")
+        let title = Text("\(action) · \(interval.title(locale: locale))")
+        Button {
+            if forward { player.skipForward() } else { player.skipBackward() }
+        } label: {
+            Label { title } icon: { Image(systemName: forward ? interval.forwardSymbol : interval.backwardSymbol) }
+        }
+        .help(title)
+    }
+}
+
 private struct MacVideoTransport: View {
     let player: MacPlayer
 
     var body: some View {
         HStack(spacing: player.isLive ? 4 : 8) {
             if !player.isLive {
-                Button("Skip Back \(player.backward.title)", systemImage: player.backward.backwardSymbol, action: player.skipBackward)
-                    .help("Skip Back \(player.backward.title)")
+                MacJumpButton(player: player, forward: false)
             }
             Button(player.playing ? "Pause" : "Play", systemImage: player.playing ? "pause.fill" : "play.fill", action: player.toggle)
                 .help(player.playing ? "Pause" : "Play")
             if !player.isLive {
-                Button("Skip Forward \(player.forward.title)", systemImage: player.forward.forwardSymbol, action: player.skipForward)
-                    .help("Skip Forward \(player.forward.title)")
+                MacJumpButton(player: player, forward: true)
                 MacTimeline(player: player)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8)
@@ -1198,7 +1214,7 @@ private struct MacTimeline: NSViewRepresentable {
         slider.trackFillColor = .labelColor
         slider.toolTip = String(localized: "Playback position")
         slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
-        slider.total.setAccessibilityLabel(player.isMusic ? String(localized: "Duration") : String(localized: "Remaining time"))
+        slider.total.setAccessibilityLabel(player.isMusic ? String(localized: "Total") : String(localized: "Remaining time"))
         for label in [slider.elapsed, slider.total] {
             let style: NSFont.TextStyle = player.isMusic ? .caption1 : .callout
             label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize,
@@ -1262,8 +1278,8 @@ package struct MacPlayerSkipActions: View {
     package init(player: MacPlayer) { self.player = player }
 
     package var body: some View {
-        Button("Skip Back \(player.backward.title)", systemImage: player.backward.backwardSymbol, action: player.skipBackward)
-        Button("Skip Forward \(player.forward.title)", systemImage: player.forward.forwardSymbol, action: player.skipForward)
+        MacJumpButton(player: player, forward: false)
+        MacJumpButton(player: player, forward: true)
     }
 }
 

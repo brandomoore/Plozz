@@ -82,7 +82,7 @@ advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
-episodes. **Playback Options** (the ellipsis on the bottom bar) can switch files or change the server’s quality
+episodes. **Playback options** (the ellipsis on the bottom bar) can switch files or change the server’s quality
 limit at the current position, including while paused. **Quality > Custom**
 sets maximum resolution and total bitrate independently on Details or during
 playback. Changing quality keeps the same file without asking again. A limit
@@ -318,8 +318,8 @@ focus, arrows and accessibility adjustments move one second at a time.
 The music player floats above the bottom of the content pane, clear of the
 sidebar. Use Option-Command-Left or Right for the previous or next song.
 Repeat lets both wrap around the queue. Click the speaker for volume or
-**Playback Options** (the ellipsis) to skip by the configured intervals.
-In narrow windows, Shuffle, Repeat and Close Player move into that menu.
+**Playback options** (the ellipsis) to skip by the configured intervals.
+In narrow windows, Shuffle, Repeat and Close player move into that menu.
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. Cancel in the
 bottom bar stops the pending selection.

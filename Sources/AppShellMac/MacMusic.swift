@@ -157,15 +157,15 @@ struct MacMusicReturnBar: View {
                     Image(systemName: "shuffle").accessibilityLabel("Shuffle on").help("Shuffle on")
                 }
                 Text("\(session.queueIndex + 1) / \(session.queue.count)")
-                    .accessibilityLabel("Song \(session.queueIndex + 1) of \(session.queue.count)")
+                    .accessibilityLabel("\(session.queueIndex + 1) of \(session.queue.count)")
                     .opacity(0.85)
                 Text(Duration.seconds(suspended.position), format: .time(pattern: .minuteSecond))
                     .monospacedDigit()
                 Button("Resume Music", systemImage: "play.fill") { session.resumeMusic(suspended.id) }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
                     .fixedSize()
-                Button("Close Player", systemImage: "xmark") { session.discardMusic(suspended.id) }
-                    .labelStyle(.iconOnly).buttonStyle(MacVideoButtonStyle()).font(.headline).help("Close Player")
+                Button("Close player", systemImage: "xmark") { session.discardMusic(suspended.id) }
+                    .labelStyle(.iconOnly).buttonStyle(MacVideoButtonStyle()).font(.headline).help("Close player")
             }
             .padding(.leading, MusicLayout.rowInset)
             .modifier(MacMusicBar())
@@ -214,7 +214,7 @@ struct MacMiniPlayer: View {
                 .frame(width: MusicLayout.playerCover, height: MusicLayout.playerCover)
             MacNowPlaying(player: player, subtitle: track?.subtitle)
             HStack(spacing: MusicLayout.captionSpacing) {
-                Menu("Playback Options", systemImage: "ellipsis") {
+                Menu("Playback options", systemImage: "ellipsis") {
                     if !inlineModes {
                         MacShuffleToggle(player: player)
                         Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
@@ -226,10 +226,10 @@ struct MacMiniPlayer: View {
                         closeButton
                     }
                 }
-                .menuStyle(.button).menuIndicator(.hidden).help("Playback Options")
+                .menuStyle(.button).menuIndicator(.hidden).help("Playback options")
                 MacMusicQueueButton(player: player)
                 MacPlayerVolumeButton(player: player)
-                if inlineModes { closeButton.font(.headline).help("Close Player") }
+                if inlineModes { closeButton.font(.headline).help("Close player") }
             }
             .fixedSize()
         }
@@ -241,7 +241,7 @@ struct MacMiniPlayer: View {
     }
 
     private var closeButton: some View {
-        Button("Close Player", systemImage: "xmark") {
+        Button("Close player", systemImage: "xmark") {
             if session.player === player { session.closePlayer() }
         }
     }
@@ -292,7 +292,7 @@ private struct MacMusicQueueButton: View {
             .help("Queue")
             .keyboardShortcut("u", modifiers: [.command, .option])
             .disabled(!available || session.busy)
-            .accessibilityValue(Text("Song \(session.queueIndex + 1) of \(session.queue.count)"), isEnabled: available)
+            .accessibilityValue(Text("\(session.queueIndex + 1) of \(session.queue.count)"), isEnabled: available)
             .popover(isPresented: $showingQueue, arrowEdge: .top) {
                 MacMusicQueue(player: player).environment(session)
             }
@@ -316,7 +316,7 @@ struct MacMusicQueue: View {
                     Text("Queue").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text("\(current + 1) / \(order.tracks.count)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        .accessibilityLabel("Song \(current + 1) of \(order.tracks.count)")
+                        .accessibilityLabel("\(current + 1) of \(order.tracks.count)")
                     Spacer()
                     MacShuffleToggle(player: player)
                     .toggleStyle(.button).buttonBorderShape(.capsule)
@@ -431,7 +431,7 @@ struct MacMusicQueue: View {
             .focused($focused, equals: id)
             .focusEffectDisabled()
             .accessibilityLabel(Text(verbatim: song.title))
-            .accessibilityValue("Song \(index + 1) of \(order.tracks.count)")
+            .accessibilityValue("\(index + 1) of \(order.tracks.count)")
             .accessibilityAddTraits(playing ? .isSelected : [])
             .help([song.title, song.subtitle].compactMap { $0 }.joined(separator: " · "))
             .onKeyPress(keys: [.return, .space], phases: .down) { _ in
@@ -837,7 +837,7 @@ private struct MacMusicTracks: View {
                 } playOnly: {
                     scope.play([track], startingAt: 0, in: session)
                 }
-                .accessibilityValue(Text("Song \(index + 1) of \(tracks.count)"), isEnabled: track.playlistEntryID != nil)
+                .accessibilityValue(Text("\(index + 1) of \(tracks.count)"), isEnabled: track.playlistEntryID != nil)
             }
         }
     }
