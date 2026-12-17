@@ -4,6 +4,44 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+### Trailers before playback
+
+The initial player presentation resolves the feature's source and version
+before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
+external handoff or in-player transition does not start a new pre-show.
+In [Automatic](../FeatureSettings/README.md), an eligible server queue wins,
+including a single custom pre-roll. An empty queue falls back to library
+trailers; an authorization failure or cancellation does not. The managed
+picker interleaves eligible movies in the profile's library order within the
+same discovery deadline. A library disabled for trailers can still play the
+main feature.
+
+`CinemaPreviewSession` plays each existing clip through an isolated player.
+The transport projects clip clocks onto a single segmented timeline; it never
+adds clip time to the feature. Only a finished trailer goes into the
+profile's trailer history. The history tracks the viewer's clip ID, not the
+movie: a later trailer with a different ID is eligible after a teaser. A file
+replaced under the same ID is not distinguished. Each identified movie appears
+at most once per queue. Actions require an identified advertised movie.
+Request uses the profile's [Seerr movie preferences](../SeerService/README.md)
+even before an episode. The trailer pauses for choices and returns to its
+previous playback state on submission or cancellation.
+On iPhone and iPad, Watchlist and Request appear in the portrait playback
+menu or in a separate group of icons beside the landscape track controls.
+Request choices open after the menu closes, anchored to its ellipsis. The
+skip controls share one row with the available Info and Cast tabs and use
+the same untinted glass and reduced-effects fallback as the transport.
+
+**Next Trailer** advances one clip (**Next** for custom pre-rolls or compact
+layouts). **Skip All** starts the selected movie or episode immediately.
+The final or only clip offers just **Skip Trailer** or **Skip** for a custom
+pre-roll. Apple TV keeps focus on the primary action if it or
+the departing **Skip All** button had focus. Seeking back restores both actions.
+
+Skip, failed clips and unavailable catalogs fall through to the next clip or
+feature; leaving playback cancels both. The feature's player isn't created
+until that session has finished.
+
 ### OpenSubtitles during playback
 
 **Use OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a

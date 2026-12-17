@@ -1034,7 +1034,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
                 navigation.push(pageID: page.rawValue, animated: false)
                 let shown = try await self.capture(window, name: "hero-\(page.rawValue)", includeMaster: true)
                 let expected = page == .titles ? "Continue Watching"
-                    : page == .ratings ? "Show ratings" : "Home autoplay"
+                    : page == .ratings ? "Show ratings" : "Autoplay on Home"
                 XCTAssertTrue(shown.contains(expected), shown)
                 if page == .titles {
                     XCTAssertTrue(shown.contains("Content sources"), shown)

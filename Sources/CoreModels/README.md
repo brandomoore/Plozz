@@ -146,6 +146,14 @@ checks, not an atomic transaction with either remote service.
   temporary-cache usage and the engine's effective playback-safe budget.
 - `PlaybackSettings.identifySongs` (#351) is a profile preference, on by
   default; payloads written before it existed decode as on.
+- `PlaybackSettings.cinemaPreviews` travels in the same profile playback
+  payload, including transfer and sync. Missing or unrecognized preview
+  settings leave previews off without resetting other playback choices.
+  `CinemaPreviewSettings` bounds the count on decode, edits and source changes:
+  1–5 for Automatic and Plozz, 0–5 for Plex in Server only (zero requests the
+  pre-roll only). Jellyfin and Emby determine their own count. The profile's
+  `LibraryContentLayout` uses `AggregatedLibrary.key` for Plozz trailer picks,
+  independently of the order and visibility of shortcuts in navigation.
 - `LosslessAudioSettingsStore` defaults on and remains device-local across
   profile changes and transfers. The audio bridge reads it for each new load;
   missing source-channel metadata does not downgrade the chosen output mode.

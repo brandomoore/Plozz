@@ -232,7 +232,7 @@ public struct SettingsControlMenu<Content: View>: View {
 
     public var body: some View {
         let margin = inset ? MobileSettingsMetrics.rowInset : 0
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsDescribedControl {
             LabeledContent {
                 Menu { content } label: {
                     SettingsMenuValue(value)
@@ -253,11 +253,9 @@ public struct SettingsControlMenu<Content: View>: View {
                 }
             }
             .padding(.leading, margin)
+        } description: {
             if let subtitle {
                 Text(subtitle)
-                    .font(SettingsRowMetrics.descriptionFont)
-                    .plozzForeground(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, margin)
             }
         }

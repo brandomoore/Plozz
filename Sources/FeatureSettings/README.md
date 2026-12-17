@@ -240,9 +240,24 @@ Apple TV's **Player** group also contains **Show and hide controls by tapping th
 independent of Seeking. It applies to the on-demand player.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
-**Resuming playback** on Apple TV, iPhone and iPad. **Streaming quality** follows on
-mobile only. The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
+**Resuming playback** on Apple TV, iPhone and iPad, followed by **Streaming quality** on mobile only.
+The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
+
+**Settings → Trailers & music → Trailers before playback** shows On or Off
+and opens a separate page. It starts off and is independent of Home and detail trailers.
+**Automatic** uses the playing server’s trailers or pre-rolls first. If none
+are available, Plozz picks trailers from the profile’s movie libraries.
+**Server only** never falls back: Jellyfin and Emby can supply movie or episode
+queues; Plex supplies movie queues only. Plex also supports **Pre-roll only**.
+**Plozz** skips server queues and works with network shares and Silo too.
+With no native queue provider, enabling selects Plozz without a one-option menu.
+The count applies to Plozz picks and Plex movies, not to Jellyfin or Emby.
+
+With multiple eligible libraries, Automatic and Plozz link to **Plozz trailer libraries**.
+Reorder or disable libraries here without changing Home, navigation, the playing
+server's queue or the feature itself. A single enabled library needs no editor.
+Both watched filters default on. Kids profiles have no cinema controls.
 
 Playback's **Video** section groups Video upscaling and beta-only Dolby Vision
 conversion in one card, followed by a card for Video buffer
@@ -387,10 +402,10 @@ Only Automatic needs a hint: it enhances 720p and below, using Animation for
 titles identified as anime or tagged as animation. Keep other format limits in the
 [playback reference](../../docs/playback-engines.md), not in the row.
 
-Movie & show details → Trailers & music is the shared destination for trailer
-availability, independent Home autoplay and detail background playback. Home →
-Hero links to the same controls. Off suppresses trailer lookups, manual actions,
-and autoplay without erasing surface preferences or disabling theme music.
+Movie & show details and Home → Hero both link to **Trailers & music**.
+Under **Home & details**, turning **Trailer sources** off suppresses manual
+trailer actions and background autoplay without erasing surface preferences,
+disabling theme music or changing trailers before playback.
 Server only permits local/server trailers, excluding YouTube links even when
 supplied by a server or already cached. Server + YouTube preserves background
 preparation of manual links; YouTube never autoplays. Each surface retains its
@@ -739,7 +754,8 @@ TV shows the current percentage instead of notches, so each 1% Left/Right press
 has visible numeric feedback. This control opts into the shared fast hold-repeat:
 the unchanged 0.45-second initial delay, then one percentage point every 0.03 seconds
 instead of the standard 0.08 seconds. Other controls retain their existing speed.
-Mobile keeps its native slider and 1% precision. Saved values are not changed
+Mobile shows the title and percentage above a full-width native slider with
+1% precision. Play preview uses its own Settings action row. Saved values are not changed
 merely by opening the control.
 New/reset preferences start at 25%; existing saved volumes are not raised.
 There is no explanatory paragraph under the preview action; playback errors
@@ -1344,7 +1360,7 @@ watch history and planning-list behavior are documented in
   changes apply to subsequent work, not seamless migration of an active stream.
   Network-share aliases are a separate feature.
 - `ProfileSettingsCategory` in CoreUI owns the cross-platform profile category
-  order, names, icons, and summaries: Playback, Subtitles, Live TV, Libraries,
+  order, names, icons, and summaries: Playback, Subtitles, Trailers & music, Live TV, Libraries,
   Appearance, Screens & Navigation, Trackers, Language. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
@@ -1552,7 +1568,7 @@ watch history and planning-list behavior are documented in
   by server like the detail page. It shows up to three, then a "+N more" count.
   These are configured source names, not discovered sections such as Movies or
   Music, so they remain visible before discovery or while a server is offline.
-  Profile categories start with Playback, Subtitles,
+  Profile categories start with Playback, Subtitles, Trailers & music,
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.

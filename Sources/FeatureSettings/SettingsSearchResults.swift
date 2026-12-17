@@ -7,19 +7,22 @@ public struct SettingsSearchResults: View {
     let platform: SettingsSearchEntry.Platform
     let isKids: Bool
     let wetrakrConfigured: Bool
+    let supportsCinemaPreviews: Bool
     let featureFlags: RuntimeFeatureFlags
     let onSelect: (SettingsSearchEntry, UUID?) -> Void
     @Environment(\.locale) private var locale
 
     public init(
         query: String, platform: SettingsSearchEntry.Platform, isKids: Bool = false,
-        wetrakrConfigured: Bool = false, featureFlags: RuntimeFeatureFlags = .buildDefault,
+        wetrakrConfigured: Bool = false, supportsCinemaPreviews: Bool = false,
+        featureFlags: RuntimeFeatureFlags = .buildDefault,
         onSelect: @escaping (SettingsSearchEntry, UUID?) -> Void
     ) {
         self.query = query
         self.platform = platform
         self.isKids = isKids
         self.wetrakrConfigured = wetrakrConfigured
+        self.supportsCinemaPreviews = supportsCinemaPreviews
         self.featureFlags = featureFlags
         self.onSelect = onSelect
     }
@@ -28,6 +31,7 @@ public struct SettingsSearchResults: View {
     private var results: [SettingsSearchEntry] {
         let available = SettingsSearchCatalog.entries(on: platform, isKids: isKids, featureFlags: featureFlags)
             .filter { $0.page != .wetrakr || wetrakrConfigured }
+            .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
         if isEmptyQuery {
             let suggestions = ["subtitle-size", "theme", "autoplay-next-episode", "resume-rewind", "display-size"]
             return suggestions.compactMap { id in available.first { $0.id == id } }
@@ -117,6 +121,7 @@ public struct SettingsSearchResults: View {
 struct SettingsSearchTelevisionView<Content: View>: View {
     var isKids = false
     var wetrakrConfigured: Bool
+    var supportsCinemaPreviews = false
     @ViewBuilder var content: () -> Content
     @Environment(SettingsNavigationModel.self) private var navigation
     @Environment(\.settingsPageContext) private var page
@@ -160,7 +165,8 @@ struct SettingsSearchTelevisionView<Content: View>: View {
 
     private var searchResults: some View {
         SettingsSearchResults(
-            query: navigation.searchQuery, platform: .television, isKids: isKids, wetrakrConfigured: wetrakrConfigured
+            query: navigation.searchQuery, platform: .television, isKids: isKids, wetrakrConfigured: wetrakrConfigured,
+            supportsCinemaPreviews: supportsCinemaPreviews
         ) { entry, source in
             navigation.pages.push(.searchResult(entry.id), sourceID: source)
         }

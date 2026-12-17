@@ -5,6 +5,7 @@ import Foundation
 public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case playback
     case subtitles
+    case trailersAndMusic
     case liveTV
     case libraries
     #if os(iOS)
@@ -24,6 +25,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         switch self {
         case .playback: "Playback"
         case .subtitles: "Subtitles"
+        case .trailersAndMusic: "Trailers & music"
         case .liveTV: "Live TV"
         case .libraries: SettingsCopy.sources
         #if os(iOS)
@@ -41,6 +43,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         switch self {
         case .playback: "play.rectangle"
         case .subtitles: "captions.bubble"
+        case .trailersAndMusic: SettingsSearchPage.heroTrailers.symbol
         case .liveTV: "antenna.radiowaves.left.and.right"
         case .libraries: "externaldrive.connected.to.line.below"
         #if os(iOS)

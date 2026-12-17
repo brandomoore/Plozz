@@ -773,6 +773,8 @@ extension View {
         audioPolicy: AudioPolicy,
         seriesTrackStore: any SeriesTrackPreferenceStoring,
         subtitleProfileID: String,
+        isKids: Bool,
+        disabledLibraryKeys: Set<String>,
         versionPreferences: any VersionPreferenceStoring,
         scrobbler: any TraktScrobbling,
         watchBridge: WatchOutboxBridge,
@@ -784,6 +786,8 @@ extension View {
         onOpenPerson: @escaping (MediaPerson, String?) -> Void,
         /// Leave the film for one of a person's credits (in-player Cast card).
         onOpenTitle: @escaping (MediaItem) -> Void,
+        seer: SeerService,
+        cinemaActions: @escaping CinemaPreviewSession.Actions,
         /// Home's Continue Watching row, for the player's tab.
         continueWatching: @escaping @MainActor () -> [MediaItem] = { [] }
     ) -> some View {
@@ -806,6 +810,24 @@ extension View {
         }) { request in
             PlayerPresentation(
                 request: request,
+                playPreviews: { session, prepared, isCurrent in
+                    let settings = playbackSettingsModel.settings
+                    guard settings.cinemaPreviews.isEnabled else { return }
+                    try await session.playIfNeeded(
+                        before: prepared.item, startPosition: prepared.startPosition,
+                        accounts: accounts, profileID: subtitleProfileID, isKids: isKids,
+                        disabledLibraryKeys: disabledLibraryKeys, settings: settings,
+                        offlineResolver: offlinePlaybackResolver, behavior: behavior, style: style,
+                        subtitlePolicy: subtitlePolicy, audioPolicy: audioPolicy, preferences: playbackPreferences,
+                        factory: HybridPlayback.engineFactory(
+                            networkFileResolver: networkFileResolver, authenticatedHTTPResolver: authenticatedHTTPResolver,
+                            playbackPreferences: playbackPreferences
+                        ),
+                        resolver: authenticatedHTTPResolver, streamingOptions: { _ in nil },
+                        isCurrent: { isCurrent() && playRequest.wrappedValue?.traceID == request.traceID },
+                        actions: cinemaActions
+                    )
+                },
                 make: { request, adopted, continuation in
                     let model = try makePlayerViewModel(
                         for: request,
@@ -868,12 +890,13 @@ extension View {
                         isCurrent: { playRequest.wrappedValue?.traceID == request.traceID }
                     )
                 },
-                versionAuthorizationScope: accounts.flatMap {
+                versionAuthorizationScope: [subtitleProfileID, String(isKids)] + disabledLibraryKeys.sorted() + accounts.flatMap {
                     [$0.account.id, $0.provider.session.userID, $0.plexHomeUserID ?? "",
                      $0.credentialRevision.rawValue.uuidString]
                 },
                 playbackSettings: playbackSettingsModel.settings
             )
+            .seerRequestDestination(seer)
         }
     }
 }

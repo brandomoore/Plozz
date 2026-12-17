@@ -31,6 +31,9 @@ import UIKit
 @MainActor
 @Observable
 public final class PlayerViewModel {
+    @ObservationIgnored public private(set) weak var cinemaSession: CinemaPreviewSession?
+    // Stay isolated even if the presentation goes away before negotiation returns.
+    let isCinemaPreview: Bool
     /// The app's effective language, pushed in from the view layer's
     /// `@Environment(\.locale)`. Kept here because the track controller is not a
     /// View and so cannot read the environment itself.
@@ -52,7 +55,10 @@ public final class PlayerViewModel {
             if newValue != .ready { endTemporarySpeedBoost() }
         }
         didSet {
-            if case .failed = phase { nowPlaying?.end() }
+            if case .failed = phase {
+                nowPlaying?.end()
+                cinemaSession?.failed(self)
+            }
             else { nowPlaying?.refresh() }
         }
     }
@@ -140,6 +146,9 @@ public final class PlayerViewModel {
         switch phase {
         case .loading: return !engine.hasPresentedVideoFrame
         case .ready:
+            // A paused cross-clip seek may need Play before the decoder can
+            // present a frame. Keep the preview transport available meanwhile.
+            if isCinemaPreview && controls.intendsPause { return false }
             return (pendingNextEpisode != nil || awaitingFirstFrame || isRecoveringAfterForeground)
                 && !engine.hasPresentedVideoFrame
         case .failed: return false
@@ -584,6 +593,7 @@ public final class PlayerViewModel {
     /// `PlaybackRequest`); `0` forces "start over"; a positive value resumes.
     private let requestedStartPosition: TimeInterval?
     private var startPositionOverride: TimeInterval? {
+        if isCinemaPreview { return requestedStartPosition ?? 0 }
         guard let requestedStartPosition, requestedStartPosition > 0,
               let initialPlaybackItem, initialPlaybackItem.resumePosition == requestedStartPosition,
               let history = provider.trackerWatchHistory, history.enabled else { return requestedStartPosition }
@@ -913,8 +923,11 @@ public final class PlayerViewModel {
         adoptedResolved: PrefetchedPlayback? = nil,
         systemVideoAdmission: (@MainActor (MediaItem) -> Bool)? = nil,
         nowPlayingPublisher: (any NowPlayingPublishing)? = nil,
-        diagnosticJournal: PlaybackDiagnosticJournal = .shared
+        diagnosticJournal: PlaybackDiagnosticJournal = .shared,
+        cinemaSession: CinemaPreviewSession? = nil
     ) {
+        self.cinemaSession = cinemaSession
+        self.isCinemaPreview = cinemaSession != nil
         self.provider = provider
         self.systemVideoAdmission = systemVideoAdmission
         self.diagnosticJournal = diagnosticJournal
@@ -934,10 +947,11 @@ public final class PlayerViewModel {
         self.subtitlePolicy = subtitlePolicy ?? .inheriting(from: behavior)
         self.audioPolicy = audioPolicy ?? .inheriting(from: playbackSettings)
         self.playbackSettings = playbackSettings
-        self.streamingQuality.options = provider is any StreamingQualityProviding ? streamingOptions : nil
+        let options = cinemaSession == nil ? streamingOptions : streamingOptions ?? .init(quality: .original)
+        self.streamingQuality.options = provider is any StreamingQualityProviding ? options : nil
         self.spoilerSettings = spoilerSettings
         self.seriesMemory = SeriesTrackMemory(
-            store: seriesTrackStore,
+            store: cinemaSession == nil ? seriesTrackStore : nil,
             accountFallbackID: self.playbackSourceAccountID,
             rememberAudio: playbackSettings.rememberAudioTrackPerSeries,
             rememberSubtitle: playbackSettings.rememberSubtitleTrackPerSeries
@@ -953,7 +967,7 @@ public final class PlayerViewModel {
         self.neighborResolver = neighborResolver
         self.playlistContext = playlistContext
         let browserItem = episodeItem ?? offlineItem
-        if let browserItem, browserItem.kind == .episode {
+        if cinemaSession == nil, let browserItem, browserItem.kind == .episode {
             self.episodeBrowser = PlayerEpisodeBrowser(item: browserItem, provider: provider)
         } else {
             self.episodeBrowser = nil
@@ -980,8 +994,9 @@ public final class PlayerViewModel {
         HandoffDiagnostics.emit(
             "vm LIFECYCLE init id=\(instanceID) live=\(PlaybackInstrumentation.count(.viewModel))"
         )
-        // Seed last-used speed so a user who set 1.25× on the last show keeps it.
-        self.controls.playbackSpeed = preferencesStore.loadPlaybackSpeed()
+        self.controls.cinemaSession = cinemaSession
+        // A preview always starts at normal speed, independent of the feature.
+        self.controls.playbackSpeed = cinemaSession == nil ? preferencesStore.loadPlaybackSpeed() : 1
         self.controls.skipGesture.backwardInterval = playbackSettings.skipBackwardInterval
         self.controls.skipGesture.forwardInterval = playbackSettings.skipForwardInterval
         self.controls.skipGesture.seekWithoutPausing = playbackSettings.seekWithoutPausing
@@ -1066,7 +1081,7 @@ public final class PlayerViewModel {
         prefetchTask = Task { @MainActor [weak self] in
             await self?.startPlayback(forceTranscode: false, resumeOverride: continuation?.position)
         }
-        if streamingOptions != nil { streamingInitialLoad = prefetchTask }
+        if streamingOptions != nil || isCinemaPreview { streamingInitialLoad = prefetchTask }
         // Resolve next/previous episodes in the background so a clean playthrough
         // auto-advances and controls can offer a mid-play jump. Never blocks bring-up.
         if neighborResolver != nil {
@@ -1106,6 +1121,10 @@ public final class PlayerViewModel {
                 self.controls.upscaling.isAvailable = self.engine.canChangeVideoUpscaling
             }
             self.engineHandoff.notePresentedFrame()
+            if self.isCinemaPreview {
+                self.cinemaSession?.updateDuration(self.engine.duration, from: self)
+                return
+            }
             guard self.request?.usesUnidentifiedDiscTimeline != true else { return }
             // Jellyfin (non-idempotent) next-episode prefetch fires once the
             // hand-off window opens; idempotent providers prefetch eagerly instead.
@@ -1221,6 +1240,7 @@ public final class PlayerViewModel {
     }
 
     private func updateChapters(for request: PlaybackRequest) {
+        guard !isCinemaPreview else { return }
         let provided = MediaChapter.normalized(request.chapters, duration: request.item.runtime)
         controls.infoCard.chapters = provided.isEmpty
             ? MediaChapter.normalized(engine.chapters, duration: engine.duration)
@@ -1260,6 +1280,10 @@ public final class PlayerViewModel {
         didReachNaturalEnd = true
         endTemporarySpeedBoost()
         nowPlaying?.end()
+        if isCinemaPreview {
+            cinemaSession?.ended(self)
+            return
+        }
         guard pendingNextEpisode == nil, pendingContinueWatching == nil, pendingPlaylistSelection == nil else { return }
         if request?.usesUnidentifiedDiscTimeline == true {
             shouldDismiss = true
@@ -1548,7 +1572,7 @@ public final class PlayerViewModel {
                 resolved = try await resolveAndRoute(
                     itemID: itemID, mediaSourceID: mediaSourceID, forceTranscode: forceTranscode,
                     startPosition: resumeOverride ?? startPositionOverride.map {
-                        playbackSettings.resumeRewindInterval.applied(to: $0)
+                        isCinemaPreview ? $0 : playbackSettings.resumeRewindInterval.applied(to: $0)
                     }, attempt: attempt)
                 HandoffDiagnostics.emit("bringup RESOLVED on-demand item=\(itemID) engine=\(resolved.engineKind.rawValue) playbackInfo=\(HandoffDiagnostics.ms(resolveStart)) provider=\(provider.kind.rawValue) transcode=\(forceTranscode)")
             }
@@ -1562,6 +1586,13 @@ public final class PlayerViewModel {
             }
 
             var request = resolved.request
+            if isCinemaPreview {
+                request.suppressOrdinaryWatchReporting = true
+                request.item.isExtra = true
+                request.item.isTrailer = cinemaSession?.current?.isTrailer == true
+                request.chapters = []
+                request.startPosition = resumeOverride ?? startPositionOverride ?? 0
+            }
             if let history = provider.trackerWatchHistory, history.enabled, !request.suppressOrdinaryWatchReporting {
                 request.item = history.project(request.item)
                 request.startPosition = request.item.resumePosition ?? 0
@@ -1662,7 +1693,7 @@ public final class PlayerViewModel {
             // first scrobble can identify the show on trackers that require it, then
             // reconcile cross-server per-series memory. Runs for any episode: even
             // without a resolver the item may already carry series ids to reconcile.
-            if request.item.kind == .episode && !request.usesUnidentifiedDiscTimeline {
+            if !isCinemaPreview, request.item.kind == .episode && !request.usesUnidentifiedDiscTimeline {
                 enrichTask = Task { @MainActor [weak self] in await self?.enrichSeriesIDs() }
             }
 
@@ -1683,7 +1714,7 @@ public final class PlayerViewModel {
                 startPosition = resumeOverride
             } else {
                 let base = startPositionOverride ?? request.startPosition
-                startPosition = playbackSettings.resumeRewindInterval.applied(to: base)
+                startPosition = isCinemaPreview ? base : playbackSettings.resumeRewindInterval.applied(to: base)
             }
 
             try Task.checkCancellation()
@@ -1787,6 +1818,7 @@ public final class PlayerViewModel {
             options.subtitleMode = behavior.subtitleMode
             options.subtitleLanguage = behavior.resolvedPreferredLanguage
             options.startPosition = itemID == self.itemID ? startPosition : 0
+            options.isCinemaPreview = isCinemaPreview
             if itemID == self.itemID, let retry = streamingQuality.fallbackCodec { options.codec = retry }
             let source = itemID == self.itemID ? (streamingMediaSourceID ?? mediaSourceID) : mediaSourceID
             let preferenceItem: MediaItem?
@@ -1859,7 +1891,7 @@ public final class PlayerViewModel {
         }
         if let sessionID = request.streamingSessionID { diagnosticServerAttempts[sessionID] = attempt }
         if Task.isCancelled {
-            if request.streamingSessionID != nil, provider is any StreamingQualityProviding {
+            if isCinemaPreview || (request.streamingSessionID != nil && provider is any StreamingQualityProviding) {
                 await releaseStreamingSession(request, reason: .superseded)
             } else {
                 await nextEpisodeCoordinator.releaseSession(request)
@@ -2576,6 +2608,10 @@ public final class PlayerViewModel {
         // server to that unified furthest-progress point on entry.
         let startWasPaused = !intendsPlayback
         streamingSessionMaintenance.start(request: request, provider: provider)
+        if isCinemaPreview {
+            cinemaSession?.updateDuration(engine.duration, from: self)
+            return
+        }
         await progressReporter.reportStart(
             isPaused: startWasPaused,
             positionOverride: startPosition > 0 ? startPosition : nil
@@ -2992,7 +3028,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var songWatch: SongRecognitionController?
 
     private func startSongWatch() {
-        guard !OfflineMode.shared.isEnabled, playbackSettings.identifySongs, intendsPlayback, phase == .ready,
+        guard !isCinemaPreview, !OfflineMode.shared.isEnabled, playbackSettings.identifySongs, intendsPlayback, phase == .ready,
               !didStop, !controls.isSeeking else { return }
         guard songWatch == nil else { return }
         controls.songRecognition.resumeExpiry()
@@ -3108,7 +3144,7 @@ public final class PlayerViewModel {
         let clamped = max(0.25, min(engine.maximumPlaybackSpeed, rate))
         controls.playbackSpeed = clamped
         engine.setPlaybackSpeed(clamped)
-        preferencesStore.savePlaybackSpeed(clamped)
+        if !isCinemaPreview { preferencesStore.savePlaybackSpeed(clamped) }
         nowPlaying?.refresh()
     }
 
@@ -3382,6 +3418,7 @@ public final class PlayerViewModel {
                 durationOverride: finalDuration
             )
             if let request { await releaseStreamingSession(request, reason: .requested) }
+            guard !isCinemaPreview else { return }
             if suppressesShellProgress {
                 onPlaybackStoppedWithoutProgress()
             } else {
@@ -3508,23 +3545,24 @@ public final class PlayerViewModel {
     /// Seeds the transport overlay with title/subtitle/duration facts when a
     /// stream resolves, so the controls are correct from the first frame.
     private func configureControls(for request: PlaybackRequest) {
-        let lines = Self.titleLines(for: request.item)
+        let subject = cinemaSession?.current?.advertised ?? request.item
+        let lines = Self.titleLines(for: subject)
         controls.title = lines.primary
         controls.subtitle = lines.secondary
-        controls.infoCard.overview = request.item.overview ?? ""
-        controls.infoCard.headline = request.item.title
-        controls.infoCard.cast = request.item.people.filter(\.isCast)
+        controls.infoCard.overview = subject.overview ?? ""
+        controls.infoCard.headline = subject.title
+        controls.infoCard.cast = subject.people.filter(\.isCast)
         controls.infoCard.chapters = MediaChapter.normalized(request.chapters, duration: request.item.runtime)
-        controls.infoCard.sourceAccountID = request.item.sourceAccountID
-        controls.infoCard.sourceItemID = request.item.id
-        controls.infoCard.episodeTag = Self.episodeTag(for: request.item)
-        controls.infoCard.releaseLabel = request.item.releaseDateLabel ?? ""
+        controls.infoCard.sourceAccountID = subject.sourceAccountID
+        controls.infoCard.sourceItemID = subject.id
+        controls.infoCard.episodeTag = Self.episodeTag(for: subject)
+        controls.infoCard.releaseLabel = subject.releaseDateLabel ?? ""
         streamingQuality.currentStream = .init()
         controls.infoCard.isTranscoding = request.deliveryMode == .transcode
         controls.infoCard.badges = controls.infoCard.isTranscoding ? [] : request.item.technicalBadges
-        controls.infoCard.artworkURLs = [request.item.backdropURL, request.item.heroBackdropURL, request.item.fallbackArtworkURL, request.item.posterURL].compactMap { $0 }
-        controls.infoCard.artworkItem = request.item
-        controls.infoCard.runtimeLabel = request.item.runtime?.runtimeBadgeText ?? ""
+        controls.infoCard.artworkURLs = [subject.backdropURL, subject.heroBackdropURL, subject.fallbackArtworkURL, subject.posterURL].compactMap { $0 }
+        controls.infoCard.artworkItem = subject
+        controls.infoCard.runtimeLabel = subject.runtime?.runtimeBadgeText ?? ""
         controls.hasTrickplay = request.scrubPreview?.isUsable ?? false
         controls.duration = request.item.runtime ?? 0
         controls.currentSeconds = 0
@@ -4087,7 +4125,7 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         if currentEngineKind == .plozzigen {
             subtitleController.applyInitialSubtitleSelectionIfReady(for: request)
         }
-        startAutoSubtitleDownloadIfNeeded(request: request)
+        if !isCinemaPreview { startAutoSubtitleDownloadIfNeeded(request: request) }
         guard diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt
         refreshDiagnosticOutputFacts()

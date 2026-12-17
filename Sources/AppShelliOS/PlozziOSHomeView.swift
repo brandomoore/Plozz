@@ -509,6 +509,7 @@ struct PlozziOSHomeView: View {
                 accounts: appModel.accountsProviders.resolvedActiveAccounts,
                 spoilerSettings: appModel.settings.spoilers.settings
             )
+            .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .id(ObjectIdentifier(appModel.settings.homeVisibility))
         }
         // Capturing the whole Home view here loops navigation updates on iOS 18.

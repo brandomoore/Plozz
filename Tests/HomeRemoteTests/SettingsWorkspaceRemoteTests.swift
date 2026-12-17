@@ -1431,7 +1431,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertFalse(section("general", in: app).exists)
         XCTAssertFalse(section("customizeHome", in: app).exists)
         XCTAssertFalse(app.buttons["settings-page-theme"].exists)
-        let profileRows = ["playback", "subtitles", "liveTV", "myLibraries", "appearance",
+        let profileRows = ["playback", "subtitles", "trailersAndMusic", "liveTV", "myLibraries", "appearance",
                            "screensNavigation", "integrations", "language"].map { section($0, in: app) }
         XCTAssertTrue(profileRows.allSatisfy(\.exists), app.debugDescription)
         let positions = profileRows.map(\.frame.minY)
@@ -1441,7 +1441,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertTrue(section("subtitles", in: app).isSelected, app.debugDescription)
 
         for (index, name) in [
-            "subtitles", "liveTV", "myLibraries", "appearance", "screensNavigation", "integrations",
+            "subtitles", "trailersAndMusic", "liveTV", "myLibraries", "appearance", "screensNavigation", "integrations",
             "servers", "profile", "parentalPIN", "seerr", "syncSetup", "metadata", "help"
         ].enumerated() {
             let target = section(name, in: app)
