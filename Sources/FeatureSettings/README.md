@@ -408,7 +408,9 @@ titles identified as anime or tagged as animation. Keep other format limits in t
 Movie & show details and Home → Hero both link to **Trailers & music**.
 Under **Home & details**, **Autoplay in Home hero** controls the carousel's
 background trailers. **Autoplay on detail pages** independently selects
-Trailer, Theme music or Off. Turning **Trailer sources** off suppresses manual
+Trailer, Theme music or Off. Each autoplay control shares a connected card
+with its own **Start muted** switch when trailers are enabled. Theme music
+volume and preview stay with the detail picker. Turning **Trailer sources** off suppresses manual
 trailer actions and background autoplay without erasing surface preferences,
 disabling theme music or changing trailers before playback.
 Server only permits local/server trailers, excluding YouTube links even when

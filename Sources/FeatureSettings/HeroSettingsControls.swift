@@ -214,11 +214,7 @@ public struct TrailersAndMusicSettingsView: View {
                     .settingsSearchAnchor("cinema-previews")
                 }
             }
-            HeroSettingsGroup(
-                title: "Home & details",
-                searchTargets: ["trailer-sources", "hero-trailers", "hero-trailers-muted",
-                                "detail-background", "detail-trailer-muted", "theme-music-volume"]
-            ) {
+            TrailerAutoplayGroups {
                 sourcePicker
                     .accessibilityIdentifier("trailer-sources")
                     .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
@@ -227,6 +223,7 @@ public struct TrailersAndMusicSettingsView: View {
                         fallbackFor: background.settings.trailerSources.allowsServerTrailers
                             ? [] : ["hero-trailers", "hero-trailers-muted"]
                     )
+            } home: {
                 Toggle("Autoplay in Home hero", isOn: Binding(
                     get: { background.settings.homeTrailerPlaybackEnabled },
                     set: { background.settings.homeTrailerEnabled = $0 }
@@ -245,6 +242,7 @@ public struct TrailersAndMusicSettingsView: View {
                         .modifier(ViewCustomizationRowFocus(id: "hero-trailers-muted"))
                         .settingsSearchAnchor("hero-trailers-muted")
                 }
+            } details: {
                 detailPicker
                     .accessibilityIdentifier("detail-background")
                     .modifier(ViewCustomizationRowFocus(id: "detail-background"))
@@ -256,6 +254,7 @@ public struct TrailersAndMusicSettingsView: View {
                 if background.settings.detailTrailerEnabled {
                     Toggle("Start muted", isOn: $background.settings.detailTrailerMuted)
                         .accessibilityLabel("Start muted on detail pages")
+                        .accessibilityIdentifier("detail-trailer-muted")
                         .modifier(ViewCustomizationRowFocus(id: "detail-trailer-muted"))
                         .settingsSearchAnchor("detail-trailer-muted")
                 }
@@ -292,6 +291,39 @@ public struct TrailersAndMusicSettingsView: View {
         return SettingsMenuRow(title: "Autoplay on detail pages", value: Text(background.settings.effectiveDetailMode.displayName)) {
             picker
         }
+    }
+}
+
+private struct TrailerAutoplayGroups<Sources: View, Home: View, Details: View>: View {
+    @ViewBuilder var sources: () -> Sources
+    @ViewBuilder var home: () -> Home
+    @ViewBuilder var details: () -> Details
+
+    var body: some View {
+        let title: LocalizedStringResource = "Home & details"
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
+            Text(title).settingsSectionHeader()
+                .padding(.horizontal, SettingsFormMetrics.headingInset)
+            SettingsConnectedControlGroups {
+                sources()
+                SettingsControlRows(content: home)
+                SettingsControlRows(content: details)
+            }
+            .buttonStyle(SettingsFormButtonStyle())
+        }
+        #else
+        VStack(spacing: SettingsFormMetrics.connectedGroupSpacing) {
+            SettingsSectionGroup(title, content: sources)
+                .connectedCard(first: true, last: false)
+            SettingsSectionGroup(content: home)
+                .connectedCard(first: false, last: false)
+            SettingsSectionGroup(content: details)
+                .connectedCard(first: false, last: true)
+        }
+        .settingsSearchGroup(["trailer-sources", "hero-trailers", "hero-trailers-muted",
+                              "detail-background", "detail-trailer-muted", "theme-music-volume"])
+        #endif
     }
 }
 

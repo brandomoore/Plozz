@@ -3235,6 +3235,31 @@ final class SettingsInteractionTests: XCTestCase {
         capture("continue-watching-grouped-controls")
     }
 
+    func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
+        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        let sources = app.buttons["trailer-sources"]
+        let home = app.switches["hero-trailers"]
+        let homeMute = app.switches["hero-trailers-muted"]
+        let details = app.buttons["detail-background"]
+        let detailMute = app.switches["detail-trailer-muted"]
+        XCTAssertTrue(detailMute.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(homeMute.frame.minY, home.frame.maxY, accuracy: 1)
+        XCTAssertEqual(detailMute.frame.minY, details.frame.maxY, accuracy: 1)
+        let gap = home.frame.minY - sources.frame.maxY
+        XCTAssertGreaterThan(gap, 1)
+        XCTAssertEqual(details.frame.minY - homeMute.frame.maxY, gap, accuracy: 1)
+        capture("trailer-autoplay-groups")
+
+        let homeValue = homeMute.value as? String
+        let detailValue = detailMute.value as? String
+        tapNativeSwitch(homeMute)
+        XCTAssertNotEqual(homeMute.value as? String, homeValue)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+        tapNativeSwitch(home)
+        XCTAssertFalse(homeMute.exists)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+    }
+
     func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {
         openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
         let playback = app.buttons["cinema-previews"]
