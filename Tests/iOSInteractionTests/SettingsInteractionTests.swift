@@ -882,6 +882,27 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
+    func testLiveTVCatalogLoadsFromMore() throws {
+        launchNavigation(arguments: ["--content-in-more", "--live-tv-in-more"])
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Regular-width iPad has direct tabs.")
+        let more = app.tabBars.buttons["More"]
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        more.tap()
+        let row = app.tables.cells.containing(.staticText, identifier: "Live TV").firstMatch
+        let back = app.buttons["more-navigation-back"]
+        let setup = app.buttons["live-tv-setup-playlist"]
+        for _ in 0..<2 {
+            XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            row.tap()
+            XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            XCTAssertTrue(setup.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                          "The visible Live TV page must finish loading and show setup with no configured sources.")
+            back.tap()
+            XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(setup.isHittable)
+        }
+    }
+
     func testMoreBackgroundMatchesNormalPageWithGradient() throws {
         try verifyMoreBackground(gradient: true)
     }

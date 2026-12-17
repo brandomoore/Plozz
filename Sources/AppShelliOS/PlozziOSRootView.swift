@@ -1597,13 +1597,21 @@ struct PlozziOSTabShell: View {
         return resolvedDestination(selectedDestination)
     }
 
-    private var searchIsFrontmost: Bool {
-        guard !isShowingMorePage, !showingSettings, !showingProfileSwitcher else { return false }
+    private var visibleTabDestination: PlozziOSDestination? {
+        guard !isShowingMorePage else { return nil }
         // More pushes the row natively without necessarily updating TabView.selection.
         if let index = overflowNavigation.visibleDestinationIndex, tabDestinations.indices.contains(index) {
-            return tabDestinations[index] == .search
+            return tabDestinations[index]
         }
-        return effectiveSelectedDestination == .search
+        return effectiveSelectedDestination
+    }
+
+    private var searchIsFrontmost: Bool {
+        !showingSettings && !showingProfileSwitcher && visibleTabDestination == .search
+    }
+
+    private var liveTVIsActive: Bool {
+        visibleTabDestination == .liveTV
     }
 
     private var destinationSelection: Binding<PlozziOSDestination> {
@@ -1740,7 +1748,7 @@ struct PlozziOSTabShell: View {
                 .background { AppBackground(palette: palette) }
         case .liveTV:
             PlozziOSLiveTVDestination(
-                isActive: effectiveSelectedDestination == .liveTV && !isShowingMorePage,
+                isActive: liveTVIsActive,
                 profileID: appModel.profiles.activeProfileID,
                 preferencesNamespace: appModel.profiles.activeNamespace,
                 playbackOrientation: appModel.settings.playback.settings.orientation,
@@ -2122,7 +2130,7 @@ struct PlozziOSTabShell: View {
         .onChange(of: isShowingMorePage) { _, showingMore in
             if showingMore { heroTrailerController.stop() }
         }
-        .onChange(of: effectiveSelectedDestination == .liveTV && !isShowingMorePage, initial: true) { _, active in
+        .onChange(of: liveTVIsActive, initial: true) { _, active in
             onLiveTVActivityChanged(active)
         }
         .onDisappear { onLiveTVActivityChanged(false) }
