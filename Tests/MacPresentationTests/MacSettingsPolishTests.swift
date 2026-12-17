@@ -25,9 +25,17 @@ final class MacSettingsPolishTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
         XCTAssertFalse(ids().contains("live-buffer"))
+        viewer.hero.settings.isEnabled = true
+        viewer.hero.settings.showsRatings = true
+        XCTAssertTrue(ids().isSuperset(of: ["hero-logo-size", "hero-text-size", "hero-rating-count",
+                                            "detail-logo-size", "detail-text-size", "detail-rating-count",
+                                            "detail-rating-source-imdb", "hero-rating-source-imdb", "mac-related"]))
+        viewer.detailPage.settings.showsHeaderRatings = false
+        XCTAssertTrue(ids().isDisjoint(with: ["detail-rating-count", "detail-rating-source-imdb"]))
+        XCTAssertTrue(ids().contains("hero-rating-count"))
         viewer.playback.settings.controlsAutoHide = .never
         viewer.hero.settings.isEnabled = false
-        XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings"]))
+        XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings", "hero-rating-count", "hero-logo-size"]))
         session.addProfile(named: "Other")
         XCTAssertFalse(session.viewer === viewer)
         XCTAssertTrue(ids().contains("auto-hide-delay"))
@@ -99,7 +107,9 @@ final class MacSettingsPolishTests: XCTestCase {
             }
             try await wait("Settings didn't open") { !host.subviews.isEmpty }
             try command("f", 3)
-            for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search")] {
+            for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
+                                ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
+                                ("movie details IMDb", "detail-rating-source-imdb")] {
                 try await wait("Search didn't receive keyboard focus") { field(in: host)?.currentEditor() != nil }
                 let editor = try XCTUnwrap(field(in: host)?.currentEditor() as? NSTextView)
                 editor.insertText(query, replacementRange: .init(location: 0, length: editor.string.utf16.count))
@@ -125,8 +135,66 @@ final class MacSettingsPolishTests: XCTestCase {
                 _ = try capture("\(id)-returned")
                 XCTAssertEqual(viewer.playback.settings, playback)
                 XCTAssertEqual(viewer.cards.captions, captions)
+                XCTAssertFalse(viewer.related.enabled)
+                XCTAssertEqual(viewer.detailPage.settings, .default)
             }
         }
+    }
+
+    func testDetailHeaderControlsPersistWithoutChangingHomeOrAnotherProfile() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "Cinema", defaults: defaults)
+        @Bindable var model = viewer.detailPage
+        let home = viewer.hero.settings
+        let host = NSHostingView(rootView: Form {
+            MacSettingsSection(title: "Movie & show details", systemImage: "film") {
+                MacHeaderControls(logo: $model.settings.logoSize, text: $model.settings.textSize,
+                                  ratings: $model.settings, expanded: true)
+            }
+        }.formStyle(.grouped).macAppearance(viewer.appearance).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func capture(_ name: String) throws {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "DetailControls-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        await Task.yield()
+        try capture("Default")
+        try click(window, at: .init(x: 410, y: 720 - 66))
+        try click(window, at: .init(x: 296, y: 720 - 104))
+        try click(window, at: .init(x: 504, y: 720 - 246))
+        try click(window, at: .init(x: 402, y: 720 - 307))
+        try await waitForEdits()
+        func waitForEdits() async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while model.settings.logoSize.scale <= 1 || model.settings.textSize.scale >= 1
+                    || model.settings.enabledRatingSources.contains(.imdb) {
+                guard ContinuousClock.now < deadline else { return XCTFail("The header controls didn't finish editing") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try capture("Edited")
+        let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
+        XCTAssertGreaterThan(restored.detailPage.settings.logoSize.scale, 1)
+        XCTAssertLessThan(restored.detailPage.settings.textSize.scale, 1)
+        XCTAssertFalse(restored.detailPage.settings.enabledRatingSources.contains(.imdb))
+        XCTAssertEqual(restored.detailPage.settings.orderedSources.first, .rottenTomatoes)
+        XCTAssertEqual(restored.hero.settings, home)
+        XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings, .default)
     }
 
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {
@@ -194,7 +262,7 @@ final class MacSettingsPolishTests: XCTestCase {
         for theme in [AppTheme.light, .dark] {
             viewer.appearance.theme = theme
             for active in [false, true] {
-                let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
+                var host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
                     .defaultAppStorage(defaults)
                     .environment(\.appearsActive, active)
                     .transaction { $0.disablesAnimations = true })
@@ -215,7 +283,15 @@ final class MacSettingsPolishTests: XCTestCase {
                         XCTAssertTrue(viewer.playback.settings.autoPlayNextEpisode)
                     }
                     let name = "Autoplay\(enabled ? "On" : "Off")-\(active ? "active" : "inactive")-\(theme.rawValue)-560"
-                    let track = try await captureAutoplaySwitch(in: host, enabled: enabled, name: name)
+                    // An occluded window can freeze the native thumb mid-animation. Check
+                    // the rendered steady state separately from the interaction in that case.
+                    let offscreen = enabled && !window.occlusionState.contains(.visible)
+                    if offscreen {
+                        host = NSHostingView(rootView: host.rootView)
+                        host.sizingOptions = []
+                        window.contentView = host
+                    }
+                    let track = try await captureAutoplaySwitch(in: host, enabled: enabled, name: offscreen ? "\(name)-offscreen" : name)
                     // Graphite is itself neutral.
                     if !enabled || accent.saturationComponent < 0.15 {
                         XCTAssertLessThan(track.saturationComponent, 0.18, name)
@@ -263,7 +339,14 @@ final class MacSettingsPolishTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTFail("Autoplay switch did not render \(name)")
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let failure = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                    uniformTypeIdentifier: "public.png")
+        failure.name = "Unsettled-\(name)"
+        failure.lifetime = .keepAlways
+        add(failure)
+        XCTFail("Autoplay switch did not render \(name); visible=\(host.window?.occlusionState.contains(.visible) == true)")
         throw AppError.invalidResponse
     }
 

@@ -19,6 +19,10 @@ the outdated result. A new TVDB title search uses the corrected episode evidence
 
 ## Responsibility
 
+- `RelatedTitlesLoader` — binds public recommendations to verified native
+  copies in the current library scope. The platform shells share the same
+  cache, lookup budget and cancellation policy; `FeatureHomeCore` re-exports
+  the original type names. See [Related loading](../../docs/feature-home/detail-and-playback.md#related-loading).
 - `ArtworkRouter` — the single front door for resolving external art.
   Classifies a `MediaItem` (anime / movie / tvShow / music), runs an
   ordered, content-type-specific fallback chain of providers, and memoizes

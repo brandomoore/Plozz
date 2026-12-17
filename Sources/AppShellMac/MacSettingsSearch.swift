@@ -19,7 +19,8 @@ extension PlayerOptionalTab {
 @MainActor
 struct MacSettingsCatalog {
     typealias Page = MacPlaybackSettings.Page
-    static let captions: [CardCaptionView] = [.home, .continueWatching, .homeLibraries, .browse, .search, .watchlist]
+    static let captions: [CardCaptionView] = [.home, .continueWatching, .homeLibraries, .browse, .search, .watchlist,
+                                              .related, .filmography]
     let pages: [String: Page]
     let entries: [SettingsSearchEntry]
 
@@ -32,11 +33,24 @@ struct MacSettingsCatalog {
         }
         let library = session.library
         var routes: [String: Page] = [:]
+        var nativeEntries: [SettingsSearchEntry] = []
         func add(_ page: Page, _ ids: [String]) {
             for id in ids { routes[id] = page }
         }
+        func addRatings(_ page: Page, prefix: String, section: SettingsSearchPage) {
+            add(page, ["\(prefix)-rating-count", "\(prefix)-rating-sources"])
+            nativeEntries.append(.init("\(prefix)-rating-sources", page: section, title: "Rating sources & order",
+                                       keywords: "review scores priority reorder"))
+            for source in RatingSource.allCases {
+                let id = "\(prefix)-rating-source-\(source.rawValue)"
+                routes[id] = page
+                nativeEntries.append(.init(id, page: section, title: source.macSettingsLabel,
+                                           keywords: "review scores rating sources enable disable critics community"))
+            }
+        }
         add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels",
-                          "detail-ratings", "hide-ratings", "spoilers"])
+                          "detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "hide-ratings", "spoilers"])
+        if viewer.detailPage.settings.showsHeaderRatings { addRatings(.appearance, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.appearance, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", PlayerOptionalTab.chapters.macSearchID])
@@ -50,6 +64,10 @@ struct MacSettingsCatalog {
             add(.subtitles, ["dual-size", "dual-color"])
         }
         if let library, library.active, library.profileID == viewer.profileID {
+            add(.appearance, ["mac-related"])
+            nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
+                                       keywords: "recommendations similar movies shows anime TMDB AniList",
+                                       preferredQueries: ["related titles"]))
             add(.playback, ["resume-rewind", "autoplay-next-episode", "autoplay-next-playlist", "identify-songs"])
             add(.playback, PlayerOptionalTab.allCases.map(\.macSearchID))
             if library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
@@ -66,7 +84,11 @@ struct MacSettingsCatalog {
                 add(.home, ["continue-next-up"])
             }
             if library.hero.settings.isEnabled {
-                add(.home, ["hero-items", "hero-hide-watched", "hero-ratings", "hero-auto-advance"])
+                add(.home, ["hero-items", "hero-hide-watched", "hero-ratings", "hero-auto-advance", "hero-logo-size", "hero-text-size"])
+                if library.hero.settings.showsRatings {
+                    add(.home, ["hero-age"])
+                    addRatings(.home, prefix: "hero", section: .heroRatings)
+                }
                 if library.hero.settings.autoAdvance { add(.home, ["hero-advance-seconds"]) }
                 add(.home, library.macFeaturedSources.map { "hero-source-\($0.rawValue)" })
                 if library.hero.settings.isEnabled(.randomFromLibrary), !library.heroLibraries.isEmpty {
@@ -81,7 +103,7 @@ struct MacSettingsCatalog {
         let titles: [String: LocalizedStringResource] = [
             "card-labels": "Card labels", "skip-backward": "Skip back", "skip-forward": "Skip forward",
             "spoiler-treatment": "Episode artwork",
-            "spoilers": "Hide spoilers for unwatched episodes", "detail-ratings": "Show ratings on detail pages",
+            "spoilers": "Hide spoilers for unwatched episodes",
             "hero-enabled": "Show featured titles", "hero-hide-watched": "Hide watched titles",
             "hero-items": "Maximum titles", "hero-advance-seconds": "Change every",
             "home-row-arrangement": "Customize Home", "continue-action": "When selected",
@@ -91,7 +113,7 @@ struct MacSettingsCatalog {
             "window-padding-x": "Horizontal padding", "window-padding-y": "Vertical padding"
         ]
         pages = routes
-        entries = SettingsSearchCatalog.entries.compactMap { entry in
+        entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard routes[entry.id] != nil, entry.platform == nil, !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
@@ -110,6 +132,7 @@ struct MacSettingsCatalog {
         case .continueWatching: section = "Continue Watching"
         case .heroContent: section = "Featured sources"
         case .hero, .heroRatings, .homeFiltering: section = "Featured titles"
+        case .detail: section = "Movie & show details"
         case .cardLabels, .homeLabels: section = "Card labels"
         case .subtitleStyle:
             section = entry.subtitlePage == .dual ? "Secondary" : entry.subtitlePage == .background ? "Background" : "Text"

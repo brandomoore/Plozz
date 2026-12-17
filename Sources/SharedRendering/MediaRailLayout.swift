@@ -36,6 +36,7 @@ public enum MediaRailLayout {
 }
 
 public enum DesktopMediaRailLayout {
+    public static let browseThreshold = 10
     public static let pageInset: CGFloat = 52
     public static let posterMaximum: CGFloat = 212
     public static let landscapeMaximum: CGFloat = 360

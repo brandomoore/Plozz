@@ -28,6 +28,24 @@ struct MacPersonRoute: Hashable {
         return nativeIDs.keys.allSatisfy { library.source($0)?.authorized == true }
     }
 
+    @MainActor func information(in library: MacLibrary, isCurrent active: @MainActor () -> Bool) async throws -> MediaPerson? {
+        try Task.checkCancellation()
+        guard active(), isCurrent(in: library), let owner = library.source(accountID) else { throw AppError.accessRestricted }
+        var record = try await owner.provider.person(id: person.id)
+        try Task.checkCancellation()
+        if record == nil, let externalID = person.externalID, !externalID.isEmpty {
+            guard active(), isCurrent(in: library) else { throw AppError.accessRestricted }
+            record = await owner.provider.person(externalID: externalID, name: person.name)
+        }
+        try Task.checkCancellation()
+        guard active(), isCurrent(in: library) else { throw AppError.accessRestricted }
+        guard var match = record else { return nil }
+        guard match.id == person.id || (match.externalID?.isEmpty == false && match.externalID == person.externalID)
+        else { throw AppError.invalidResponse }
+        match.imageURL = person.imageURL ?? match.imageURL
+        return match
+    }
+
     @MainActor func credits(in library: MacLibrary) async throws -> FanoutResult<[MediaItem]> {
         guard isCurrent(in: library) else { throw AppError.accessRestricted }
         let sources = ([library] + library.additional).filter { nativeIDs[$0.account.id] != nil }
@@ -204,13 +222,13 @@ struct MacPersonDetail: View {
                             Text(verbatim: route.person.name).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                             if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
                             if let bio = person.biography, !bio.isEmpty {
-                                MacPersonBiography(text: bio.overviewPlainText)
+                                MacExpandableText(text: bio.overviewPlainText)
                             }
                         }
                     }.padding(.horizontal, 28)
                     if let items, !items.isEmpty {
                         MacBrowseHeading(title: Text("Known for"), count: items.count)
-                        MacGrid(items: items, library: library)
+                        MacGrid(items: items, library: library, captionView: .filmography)
                     }
                     if let failure {
                         MacBrowseFailure(message: failure) { retry += 1 }
@@ -238,17 +256,10 @@ struct MacPersonDetail: View {
                 }
             }
             .task {
-                guard record == nil, let owner = library.source(route.accountID), current else { return }
+                guard record == nil, current else { return }
                 do {
-                    var information = try await owner.provider.person(id: route.person.id)
-                    try Task.checkCancellation()
-                    if information == nil, current, let externalID = route.person.externalID {
-                        information = await owner.provider.person(externalID: externalID, name: route.person.name)
-                    }
-                    guard var match = information, !Task.isCancelled, current,
-                          match.id == route.person.id || (match.externalID != nil && match.externalID == route.person.externalID)
-                    else { return }
-                    match.imageURL = route.person.imageURL ?? match.imageURL
+                    let match = try await route.information(in: library) { current }
+                    guard current, !Task.isCancelled else { return }
                     record = match
                 } catch {
                     if !Task.isCancelled { PlozzLog.networking.error("Person information unavailable.") }
@@ -260,7 +271,7 @@ struct MacPersonDetail: View {
     }
 }
 
-private struct MacPersonBiography: View {
+struct MacExpandableText: View {
     let text: String
     @State private var expanded = false
     @State private var visibleHeight: CGFloat = 0

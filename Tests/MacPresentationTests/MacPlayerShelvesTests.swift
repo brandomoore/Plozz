@@ -1,5 +1,6 @@
 import AppKit
 import CoreModels
+@testable import EnginePlozzigenMac
 import FeatureAuthCore
 import SharedRendering
 import SwiftUI
@@ -15,7 +16,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let viewer = try XCTUnwrap(session.viewer)
         var episode = playing
@@ -52,7 +53,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults)
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let viewer = try XCTUnwrap(session.viewer)
         viewer.home.continueWatchingArtworkStyle = .thumbnail
@@ -87,6 +88,153 @@ final class MacPlayerShelvesTests: XCTestCase {
         XCTAssertNotEqual(progress, detailed)
         try click(window, at: CGPoint(x: 110, y: 78))
         XCTAssertEqual(plays, 1)
+    }
+
+    func testMountedCastOpensInlineRestoresKeyboardFocusAndOnlySwitchesOnCreditPress() async throws {
+        func art(_ color: Color) throws -> Data {
+            let image = try XCTUnwrap(ImageRenderer(content: color.frame(width: 240, height: 144)).cgImage)
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        }
+        let portrait = try art(.blue)
+        let still = try art(.orange)
+        let title = #"{"Id":"orbit","Name":"Orbit","Type":"Movie","People":[{"Id":"actor","Type":"Actor","Name":"June Vale","Role":"Pilot","PrimaryImageTag":"blue"}]}"#
+        let credit = #"{"Id":"coast","Name":"The Coast","Type":"Movie","BackdropImageTags":["orange"]}"#
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.contains("/Images/") {
+                return .init(headers: ["Content-Type": "image/png"], body: path.contains("/actor/") ? portrait : still)
+            }
+            if request.target.contains("PersonIds=actor") {
+                return .json(#"{"Items":[\#(title),{"Id":"series","Name":"Series","Type":"Series"},\#(credit)]}"#)
+            }
+            if request.target.contains("Ids=actor") {
+                return .json(#"{"Items":[{"Id":"actor","Name":"June Vale","Type":"Person","Overview":"A stage and screen actor."}]}"#)
+            }
+            if request.target.contains("Ids=orbit") { return .json(#"{"Items":[\#(title)]}"#) }
+            if request.target.contains("Ids=coast") { return .json(#"{"Items":[\#(credit)]}"#) }
+            if path == "/Users/u/Items/coast" { return .json(credit) }
+            if path == "/Items/coast/PlaybackInfo" {
+                return .json(#"{"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let media = MediaServer(id: "cinema", name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: media, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        defer { session.cancelPreparation(); session.closePlayer(); library.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        viewer.spoilers.settings.isEnabled = false
+        let item = try await library.provider.item(id: "orbit").taggingSource(library.account.id)
+        // Mount the drawer alone: the player owns the paused session, but no decoder is started.
+        session.open(URL(fileURLWithPath: "/fixture"), title: item.title)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        let panel = MacPlaybackPanel(item: item, owner: library, session: session, player: player, spoilers: viewer.spoilers)
+        player.panelContent = panel
+        player.panel = .title
+        player.update(.paused)
+        let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: panel.info)
+            .frame(width: 706, height: 255, alignment: .top).background(.black)
+            .environment(\._accessibilityReduceTransparency, true)
+            .environment(\.colorScheme, .dark).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 706, height: 255), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func waitFor(_ message: String, _ ready: () async -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !(await ready()) {
+                guard ContinuousClock.now < deadline else { XCTFail(message); throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        func pixel(_ point: CGPoint) -> NSColor? {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let sample = CGRect(x: point.x, y: host.isFlipped ? host.bounds.height - point.y : point.y, width: 4, height: 4)
+            guard let image = host.bitmapImageRepForCachingDisplay(in: sample) else { return nil }
+            host.cacheDisplay(in: sample, to: image)
+            return image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+        }
+        let face = CGPoint(x: 82, y: 165)
+        let work = CGPoint(x: 425, y: 145)
+        func showsFace() -> Bool {
+            guard let color = pixel(face) else { return false }
+            return color.blueComponent - color.redComponent > 0.5
+        }
+        func showsCredit() -> Bool {
+            guard let color = pixel(work) else { return false }
+            return color.redComponent - color.blueComponent > 0.5
+        }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 95, y: 225))
+        try await waitFor("Cast did not render the portrait", showsFace)
+        try click(window, at: face)
+        try await waitFor("The owning provider didn't receive the person lookup") {
+            await server.requests.contains { $0.target.contains("?Ids=actor") || $0.target.contains("&Ids=actor") }
+        }
+        try await waitFor("The playable credit was not first", showsCredit)
+        XCTAssertTrue(player.controls && player.panel == .title && player.state == .paused)
+        XCTAssertTrue(session.player === player && !session.busy)
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("PlaybackInfo") })
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = "Player-Cast-Inline"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let back = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
+        XCTAssertTrue(window.performKeyEquivalent(with: back))
+        try await waitFor("Back didn't restore Cast") {
+            showsFace() && !showsCredit() && window.firstResponder != nil && window.firstResponder !== window
+        }
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        window.sendEvent(enter)
+        try await waitFor("Return did not reopen the selected person", showsCredit)
+        XCTAssertTrue(session.player === player && player.state == .paused)
+        try click(window, at: work)
+        try await waitFor("The credit did not switch videos") {
+            session.player !== player && session.player?.title == "The Coast"
+        }
+        XCTAssertEqual(session.player?.engine.volume, 0)
+    }
+
+    func testCastOmitsCurrentAliasesForeignSourcesAndNonPlayableCredits() {
+        let movie = MediaItem(id: "coast", title: "The Coast", kind: .movie, sourceAccountID: "home")
+        let alias = MediaItem(id: "copy", title: "Night", kind: .episode, sourceAccountID: "home",
+                              sources: [.init(accountID: "home", itemID: playing.id)])
+        let episode = MediaItem(id: "three", title: "Day", kind: .episode, seriesID: "show", sourceAccountID: "home")
+        let result = MacPlayerShelves.playableCredits([
+            playing, alias, movie.taggingSource("away"), movie, movie, episode,
+            MediaItem(id: "show", title: "Series", kind: .series, sourceAccountID: "home"),
+            MediaItem(id: "show", title: "Bad episode", kind: .episode, seriesID: "show", sourceAccountID: "home"),
+            MediaItem(id: "extra", title: "Extra", kind: .video, isExtra: true, sourceAccountID: "home"),
+            MediaItem(id: "later", title: "Future", kind: .episode, sourceAccountID: "home", scheduledAirDate: .distantFuture),
+            MediaItem(id: "virtual", title: "Missing", kind: .movie, locallyValidatedPlayableSource: false, sourceAccountID: "home")
+        ], excluding: playing)
+        XCTAssertEqual(result.map(\.id), ["coast", "three"])
+        XCTAssertEqual(result.compactMap(\.sourceAccountID), ["home", "home"])
     }
 
     func testContinueWatchingKeepsSameIDsOnOtherAccountsAndRejectsUnscopedOrUnplayableRows() {

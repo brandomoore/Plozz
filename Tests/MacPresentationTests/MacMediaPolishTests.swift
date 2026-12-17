@@ -68,6 +68,14 @@ final class MacMediaPolishTests: XCTestCase {
     }
 
     func testMusicBrowserOpensPlaylistAndTargetsRepeatedSong() async throws {
+        try await exerciseMusicBrowser(search: false)
+    }
+
+    func testMusicSearchPagesScopedCatalogAndRestoresResultsAfterArtistAndAlbum() async throws {
+        try await exerciseMusicBrowser(search: true)
+    }
+
+    private func exerciseMusicBrowser(search: Bool) async throws {
         func cover(_ color: Color, _ symbol: String) throws -> Data {
             let artwork = Rectangle().fill(color.gradient)
                 .overlay { Image(systemName: symbol).font(.largeTitle).foregroundStyle(.white) }
@@ -81,15 +89,18 @@ final class MacMediaPolishTests: XCTestCase {
             "song": try cover(.red, "water.waves")
         ]
         let song = #"{"Id":"song","Type":"Audio","Name":"Driftwood","Artists":["Echo Grove"],"Album":"Western Coast","RunTimeTicks":1840000000}"#
-        let playlist = #"{"Id":"road","Type":"Playlist","Name":"The long way home","ChildCount":2,"RunTimeTicks":3680000000}"#
+        let playlist = #"{"Id":"road","Type":"Playlist","Name":"Echoes on the road","ChildCount":2,"RunTimeTicks":3680000000}"#
+        let album = #"{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","ProductionYear":2025}"#
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if path.hasPrefix("/Audio/") { return .init(status: 404) }
             if path.contains("/Images/") {
                 for (id, data) in covers where path.contains("/\(id)/") {
                     return .init(headers: ["Content-Type": "image/tiff"], body: data)
                 }
             }
             if path.hasSuffix("/Items/road") { return .json(playlist) }
+            if path.hasSuffix("/Items/coast") { return .json(album) }
             if path.hasSuffix("/Items/song") { return .json(song) }
             if path.contains("/Playlists/road/Items") {
                 return .json(#"{"Items":[\#(song),\#(song)],"TotalRecordCount":2}"#)
@@ -98,9 +109,15 @@ final class MacMediaPolishTests: XCTestCase {
                 return .json(#"{"Items":[{"Id":"echo","Type":"MusicArtist","Name":"Echo Grove","ChildCount":1}]}"#)
             }
             if request.target.contains("MusicAlbum") {
-                return .json(#"{"Items":[{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","ProductionYear":2025}]}"#)
+                return .json(#"{"Items":[\#(album)]}"#)
             }
             if request.target.contains("Playlist") { return .json(#"{"Items":[\#(playlist)]}"#) }
+            if search, request.target.contains("IncludeItemTypes=Audio"), request.target.contains("ParentId=shelf") {
+                if request.target.contains("StartIndex=0") {
+                    return .json(#"{"Items":[{"Id":"other","Type":"Audio","Name":"Unrelated"}],"TotalRecordCount":3}"#)
+                }
+                return .json(#"{"Items":[\#(song),{"Id":"second","Type":"Audio","Name":"After the Echo"}],"TotalRecordCount":3}"#)
+            }
             if request.target.contains("Audio") { return .json(#"{"Items":[\#(song)]}"#) }
             return .init(status: 404)
         }
@@ -117,7 +134,8 @@ final class MacMediaPolishTests: XCTestCase {
         defer { session.cancelPreparation(); session.closePlayer(); library.deactivate() }
         let provider = try XCTUnwrap(library.provider as? any MusicProvider)
         let section = MediaLibrary(id: "shelf", title: "Music", kind: .folder, isMusic: true)
-        let size = CGSize(width: 540, height: 520)
+        library.libraries = [section]
+        let size = CGSize(width: 540, height: search ? 650 : 520)
         let palette = ThemePalette.palette(for: .system, systemColorScheme: .dark)
         let host = NSHostingView(rootView: NavigationStack {
             MacMusic(provider: provider, accountID: library.account.id, section: section)
@@ -127,13 +145,14 @@ final class MacMediaPolishTests: XCTestCase {
         .environment(\.themePalette, palette).environment(\.colorScheme, .dark).tint(palette.accent)
         .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: search ? [.titled] : [.borderless],
                               backing: .buffered, defer: false)
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        window.orderFront(nil)
+        if search { window.makeKeyAndOrderFront(nil) }
+        else { window.orderFront(nil) }
         defer { window.close() }
 
         func picker(in view: NSView) -> NSSegmentedControl? {
@@ -144,8 +163,19 @@ final class MacMediaPolishTests: XCTestCase {
             return nil
         }
 
+        func waitFor(_ message: String, until ready: () async -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !(await ready()) {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail(message)
+                    throw AppError.invalidResponse
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+
         // Gate each capture on the visible cover, not the provider completing a request.
-        func rendered(_ name: String, rows: Range<Int>, count: Int = 1,
+        func rendered(_ name: String, x: Int = 84, rows: Range<Int>, count: Int = 1, capture: Bool = true,
                       matches: (NSColor) -> Bool) async throws -> CGPoint {
             let deadline = ContinuousClock.now + .seconds(5)
             while ContinuousClock.now < deadline {
@@ -153,22 +183,25 @@ final class MacMediaPolishTests: XCTestCase {
                 window.displayIfNeeded()
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
-                let scale = bitmap.pixelsWide / Int(size.width)
+                let scale = bitmap.pixelsWide / Int(host.bounds.width)
                 var starts: [Int] = []
                 var previous = -100
-                for y in rows {
-                    let pixel = try XCTUnwrap(bitmap.colorAt(x: 84 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                for y in rows where y * scale < bitmap.pixelsHigh {
+                    let pixel = try XCTUnwrap(bitmap.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
                     guard matches(pixel) else { continue }
                     if y - previous > 10 { starts.append(y) }
                     previous = y
                 }
                 if starts.count == count, let y = starts.last {
-                    let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                    let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-                    attachment.name = "\(name)-dark-540"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                    return CGPoint(x: 84, y: size.height - CGFloat(y + 12))
+                    if capture {
+                        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+                        attachment.name = "\(name)-dark-540"
+                        attachment.lifetime = .keepAlways
+                        add(attachment)
+                    }
+                    let top = CGFloat(y + 12)
+                    return host.convert(CGPoint(x: CGFloat(x), y: host.isFlipped ? top : host.bounds.height - top), to: nil)
                 }
                 try await Task.sleep(for: .milliseconds(40))
             }
@@ -178,6 +211,76 @@ final class MacMediaPolishTests: XCTestCase {
 
         let red: (NSColor) -> Bool = { $0.redComponent > $0.greenComponent + 0.42 && $0.redComponent > $0.blueComponent + 0.42 }
         _ = try await rendered("Albums", rows: 95..<210) { $0.redComponent > $0.blueComponent + 0.45 }
+        if search {
+            func field(in view: NSView) -> NSSearchField? {
+                if let field = view as? NSSearchField, !field.isHiddenOrHasHiddenAncestor { return field }
+                for child in view.subviews {
+                    if let field = field(in: child) { return field }
+                }
+                return nil
+            }
+            func back() throws {
+                let event = try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
+                if window.performKeyEquivalent(with: event) { return }
+                let button = try XCTUnwrap(window.toolbar?.visibleItems?.first {
+                    $0.label.contains("Back") || $0.toolTip?.contains("Back") == true
+                })
+                if let action = button.action {
+                    XCTAssertTrue(NSApp.sendAction(action, to: button.target, from: button))
+                } else {
+                    let view = try XCTUnwrap(button.view)
+                    let bounds = view.convert(view.bounds, to: nil)
+                    try click(window, at: .init(x: bounds.midX, y: bounds.midY))
+                }
+            }
+            let frame = try XCTUnwrap(host.superview)
+            try await waitFor("Music search is missing from the toolbar") { field(in: frame) != nil }
+            let input = try XCTUnwrap(field(in: frame))
+            XCTAssertTrue(window.makeFirstResponder(input))
+            let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
+            editor.insertText("echo", replacementRange: editor.selectedRange())
+            let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 && $0.greenComponent > 0.3 }
+            let green: (NSColor) -> Bool = { $0.greenComponent > $0.redComponent + 0.25 }
+            _ = try await rendered("Search album", x: 36, rows: 165..<315, capture: false, matches: orange)
+            _ = try await rendered("Search playlist", x: 36, rows: 245..<410, capture: false) {
+                $0.blueComponent > $0.redComponent + 0.45
+            }
+            _ = try await rendered("Search song", rows: 350..<580, capture: false, matches: red)
+            editor.insertText("driftwood", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            _ = try await rendered("Song title match", rows: 90..<220, capture: false, matches: red)
+            editor.insertText("echo", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            let artist = try await rendered("Music search", x: 36, rows: 75..<180, matches: green)
+            try click(window, at: artist)
+            let record = try await rendered("Artist albums", rows: 215..<345, matches: orange)
+            try click(window, at: record)
+            _ = try await rendered("Album detail", rows: 65..<145, matches: orange)
+            try await waitFor("Album songs did not load") {
+                await server.requests.contains { $0.target.contains("ParentId=coast") }
+            }
+            try back()
+            _ = try await rendered("Artist after Back", rows: 215..<345, capture: false, matches: orange)
+            try back()
+            let match = try await rendered("Music search after Back", rows: 350..<580, matches: red)
+            try await waitFor("Back did not restore the music query") { field(in: frame)?.stringValue == "echo" }
+            XCTAssertNil(session.player)
+            XCTAssertTrue(session.queue.isEmpty)
+            let requests = await server.requests
+            let songPages = requests.filter {
+                $0.target.contains("IncludeItemTypes=Audio") && $0.target.contains("ParentId=shelf")
+            }
+            XCTAssertEqual(songPages.count, 2)
+            XCTAssertTrue(songPages.last?.target.contains("StartIndex=1") == true)
+            XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Artists?") && $0.target.contains("ParentId=shelf") })
+            XCTAssertTrue(requests.contains { $0.target.contains("ArtistIds=echo") })
+            try click(window, at: match)
+            try await waitFor("Song did not queue the matching tracks") { !session.queue.isEmpty }
+            XCTAssertEqual(session.queue.map(\.id), ["song", "second"])
+            XCTAssertEqual(session.queue.compactMap(\.sourceAccountID), [library.account.id, library.account.id])
+            return
+        }
         for index in 1...3 {
             let control = try XCTUnwrap(picker(in: host))
             control.selectedSegment = index
@@ -196,10 +299,7 @@ final class MacMediaPolishTests: XCTestCase {
         XCTAssertNil(session.player)
         XCTAssertTrue(session.queue.isEmpty)
         try click(window, at: repeated)
-        let deadline = ContinuousClock.now + .seconds(3)
-        while session.queue.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await waitFor("Song did not queue the playlist") { !session.queue.isEmpty }
         XCTAssertEqual(session.queueIndex, 1)
         XCTAssertEqual(session.queue.map(\.id), ["song", "song"])
         XCTAssertEqual(session.queue.compactMap(\.sourceAccountID), [library.account.id, library.account.id])

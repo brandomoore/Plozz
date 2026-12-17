@@ -32,13 +32,17 @@ struct MacHeroBadges: View {
 
     init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
          textSize: HeroTextSize = .default) {
-        var seen: Set<String> = []
-        self.ratings = ratings.filter {
-            ($0.providerDisplay != nil || (0...$0.scale.maximum).contains($0.value)) && seen.insert($0.id).inserted
-        }
+        self.ratings = Self.visibleRatings(ratings)
         self.familyGuidanceAge = familyGuidanceAge.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.formats = formats
         self.textSize = textSize
+    }
+
+    static func visibleRatings(_ ratings: [ExternalRating]) -> [ExternalRating] {
+        var seen = Set<String>()
+        return ratings.filter {
+            ($0.providerDisplay != nil || (0...$0.scale.maximum).contains($0.value)) && seen.insert($0.id).inserted
+        }
     }
 
     var body: some View {
@@ -81,7 +85,7 @@ struct MacHeroBadges: View {
     }
 }
 
-private struct MacHeroScore: View {
+struct MacHeroScore: View {
     let score: ExternalRating
     let scale: CGFloat
     @Environment(\.themePalette) private var palette

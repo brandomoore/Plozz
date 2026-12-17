@@ -158,86 +158,6 @@ struct MacLogo: View {
     }
 }
 
-struct MacLogoPicker: View {
-    @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
-
-    var body: some View {
-        MacAppearancePicker(options: PlozzLogoChoice.allCases, selection: $brand, title: \.title) { choice in
-            MacLogo(brand: choice).padding(4)
-        }
-        .accessibilityLabel("Plozz logo")
-    }
-}
-
-private struct MacAppearancePicker<Option: Identifiable, Preview: View>: View {
-    let options: [Option]
-    @Binding var selection: Option
-    let title: KeyPath<Option, LocalizedStringResource>
-    @ViewBuilder let preview: (Option) -> Preview
-    @Environment(\.layoutDirection) private var layoutDirection
-    @FocusState private var focused: Option.ID?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(options) { option in
-                MacAppearanceOption(title: option[keyPath: title], selected: selection.id == option.id,
-                                    action: { selection = option }) {
-                    preview(option)
-                }
-                .focused($focused, equals: option.id)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
-                  let focused, let index = options.firstIndex(where: { $0.id == focused }) else { return .ignored }
-            let forward = (press.key == .rightArrow) == (layoutDirection == .leftToRight)
-            let next = index + (forward ? 1 : -1)
-            guard options.indices.contains(next) else { return .ignored }
-            selection = options[next]
-            self.focused = selection.id
-            return .handled
-        }
-    }
-}
-
-private struct MacAppearanceOption<Preview: View>: View {
-    let title: LocalizedStringResource
-    let selected: Bool
-    let action: () -> Void
-    @ViewBuilder let preview: Preview
-    @Environment(\.controlSize) private var controlSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                preview.frame(maxWidth: .infinity).frame(height: controlSize == .large ? 62 : 48)
-                    .clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
-                HStack(spacing: 5) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? .primary : .secondary)
-                        .accessibilityHidden(true)
-                    Text(title).font(.body.weight(.medium)).multilineTextAlignment(.center)
-                }
-            }
-            .padding(6)
-            .background(.primary.opacity(hovered ? 0.10 : 0.05), in: .rect(cornerRadius: 14))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(.primary.opacity(selected ? 0.85 : hovered ? 0.35 : 0), lineWidth: 1.5)
-            }
-            .contentShape(.rect(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 struct MacProviderChoices: View {
     let select: (ProviderKind) -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -368,22 +288,6 @@ struct MacProviderMark: View {
     }
 }
 
-struct MacThemeControls: View {
-    @Bindable var model: ThemeSettingsModel
-
-    var body: some View {
-        MacAppearancePicker(options: AppTheme.pickerOrder, selection: $model.theme, title: \.displayName) { theme in
-            ThemeSwatch(theme: theme, cornerRadius: 8)
-        }
-        .environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
-        .accessibilityLabel("Theme")
-        .macSetting("theme")
-        Toggle("Gradient backgrounds", isOn: $model.gradientEnabled)
-            .toggleStyle(MacSettingsSwitchStyle())
-            .macSetting("gradient-backgrounds")
-    }
-}
-
 struct MacLibraryChoices: View {
     let library: MacLibrary
     var onboarding = false
@@ -436,6 +340,7 @@ final class MacViewer {
     let hero: HeroSettingsModel
     let spoilers: SpoilerSettingsModel
     let detailPage: DetailPageSettingsModel
+    let related: MacRelatedPreference
     let liveTVSuppression: LiveTVServerEnrollmentSuppressionStore
     let liveTVSources: LiveTVApprovalAwareSourcesStore
     let liveTVPreferences: LiveTVPreferencesStore
@@ -460,6 +365,7 @@ final class MacViewer {
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
+        related = MacRelatedPreference(defaults: defaults, namespace: namespace)
         liveTVSuppression = LiveTVServerEnrollmentSuppressionStore(defaults: defaults, profileID: profileID)
         liveTVPreferences = LiveTVPreferencesStore(defaults: defaults, namespace: namespace)
         liveTVSources = LiveTVApprovalAwareSourcesStore(
@@ -537,12 +443,14 @@ struct MacFirstRun: View {
                         Button("Continue") { move(.theme) }.macProviderPrimary()
                     }
                 case .theme:
-                    Text("Choose Appearance").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    MacThemeControls(model: viewer.appearance)
+                    Text("Theme for this profile").font(.largeTitle.bold())
+                        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    MacThemeControls(model: viewer.appearance, compact: compact)
                     HStack {
                         Button("Back") { move(session.library == nil ? .source : .libraries) }.keyboardShortcut("[")
                         Button("Continue") { move(.lockOffer) }.macProviderPrimary()
                     }
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
                 case .lockOffer:
                     VStack(spacing: 12) {
                         MacProfileAvatar(profile: profile, size: 88)

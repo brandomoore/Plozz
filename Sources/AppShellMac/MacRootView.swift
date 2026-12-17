@@ -1415,6 +1415,22 @@ public final class MacSession {
         }
     }
 
+    enum QueuePosition { case next, last }
+
+    func canQueueMusic(from accountID: String) -> Bool {
+        guard player?.isMusic == true, !busy, unlockRequest == nil, queue.indices.contains(queueIndex) else { return false }
+        return (queue[queueIndex].sourceAccountID ?? library?.account.id) == accountID
+    }
+
+    func enqueue(_ tracks: [MusicTrack], at position: QueuePosition, from scope: MacMusicScope, for current: MacPlayer) {
+        guard !tracks.isEmpty, player === current, canQueueMusic(from: scope.accountID) else { return }
+        guard scope.isCurrent(in: self), tracks.allSatisfy({ !$0.id.isEmpty && $0.sourceAccountID == scope.accountID }) else {
+            failure = AppError.accessRestricted.userMessage
+            return
+        }
+        queue.insert(contentsOf: tracks, at: position == .next ? queueIndex + 1 : queue.endIndex)
+    }
+
     func advance(by offset: Int) {
         guard !queue.isEmpty else { closePlayer(); return }
         let next = queueIndex + offset
@@ -1930,9 +1946,12 @@ public struct MacPlaybackSettings: View {
     @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry? = nil) -> some View {
         switch page {
         case .appearance:
-            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil)
+            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil,
+                                  ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
         case .home:
-            if let library = session.library { MacHomeSettings(library: library) }
+            if let library = session.library {
+                MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
+            }
         case .libraries:
             if let library = session.library { MacLibrarySettings(session: session, library: library) }
         case .playback: MacPlayerSettings(session: session)
@@ -1998,6 +2017,7 @@ struct MacSettingsSection<Content: View>: View {
 private struct MacAppearanceSettings: View {
     let session: MacSession
     @State var labelsExpanded: Bool
+    let ratingsExpanded: Bool
 
     var body: some View {
         Form {
@@ -2030,9 +2050,12 @@ private struct MacAppearanceSettings: View {
                     }
                     .macSetting("card-labels")
                 }
-                MacSettingsSection(title: "Ratings & spoilers", systemImage: "eye.slash") {
-                    Toggle("Show ratings on detail pages", isOn: $detail.settings.showsHeaderRatings)
-                        .macSetting("detail-ratings")
+                MacSettingsSection(title: "Movie & show details", systemImage: "film") {
+                    MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
+                                      ratings: $detail.settings, expanded: ratingsExpanded)
+                    if session.library != nil { MacRelatedControl(preference: viewer.related) }
+                }
+                MacSettingsSection(title: "Spoilers", systemImage: "eye.slash") {
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
                         .macSetting("hide-ratings")
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)

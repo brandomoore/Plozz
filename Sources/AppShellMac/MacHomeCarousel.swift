@@ -81,6 +81,7 @@ extension MacLibrary {
 
 struct MacHomeSettings: View {
     let library: MacLibrary
+    var ratingsExpanded = false
     @State private var customizing = false
 
     var body: some View {
@@ -100,8 +101,6 @@ struct MacHomeSettings: View {
                 if hero.settings.isEnabled {
                     Toggle("Hide watched titles", isOn: $hero.settings.hideWatched)
                         .macSetting("hero-hide-watched")
-                    Toggle("Show ratings", isOn: $hero.settings.showsRatings)
-                        .macSetting("hero-ratings")
                     LabeledContent("Maximum titles") {
                         Text(hero.settings.maxItems, format: .number).monospacedDigit().accessibilityHidden(true)
                         Stepper("Maximum titles", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
@@ -122,6 +121,13 @@ struct MacHomeSettings: View {
                 }
             }
             if hero.settings.isEnabled {
+                MacSettingsSection(title: "Featured appearance", systemImage: "textformat.size") {
+                    Toggle("Show ratings", isOn: $hero.settings.showsRatings)
+                        .macSetting("hero-ratings")
+                    MacHeaderControls(logo: $hero.settings.logoSize, text: $hero.settings.textSize,
+                                      ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings,
+                                      expanded: ratingsExpanded)
+                }
                 MacSettingsSection(title: "Featured sources", systemImage: "square.stack") {
                     ForEach(library.macFeaturedSources) { source in
                         Toggle(isOn: Binding(get: { hero.settings.isEnabled(source) },

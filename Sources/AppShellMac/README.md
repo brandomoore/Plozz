@@ -23,6 +23,7 @@ Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
 the same theme palettes, mesh, preview swatches and onboarding renderer.
+Setup and Settings preview the theme, gradient and selected mark together.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 
@@ -40,6 +41,20 @@ downloads, show navigation and trailers appear as supported. Use **More
 actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
+
+**Settings > Appearance > Movie & show details** adjusts logo and text size,
+age guidance, rating count, sources and order. The featured area has its own
+controls under **Settings > Home**. Server-ordered scores keep their order.
+Card labels in Related and Known for can be set separately.
+Scroll past the cast to read the full synopsis, review scores, title and
+crew details and selected file information. Header limits don't hide full
+scores, but **Hide ratings until watched** does.
+
+**Related titles** is off by default per profile. When enabled, movie and
+series pages use public catalog IDs for TMDB (when configured) and AniList
+(anime), not filename or title searches on those services. Only verified
+library matches appear. Mac uses the shared bounded search fallback, not
+a background library index. Disabling a library removes its matches.
 
 Sidebar and Settings selections crossfade the content pane. Details and Back
 use the native navigation stack. Reduce Motion switches pages immediately
@@ -67,7 +82,7 @@ downloads and share playback keep their own routes.
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
 | Browse | Server-grouped libraries, provider-supported sorting and filters, merged Home, search and Watchlist, source selection, details, episodes, cast and extras. Search and Watchlist identify the source account when multiple accounts are connected. |
-| Music | Albums, artists, playlists, songs, shuffle, repeat and a queue with a mini-player. Tracks retain the library's account when browsing another server. |
+| Music | Search for artists, albums, playlists and songs. **Continue Searching** loads more pages. Playlists may be account-wide. Right-click a song to play it alone, play it next or add it to the current account’s queue without interrupting playback. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
@@ -213,7 +228,8 @@ Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9
 image. The player loads library details on demand, not on every playback
-start. Continue Watching uses the same cards, artwork, labels and playback
+start. Select a Cast portrait for a biography and other playable credits.
+Opening a person does not switch playback. Continue Watching uses the same cards, artwork, labels and playback
 details as Home, fitted to the drawer. Choosing a card here always plays it.
 Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.

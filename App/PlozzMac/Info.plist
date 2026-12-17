@@ -37,5 +37,9 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find and connect to media servers on your local network.</string>
+	<key>TMDBBearerToken</key>
+	<string>$(TMDB_BEARER_TOKEN)</string>
+	<key>TMDBProxyBaseURL</key>
+	<string>$(TMDB_PROXY_BASE_URL)</string>
 </dict>
 </plist>

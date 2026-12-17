@@ -57,6 +57,7 @@ struct MacBrowser: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Destination? = .home
+    @State private var stackID = UUID()
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var paths: [Destination: NavigationPath] = [:]
     @State private var search = MacSearchState()
@@ -72,7 +73,13 @@ struct MacBrowser: View {
 
     var body: some View {
         let liveAccounts = library.liveTVAccounts
-        let page = $selection.macPageSelection(reduceMotion: reduceMotion)
+        let page = Binding(get: { selection }, set: { next, transaction in
+            guard selection != next else { return }
+            withTransaction(transaction) {
+                stackID = UUID()
+                selection = next
+            }
+        }).macPageSelection(reduceMotion: reduceMotion)
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: page) {
                 if library.provider.kind != .subsonic || !library.additional.isEmpty {
@@ -234,9 +241,10 @@ struct MacBrowser: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
             let current = selection ?? .home
+            let activation = stackID
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
-                // Dismantling a stack can publish an empty path after another tab takes over.
-                guard (selection ?? .home) == current else { return }
+                // An outgoing stack can still publish an empty path after a rapid return to the same tab.
+                guard stackID == activation, (selection ?? .home) == current else { return }
                 paths[current] = path
             })
             NavigationStack(path: path) {
@@ -293,6 +301,7 @@ struct MacBrowser: View {
             }
             .environment(\.macBrowserPath, path)
             .id(current)
+            .id(activation)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { MacPageBackground() }
@@ -1761,11 +1770,14 @@ struct MacRail: View {
     let items: [MediaItem]
     var customTitle: String?
     var appearance = HomeRowAppearance()
+    var captionView: CardCaptionView = .home
+    var browse: MacRailDestination?
 
     var body: some View {
-        MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: appearance.style?.macWidth ?? 170) { width in
+        MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: appearance.style?.macWidth ?? 170,
+                    browse: browse, itemCount: items.count) { width in
             ForEach(items, id: \.stablePresentationID) { item in
-                MacPoster(item: item, appearance: appearance).frame(width: width)
+                MacPoster(item: item, appearance: appearance, captionView: captionView).frame(width: width)
             }
         }
     }
@@ -1934,18 +1946,30 @@ private struct MacRailViewport: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
+enum MacRailDestination: View {
+    case custom(MacCustomRowDestination)
+    case related(MacRelatedGrid)
+
+    var body: some View {
+        switch self {
+        case .custom(let destination): destination
+        case .related(let destination): destination
+        }
+    }
+}
+
 struct MacCardRail<Cards: View>: View {
     let title: Text
     let customTitle: String?
     var preferredWidth: CGFloat = 170
-    var browse: MacCustomRowDestination?
+    var browse: MacRailDestination?
     var itemCount: Int?
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @State private var viewport = MacRailViewport.Reference()
-    @State private var position = ScrollPosition(edge: .leading)
+    @State private var position = ScrollPosition()
     @State private var paging: MacRailPaging?
     @State private var viewportWidth: CGFloat = 900
 
@@ -2019,7 +2043,8 @@ struct MacCardRail<Cards: View>: View {
                 ? document.frame.minX - scroll.contentInsets.left + offset
                 : document.frame.maxX + scroll.contentInsets.right - clip.bounds.width - offset
             let origin = CGPoint(x: x, y: clip.bounds.minY)
-            if reduceMotion {
+            // AppKit suspends clip-view animations for fully occluded windows.
+            if reduceMotion || scroll.window?.occlusionState.contains(.visible) != true {
                 clip.scroll(to: origin)
                 scroll.reflectScrolledClipView(clip)
             } else {
@@ -2951,6 +2976,15 @@ struct MacDetail: View {
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !extras.isEmpty { MacDetailExtras(extras: extras) }
+                        if session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
+                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
+                            MacRelatedTitles(owner: library, item: resolved.taggingLibrary(resolved.libraryID ?? origin))
+                                .id(resolved.stablePresentationID)
+                        }
+                        if [.movie, .series, .episode, .video].contains(resolved.kind) {
+                            MacDetailInformation(item: resolved, version: selectedVersion ?? heroItem.selectedVersion,
+                                                 spoilers: session.spoilers)
+                        }
                     }
                 }
                 if let failure { Text(failure).padding(.horizontal, 28) }

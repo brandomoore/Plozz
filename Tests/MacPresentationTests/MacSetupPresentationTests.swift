@@ -26,6 +26,15 @@ private func firstView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
 }
 
 @MainActor
+func useOpaqueFixtureSurface(_ window: NSWindow) async -> Bool {
+    // Fully occluded windows have no glass compositor. Exercise the native
+    // Reduce Transparency presentation instead of sampling a blank layer.
+    window.orderFront(nil)
+    await Task.yield()
+    return !window.occlusionState.contains(.visible) || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+}
+
+@MainActor
 func click(_ window: NSWindow, at point: CGPoint) throws {
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         let event = try XCTUnwrap(NSEvent.mouseEvent(
@@ -519,6 +528,52 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let paths = await server.requests.map { String($0.target.prefix { $0 != "?" }) }
         XCTAssertTrue(paths.contains("/Audio/1/universal") && paths.contains("/Audio/2/universal"))
+
+        let owner = try XCTUnwrap(session.library)
+        let section = MediaLibrary(id: "records", title: "Records", kind: .folder, isMusic: true)
+        owner.libraries = [section]
+        let scope = MacMusicScope(owner: owner, provider: try XCTUnwrap(owner.provider as? any MusicProvider), section: section)
+        let current = MusicTrack(id: "1", title: "Midnight sky", sourceAccountID: owner.account.id)
+        let later = MusicTrack(id: "2", title: "Northern lights", sourceAccountID: owner.account.id)
+        session.playTracks([current, later], startingAt: 0)
+        try await waitFor("No active queue") { session.player?.isMusic == true && !session.busy }
+        let playing = try XCTUnwrap(session.player)
+        XCTAssertEqual(playing.engine.volume, 0)
+        let mini = NSHostingView(rootView: MacMiniPlayer(player: playing).environment(session))
+        mini.sizingOptions = []
+        previewWindow.contentView = mini
+        previewWindow.orderFront(nil)
+        defer { previewWindow.orderOut(nil); previewWindow.contentView = nil }
+        try await waitFor("Queue seed did not start") {
+            playing.state == .playing && playing.engine.currentTime > 0.1 && playing.engine.duration > 7
+        }
+        let seek = try XCTUnwrap(playing.seek(7))
+        await seek.value
+        try await waitFor("Seek didn't settle") { playing.state == .playing && abs(playing.engine.currentTime - 7) < 0.5 }
+        playing.toggle()
+        try await waitFor("Queue seed did not pause") { playing.state == .paused }
+        let pausedTime = playing.engine.currentTime
+        var repeated = later
+        repeated.playlistEntryID = "second-occurrence"
+        session.enqueue([current, repeated], at: .last, from: scope, for: playing)
+        session.enqueue([repeated], at: .next, from: scope, for: playing)
+        XCTAssertEqual(session.queue, [current, repeated, later, current, repeated])
+        XCTAssertEqual(session.queueIndex, 0)
+        XCTAssertTrue(session.player === playing)
+        XCTAssertEqual(playing.state, .paused)
+        XCTAssertEqual(playing.engine.currentTime, pausedTime, accuracy: 0.05)
+        session.enqueue([later.taggingSource("other")], at: .next, from: scope, for: playing)
+        XCTAssertEqual(session.queue.count, 5)
+        XCTAssertNotNil(session.failure)
+        session.failure = nil
+        session.advance(by: 1)
+        try await waitFor("Play Next didn't select the inserted occurrence") {
+            session.player?.isMusic == true && session.queueIndex == 1 && !session.busy
+        }
+        XCTAssertEqual(session.queue[session.queueIndex], repeated)
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        session.enqueue([current], at: .last, from: scope, for: playing)
+        XCTAssertEqual(session.queue.count, 5, "A menu from a retired player changed the new queue")
     }
 
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {
@@ -794,12 +849,14 @@ final class MacSetupPresentationTests: XCTestCase {
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
-                let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
-                    .defaultAppStorage(defaults).macAppearance(viewer.appearance).environment(\.appearsActive, true))
-                host.sizingOptions = []
                 let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let opaque = await useOpaqueFixtureSurface(window)
+                let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+                    .defaultAppStorage(defaults).macAppearance(viewer.appearance).environment(\.appearsActive, true)
+                    .environment(\._accessibilityReduceTransparency, opaque))
+                host.sizingOptions = []
                 window.contentView = host
                 window.makeKeyAndOrderFront(nil)
                 defer { window.close() }
@@ -813,7 +870,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 func rendered(_ topic: String, x: Int, y: Int, matches: (NSColor) -> Bool) async throws -> NSBitmapImageRep {
                     let deadline = ContinuousClock.now + .seconds(5)
-                    if topic == "Detail", #available(macOS 26, *) {
+                    if topic == "Detail", !opaque, #available(macOS 26, *) {
                         var image: NSBitmapImageRep
                         repeat {
                             host.layoutSubtreeIfNeeded()
@@ -3519,14 +3576,16 @@ final class MacSetupPresentationTests: XCTestCase {
                                       beforeClose: () async throws -> Void = {},
                                       @ViewBuilder content: () -> Content) async throws {
         let palette = ThemePalette.palette(for: .system, systemColorScheme: scheme)
-        let host = NSHostingView(rootView: content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(qr == nil ? Color(nsColor: .windowBackgroundColor) : Color.gray)
-            .tint(palette.accent).environment(\.themePalette, palette).environment(\.colorScheme, scheme))
-        host.sizingOptions = []
         let window = previewWindow
         window.setContentSize(size)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let opaque = composited ? await useOpaqueFixtureSurface(window) : NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let host = NSHostingView(rootView: content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(qr == nil ? Color(nsColor: .windowBackgroundColor) : Color.gray)
+            .tint(palette.accent).environment(\.themePalette, palette).environment(\.colorScheme, scheme)
+            .environment(\._accessibilityReduceTransparency, opaque))
+        host.sizingOptions = []
         window.contentView = host
         window.orderFront(nil)
         defer {
@@ -3543,7 +3602,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         try await beforeCapture()
         var bitmap = try capture()
-        if composited, #available(macOS 26, *) {
+        if composited, !opaque, #available(macOS 26, *) {
             bitmap = try await compositedFixture(window)
         }
         if scrollToEnd {
@@ -3572,7 +3631,7 @@ final class MacSetupPresentationTests: XCTestCase {
             try assertCenteredActions(bitmap, size: size, name: name)
         }
         XCTAssertEqual(host.bounds.size, size, name)
-        try attach(bitmap, name: name)
+        try attach(bitmap, name: composited && opaque ? "\(name)-opaque" : name)
         try inspect(bitmap)
         try await beforeClose()
     }

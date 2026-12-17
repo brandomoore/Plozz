@@ -388,7 +388,7 @@ public struct DetailInformationSections: View {
     }
 
     var browseTags: [String] {
-        onSelectTag == nil ? [] : orderedUnique(item.tags, options: .caseInsensitive)
+        onSelectTag == nil ? [] : MediaDetailFact.uniqueValues(item.tags, options: .caseInsensitive)
     }
 
     private var tagSpacing: CGFloat {
@@ -734,66 +734,14 @@ public struct DetailInformationSections: View {
 
     /// "Details" — the editorial facts about the *title* itself.
     private var detailFacts: [InformationFact] {
-        var facts: [InformationFact] = []
-        // The exact day when the server knows it, the bare year when it doesn't.
-        // Never both: "Released 14 Apr 2019" already contains "Year 2019", and a
-        // list of facts that restates one of its own entries reads as a bug.
-        if let released = item.releaseDateLabel {
-            facts.append(InformationFact(
-                id: "released",
-                label: LocalizedStringResource(
-                    "mediaDetail.fact.released",
-                    defaultValue: "Released",
-                    comment: "Label on a movie or episode's detail page beside the date it first came out. A noun-style field label ('Released: 14 Apr 2019'), not a verb or a status."
-                ),
-                value: released
-            ))
-        } else if let year = item.productionYear {
-            facts.append(InformationFact(id: "year", label: "Year", value: String(year)))
-        }
-        if let runtime = item.runtime?.runtimeBadgeText {
-            facts.append(InformationFact(id: "runtime", label: "Runtime", value: runtime))
-        }
-        if item.kind == .series {
-            if let status = item.seriesStatus {
-                var name = status.displayName
-                name.locale = locale
-                let value = String(localized: name) // l10n:content - Measured fact text resolves on each render with the environment locale.
-                facts.append(InformationFact(id: "series-status", label: "Status", value: value))
-            }
-            if let count = item.catalogSeasonCount, count > 0 {
-                facts.append(InformationFact(id: "seasons", label: "Total Seasons", value: count.formatted()))
-            }
-            if let count = item.catalogEpisodeCount, count > 0 {
-                facts.append(InformationFact(id: "episodes", label: "Total Episodes", value: count.formatted()))
-            }
-        }
-        if let code = nonempty(item.originalLanguage),
-           !["xx", "und", "zxx", "mul"].contains(code.lowercased()),
-           let language = Locale.current.localizedString(forLanguageCode: code) {
-            facts.append(InformationFact(id: "original-language", label: "Original Language", value: language))
-        }
-        if showsContentRatings, let rating = nonempty(item.officialRating) {
-            facts.append(InformationFact(id: "content-rating", label: "Content Rating", value: rating))
-        }
-        if let originalTitle = nonempty(item.originalTitle), originalTitle != item.title {
-            facts.append(InformationFact(id: "original-title", label: "Original Title", value: originalTitle))
-        }
-        appendListFact(id: "genres", label: "Genres", values: item.genres, to: &facts)
-        if onSelectTag == nil {
-            appendListFact(id: "tags", label: "Tags", values: item.tags, to: &facts)
-        }
-        return facts
+        MediaDetailFact.details(for: item, locale: locale, showsContentRatings: showsContentRatings,
+                                includesTags: onSelectTag == nil).map(InformationFact.init)
     }
 
     /// "Crew" — the people and studios behind the title (the photo cast rail above
     /// covers the on-screen cast; this carries the crew the rail doesn't).
     private var crewFacts: [InformationFact] {
-        var facts: [InformationFact] = []
-        appendListFact(id: "directors", label: "Directed By", values: crew(kind: "director"), to: &facts)
-        appendListFact(id: "writers", label: "Written By", values: crew(kind: "writer"), to: &facts)
-        appendListFact(id: "studios", label: "Studios", values: item.studios, to: &facts)
-        return facts
+        MediaDetailFact.crew(for: item).map(InformationFact.init)
     }
 
     private var availabilityFacts: [InformationFact] {
@@ -941,40 +889,6 @@ public struct DetailInformationSections: View {
         case .local: return "Local network"
         case .remote: return "Remote"
         case .unknown, nil: return nil
-        }
-    }
-
-    private func appendListFact(
-        id: String,
-        label: LocalizedStringResource,
-        values: [String],
-        to facts: inout [InformationFact]
-    ) {
-        let unique = orderedUnique(values)
-        guard !unique.isEmpty else { return }
-        facts.append(InformationFact(
-            id: id,
-            label: label,
-            value: ListFormatter.localizedString(byJoining: unique),
-            listValues: unique
-        ))
-    }
-
-    private func crew(kind: String) -> [String] {
-        item.people.compactMap { person in
-            person.kind?.caseInsensitiveCompare(kind) == .orderedSame ? person.name : nil
-        }
-    }
-
-    private func orderedUnique(
-        _ values: [String], options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    ) -> [String] {
-        var seen = Set<String>()
-        return values.compactMap { value in
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            let key = trimmed.folding(options: options, locale: .current)
-            return seen.insert(key).inserted ? trimmed : nil
         }
     }
 
@@ -1550,6 +1464,12 @@ struct InformationFact: Identifiable {
 
     func needsExpansion(textTruncated: Bool) -> Bool {
         hasOmittedValues || textTruncated
+    }
+}
+
+private extension InformationFact {
+    init(_ fact: MediaDetailFact) {
+        self.init(id: fact.id, label: fact.label, value: fact.value, listValues: fact.listValues)
     }
 }
 

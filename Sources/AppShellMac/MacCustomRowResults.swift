@@ -42,7 +42,7 @@ struct MacCustomRowResults: View {
                 let appearance = HomeRowAppearance(style: section.cardStyle, titleLogo: section.titleLogo)
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
                             browse: more || section.sources.contains(where: { $0.home == .recentlyAdded })
-                                ? MacCustomRowDestination(library: library, id: section.id) : nil) { width in
+                                ? .custom(MacCustomRowDestination(library: library, id: section.id)) : nil) { width in
                     ForEach(items, id: \.stablePresentationID) { item in
                         MacPoster(item: item, appearance: appearance).frame(width: width)
                     }

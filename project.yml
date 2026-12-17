@@ -80,6 +80,8 @@ targets:
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
+        TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
+        TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Find and connect to media servers on your local network."
         NSBonjourServices:
           - _emby._tcp
@@ -96,6 +98,9 @@ targets:
         ENABLE_USER_SELECTED_FILES: readonly
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
         ENABLE_INCOMING_NETWORK_CONNECTIONS: YES
+    configFiles:
+      Debug: Config/Secrets.xcconfig
+      Release: Config/Secrets.xcconfig
     dependencies:
       - package: Plozz
         product: AppShellMac

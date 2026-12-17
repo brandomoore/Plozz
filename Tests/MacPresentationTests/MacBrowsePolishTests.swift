@@ -232,7 +232,12 @@ final class MacBrowsePolishTests: XCTestCase {
                 let pitch = MediaRailLayout.slotWidth(available: available, count: count, spacing: 16) + 16
                 let firstPage = rail.contentView.bounds.minX + CGFloat(count) * pitch
                 try click(window, at: next)
-                try await waitFor("First cast page didn't settle") { abs(rail.contentView.bounds.minX - firstPage) < 1 }
+                try await waitFor("First cast page didn't settle") {
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    return abs(rail.contentView.bounds.minX - firstPage) < 1
+                }
+                await Task.yield()
                 try click(window, at: next)
                 try await waitFor("Final cast card didn't scroll into view") {
                     abs(rail.contentView.bounds.maxX - document.bounds.maxX) < 1
@@ -438,12 +443,14 @@ final class MacBrowsePolishTests: XCTestCase {
         defer { library.deactivate() }
         library.hero.settings.isEnabled = false
         library.loaded = true
-        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
-            .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true))
-        host.sizingOptions = []
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        let opaque = await useOpaqueFixtureSurface(window)
+        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+            .defaultAppStorage(defaults).macAppearance(session.viewer?.appearance).environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceTransparency, opaque))
+        host.sizingOptions = []
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
@@ -477,7 +484,7 @@ final class MacBrowsePolishTests: XCTestCase {
             let rect = CGRect(x: point.x - 2, y: y - 2, width: 4, height: 4)
             let deadline = ContinuousClock.now + .seconds(5)
             while ContinuousClock.now < deadline {
-                if point == hero, #available(macOS 26, *) {
+                if point == hero, !opaque, #available(macOS 26, *) {
                     let image = try await compositedFixture(window)
                     let scale = window.backingScaleFactor
                     let x = Int(point.x * scale)

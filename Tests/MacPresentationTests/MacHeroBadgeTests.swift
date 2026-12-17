@@ -6,6 +6,46 @@ import XCTest
 @testable import AppShellMac
 
 final class MacHeroBadgeTests: XCTestCase {
+    @MainActor
+    func testFullInformationPreservesAllScoresAndConcealsUnwatchedTitles() throws {
+        var movie = MediaItem(id: "coast", title: "The Coast", kind: .movie, productionYear: 2025)
+        movie.overview = "A lighthouse keeper follows a forgotten route across the bay."
+        movie.people = [.init(id: "alex", name: "Alex Rivera", kind: "Director")]
+        movie.studios = ["Shoreline Films", "Shoreline Films"]
+        movie.genres = ["Adventure", "Drama"]
+        movie.runtime = 5_400
+        movie.originalLanguage = "en"
+        movie.officialRating = "PG"
+        movie.ratings = [.init(source: .imdb, value: 8.2, scale: .outOfTen),
+                         .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
+                         .init(source: .rottenTomatoes, value: 91, scale: .percent),
+                         .init(source: .tmdb, value: 8, scale: .outOfTen)]
+        let version = MediaVersion(id: "version", width: 3840, videoRange: "HDR10", audioChannels: 6)
+        let information = MacDetailInformation(item: movie, version: version, spoilers: .default)
+        XCTAssertEqual(information.ratings.map(\.source), [.rottenTomatoes, .rottenTomatoesAudience, .imdb, .tmdb])
+        let protected = MacDetailInformation(item: movie, version: version,
+                                             spoilers: .init(hideRatingsUntilWatched: true))
+        XCTAssertTrue(protected.ratings.isEmpty)
+        movie.kind = .episode
+        XCTAssertTrue(MacDetailInformation(item: movie, version: version, spoilers: .init(isEnabled: true)).ratings.isEmpty)
+        for width in [540, 1040] {
+            let palette = width == 540 ? ThemePalette.dark : .light
+            let view = information.frame(width: CGFloat(width)).fixedSize(horizontal: true, vertical: true)
+                .foregroundStyle(palette.primaryText).background(palette.backgroundBase)
+                .environment(\.themePalette, palette).environment(\.colorScheme, palette.isLight ? .light : .dark)
+                .environment(\.locale, Locale(identifier: "en_US"))
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            XCTAssertEqual(image.pixelsWide, width * 2)
+            let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "Information-\(width)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
     func testSelectedFileReplacesAllFormatsIncludingWhenItsMetadataIsEmpty() {
         let original = MediaVersion(id: "original", width: 3840, videoRange: "HDR10", audioChannels: 8)
         let alternate = MediaVersion(id: "alternate", height: 720, videoRange: "SDR")

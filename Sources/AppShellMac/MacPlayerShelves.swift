@@ -88,13 +88,48 @@ final class MacPlayerShelves {
         guard enabled(tab), current else { return false }
         switch tab {
         case .cast:
-            guard let spoilers = session?.spoilers, Self.belongs(item, to: library.account.id) else { return false }
-            return !spoilers.shouldHideText(for: selected) && !spoilers.shouldHideText(for: item) && !item.cast.isEmpty
+            guard let spoilers = session?.spoilers, session?.unlockRequest == nil,
+                  !item.cast.isEmpty, Self.belongs(item, to: library.account.id), library.authorized else { return false }
+            return !spoilers.shouldHideText(for: selected) && !spoilers.shouldHideText(for: item)
         case .episodes: return !episodes.isEmpty
         case .continueWatching: return !continuing.isEmpty
         case .playlist: return playlist != nil
         case .chapters: return false
         }
+    }
+
+    fileprivate func personRoute(for credit: MediaPersonCredit) -> MacPersonRoute? {
+        var person = credit.person
+        if !credit.characters.isEmpty { person.role = credit.characters.joined(separator: ", ") }
+        let route = MacPersonRoute(person: person, owner: library)
+        return castRoot(for: route) == nil ? nil : route
+    }
+
+    func castRoot(for route: MacPersonRoute) -> MacLibrary? {
+        guard hasContent(.cast), let root = session?.library, route.accountID == library.account.id,
+              route.isCurrent(in: root), item.cast.contains(where: { $0.id == route.person.id }) else { return nil }
+        return root
+    }
+
+    static func playableCredits(_ rows: [MediaItem], excluding playing: MediaItem) -> [MediaItem] {
+        guard let account = playing.sourceAccountID else { return [] }
+        var seen = Set<String>()
+        return rows.filter { row in
+            guard row.sourceAccountID == account, belongs(row, to: account),
+                  row.additionalSourceAccountIDs.allSatisfy({ $0 == account }),
+                  !row.id.isEmpty, row.id != playing.id, !row.sources.contains(where: { $0.itemID == playing.id }),
+                  !row.versions.contains(where: { $0.sourceItemID == playing.id }),
+                  [.movie, .episode, .video].contains(row.kind), !row.isExtra, !row.isTrailer,
+                  row.locallyValidatedPlayableSource, !row.opensExternalSource, !row.isUpcomingUnaired,
+                  row.kind != .episode || (row.id != row.seriesID && row.id != row.seasonID) else { return false }
+            return seen.insert(row.stablePresentationID).inserted
+        }
+    }
+
+    func playCredit(_ credit: MediaItem, for route: MacPersonRoute) {
+        guard let root = castRoot(for: route), let player, canPlay,
+              let target = Self.playableCredits(root.visibleSearchItems([credit]), excluding: item).first else { return }
+        session?.switchVideo(to: target, from: player)
     }
 
     func play(_ item: MediaItem) {
@@ -309,15 +344,37 @@ final class MacPlayerShelves {
 struct MacPlayerShelf: View {
     let model: MacPlayerShelves
     let tab: PlayerOptionalTab
+    @State private var person: MacPersonRoute?
+    @FocusState private var face: String?
     nonisolated fileprivate static let videoHeight: CGFloat = 155
-    nonisolated fileprivate static let spacing: CGFloat = 10
+    nonisolated static let spacing: CGFloat = 10
+    nonisolated static let portraitSize: CGFloat = 72
 
     var body: some View {
         if let session = model.session, model.hasContent(tab) {
             GeometryReader { proxy in
-                MacPlayerShelfRail(model: model, tab: tab, viewport: proxy.size.width)
+                // Keep the rail mounted so Back restores its scroll position as well as its focus.
+                MacPlayerShelfRail(model: model, tab: tab, viewport: proxy.size.width, face: $face) {
+                    person = model.personRoute(for: $0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .opacity(person == nil ? 1 : 0)
+                .disabled(person != nil)
+                .accessibilityHidden(person != nil)
+                .overlay {
+                    if let person {
+                        MacPlayerCastDetail(model: model, route: person, viewport: proxy.size.width,
+                                            canPlay: model.canPlay, spoilers: session.spoilers) {
+                            self.person = nil
+                        }
+                        .id(person)
+                    }
+                }
             }
-            .frame(height: tab == .cast ? 113 : Self.videoHeight, alignment: .top)
+            .frame(height: tab == .cast && person == nil ? 113 : Self.videoHeight, alignment: .top)
+            .onChange(of: person) { old, new in
+                if new == nil { face = old?.person.id }
+            }
             .environment(session)
             .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
         }
@@ -328,6 +385,8 @@ private struct MacPlayerShelfRail: View {
     let model: MacPlayerShelves
     let tab: PlayerOptionalTab
     let viewport: CGFloat
+    let face: FocusState<String?>.Binding
+    let open: (MediaPersonCredit) -> Void
     @Environment(MacSession.self) private var session
     @State private var fadesTrailing = false
     @State private var leadingID: String?
@@ -340,7 +399,15 @@ private struct MacPlayerShelfRail: View {
                     let width = DesktopMediaRailLayout.width(in: viewport, maximum: DesktopMediaRailLayout.castMaximum,
                                                              leadingInset: 0, spacing: spacing)
                     ForEach(model.cast) { credit in
-                        MacPlayerCredit(credit: credit).frame(width: width)
+                        Button { open(credit) } label: {
+                            MacPlayerCredit(credit: credit).frame(width: width).contentShape(.rect)
+                        }
+                        .modifier(MacBrowseCardInteraction())
+                        .focusable(true, interactions: .edit)
+                        .focused(face, equals: credit.id)
+                        .onKeyPress(.return, phases: .down) { _ in open(credit); return .handled }
+                        .disabled(credit.id.isEmpty)
+                        .accessibilityIdentifier("player-cast-face-\(credit.id)")
                     }
                 } else if tab == .episodes {
                     let currentID = model.item.id
@@ -401,19 +468,7 @@ private struct MacPlayerCredit: View {
     var body: some View {
         let person = credit.person
         VStack(spacing: 4) {
-            MacArtwork(url: person.imageURL, maxPixels: 192) { image in
-                if let image {
-                    image.resizable().scaledToFill()
-                } else {
-                    let initials = person.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
-                    Text(verbatim: String(initials).uppercased()).font(.title.bold())
-                }
-            }
-            .frame(width: 72, height: 72)
-            .background(.quaternary, in: Circle())
-            .clipShape(Circle())
-            .accessibilityHidden(true)
-            .padding(.bottom, 4)
+            MacPersonPortrait(person: person, size: MacPlayerShelf.portraitSize).padding(.bottom, 4)
             Text(verbatim: person.name).font(.headline).help(person.name)
             if !credit.characters.isEmpty {
                 let roles = credit.characters.joined(separator: ", ")
@@ -512,7 +567,7 @@ private struct MacPlaylistSlot: View {
     }
 }
 
-private struct MacPlayerEpisodeCard: View {
+struct MacPlayerEpisodeCard: View {
     let item: MediaItem
     let playing: Bool
     let spoilers: SpoilerSettings

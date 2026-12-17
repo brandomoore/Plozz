@@ -64,9 +64,10 @@ struct MacTitleDrawer: View {
     }
 
     private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
-        Button {
+        func select() {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { selected = tab }
-        } label: {
+        }
+        return Button(action: select) {
             Text(title)
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 11)
@@ -79,6 +80,8 @@ struct MacTitleDrawer: View {
                 }
         }
         .buttonStyle(MacVideoButtonStyle(.pill))
+        .focusable(true, interactions: .edit)
+        .onKeyPress(.return, phases: .down) { _ in select(); return .handled }
         .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }
 }
