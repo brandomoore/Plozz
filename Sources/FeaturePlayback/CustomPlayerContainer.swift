@@ -273,6 +273,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     private var autoHideTask: Task<Void, Never>?
     private var autoHideBackGuard = ControlsAutoHidePolicy.BackGuard()
+    var initialControlsTrigger: PlaybackControlsDelay.Trigger = .initialPresentation
     var autoHideMode = PlaybackSettings.default.controlsAutoHide {
         didSet {
             if oldValue != autoHideMode, model.controlsVisible { scheduleAutoHide() }
@@ -441,7 +442,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 #if os(tvOS)
         remoteTouchInput.start()
         if controlBarHost != nil, model.controlsVisible, model.controlBar.cinemaFocus == nil {
-            scheduleAutoHide(after: .initialPresentation)
+            scheduleAutoHide(after: initialControlsTrigger)
         }
 #endif
     }

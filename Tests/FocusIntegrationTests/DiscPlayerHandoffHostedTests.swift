@@ -31,7 +31,7 @@ final class DiscPlayerHandoffHostedTests: XCTestCase {
         let session = CinemaPreviewSession()
         let run = Task {
             try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
-                (1...3).map {
+                [CinemaPreview(clip: .init(id: "intro", title: "Intro", kind: .video, runtime: 3))] + (1...3).map {
                     CinemaPreview(clip: .init(id: "\($0)", title: "Trailer", kind: .video, runtime: 120), isTrailer: true)
                 }
             }, isCurrent: { true }, makePlayer: { clip, position in
@@ -79,28 +79,30 @@ final class DiscPlayerHandoffHostedTests: XCTestCase {
             return buttons.indices.contains(target) && buttons[target] === item
         }
 
-        try await wait { system.focusedItem is PlayerInputView && session.player?.phase == .ready }
-        XCTAssertFalse(try XCTUnwrap(session.player).controls.controlsVisible)
+        for index in 0...1 {
+            try await wait { session.index == index && system.focusedItem is PlayerInputView && session.player?.phase == .ready }
+            let clip = try XCTUnwrap(session.player)
+            XCTAssertFalse(clip.controls.controlsVisible)
+            XCTAssertNil(clip.controls.subtitleLayout.frame(for: .timeline))
+            if index == 0 { session.ended(clip) }
+        }
         let input = try XCTUnwrap(descendants(window.rootViewController).compactMap { $0 as? PlayerInputViewController }.first)
         input.perform(NSSelectorFromString("handleUp"))
-        try await wait { try focused(0, .primary) }
+        try await wait { try focused(1, .primary) && row().count >= 2 }
         let fullRow = try row()
-        XCTAssertGreaterThanOrEqual(fullRow.count, 2)
         host.target = try XCTUnwrap(fullRow.dropFirst().first)
         system.requestFocusUpdate(to: host)
         system.updateFocusIfNeeded()
-        try await wait { try focused(0, .skipAll) }
+        try await wait { try focused(1, .skipAll) }
         host.target = nil
         session.ended(try XCTUnwrap(session.player))
-        try await wait { try focused(1, .skipAll) }
+        try await wait { try focused(2, .skipAll) }
         session.ended(try XCTUnwrap(session.player))
-        try await wait { try focused(2, .primary) }
-        XCTAssertEqual(try row().count, fullRow.count - 1)
-        session.seek(to: 125)
-        try await wait { try focused(1, .primary) }
-        XCTAssertEqual(try row().count, fullRow.count)
+        try await wait { try focused(3, .primary) && row().count == fullRow.count - 1 }
+        session.seek(to: session.offset - 5)
+        try await wait { try focused(2, .primary) && row().count == fullRow.count }
         session.skip()
-        try await wait { try focused(2, .primary) }
+        try await wait { try focused(3, .primary) && row().count == fullRow.count - 1 }
         host.target = try XCTUnwrap(try row().dropFirst().first)
         system.requestFocusUpdate(to: host)
         system.updateFocusIfNeeded()

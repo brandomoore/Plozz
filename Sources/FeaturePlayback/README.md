@@ -198,6 +198,8 @@ bounded language-match/accessibility flags without track titles or URLs.
   - `BorrowedTrailerPlayer` hosts the same TV transport and seek coordinator over
     the hero's existing AVPlayer and persistent video surface. The app shell
     injects this presentation into Home, keeping feature modules independent.
+    Up requests controls with the manual interaction delay; the Trailer button
+    opens the same surface without showing controls.
     It does not resolve a source, start provider reporting, change display mode,
     or stop the borrowed player on dismissal. Only available transport capabilities
     are exposed; the hero owner restores ambient playback and mute state.

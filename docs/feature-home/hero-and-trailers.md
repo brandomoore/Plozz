@@ -356,8 +356,10 @@ for a covered page, another item's theme, or a settings preview.
   Pinned Sidebar: Top Bar and native Sidebar retain their Up navigation. Detail
   pages allow it with every navigation style and briefly show "Up for playback
   controls" above the hero after two seconds of eligible focus. The hint reuses
-  Showcase's upward chevron and never adds a focus stop. The Trailer button uses
-  the same presentation when that title's ambient trailer is already playing;
+  Showcase's upward chevron and never adds a focus stop. Up gets the same
+  minimum visibility time as manually opening controls during playback.
+  The Trailer button uses the same presentation with controls hidden when
+  that title's ambient trailer is already playing;
   otherwise its existing provider/external-link route remains available.
   The same player, item and decoded video layer are lent to Plozz's shared
   transport UI, with a cross-dissolve instead of a sliding modal. Reduced Motion
