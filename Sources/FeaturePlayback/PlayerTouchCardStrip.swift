@@ -167,11 +167,12 @@ public struct PlayerTouchCardStrip: View {
     @ViewBuilder
     private var tabRow: some View {
         if let session = model.cinemaSession {
-            let layout = availableSize.width < 540 && availableSize.height > availableSize.width
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                if !visibleTabs.isEmpty { tabs }
+            HStack(spacing: 8) {
+                if !visibleTabs.isEmpty {
+                    tabs.frame(minWidth: visibleTabs.count == 1 ? 64 : 128)
+                } else {
+                    Spacer(minLength: 0)
+                }
                 if !isCardOpen {
                     PlayerCinemaButtons(session: session, focus: $focus)
                         .layoutPriority(1)
@@ -194,7 +195,7 @@ public struct PlayerTouchCardStrip: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .scrollClipDisabled()
+        .scrollClipDisabled(model.cinemaSession == nil || isCardOpen)
     }
 
     private func tab(_ category: PlayerControls.Category, title: Text) -> some View {

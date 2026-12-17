@@ -7,6 +7,112 @@ import XCTest
 
 @MainActor
 final class DiscPlayerHandoffHostedTests: XCTestCase {
+    private struct CinemaHost: View {
+        let session: CinemaPreviewSession
+
+        var body: some View {
+            if let clip = session.player {
+                PlayerView(viewModel: clip).id(ObjectIdentifier(clip))
+            }
+        }
+    }
+
+    private final class CinemaFocusController: UIHostingController<CinemaHost> {
+        weak var target: (any UIFocusEnvironment)?
+        override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+            target.map { [$0] } ?? super.preferredFocusEnvironments
+        }
+    }
+
+    func testCinemaFocusFollowsTheRemainingActionAcrossPlayerReplacement() async throws {
+        let scene = try await activeScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let session = CinemaPreviewSession()
+        let run = Task {
+            try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
+                (1...3).map {
+                    CinemaPreview(clip: .init(id: "\($0)", title: "Trailer", kind: .video, runtime: 120), isTrailer: true)
+                }
+            }, isCurrent: { true }, makePlayer: { clip, position in
+                let engine = DiscHandoffEngine()
+                let request = PlaybackRequest(
+                    item: clip, streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/trailer.mp4"))
+                )
+                return PlayerViewModel(
+                    provider: DiscHandoffProvider(), itemID: clip.id, startPosition: position,
+                    engineFactory: .init(makeNative: { _ in engine }),
+                    adoptedResolved: .init(itemID: clip.id, request: request, engineKind: .native),
+                    cinemaSession: session
+                )
+            }, markWatched: { _ in })
+        }
+        let host = CinemaFocusController(rootView: CinemaHost(session: session))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            session.cancel()
+            run.cancel()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        func wait(_ condition: () throws -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            let slot = session.player?.controls.controlBar.cinemaFocus
+            XCTAssertTrue(try condition(), "Clip \(session.index), slot \(String(describing: slot)), native \(String(describing: system.focusedItem))", line: line)
+        }
+        func row() throws -> [any UIFocusItem] {
+            guard let frame = session.player?.controls.subtitleLayout.frame(for: .trackControls) else { return [] }
+            return try DetailTintFocusProbe.nativeFocusItems(in: window).filter {
+                let rect = try DetailTintFocusProbe.nativeFocusFrame($0, in: window)
+                return frame.contains(CGPoint(x: rect.midX, y: rect.midY))
+            }
+        }
+        func focused(_ index: Int, _ slot: ControlBarEntryModel.CinemaFocus) throws -> Bool {
+            guard session.index == index, let controls = session.player?.controls, controls.controlBar.settled,
+                  controls.controlBar.cinemaFocus == slot, let item = system.focusedItem else { return false }
+            let buttons = try row()
+            let target = slot == .primary ? 0 : 1
+            return buttons.indices.contains(target) && buttons[target] === item
+        }
+
+        try await wait { system.focusedItem is PlayerInputView && session.player?.phase == .ready }
+        XCTAssertFalse(try XCTUnwrap(session.player).controls.controlsVisible)
+        let input = try XCTUnwrap(descendants(window.rootViewController).compactMap { $0 as? PlayerInputViewController }.first)
+        input.perform(NSSelectorFromString("handleUp"))
+        try await wait { try focused(0, .primary) }
+        let fullRow = try row()
+        XCTAssertGreaterThanOrEqual(fullRow.count, 2)
+        host.target = try XCTUnwrap(fullRow.dropFirst().first)
+        system.requestFocusUpdate(to: host)
+        system.updateFocusIfNeeded()
+        try await wait { try focused(0, .skipAll) }
+        host.target = nil
+        session.ended(try XCTUnwrap(session.player))
+        try await wait { try focused(1, .skipAll) }
+        session.ended(try XCTUnwrap(session.player))
+        try await wait { try focused(2, .primary) }
+        XCTAssertEqual(try row().count, fullRow.count - 1)
+        session.seek(to: 125)
+        try await wait { try focused(1, .primary) }
+        XCTAssertEqual(try row().count, fullRow.count)
+        session.skip()
+        try await wait { try focused(2, .primary) }
+        host.target = try XCTUnwrap(try row().dropFirst().first)
+        system.requestFocusUpdate(to: host)
+        system.updateFocusIfNeeded()
+        try await wait { system.focusedItem === host.target && session.player?.controls.controlBar.cinemaFocus == nil }
+        host.target = nil
+        session.seek(to: 0)
+        try await wait { session.index == 0 && system.focusedItem is PlayerInputView }
+        XCTAssertFalse(try XCTUnwrap(session.player).controls.controlBarVisible)
+        session.playFeature()
+        try await run.value
+    }
+
     func testProductionDiscMenuReturnsFocusToVideoAndWorkingControls() async throws {
         let scene = try await activeScene()
         let previous = scene.windows.first(where: \.isKeyWindow)

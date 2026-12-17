@@ -106,6 +106,38 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     #if canImport(UIKit)
+    func testCinemaActionsFollowQueueOrderIncludingIntrosAndSingleClips() async throws {
+        let first = CinemaPreview(clip: .init(id: "first", title: "First", kind: .video), isTrailer: true)
+        let second = CinemaPreview(clip: .init(id: "second", title: "Second", kind: .video), isTrailer: true)
+        let intro = CinemaPreview(clip: .init(id: "intro", title: "Studio", kind: .video))
+        for (queue, expected) in [
+            ([first, second, intro], ["Next Trailer", "Next Intro", "Skip Intro"]),
+            ([intro, first], ["Skip Intro", "Skip Trailer"]),
+            ([first], ["Skip Trailer"]),
+            ([intro], ["Skip Intro"])
+        ] {
+            let session = CinemaPreviewSession()
+            var labels: [String] = []
+            try await session.run(feature: .init(id: "episode", title: "Episode", kind: .episode), discover: {
+                queue
+            }, isCurrent: { true }, makePlayer: { clip, _ in
+                labels.append(String(localized: session.cinemaActionTitle))
+                XCTAssertEqual(session.next != nil, labels.count < queue.count)
+                let provider = RecordingPlaybackProvider(request: .init(
+                    item: clip, streamURL: URL(string: "https://fixture.invalid/clip.mp4")!
+                ))
+                let engine = SpyVideoEngine()
+                Task { session.skip() }
+                return PlayerViewModel(
+                    provider: provider, itemID: clip.id,
+                    engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                    cinemaSession: session
+                )
+            }, markWatched: { _ in XCTFail("Skipping a clip must not mark it watched") })
+            XCTAssertEqual(labels, expected)
+        }
+    }
+
     func testCinemaTransportScansAcrossClipsAndBackWithoutChangingLocalClocks() async throws {
         let session = CinemaPreviewSession()
         let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 5)

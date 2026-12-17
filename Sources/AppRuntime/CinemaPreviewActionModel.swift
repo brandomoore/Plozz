@@ -1,4 +1,5 @@
 import CoreModels
+import CoreUI
 import Foundation
 import Observation
 import SeerService
@@ -14,6 +15,7 @@ final class CinemaPreviewActionModel {
     }
 
     private(set) var item: MediaItem
+    let status: TransientStatusPresenter?
     private let handler: any MediaItemActionHandling
     private let seer: SeerService
     private let identitySources: @MainActor (MediaItem) -> [MediaSourceRef]
@@ -30,7 +32,7 @@ final class CinemaPreviewActionModel {
         advertised: MediaItem, handler: any MediaItemActionHandling, seer: SeerService,
         identitySources: @escaping @MainActor (MediaItem) -> [MediaSourceRef],
         multipleProfiles: @escaping @MainActor () -> Bool,
-        isCurrent: @escaping @MainActor () -> Bool,
+        isCurrent: @escaping @MainActor () -> Bool, status: TransientStatusPresenter? = nil,
         setInteracting: @escaping @MainActor (Bool) -> Void
     ) {
         guard advertised.kind == .movie, !advertised.id.isEmpty,
@@ -41,6 +43,7 @@ final class CinemaPreviewActionModel {
               advertised.sourceAccountID?.isEmpty == false || advertised.requestTMDbID != nil
                 || MediaAliasEvidence(item: advertised)?.strong.isEmpty == false else { return nil }
         item = advertised
+        self.status = status
         self.handler = handler
         self.seer = seer
         self.identitySources = identitySources
@@ -49,8 +52,11 @@ final class CinemaPreviewActionModel {
         self.setInteracting = setInteracting
     }
 
+    var membershipRevision = 0
+
     var watchlistAction: MediaItemAction? {
         guard isCurrent() else { return nil }
+        _ = membershipRevision
         return handler.watchlistAction(for: item, context: .none)
     }
 

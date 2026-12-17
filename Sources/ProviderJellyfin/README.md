@@ -425,7 +425,7 @@ duplicates, pagination/failure, and matching request/quality profiles for Jellyf
 and Emby. Universal-profile syntax is defined by released Jellyfin's
 [`UniversalAudioController`](https://github.com/jellyfin/jellyfin/blob/v10.11.0/Jellyfin.Api/Controllers/UniversalAudioController.cs).
 
-## Server cinema previews
+## Cinema Trailers & Intros
 
 `cinemaPreviews` reads the authenticated viewer's native `Items` result:
 `GET /Items/{id}/Intros?userId=…` on Jellyfin and

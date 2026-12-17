@@ -419,19 +419,28 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         updateSubtitleVideoRect()
     }
 
+    #if os(tvOS)
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if controlBarHost != nil, model.controlBar.cinemaFocus != nil {
+            enterControlBar(entry: .trackControls)
+        }
+    }
+    #endif
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 #if os(tvOS)
-        // Make sure our input surface owns the focus so the Siri Remote's presses
-        // and indirect-touch pans reach our gesture recognizers.
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
+        if model.controlBar.cinemaFocus == nil {
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+        }
 #endif
         startRefreshLoop()
         startSubtitleClock()
 #if os(tvOS)
         remoteTouchInput.start()
-        if controlBarHost != nil, model.controlsVisible {
+        if controlBarHost != nil, model.controlsVisible, model.controlBar.cinemaFocus == nil {
             scheduleAutoHide(after: .initialPresentation)
         }
 #endif
@@ -1860,6 +1869,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         ScrubDiagnostics.note("remote-control-exit")
         focusContext = .surface
         model.controlBarVisible = false
+        #if os(tvOS)
+        model.controlBar.cinemaFocus = nil
+        #endif
         model.controlBar.focusArmed = false
         model.controlBar.settled = false
         controlBarHost?.view.isUserInteractionEnabled = false
@@ -1874,7 +1886,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         for recognizer in surfaceRecognizers { recognizer.isEnabled = enabled }
     }
 
-    /// A preview always offers Skip and Play Feature, even without track options.
+    /// A trailer or intro always offers a skip action, even without track options.
     private func hasControlBarContent(for entry: ControlBarEntryModel.Entry) -> Bool {
         switch entry {
         case .info: return true

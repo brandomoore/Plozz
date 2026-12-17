@@ -148,6 +148,11 @@ public final class ControlBarEntryModel {
     /// Which half of the layer this entry is headed for.
     public var entry: Entry = .trackControls
 
+    #if os(tvOS)
+    enum CinemaFocus { case primary, skipAll }
+    @ObservationIgnored var cinemaFocus: CinemaFocus?
+    #endif
+
     /// Set by the controls once they've applied the focus `entry` asks for. The
     /// input controller waits for it before asking UIKit for a focus update; asking
     /// earlier let the engine choose its own control, and our intended focus then

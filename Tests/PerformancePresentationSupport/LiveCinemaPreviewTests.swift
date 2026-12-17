@@ -117,7 +117,7 @@ final class LiveCinemaPreviewTests: XCTestCase {
                 subtitlePolicy: .inheriting(from: .default), audioPolicy: .inheriting(from: settings),
                 preferences: preferences, factory: sources.engines, resolver: sources.resolver,
                 streamingOptions: { _ in .init(quality: .original) },
-                isCurrent: { !Task.isCancelled }, actions: { _, _ in AnyView(EmptyView()) }
+                isCurrent: { !Task.isCancelled }, actions: { _, _ in nil }
             )
         }
         var segments: [Segment] = []

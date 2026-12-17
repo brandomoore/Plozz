@@ -13,7 +13,7 @@ public enum PlaybackFormSection: CaseIterable, Hashable, Sendable {
         case .seeking: "Seeking"
         case .skipMarkers: "Intros, credits & more"
         case .autoplay: "Autoplay & Up Next"
-        case .cinemaPreviews: "Cinema Previews"
+        case .cinemaPreviews: "Cinema Trailers & Intros"
         case .video: "Video"
         case .streaming: "Streaming quality"
         case .audio: "Audio"

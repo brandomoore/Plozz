@@ -140,8 +140,8 @@ public struct CinemaPreviewSettingsControl: View {
 
     private var sourceNote: LocalizedStringResource {
         if settings.source == .plozz { return CinemaPreviewSettingsSupport.plozzNote }
-        if support.hasPlexMovies { return "Plex previews play before movies only." }
-        return "Your server chooses the previews."
+        if support.hasPlexMovies { return "Plex trailers and intros play before movies only." }
+        return "Your server chooses the trailers and intros."
     }
 
     private func sourceLabel(_ source: CinemaPreviewSettings.Source) -> Text {

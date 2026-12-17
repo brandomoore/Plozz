@@ -240,20 +240,20 @@ Apple TV's **Player** group also contains **Show and hide controls by tapping th
 independent of Seeking. It applies to the on-demand player.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
-**Resuming playback** on Apple TV, iPhone and iPad. **Cinema Previews** follows
+**Resuming playback** on Apple TV, iPhone and iPad. **Cinema Trailers & Intros** follows
 for eligible profiles, then **Streaming quality** on mobile only.
 The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
 
-**Cinema Previews** is off by default. Turning it on reveals choices for the
+**Cinema Trailers & Intros** is off by default. Turning it on reveals choices for the
 profile's video sources. **Server** uses Jellyfin or Emby intros before movies
-or episodes, or Plex previews before movies only. **Plex trailers** changes
+or episodes, or Plex trailers and intros before movies only. **Plex trailers** changes
 only the Plex count; **Pre-roll only** requests no Plex trailers. **Plozz**
 selects up to five trailers for library movies and also works with Silo and
-network shares. When only Plozz is available, enabling previews selects it
+network shares. When only Plozz is available, enabling the setting selects it
 without showing a one-option menu. Switching accounts never silently opts a
 profile into Plozz trailers. Both watched filters default on and are hidden
-when only a Plex pre-roll is requested. Kids profiles have no preview controls.
+when only a Plex pre-roll is requested. Kids profiles have no cinema controls.
 
 Playback's **Video** section groups Video upscaling and beta-only Dolby Vision
 conversion in one card, followed by a card for Video buffer

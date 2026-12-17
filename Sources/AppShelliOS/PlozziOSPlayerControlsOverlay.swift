@@ -143,8 +143,6 @@ struct PlozziOSPlayerControlsOverlay: View {
                     if controlsVisible && !isScrubbing {
                         PlozziOSPlayerTopBar(
                             subtitleLayout: viewModel.controls.subtitleLayout,
-                            cinemaSession: viewModel.cinemaSession,
-                            availableWidth: availableSize.width,
                             pictureInPictureAvailable: pictureInPicture.isAvailable,
                             onTogglePictureInPicture: {
                                 pictureInPicture.toggle()
@@ -400,6 +398,9 @@ struct PlozziOSPlayerControlsOverlay: View {
         case .zoom: presentedSheet = .zoom
         case .quality: presentedSheet = .quality
         case .versions: onShowVersions()
+        case .cinemaRequest:
+            guard let session = viewModel.cinemaSession, session.player === viewModel else { return }
+            session.actions?.beginRequest()
         case .discMenu: viewModel.videoEngine.discMenu?.openMenu()
         case .discVideos: viewModel.showsDiscVideos = true
         case .playVideo: viewModel.playVideoWithoutMenus()
@@ -799,26 +800,11 @@ struct PlozziOSPlayerCloseButton: View {
 /// thing: WHERE this is playing, not what.
 private struct PlozziOSPlayerTopBar: View {
     let subtitleLayout: SubtitleControlsLayout
-    let cinemaSession: CinemaPreviewSession?
-    let availableWidth: CGFloat
     let pictureInPictureAvailable: Bool
     let onTogglePictureInPicture: () -> Void
     let onClose: () -> Void
 
     var body: some View {
-        let layout = cinemaSession != nil && availableWidth < 540
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        layout {
-            routeControls
-            if let session = cinemaSession, let advertised = session.advertisedTitle {
-                session.actions(for: advertised)
-                    .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
-            }
-        }
-    }
-
-    private var routeControls: some View {
         HStack(alignment: .top, spacing: 12) {
             PlozziOSPlayerCloseButton(action: onClose)
                 .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
@@ -1051,8 +1037,12 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
 
     private func menuActions(for item: MediaItem?) -> PlayerMoreMenuActions {
         var actions = PlayerMoreMenuActions()
+        let cinema = viewModel.cinemaSession?.actions
+        actions.cinema = cinema
         actions.isCurrent = {
-            viewModel.currentPlaybackItem?.id == item?.id
+            viewModel.cinemaSession?.actions === cinema
+                && (viewModel.cinemaSession == nil || viewModel.cinemaSession?.player === viewModel)
+                && viewModel.currentPlaybackItem?.id == item?.id
                 && viewModel.currentPlaybackItem?.sourceAccountID == item?.sourceAccountID
                 && viewModel.currentPlaybackItem?.selectedVersionID == item?.selectedVersionID
         }

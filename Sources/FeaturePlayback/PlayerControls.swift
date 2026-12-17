@@ -6,13 +6,19 @@ import CoreModels
 
 public extension CinemaPreviewSession {
     var transportCaption: LocalizedStringResource {
-        if current?.isTrailer == true { return "Preview \(index + 1) of \(count)" }
+        if current?.isTrailer == true { return "Trailer \(index + 1) of \(count)" }
         return "Intro \(index + 1) of \(count)"
     }
 
     var advertisedTitle: MediaItem? {
         guard let current, current.isTrailer else { return nil }
         return current.advertised
+    }
+
+    internal var cinemaActionTitle: LocalizedStringResource {
+        guard current?.isTrailer == true else { return "Skip Intro" }
+        guard let next else { return "Skip Trailer" }
+        return next.isTrailer ? "Next Trailer" : "Next Intro"
     }
 }
 
@@ -22,38 +28,71 @@ struct PlayerCinemaButtons: View {
     var entryTarget: PlayerControls.FocusSlot?
 
     var body: some View {
+        #if os(iOS)
+        PlayerGlassControlGroup {
+            ViewThatFits(in: .horizontal) {
+                buttons(compact: false).labelStyle(.titleAndIcon)
+                buttons(compact: true).labelStyle(.titleAndIcon)
+                buttons(compact: true).labelStyle(.titleOnly)
+                buttons(compact: false).labelStyle(.iconOnly)
+            }
+            .buttonStyle(CinemaTransportButtonStyle())
+        }
+        #else
+        buttons(compact: false)
+            .labelStyle(.titleAndIcon)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .playerGlassButton(prominent: false)
+        #endif
+    }
+
+    private func buttons(compact: Bool) -> some View {
         HStack(spacing: 12) {
             Button(action: session.skip) {
                 Label {
-                    if session.current?.isTrailer == true { Text("Skip Preview") } else { Text("Skip Intro") }
+                    if compact && session.next != nil {
+                        if session.current?.isTrailer == true { Text("Next") } else { Text("Skip") }
+                    } else {
+                        Text(session.cinemaActionTitle)
+                    }
                 } icon: {
                     Image(systemName: "forward.end.fill")
                 }
             }
+            .accessibilityLabel(Text(session.cinemaActionTitle))
             .accessibilityIdentifier("player-cinema-skip")
             .focused(focus, equals: .skipPreview)
             .disabled(entryTarget != nil && entryTarget != .skipPreview)
-            Button(action: session.playFeature) {
-                Label {
-                    if session.isEpisode { Text("Play Episode") } else { Text("Play Movie") }
-                } icon: {
-                    Image(systemName: "play.fill")
+            if session.next != nil {
+                Button(action: session.playFeature) {
+                    Label("Skip All", systemImage: "forward.fill")
                 }
+                .accessibilityHint(session.isEpisode ? Text("Starts your episode.") : Text("Starts your movie."))
+                .accessibilityIdentifier("player-cinema-play-feature")
+                .focused(focus, equals: .playFeature)
+                .disabled(entryTarget != nil && entryTarget != .playFeature)
             }
-            .accessibilityIdentifier("player-cinema-play-feature")
-            .focused(focus, equals: .playFeature)
-            .disabled(entryTarget != nil)
         }
-        .labelStyle(.titleAndIcon)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .playerGlassButton(prominent: false)
-        #if os(iOS)
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        #endif
     }
 }
+
+#if os(iOS)
+private struct CinemaTransportButtonStyle: ButtonStyle {
+    @Environment(\.playerControlForeground) private var foreground
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+#endif
 
 /// Lightweight value-type bag of options callbacks. Mirrors the tunable subset
 /// of `PlayerActions` so the controls stay presentation-only.
@@ -487,7 +526,7 @@ struct PlayerControls: View {
         .environment(\.plozzArtworkProviders, model.artworkPolicy.providers)
         .environment(\.plozzArtworkArea, .playback)
         .playerPlatformAppearance()
-        .onChange(of: model.controlBarVisible) { _, focused in
+        .onChange(of: model.controlBarVisible, initial: model.cinemaSession != nil && model.controlBarVisible) { _, focused in
             titleVisible = true
             guard focused else {
                 // Includes the idle auto-hide firing with the card open: park the
@@ -528,6 +567,15 @@ struct PlayerControls: View {
             model.controlBar.focusArmed = true
         }
         .onChange(of: focus) { _, slot in
+            #if os(tvOS)
+            if model.cinemaSession != nil {
+                switch slot {
+                case .skipPreview: model.controlBar.cinemaFocus = .primary
+                case .playFeature: model.controlBar.cinemaFocus = .skipAll
+                default: model.controlBar.cinemaFocus = nil
+                }
+            }
+            #endif
             // Any focus move between control-bar buttons is activity — bump so the
             // container restarts its idle countdown instead of hiding mid-navigation.
             model.controlBarActivity &+= 1
@@ -999,8 +1047,8 @@ struct PlayerControls: View {
         HStack(spacing: 20) {
             if let session = model.cinemaSession {
                 PlayerCinemaButtons(session: session, focus: $focus, entryTarget: entryFocusTarget)
-                if let advertised = session.advertisedTitle {
-                    session.actions(for: advertised)
+                if let actions = session.actions {
+                    actions.controls(showButtons: true)
                         .disabled(entryFocusTarget != nil)
                 }
                 Spacer(minLength: 0)
@@ -1655,7 +1703,12 @@ struct PlayerControls: View {
     /// the leading edge of the row. (It used to prefer Subtitles as "the most-used
     /// control", which read as arbitrarily skipping past Speed and Audio.)
     private var initialFocus: FocusSlot {
-        if model.cinemaSession != nil { return .skipPreview }
+        if model.cinemaSession != nil {
+            #if os(tvOS)
+            if model.controlBar.cinemaFocus == .skipAll { return .playFeature }
+            #endif
+            return .skipPreview
+        }
         guard let first = model.trackControlCategories.first else { return .button(.info) }
         return .button(first)
     }

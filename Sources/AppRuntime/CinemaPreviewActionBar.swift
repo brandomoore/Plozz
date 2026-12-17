@@ -5,16 +5,17 @@ import FeaturePlayback
 import SeerService
 import SwiftUI
 
+extension CinemaPreviewActionModel: CinemaPreviewActions {
+    func controls(showButtons: Bool) -> AnyView {
+        AnyView(CinemaPreviewActionBar(model: self, showButtons: showButtons)
+            .id(ObjectIdentifier(self)))
+    }
+}
+
 public struct CinemaPreviewActionBar: View {
     @Environment(\.themePalette) private var palette
-    @State private var model: CinemaPreviewActionModel
-    @State private var membershipRevision = 0
-    private let status: TransientStatusPresenter?
-
-    private init(model: CinemaPreviewActionModel, status: TransientStatusPresenter?) {
-        _model = State(initialValue: model)
-        self.status = status
-    }
+    let model: CinemaPreviewActionModel
+    let showButtons: Bool
 
     public static func factory(
         profileID: String, profiles: ProfilesModel?, accounts: AccountsProvidersModel,
@@ -22,7 +23,7 @@ public struct CinemaPreviewActionBar: View {
         identitySources: @escaping @MainActor (MediaItem) -> [MediaSourceRef],
         handler: any MediaItemActionHandling, seer: SeerService, status: TransientStatusPresenter?
     ) -> CinemaPreviewSession.Actions {
-        guard let profiles else { return { _, _ in AnyView(EmptyView()) } }
+        guard let profiles else { return { _, _ in nil } }
         let generation = profiles.selectionGeneration
         let lockRevision = profiles.activeProfile.effectiveLockRevision
         let kidsRevision = profiles.activeProfile.effectiveKidsProfileRevision
@@ -30,7 +31,7 @@ public struct CinemaPreviewActionBar: View {
         let scope = accounts.watchMutationServerScope
         return { advertised, setInteracting in
             let accountID = advertised.sourceAccountID
-            guard let model = CinemaPreviewActionModel(
+            return CinemaPreviewActionModel(
                 advertised: advertised, handler: handler, seer: seer, identitySources: identitySources,
                 multipleProfiles: { profiles.profiles.count > 1 },
                 isCurrent: {
@@ -42,43 +43,34 @@ public struct CinemaPreviewActionBar: View {
                         && accounts.watchMutationServerScope == scope
                         && accountID.map(accounts.activeAccountIDs.contains) != false
                 },
-                setInteracting: setInteracting
-            ) else { return AnyView(EmptyView()) }
-            return AnyView(CinemaPreviewActionBar(model: model, status: status)
-                .id(SeasonRequestState.itemKey(for: advertised)))
+                status: status, setInteracting: setInteracting
+            )
         }
     }
 
     public var body: some View {
         if model.isCurrent() {
-            let _ = membershipRevision
             let submission = model.submission
             HStack {
-                watchlistButton
-                if model.canRequest {
-                    MediaRequestButton(isSubmitting: submission != nil) {
-                        model.beginRequest()
-                    } label: { loading in
-                        Label {
-                            #if os(iOS)
-                            Text("Request")
-                            #else
-                            Text(model.requestTitle)
-                            #endif
-                        } icon: {
-                            ActionProgressIcon(systemName: "plus.circle", isLoading: loading)
-                        }
-                        .lineLimit(1)
+                #if os(iOS)
+                if showButtons, model.watchlistAction != nil || model.canRequest {
+                    PlayerGlassControlGroup {
+                        HStack(spacing: 0) { buttons }
                     }
-                    .plozzInlineActionButton()
-                    .accessibilityLabel(Text(model.requestTitle))
-                    .accessibilityIdentifier("player-cinema-request")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+                    .padding(.trailing, PlozzTheme.Spacing.small)
                 }
+                #else
+                buttons
+                #endif
             }
-            .tint(palette.accent)
             #if !os(iOS)
+            .labelStyle(.titleAndIcon)
+            .playerGlassButton(prominent: false)
             .overlay(alignment: .top) {
-                if let status {
+                if let status = model.status {
                     TransientStatusView(presenter: status, palette: palette)
                         .fixedSize()
                         .padding(.bottom, TransientStatusLayout.controlSpacing)
@@ -106,21 +98,21 @@ public struct CinemaPreviewActionBar: View {
             .task(id: model.requestScope) { await model.refreshAvailability() }
             .task(id: submission) {
                 if let submission, let message = await model.submit(submission) {
-                    status?.present(icon: "checkmark", text: message)
+                    model.status?.present(icon: "checkmark", text: message)
                 }
             }
             .onDisappear { model.dismiss() }
             .onReceive(NotificationCenter.default.publisher(for: .watchlistIntentDidChange)) { _ in
-                membershipRevision &+= 1
+                model.membershipRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
-                membershipRevision &+= 1
+                model.membershipRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistCacheDidLoad)) { _ in
-                membershipRevision &+= 1
+                model.membershipRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .identityIndexDidUpdate)) { _ in
-                if !model.item.locallyValidatedPlayableSource { membershipRevision &+= 1 }
+                if !model.item.locallyValidatedPlayableSource { model.membershipRevision &+= 1 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .mediaItemDidMutate)) { notification in
                 if let mutation = MediaItemMutation.from(notification) { model.apply(mutation) }
@@ -128,7 +120,7 @@ public struct CinemaPreviewActionBar: View {
         }
     }
 
-    @ViewBuilder private var watchlistButton: some View {
+    @ViewBuilder private var buttons: some View {
         if let action = model.watchlistAction {
             let saved = action == .removeFromWatchlist
             Button {
@@ -136,14 +128,23 @@ public struct CinemaPreviewActionBar: View {
             } label: {
                 Label("Watchlist", systemImage: saved ? "bookmark.fill" : "bookmark")
             }
-            #if os(iOS)
-            .plozzInlineActionButton(iconOnly: true)
-            #else
-            .plozzInlineActionButton()
-            #endif
             .accessibilityLabel(Text(action.title))
             .accessibilityValue(saved ? Text("In Watchlist") : Text("Not in Watchlist"))
             .accessibilityIdentifier("player-cinema-watchlist")
+        }
+        if model.canRequest {
+            MediaRequestButton(isSubmitting: model.submission != nil) {
+                model.beginRequest()
+            } label: { loading in
+                Label {
+                    Text(model.requestTitle)
+                } icon: {
+                    ActionProgressIcon(systemName: "plus.circle", isLoading: loading)
+                }
+                .lineLimit(1)
+            }
+            .accessibilityLabel(Text(model.requestTitle))
+            .accessibilityIdentifier("player-cinema-request")
         }
     }
 }

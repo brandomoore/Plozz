@@ -118,14 +118,14 @@ and watch state, remain bounded to 50 distinct native numeric keys, and reject
 duplicate or unrequested responses. Global Discover IDs never enter this path;
 the shared loader retains individual/search recovery for unavailable copies.
 
-## Server cinema previews
+## Cinema Trailers & Intros
 
 `cinemaPreviews` creates an authenticated [PMS play queue](https://developer.plex.tv/pms/)
 for the exact library item. It sends `extrasPrefixCount` even at zero (pre-roll
 only) and never retries a possibly delivered POST on a different address. Only
 clips preceding the requested movie are eligible. The selected row
 can itself be a trailer; its queue ID is not a library rating key. A missing or
-different first feature yields no previews.
+different first feature yields no clips.
 
 Local trailers and custom clips need their own rating key and a playable
 `/library/parts/…` resource. Both modes also accept Plex Pass trailers with

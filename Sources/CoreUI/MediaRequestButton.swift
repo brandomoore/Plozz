@@ -7,6 +7,10 @@ public final class MediaRequestAnchor {
     public fileprivate(set) weak var view: UIView?
 
     public init() {}
+
+    public func setSource(_ view: UIView?) {
+        self.view = view
+    }
 }
 
 public extension EnvironmentValues {
@@ -54,7 +58,7 @@ public struct MediaRequestButton<Label: View>: View {
     public var body: some View {
         Button {
             #if os(iOS)
-            anchor?.view = source.view
+            anchor?.setSource(source.view)
             #endif
             action()
         } label: {
