@@ -5,6 +5,25 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
+    func testTransportAudioUsesTheSourceDefaultOnlyWithoutATrackDefault() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for declared in [false, true] {
+                let response = """
+                {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"ts",
+                 "SupportsDirectPlay":true,"DefaultAudioStreamIndex":4,"MediaStreams":[
+                 {"Type":"Video","Index":0,"Codec":"hevc"},
+                 {"Type":"Audio","Index":4,"Codec":"dts","Channels":8},
+                 {"Type":"Audio","Index":6,"Codec":"ac3","Channels":6,"IsDefault":\(declared)}]}]}
+                """
+                let http = fixtureHTTP(decisions: [response])
+                let request = try await provider(kind, http: http, hybrid: true).playbackInfo(
+                    for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: .init(quality: .original))
+                XCTAssertEqual(request.audioTracks.filter(\.isDefault).map(\.id), [declared ? 6 : 4])
+                XCTAssertTrue(request.decoderIndexedAudioTracks.isEmpty)
+            }
+        }
+    }
+
     func testCopyOfferDiagnosesMissingAudioSeparatelyFromIncompatibleVideoAndDisabledCopy() throws {
         let response = try JSONDecoder().decode(PlaybackInfoResponse.self, from: Data(decision(session: "fixture").utf8))
         let original = try XCTUnwrap(response.MediaSources.first)

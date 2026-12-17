@@ -60,6 +60,8 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     private let kind: Kind
     private var overflowOrigin: PlayerOverflowOrigin?
     private var circadianSettings: NightShiftSettings?
+    private var volumeBoost: PlayerVolumeBoost?
+    private var needsSpatialChoice = false
     private let accessibilityIdentifier: String
     private let makeMenu: @MainActor (UIButton) -> UIMenu?
     private let onPresentationChange: @MainActor (UUID, Bool) -> Void
@@ -95,9 +97,11 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         return copy
     }
 
-    func refreshingCircadianSettings(_ settings: NightShiftSettings?) -> Self {
+    func refreshingOptions(circadian: NightShiftSettings?, audio: PlayerAudioEffects?) -> Self {
         var copy = self
-        copy.circadianSettings = settings
+        copy.circadianSettings = circadian
+        copy.volumeBoost = audio?.volumeBoost
+        copy.needsSpatialChoice = audio?.spatialBoostPrompt != nil
         return copy
     }
 
@@ -123,7 +127,11 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
             guard let button else { return nil }
             return makeMenu(button)
         }
-        button.updateCircadianSettings(circadianSettings)
+        if needsSpatialChoice, button.presentedMenu != nil {
+            button.presentationInteraction?.dismissMenu()
+        } else {
+            button.updateOptions(circadian: circadianSettings, volumeBoost: volumeBoost)
+        }
         let owner = button.presentationOwner
         button.onPresentationChange = { onPresentationChange(owner, $0) }
         var label = kind.label
@@ -186,15 +194,17 @@ final class PlayerOptionsMenuControl: UIButton {
     private var snapshot: UIMenu?
     var presentedMenu: UIMenu? { overflowAnchor?.presentedMenu ?? snapshot }
     private var circadianSettings: NightShiftSettings?
+    private var volumeBoost: PlayerVolumeBoost?
 
-    func updateCircadianSettings(_ settings: NightShiftSettings?) {
-        guard settings != circadianSettings else { return }
-        circadianSettings = settings
+    func updateOptions(circadian: NightShiftSettings?, volumeBoost: PlayerVolumeBoost?) {
+        guard circadian != circadianSettings || volumeBoost != self.volumeBoost else { return }
+        circadianSettings = circadian
+        self.volumeBoost = volumeBoost
         let owner = overflowAnchor ?? self
         guard owner.snapshot != nil, let menu = menuProvider?() else { return }
         owner.snapshot = menu
         // UIKit asks separately for the root and every open submenu. Replacing
-        // each by its stable ID keeps the clock open through repeated adjustments.
+        // each by its stable ID keeps the active submenu open through adjustments.
         func replacement(for visible: UIMenu, in candidate: UIMenu) -> UIMenu? {
             if candidate.identifier == visible.identifier { return candidate }
             for case let child as UIMenu in candidate.children {

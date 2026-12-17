@@ -112,6 +112,28 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         XCTAssertNil(work.scheduled)
     }
 
+    func testReloadedLineupRechecksUnchangedVisibleRowsAfterPendingFetchFinishes() throws {
+        let rows = rows(count: 30)
+        let refs = references(for: rows)
+        func viewport(_ refreshes: [String: Date]) throws -> PrototypeServerGuideWork.Request {
+            let window = try XCTUnwrap(PrototypeServerGuideRequest(
+                rows: rows, anchorIndex: 20, references: refs, enabledSourceIDs: ["source"],
+                from: start, to: start.addingTimeInterval(21_600), catalogRefreshes: refreshes
+            ))
+            return .init(window: window, preparationRevision: 0)
+        }
+        let first = try viewport([:])
+        XCTAssertEqual(first, try viewport(["other": start]))
+        var work = PrototypeServerGuideWork()
+        work.update(first)
+        XCTAssertTrue(work.begin(first))
+        let refreshed = try viewport(["source": start])
+        work.update(refreshed)
+        XCTAssertEqual(work.scheduled, first)
+        work.finish(first)
+        XCTAssertEqual(work.scheduled, refreshed)
+    }
+
     func testGuideDepartureAndAuthorizationChangesDoNotKeepObsoleteWorkAlive() throws {
         let rows = rows(count: 12)
         func scoped(_ authorization: String) throws -> PrototypeServerGuideWork.Request {

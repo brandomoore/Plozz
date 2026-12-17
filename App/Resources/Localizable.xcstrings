@@ -204578,6 +204578,7 @@
       }
     },
     "Applies when playback starts or resumes. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -204810,6 +204811,7 @@
       }
     },
     "Applies when playback starts, resumes or pauses. Controls you reopen stay visible for %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -205037,6 +205039,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "這項設定會在開始、繼續或暫停播放時生效。重新叫出的播放控制項會持續顯示 %@。"
+          }
+        }
+      }
+    },
+    "Applies when you pause or resume. Controls you open stay visible for %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يسري عند إيقاف التشغيل مؤقتًا أو استئنافه. تبقى عناصر التحكم التي تفتحها ظاهرة لمدة %@."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Важи при пауза или подновяване на възпроизвеждането. Отворените от вас контроли остават видими за %@."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেব্যাকে বিরতি দিলে বা আবার চালালে প্রযোজ্য। নিজে খোলা কন্ট্রোল %@ ধরে দেখা যাবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S'aplica en posar en pausa o reprendre la reproducció. Els controls que obris es mantenen visibles durant %@."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí při pozastavení nebo obnovení přehrávání. Ručně otevřené ovládání zůstane viditelné po dobu %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gælder, når du sætter på pause eller genoptager afspilningen. Betjeningspanelet forbliver synligt i %@, når du selv åbner det."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gilt beim Pausieren oder Fortsetzen. Manuell eingeblendete Bedienelemente bleiben %@ sichtbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ισχύει όταν κάνετε παύση ή συνεχίζετε την αναπαραγωγή. Τα χειριστήρια που εμφανίζετε χειροκίνητα παραμένουν ορατά για %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplica al pausar o reanudar. Los controles que muestras manualmente siguen visibles durante %@."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هنگام مکث یا ازسرگیری پخش اعمال می‌شود. کنترل‌هایی که به‌صورت دستی باز می‌کنید، به‌مدت %@ نمایان می‌مانند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koskee toiston tauottamista tai jatkamista. Itse avaamasi säätimet pysyvät näkyvissä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’applique à la mise en pause ou à la reprise. Les commandes affichées manuellement restent visibles pendant %@."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "חל בעת השהיה או חידוש הניגון. פקדים שנפתחים ידנית נשארים גלויים למשך %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "पॉज़ करने या प्लेबैक जारी रखने पर लागू होता है। आपके खोले हुए कंट्रोल %@ तक दिखते रहते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primjenjuje se pri pauziranju ili nastavku reprodukcije. Ručno otvorene kontrole ostaju vidljive %@."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Szüneteltetéskor vagy a lejátszás folytatásakor érvényes. A kézzel megnyitott vezérlők ennyi ideig maradnak láthatók: %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berlaku saat menjeda atau melanjutkan pemutaran. Kontrol yang Anda buka tetap terlihat selama %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si applica quando metti in pausa o riprendi la riproduzione. I controlli che apri restano visibili per %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "一時停止・再開時に適用されます。手動で表示したコントロールは%@間表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "일시 정지하거나 재생을 재개할 때 적용됩니다. 직접 연 컨트롤은 %@ 동안 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terpakai apabila anda menjeda atau menyambung semula main balik. Kawalan yang anda buka sendiri kekal dipaparkan selama %@."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gjelder når du pauser eller fortsetter avspillingen. Kontroller du åpner selv, forblir synlige i %@."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geldt wanneer je het afspelen pauzeert of hervat. De bediening blijft %@ zichtbaar als je die zelf toont."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dotyczy wstrzymania lub wznowienia odtwarzania. Ręcznie wyświetlone elementy sterowania pozostają widoczne przez %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aplica-se ao pausar ou retomar. Os controles abertos por você ficam visíveis por %@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplică când pui redarea pe pauză sau o reiei. Comenzile deschise manual rămân vizibile timp de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Действует при паузе или возобновлении воспроизведения. Открытые вручную элементы управления видны в течение %@."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí pri pozastavení alebo obnovení prehrávania. Manuálne otvorené ovládacie prvky zostanú viditeľné počas %@."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velja ob premoru ali nadaljevanju predvajanja. Ročno odprti kontrolniki ostanejo vidni %@."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Važi kada pauzirate ili nastavite reprodukciju. Ručno otvorene kontrole ostaju vidljive %@."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gäller när du pausar eller återupptar uppspelningen. Kontroller du öppnar själv visas i %@."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เมื่อคุณหยุดชั่วคราวหรือเล่นต่อ ส่วนควบคุมที่คุณเปิดเองจะแสดงนาน %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatmayı duraklattığınızda veya sürdürdüğünüzde geçerlidir. Elle açtığınız kontroller %@ boyunca görünür kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Діє, коли ви ставите відтворення на паузу або відновлюєте його. Відкриті вручну елементи керування видно протягом %@."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پلے بیک موقوف کرنے یا دوبارہ جاری کرنے پر لاگو ہوتا ہے۔ آپ کے کھولے ہوئے کنٹرولز %@ تک نظر آتے ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Áp dụng khi bạn tạm dừng hoặc tiếp tục phát. Các nút điều khiển bạn tự mở sẽ hiển thị trong %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "暂停或继续播放时生效。手动打开的播放控件会持续显示%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "暫停或繼續播放時生效。手動開啟的播放控制項會持續顯示%@。"
           }
         }
       }
@@ -205270,6 +205504,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "將新的下載項目加入佇列時生效。已下載內容的圖片保持不變。"
+          }
+        }
+      }
+    },
+    "Applies when you resume playback. Controls you open stay visible for %@." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يسري عند استئناف التشغيل. تبقى عناصر التحكم التي تفتحها ظاهرة لمدة %@."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Важи при подновяване на възпроизвеждането. Отворените от вас контроли остават видими за %@."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেব্যাক আবার চালালে প্রযোজ্য। নিজে খোলা কন্ট্রোল %@ ধরে দেখা যাবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S'aplica en reprendre la reproducció. Els controls que obris es mantenen visibles durant %@."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí při obnovení přehrávání. Ručně otevřené ovládání zůstane viditelné po dobu %@."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gælder, når du genoptager afspilningen. Betjeningspanelet forbliver synligt i %@, når du selv åbner det."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gilt beim Fortsetzen der Wiedergabe. Manuell eingeblendete Bedienelemente bleiben %@ sichtbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ισχύει όταν συνεχίζετε την αναπαραγωγή. Τα χειριστήρια που εμφανίζετε χειροκίνητα παραμένουν ορατά για %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplica al reanudar la reproducción. Los controles que muestras manualmente siguen visibles durante %@."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هنگام ازسرگیری پخش اعمال می‌شود. کنترل‌هایی که به‌صورت دستی باز می‌کنید، به‌مدت %@ نمایان می‌مانند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koskee toiston jatkamista. Itse avaamasi säätimet pysyvät näkyvissä %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’applique à la reprise de la lecture. Les commandes affichées manuellement restent visibles pendant %@."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "חל בעת חידוש הניגון. פקדים שנפתחים ידנית נשארים גלויים למשך %@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेबैक जारी रखने पर लागू होता है। आपके खोले हुए कंट्रोल %@ तक दिखते रहते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primjenjuje se pri nastavku reprodukcije. Ručno otvorene kontrole ostaju vidljive %@."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A lejátszás folytatásakor érvényes. A kézzel megnyitott vezérlők ennyi ideig maradnak láthatók: %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berlaku saat pemutaran dilanjutkan. Kontrol yang Anda buka tetap terlihat selama %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si applica quando riprendi la riproduzione. I controlli che apri restano visibili per %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生再開時に適用されます。手動で表示したコントロールは%@間表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "재생을 재개할 때 적용됩니다. 직접 연 컨트롤은 %@ 동안 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terpakai apabila anda menyambung semula main balik. Kawalan yang anda buka sendiri kekal dipaparkan selama %@."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gjelder når du fortsetter avspillingen. Kontroller du åpner selv, forblir synlige i %@."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geldt wanneer je het afspelen hervat. De bediening blijft %@ zichtbaar als je die zelf toont."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dotyczy wznowienia odtwarzania. Ręcznie wyświetlone elementy sterowania pozostają widoczne przez %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aplica-se ao retomar a reprodução. Os controles abertos por você ficam visíveis por %@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se aplică când reiei redarea. Comenzile deschise manual rămân vizibile timp de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Действует при возобновлении воспроизведения. Открытые вручную элементы управления видны в течение %@."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Platí pri obnovení prehrávania. Manuálne otvorené ovládacie prvky zostanú viditeľné počas %@."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velja ob nadaljevanju predvajanja. Ročno odprti kontrolniki ostanejo vidni %@."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Važi kada nastavite reprodukciju. Ručno otvorene kontrole ostaju vidljive %@."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gäller när du återupptar uppspelningen. Kontroller du öppnar själv visas i %@."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เมื่อคุณเล่นต่อ ส่วนควบคุมที่คุณเปิดเองจะแสดงนาน %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatmayı sürdürdüğünüzde geçerlidir. Elle açtığınız kontroller %@ boyunca görünür kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Діє, коли ви відновлюєте відтворення. Відкриті вручну елементи керування видно протягом %@."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پلے بیک دوبارہ جاری کرنے پر لاگو ہوتا ہے۔ آپ کے کھولے ہوئے کنٹرولز %@ تک نظر آتے ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Áp dụng khi bạn tiếp tục phát. Các nút điều khiển bạn tự mở sẽ hiển thị trong %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "继续播放时生效。手动打开的播放控件会持续显示%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "繼續播放時生效。手動開啟的播放控制項會持續顯示%@。"
           }
         }
       }
@@ -1043021,6 +1043487,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "顯示內容分級"
+          }
+        }
+      }
+    },
+    "Show controls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار عناصر التحكم"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване на контролите"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কন্ট্রোল দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra els controls"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit ovládání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis betjeningspanelet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bedienelemente einblenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση χειριστηρίων"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش کنترل‌ها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä säätimet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher les commandes"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגת פקדי הניגון"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कंट्रोल दिखाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vezérlők megjelenítése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan kontrol"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra controlli"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "コントロールを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "재생 컨트롤 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tunjukkan kawalan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis kontroller"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bediening tonen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokaż elementy sterowania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează comenzile"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показать элементы управления"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť ovládacie prvky"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokaži kontrolnike"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa kontroller"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงส่วนควบคุม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrolleri göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показати елементи керування"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کنٹرولز دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiện nút điều khiển"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "显示播放控件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "顯示播放控制項"
           }
         }
       }

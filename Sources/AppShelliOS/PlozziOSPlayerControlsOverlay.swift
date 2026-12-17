@@ -44,7 +44,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     let onShowVersions: () -> Void
     let onClose: (() -> Void)?
 
-    @State private var controlsVisible = true
+    @State private var controlsVisible: Bool
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
     @State private var presentedSheet: PlozziOSPlayerSheet?
     @State private var menuPresentation = PlayerMenuPresentation()
@@ -85,10 +85,11 @@ struct PlozziOSPlayerControlsOverlay: View {
         self.versionsPresented = versionsPresented
         self.onShowVersions = onShowVersions
         self.onClose = onClose
-        // Disc navigation can temporarily clear its overlay between scenes.
-        // Recreating the transport must not reveal it without a user interaction.
+        // A paused or scrubbing handoff is already interactive. Fresh playback
+        // must not mount the transport even for a single frame.
         _controlsVisible = State(initialValue: !viewModel.isDiscMenuPlayback
-            && (viewModel.cinemaSession == nil || viewModel.controls.intendsPause))
+            && (viewModel.controls.intendsPause || viewModel.controls.isScrubbing
+                || viewModel.controls.controlsVisible || PlozziOSScreenshotSeed.holdsPlayerControls))
     }
 
     private var isScrubbing: Bool { viewModel.controls.isScrubbing }
@@ -122,6 +123,9 @@ struct PlozziOSPlayerControlsOverlay: View {
                 },
                 onGestureStarted: beginTouchInteraction
             )
+            .accessibilityRepresentation {
+                if !controlsVisible { Button("Show controls", action: backgroundTapped) }
+            }
             .ignoresSafeArea()
 
             if isPlayingElsewhere {
@@ -283,7 +287,9 @@ struct PlozziOSPlayerControlsOverlay: View {
             if busy { cancelAutoHide() } else { scheduleAutoHide() }
         }
         .task(id: menuPresentation.destination) { presentMenuDestination() }
-        .onAppear { scheduleAutoHide(after: .initialPresentation) }
+        .onAppear {
+            if controlsVisible { scheduleAutoHide(after: .initialPresentation) }
+        }
         .onAppear { configureScrubPreview() }
         .onAppear { attachPictureInPicture() }
         .onAppear { updateAutomaticPictureInPicture() }
@@ -631,18 +637,14 @@ struct PlozziOSPlayerControlsOverlay: View {
     private func scheduleAutoHide(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         cancelAutoHide()
         #if DEBUG
-        // A file-driven capture run supplies no touch to reveal the transport, and
-        // it fades a few seconds after playback starts — so a shot that waits for
-        // the scene to settle catches bare video with no chrome. When the capture
-        // rig asks, auto-hide is suspended and the bar the run set up stays up to
-        // be photographed. Inert in any run the rig did not seed.
+        // File-driven captures have no touch input to keep the transport open.
         if PlozziOSScreenshotSeed.holdsPlayerControls { return }
         #endif
         // An open Info / Cast card counts as being in use, like an open sheet.
         // Reading a synopsis or scrolling a cast row involves long stretches
         // with no taps, and the timer cannot tell that from abandonment — so it
         // took the card away mid-read. It resumes when the card closes.
-        guard allowsAutoHide, !viewModel.showsDiscVideos,
+        guard controlsVisible, allowsAutoHide, !viewModel.showsDiscVideos,
               presentedSheet == nil,
               !versionsPresented,
               !nativeMenuPresented,

@@ -87,6 +87,10 @@ public enum AudioLanguagePolicy {
 
     /// Only join independent inventories when metadata identifies one row in both directions.
     public static func counterpart(_ index: Int, in rows: [MediaTrack], other: [MediaTrack]) -> Int? {
+        func codec(_ value: String?) -> String? {
+            let token = value?.lowercased()
+            return token == "dca" ? "dts" : token
+        }
         func match(_ row: MediaTrack, in list: [MediaTrack]) -> Int? {
             let compatible = list.indices.filter {
                 let candidate = list[$0]
@@ -95,7 +99,7 @@ public enum AudioLanguagePolicy {
                 if let title = row.sourceTitle, let otherTitle = candidate.sourceTitle,
                    title.caseInsensitiveCompare(otherTitle) != .orderedSame { return false }
                 return (row.language == nil || candidate.language == nil || LanguageMatch.matches(row.language, candidate.language))
-                    && (row.codec == nil || candidate.codec == nil || row.codec?.lowercased() == candidate.codec?.lowercased())
+                    && (row.codec == nil || candidate.codec == nil || codec(row.codec) == codec(candidate.codec))
                     && (row.channels == nil || candidate.channels == nil || row.channels == candidate.channels)
             }
             let names = Set([row.sourceTitle, row.displayTitle].compactMap { $0?.lowercased() }.filter { !$0.isEmpty })

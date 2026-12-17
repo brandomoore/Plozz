@@ -231,8 +231,8 @@ the delay control. VoiceOver and Switch Control suspend automatic dismissal.
 The delay is local to the device, defaults to 4 seconds and adjusts from 0
 (immediate) to 10 seconds. The mobile slider uses 0.05-second steps, with
 one guide mark per whole second. The TV stepper uses
-quarter-second steps. The delay applies when playback starts or resumes, and
-on pause only when paused controls can also hide.
+quarter-second steps. Video starts with controls hidden regardless of the delay.
+The delay applies on resume, and on pause only when paused controls can also hide.
 The helper shows how long manually opened controls stay up after the last
 input: the selected delay or 4 seconds, whichever is longer.
 Multiview is independent.

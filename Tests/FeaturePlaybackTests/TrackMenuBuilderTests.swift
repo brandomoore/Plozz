@@ -78,7 +78,7 @@ final class SubtitleMenuAvailabilityTests: XCTestCase {
             PlayerTrackOption(id: 2, title: Text("French"), isSelected: false)
         ]
         model.subtitleDownload.canSearch = true
-        XCTAssertEqual(model.trackControlCategories, [.audio, .subtitles, .playback])
+        XCTAssertEqual(model.trackControlCategories, [.subtitles, .audio, .playback])
 
         model.subtitleDownload.canSearch = false
         XCTAssertEqual(model.trackControlCategories, [.audio, .playback])

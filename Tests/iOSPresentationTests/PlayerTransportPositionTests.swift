@@ -11,6 +11,49 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testVideoDoesNotLayOutTransportBeforeInputEvenWithImmediateOrDisabledAutoHide() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let key = PlaybackControlsDelay.storageKey
+        let original = UserDefaults.standard.object(forKey: key)
+        let suite = "PlayerTransportPositionTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            UserDefaults.standard.set(original, forKey: key)
+            defaults.removePersistentDomain(forName: suite)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        UserDefaults.standard.set(0.0, forKey: key)
+        let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        for mode in [PlaybackControlsAutoHide.whilePlaying, .never] {
+            settings.settings.controlsAutoHide = mode
+            let model = PlayerViewModel(provider: LayoutProvider(), itemID: "fixture")
+            model.controls.duration = 1200
+            let layout = model.controls.subtitleLayout
+            let keyboard = PlozziOSPlayerKeyboardActions()
+            // Observe before mounting: polling after the first frame misses a zero-delay flash.
+            let transport = expectation(description: "Unexpected startup transport for \(mode)")
+            transport.isInverted = true
+            withObservationTracking {
+                _ = layout.frames
+            } onChange: {
+                transport.fulfill()
+            }
+            window.rootViewController = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+                viewModel: model, keyboardActions: keyboard,
+                hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+            ).environment(settings).environment(\.scenePhase, .active))
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            await fulfillment(of: [transport], timeout: 0.2)
+            XCTAssertNotNil(keyboard.playPause)
+            window.rootViewController = nil
+        }
+    }
+
     func testCinemaTransportStartsHiddenAndKeyboardSkipCrossesClipsWhilePaused() async throws {
         func wait(for condition: () -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(3)

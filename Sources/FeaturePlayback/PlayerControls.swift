@@ -136,7 +136,7 @@ struct PlayerOptionsActions {
 ///  * **Options panel slot** — the now-playing title, which cross-fades to an open
 ///    options panel. It sits ABOVE the track-control row, so a menu always opens
 ///    over its own buttons rather than under them.
-///  * **Track controls** — Audio · Subtitles · More above the scrub bar.
+///  * **Track controls** — Subtitles · Audio · More above the scrub bar.
 ///    Reached by pressing **Up** from the scrub surface; Menu (or the idle
 ///    auto-hide) returns to the video, since nothing sits above them.
 ///  * **Scrub bar** — buffered/played fill + floating trickplay thumbnail.
@@ -1354,7 +1354,7 @@ struct PlayerControls: View {
         visibleCardTabs.contains(tab)
     }
 
-    /// The floating options menu (Audio · Subtitles · More), including the Subtitle
+    /// The floating options menu (Subtitles · Audio · More), including the Subtitle
     /// Style editor it morphs into.
     ///
     /// ONE panel whose position flips between two anchors — not two panels swapping
@@ -1906,11 +1906,11 @@ extension PlayerControlsModel {
     /// removed. `Category.sync` + `syncPane` are kept so it can be restored later.
     var trackControlCategories: [PlayerControls.Category] {
         var result: [PlayerControls.Category] = []
-        if hasAudioControls {
-            result.append(.audio)
-        }
         if hasSelectableSubtitles || subtitleDownload.canSearch {
             result.append(.subtitles)
+        }
+        if hasAudioControls {
+            result.append(.audio)
         }
         if !engineCapabilities.intersection([.videoZoom, .playbackSpeed]).isEmpty || upscaling.isAvailable || felConversion.isAvailable
             || versions.isAvailable || controlBar.hasDiscActions { result.append(.playback) }

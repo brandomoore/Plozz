@@ -29,18 +29,25 @@ public struct LibrarySearchQuery: Sendable {
         }
     }
 
-    /// Equal matches keep provider order unless this catalog supplies comparable popularity scores.
-    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:], preservingWholeTitles: Bool = false,
+    /// Pass discovery separately when combining it with library hits. Equal matches
+    /// keep provider order unless this catalog supplies comparable popularity scores.
+    public func ranked(_ items: [MediaItem], includingDiscovery discovery: [MediaItem] = [],
+                       popularityByID: [String: Double] = [:], preservingWholeTitles: Bool = false,
                        prioritizingCredit: (MediaItem) -> Bool = { _ in false }) -> [MediaItem] {
-        let ordered = items.map { item in
+        let preferLibrary = !discovery.isEmpty && tokens.count == 1 && year == nil
+        let ordered = (items + discovery).enumerated().map { index, item in
             let titleRank = rank(item)
-            let isWhole = (item.kind == .movie || item.kind == .series) && titleRank <= 3
+            let isTitle = item.kind == .movie || item.kind == .series
+            let isWhole = isTitle && titleRank <= 3
             let strength = preservingWholeTitles && isWhole ? titleRank - 5 : prioritizingCredit(item) ? -1 : titleRank
             let isEpisode = item.kind == .episode
+            // A playable "Avatar: …" belongs ahead of request-only "Avatar"
+            // namesakes, but "Avatars" and incidental mentions do not.
+            let strongLibraryTitle = preferLibrary && index < items.count && isTitle && titleRank <= Self.leadingTitleRank
             // A single common word can be the exact title of dozens of episodes.
             // Prefer title-level word matches; let an exact episode phrase compete.
             let tier: Int
-            if strength < 0 { tier = -1 }
+            if strength < 0 || strongLibraryTitle { tier = -1 }
             else if strength == Self.backendOnlyRank { tier = 3 }
             else if isEpisode { tier = strength <= 3 ? (tokens.count > 1 ? 0 : 1) : 2 }
             else { tier = strength == 8 ? 1 : 0 }
@@ -68,6 +75,7 @@ public struct LibrarySearchQuery: Sendable {
         return result
     }
 
+    private static let leadingTitleRank = 4
     private static let backendOnlyRank = 9
 
     public var canSearchCredits: Bool {
@@ -140,7 +148,9 @@ public struct LibrarySearchQuery: Sendable {
         let compact = title.spaceJoinedMatch(compactTitleTerm)
         if title.matches(key) || compact == .whole { return 2 }
         if original?.matches(key) == true || original?.spaceJoinedMatch(compactTitleTerm) == .whole { return 3 }
-        if title.words.hasPrefix(key.words + " ") || title.alias.hasPrefix(key.alias + " ") || compact == .leading { return 4 }
+        if title.words.hasPrefix(key.words + " ") || title.alias.hasPrefix(key.alias + " ") || compact == .leading {
+            return Self.leadingTitleRank
+        }
         if title.words.hasPrefix(key.words) || title.alias.hasPrefix(key.alias) || original?.words.hasPrefix(key.words) == true { return 5 }
         if (" " + title.words + " ").contains(" " + key.words + " ")
             || (" " + title.alias + " ").contains(" " + key.alias + " ") { return 6 }

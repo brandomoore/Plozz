@@ -220,6 +220,9 @@ struct LiveChannelOverlay: View {
         .animation(.easeInOut(duration: 0.2), value: openMenu)
         .animation(.easeInOut(duration: 0.3), value: styleEditing)
         .onChange(of: trackOptionsSource, initial: true) { _, source in syncTrackOptions(source) }
+        .onChange(of: tracks.audioEffects.spatialBoostPrompt) { _, _ in
+            trackOptions.audioEffects.refreshVolumeBoost(from: tracks.engine)
+        }
         .onChange(of: circadian.map(ObjectIdentifier.init), initial: true) { trackOptions.circadian = circadian }
         .onChange(of: locale.identifier) { syncTrackOptions(trackOptionsSource) }
         .onChange(of: focus) { _, control in focusChanged(control) }
@@ -743,8 +746,8 @@ struct LiveChannelOverlay: View {
     #if os(tvOS)
     private var firstToolbarControl: LiveChannelControl {
         if canGoLive { return .goLive }
-        if showsAudio { return .audio }
-        return showsSubtitles ? .subtitles : .playback
+        if showsSubtitles { return .subtitles }
+        return showsAudio ? .audio : .playback
     }
 
     private func acceptsToolbarFocus(_ control: LiveChannelControl) -> Bool {
@@ -769,19 +772,19 @@ struct LiveChannelOverlay: View {
                 .padding(.trailing, 16)
                 .accessibilityIdentifier("live-channel-go-live")
             }
-            if showsAudio {
-                badge(
-                    LiveChannelTrackMenuKind.audio.title, systemImage: LiveChannelTrackMenuKind.audio.icon,
-                    control: .audio, prominent: openMenu == .audio
-                ) { toggleMenu(.audio) }
-                    .accessibilityIdentifier("live-channel-audio")
-            }
             if showsSubtitles {
                 badge(
                     LiveChannelTrackMenuKind.subtitles.title, systemImage: LiveChannelTrackMenuKind.subtitles.icon,
                     control: .subtitles, prominent: openMenu == .subtitles
                 ) { toggleMenu(.subtitles) }
                     .accessibilityIdentifier("live-channel-subtitles")
+            }
+            if showsAudio {
+                badge(
+                    LiveChannelTrackMenuKind.audio.title, systemImage: LiveChannelTrackMenuKind.audio.icon,
+                    control: .audio, prominent: openMenu == .audio
+                ) { toggleMenu(.audio) }
+                    .accessibilityIdentifier("live-channel-audio")
             }
             if showsZoom || onMultiview != nil {
                 badge("More", systemImage: "ellipsis", control: .playback, prominent: openMenu == .playback) {
@@ -819,8 +822,8 @@ struct LiveChannelOverlay: View {
         switch direction {
         case .left where layoutDirection == .leftToRight, .right where layoutDirection == .rightToLeft:
             guard focus == .playback else { return }
-            if showsSubtitles { destination = .subtitles }
-            else if showsAudio { destination = .audio }
+            if showsAudio { destination = .audio }
+            else if showsSubtitles { destination = .subtitles }
             else if canGoLive { destination = .goLive }
             else { destination = .timeline }
         case .down: destination = .timeline
