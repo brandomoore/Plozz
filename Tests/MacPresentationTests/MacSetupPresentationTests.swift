@@ -714,6 +714,84 @@ final class MacSetupPresentationTests: XCTestCase {
         return try Data(contentsOf: file)
     }
 
+    private func checkMusicScrubber(_ slider: NSSlider, player: MacPlayer, host: NSView, glass: Bool) async throws {
+        let window = try XCTUnwrap(host.window)
+        let frame = slider.convert(slider.bounds, to: nil)
+        let stack = try XCTUnwrap(slider.superview as? NSStackView)
+        let times = try XCTUnwrap(stack.arrangedSubviews.first as? NSStackView)
+        let elapsed = try XCTUnwrap(times.arrangedSubviews.first as? NSTextField)
+        let remaining = try XCTUnwrap(times.arrangedSubviews.last as? NSTextField)
+        func capture(_ state: String) async throws {
+            if glass {
+                try attach(await compositedFixture(window), name: "Music-glass-\(state)")
+            } else {
+                try attach(renderedShelf(host), name: "Music-\(state)")
+            }
+        }
+        func filledHeight() -> CGFloat {
+            guard let image = try? renderedShelf(host) else { return -1 }
+            let scale = CGFloat(image.pixelsHigh) / host.bounds.height
+            let x = Int((frame.minX + frame.width * 0.2) * scale)
+            let bottom = Int((host.bounds.height - frame.minY) * scale)
+            let pixels = (1...Int(20 * scale)).filter { offset in
+                guard let color = image.colorAt(x: x, y: bottom - offset)?.usingColorSpace(.sRGB) else { return false }
+                return color.brightnessComponent < 0.4
+            }
+            return CGFloat(pixels.count) / scale
+        }
+        func hover(_ entered: Bool) throws {
+            let event = try XCTUnwrap(NSEvent.enterExitEvent(
+                with: entered ? .mouseEntered : .mouseExited, location: CGPoint(x: frame.midX, y: frame.minY + 6),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+            if entered { slider.mouseEntered(with: event) } else { slider.mouseExited(with: event) }
+        }
+        func send(_ type: NSEvent.EventType, _ fraction: CGFloat) throws {
+            let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.midY)
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)))
+        }
+        XCTAssertEqual(elapsed.alphaValue, 0)
+        if !glass { XCTAssertEqual(filledHeight(), 2, accuracy: 0.5) }
+        let start = ContinuousClock.now
+        try hover(true)
+        XCTAssertFalse(player.musicTimelineExpanded)
+        try await waitFor("Hover didn't expand the scrubber") { player.musicTimelineExpanded }
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(190))
+        try await waitFor("Hover didn't reveal the music times") { elapsed.alphaValue == 1 }
+        XCTAssertTrue(remaining.stringValue.hasPrefix("−"))
+        if !glass { XCTAssertEqual(filledHeight(), 8, accuracy: 0.5) }
+        try await capture("hover")
+        try hover(false)
+        try await waitFor("Leaving the scrubber didn't restore the track") { remaining.alphaValue == 0 }
+        try hover(true)
+        try send(.leftMouseDown, 0.25)
+        XCTAssertTrue(player.scrubbing && player.musicTimelineExpanded)
+        XCTAssertEqual(slider.doubleValue, 5, accuracy: 0.1)
+        try send(.leftMouseDragged, 0.61)
+        try await waitFor("Press didn't reveal the music times") { elapsed.alphaValue == 1 }
+        XCTAssertNil(player.pendingPosition)
+        XCTAssertEqual(elapsed.stringValue, "0:12")
+        XCTAssertEqual(remaining.stringValue, "−0:08")
+        if !glass { XCTAssertEqual(filledHeight(), 10, accuracy: 0.5) }
+        try await capture("drag")
+        try send(.leftMouseUp, 0.61)
+        XCTAssertFalse(player.scrubbing)
+        XCTAssertTrue(player.musicTimelineExpanded)
+        try hover(false)
+        try await waitFor("Releasing the music scrubber didn't seek") {
+            player.pendingPosition == nil && abs(player.engine.currentTime - 12.2) < 0.5
+        }
+        guard !glass else { return }
+        XCTAssertTrue(window.makeFirstResponder(slider))
+        try await waitFor("Focus didn't reveal the music times") { elapsed.alphaValue == 1 }
+        window.makeFirstResponder(nil)
+        try await waitFor("Timeline didn't collapse after losing focus") {
+            elapsed.alphaValue == 0 && abs(filledHeight() - 2) < 0.5
+        }
+    }
+
     func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -821,8 +899,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 XCTAssertEqual(slider.bounds.height, 28, accuracy: 1)
                 XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
-                XCTAssertGreaterThan(slider.bounds.width, 250)
-                XCTAssertLessThan(slider.bounds.width, 360)
+                XCTAssertGreaterThan(slider.bounds.width, 390)
+                XCTAssertLessThan(slider.bounds.width, 430)
                 let track = slider.convert(slider.bounds, to: nil)
                 for offset: CGFloat in [-13, 13] {
                     let target = try XCTUnwrap(host.superview).convert(CGPoint(x: track.midX, y: track.midY + offset), from: nil)
@@ -836,6 +914,7 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             switch step {
             case 0:
+                try await checkMusicScrubber(slider, player: player, host: host, glass: false)
                 try click(window, at: control(in: window, offset: 58))
                 XCTAssertTrue(session.player === player)
                 let before = slider.doubleValue
@@ -848,7 +927,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: 459, height: 114))
                 try await waitFor("Timeline lost its target beside the widest sidebar") {
                     host.layoutSubtreeIfNeeded()
-                    return slider.bounds.width >= 48 && slider.bounds.width < 130
+                    return slider.bounds.width >= 180 && slider.bounds.width < 230
                 }
                 try attach(renderedShelf(host), name: "Mini-narrow-459")
                 XCTAssertEqual(player.state, .paused)
@@ -884,7 +963,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: control(in: window, offset: 58))
             case 3:
                 if window.occlusionState.contains(.visible) {
+                    await player.seek(6)?.value
                     try attach(await compositedFixture(window), name: "Mini-glass")
+                    try await checkMusicScrubber(slider, player: player, host: host, glass: true)
                 }
                 try click(window, at: control(in: window, offset: -58))
                 try await waitFor("Volume didn't open") { player.panel == .volume }
@@ -1212,7 +1293,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let winner = try XCTUnwrap(session.player)
         let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let frame = timeline.convert(timeline.bounds, to: host)
-        XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2 + 40, accuracy: 4)
+        XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2 + 16, accuracy: 4)
         let time = winner.engine.currentTime
         sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         try await waitFor("Leaving Songs disrupted playback") {
