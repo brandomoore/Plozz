@@ -326,6 +326,8 @@ Use the bottom-right buttons to show Queue or Lyrics. Select the same button
 again to center the artwork. Press Space to play or pause and F to toggle
 full screen. Pausing shrinks the cover without moving the controls.
 The top-left X returns to browsing without stopping music.
+The cover travels between the dock and Now Playing using the iPad player's
+spring and fades. Reduce Motion makes both transitions immediate.
 
 **Lyrics** (Option-Command-L) follows the current line using the same timing
 as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,

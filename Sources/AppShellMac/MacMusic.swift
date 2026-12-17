@@ -30,6 +30,8 @@ struct MacMusicCover: View {
     let url: URL?
     let kind: MusicItemKind
     var compact = false
+    var useThumbnailWhileLoading = false
+    @Environment(MacSession.self) private var session
 
     private var symbol: String {
         switch kind {
@@ -45,9 +47,12 @@ struct MacMusicCover: View {
             .fill(.quaternary)
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                MacArtwork(url: url, maxPixels: compact ? 112 : 560, fadeIn: true) { image in
+                MacArtwork(url: url, maxPixels: compact ? 112 : 560, fadeIn: !useThumbnailWhileLoading) { image in
                     if let image {
                         image.resizable().scaledToFill()
+                    } else if useThumbnailWhileLoading, let url,
+                              let thumbnail = session.library?.artwork.cached(url, maxPixels: 112) {
+                        thumbnail.resizable().scaledToFill()
                     } else {
                         Image(systemName: symbol).font(compact ? .headline : .largeTitle).foregroundStyle(.secondary)
                     }
@@ -73,14 +78,17 @@ private struct MacMusicSource: View {
 
 struct MacMusicDock: View {
     @Environment(MacSession.self) private var session
+    @Environment(\.musicDockGeometry) private var dock
 
     var body: some View {
-        if session.musicPanel != nil {
-            Color.clear.frame(height: 0)
-        } else if let player = session.player, player.isMusic {
-            MacMiniPlayer(player: player).id(ObjectIdentifier(player))
+        if let player = session.player, player.isMusic {
+            // Keep a single playback observer through both directions of the morph.
+            MacMiniPlayer(player: player)
+                .id(ObjectIdentifier(player))
+                .modifier(MacDockFade(progress: dock?.progress ?? 0, opening: session.musicPanel != nil))
+                .allowsHitTesting(session.musicPanel == nil)
         } else if session.preparingMusic {
-            MacMusicLoadingBar()
+            MacMusicLoadingBar().opacity(session.musicPanel == nil ? 1 : 0)
         } else if let suspended = session.musicReturn {
             MacMusicReturnBar(suspended: suspended)
         } else {
@@ -89,8 +97,19 @@ struct MacMusicDock: View {
     }
 }
 
+@Animatable
+private struct MacDockFade: ViewModifier {
+    var progress: CGFloat
+    let opening: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(opening ? 0 : MusicPlayerMorph(progress).miniOpacity)
+    }
+}
+
 private struct MacMusicBar: ViewModifier {
     @Environment(\.themePalette) private var palette
+    @Environment(\.musicDockGeometry) private var dock
 
     func body(content: Content) -> some View {
         content
@@ -98,6 +117,7 @@ private struct MacMusicBar: ViewModifier {
             .padding(.horizontal, MusicLayout.rowSpacing)
             .frame(maxWidth: MusicLayout.playerWidth, minHeight: MusicLayout.playerHeight)
             .modifier(MacPlayerGlass())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { dock?.bar = $0 }
             .padding([.horizontal, .bottom], MusicLayout.playerMargin)
     }
 }
@@ -403,6 +423,7 @@ private struct MacNowPlaying<Options: View>: View {
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overCover = false
+    @Environment(\.musicDockGeometry) private var dock
 
     var body: some View {
         let expanded = player.musicTimelineExpanded
@@ -412,6 +433,7 @@ private struct MacNowPlaying<Options: View>: View {
             } label: {
                 MacMusicCover(url: track?.artworkURL, kind: .track, compact: true)
                     .frame(width: MusicLayout.miniCover, height: MusicLayout.miniCover)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { dock?.cover = $0 }
                     .overlay {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.title3.bold()).foregroundStyle(.white)
@@ -422,6 +444,7 @@ private struct MacNowPlaying<Options: View>: View {
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                     .onHover { overCover = $0 }
+                    .opacity(dock?.presented == nil ? 1 : 0)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Now Playing").help("Now Playing")

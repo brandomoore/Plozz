@@ -16,16 +16,88 @@ extension MacSession {
     }
 }
 
-struct MacFullMusicPlayer: View {
+@MainActor @Observable
+final class MacMusicDockGeometry {
+    var bar = CGRect.zero
+    var cover = CGRect.zero
+    var progress: CGFloat = 0
+    var presented: MacSession.MusicPanel?
+}
+
+extension EnvironmentValues {
+    @Entry var musicDockGeometry: MacMusicDockGeometry?
+}
+
+struct MacMusicPresentation: View {
+    let dock: MacMusicDockGeometry
+    @Environment(MacSession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let panel = dock.presented, session.queue.indices.contains(session.queueIndex) {
+                MacFullMusicPlayer(track: session.queue[session.queueIndex], panel: panel,
+                                   dock: dock, progress: dock.progress)
+                    .allowsHitTesting(session.musicPanel != nil)
+                    .accessibilityHidden(session.musicPanel == nil)
+                    .onAppear { if session.musicPanel != nil { animate(opening: true) } }
+            }
+        }
+        .onChange(of: session.musicPanel, initial: true) { _, panel in
+            if let panel {
+                let reversing = dock.presented != nil && dock.progress == 0
+                dock.presented = panel
+                if reversing { animate(opening: true) }
+            } else if dock.presented != nil {
+                animate(opening: false)
+            }
+        }
+        .onDisappear {
+            dock.presented = nil
+            dock.progress = 0
+        }
+    }
+
+    private func animate(opening: Bool) {
+        let animation = opening ? MusicPlayerMorph.expand : MusicPlayerMorph.collapse
+        withAnimation(reduceMotion || dock.bar.isEmpty ? nil : animation) {
+            dock.progress = opening ? 1 : 0
+        } completion: {
+            if session.musicPanel == nil && dock.progress == 0 { dock.presented = nil }
+        }
+    }
+}
+
+private struct MacFullMusicPlayer: View, Animatable {
     let track: MusicTrack
     let panel: MacSession.MusicPanel
+    let dock: MacMusicDockGeometry
+    var progress: CGFloat
     @Environment(MacSession.self) private var session
-    @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fullscreen = false
 
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
     var body: some View {
+        let motion = MusicPlayerMorph(progress)
+        let origin = dock.cover
+        let paused = session.player?.musicPaused == true
         GeometryReader { geometry in
+            let bounds = geometry.frame(in: .global)
+            let dockBar = dock.bar.isEmpty ? bounds : dock.bar
+            let opening = session.musicPanel != nil
+            let grow = opening ? 0 : motion.receiveGrow
+            let slide = (1 - motion.progress) * (dockBar.minY - bounds.minY)
+            let surface = CGRect(
+                x: motion.interpolate(dockBar.minX - bounds.minX, 0),
+                y: motion.interpolate(dockBar.minY - bounds.minY, 0) - grow,
+                width: motion.interpolate(dockBar.width, bounds.width),
+                height: motion.interpolate(dockBar.height, bounds.height) + grow
+            )
             let width = min(geometry.size.width * 0.37, max(180, geometry.size.height - 264), 560)
             let inset = max(28, min(100, geometry.size.width * 0.06))
             VStack(spacing: 12) {
@@ -47,16 +119,28 @@ struct MacFullMusicPlayer: View {
                     }
                 }
                 .padding(.leading, fullscreen ? 10 : 100).padding(.trailing, 10)
+                .offset(x: surface.midX - bounds.width / 2, y: slide)
+                .opacity(motion.bodyOpacity)
                 HStack(spacing: inset) {
                     VStack(spacing: 16) {
-                        MacMusicCover(url: track.artworkURL, kind: .track)
+                        MacMusicCover(url: track.artworkURL, kind: .track, useThumbnailWhileLoading: true)
                             .frame(width: width, height: width)
                             .shadow(color: .black.opacity(0.28), radius: 24, y: 12)
-                            .scaleEffect(session.player?.musicPaused == true ? 0.73 : 1)
-                            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: session.player?.musicPaused)
+                            .visualEffect { cover, proxy in
+                                let slot = proxy.frame(in: .global)
+                                let start = origin.isEmpty ? slot : origin
+                                let t = 1 - motion.progress
+                                return cover
+                                    .scaleEffect(motion.interpolate(start.width / max(slot.width, 1), paused ? 0.73 : 1))
+                                    .offset(x: (start.midX - slot.midX) * t, y: (start.midY - slot.midY) * t)
+                            }
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: paused)
+                            .zIndex(1)
                         if let player = session.player, player.isMusic {
                             MacExpandedTransport(player: player, track: track)
                                 .id(ObjectIdentifier(player))
+                                .offset(y: slide)
+                                .opacity(motion.bodyOpacity)
                         } else if session.preparingMusic {
                             Text(verbatim: track.title).font(.title2.bold()).lineLimit(1)
                             ProgressView()
@@ -74,6 +158,9 @@ struct MacFullMusicPlayer: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(ObjectIdentifier(player))
+                        .transition(.identity)
+                        .offset(y: slide)
+                        .opacity(motion.bodyOpacity)
                     } else if panel != .artwork {
                         Spacer()
                     }
@@ -90,21 +177,22 @@ struct MacFullMusicPlayer: View {
                     .padding(4).modifier(MacPlayerGlass())
                 }
                 .padding(.trailing, 10)
+                .offset(y: slide)
+                .opacity(motion.bodyOpacity)
             }
             .padding(.vertical, 10)
             .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .background {
-            Color(nsColor: .windowBackgroundColor)
-                .overlay {
-                    if !opaque {
-                        MacArtwork(url: track.artworkURL, maxPixels: 112) { image in
-                            image?.resizable().scaledToFill().blur(radius: 72, opaque: true)
-                        }
-                        .overlay(.black.opacity(0.58))
-                    }
-                }
-                .clipped().ignoresSafeArea().accessibilityHidden(true)
+            .background {
+                MacMusicBackdrop(url: track.artworkURL)
+                    .opacity(motion.solidBackground)
+                    .background { Rectangle().fill(.regularMaterial) }
+                    .opacity(opening ? 1 : 1 - motion.miniOpacity)
+            }
+            .mask(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: motion.interpolate(dockBar.height / 2, 0))
+                    .frame(width: surface.width, height: surface.height)
+                    .offset(x: surface.minX, y: surface.minY)
+            }
         }
         .environment(\.colorScheme, .dark)
         .tint(.primary)
@@ -115,6 +203,24 @@ struct MacFullMusicPlayer: View {
                 fullscreen = window.styleMask.contains(.fullScreen)
             }
         .onExitCommand { session.musicPanel = nil }
+    }
+
+    private struct MacMusicBackdrop: View {
+        let url: URL?
+        @Environment(\.accessibilityReduceTransparency) private var opaque
+
+        var body: some View {
+            Color(nsColor: .windowBackgroundColor)
+                .overlay {
+                    if !opaque {
+                        MacArtwork(url: url, maxPixels: 112) { image in
+                            image?.resizable().scaledToFill().blur(radius: 72, opaque: true)
+                        }
+                        .overlay(.black.opacity(0.58))
+                    }
+                }
+                .clipped().accessibilityHidden(true)
+        }
     }
 
     private func panelButton(_ target: MacSession.MusicPanel, title: LocalizedStringKey, symbol: String) -> some View {
@@ -149,9 +255,7 @@ private struct MacExpandedTransport: View {
                 .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
                 .buttonStyle(MacVideoButtonStyle()).font(.title2).help("Playback Options")
             }
-            MacPlayerView(player: player, showMusicTimes: true, close: session.closePlayer) {
-                if session.player === player { session.advance(by: 1) }
-            }
+            MacMusicTimeline(player: player, fullPlayer: true)
             MacMusicTransport(player: player, inlineModes: true, large: true)
         }
     }

@@ -1816,6 +1816,7 @@ extension View {
 
 public struct MacRootView: View {
     @State private var session: MacSession
+    @State private var musicDock = MacMusicDockGeometry()
 
     public init() { self.init(session: MacSession()) }
 
@@ -1849,9 +1850,9 @@ public struct MacRootView: View {
             } else {
                 MacWelcome()
             }
-            if let panel = session.musicPanel, session.musicLibrariesAvailable, session.unlockRequest == nil {
-                MacFullMusicPlayer(track: session.queue[session.queueIndex], panel: panel)
-                    .ignoresSafeArea()
+            if session.musicLibrariesAvailable, session.unlockRequest == nil,
+               session.player?.isMusic == true || session.preparingMusic {
+                MacMusicPresentation(dock: musicDock).ignoresSafeArea()
             }
             if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
                 VStack {
@@ -1876,6 +1877,7 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
+        .environment(\.musicDockGeometry, musicDock)
         .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)
         .task(id: session.player == nil) {
@@ -1919,7 +1921,7 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
-        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || session.musicPanel != nil))
+        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil))
         .windowToolbarFullScreenVisibility(.onHover)
     }
 }

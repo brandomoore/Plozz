@@ -775,13 +775,11 @@ package final class MacPlayer {
 
 package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
-    let showMusicTimes: Bool
     let close: () -> Void
     let ended: () -> Void
 
-    package init(player: MacPlayer, showMusicTimes: Bool = false, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
+    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
         self.player = player
-        self.showMusicTimes = showMusicTimes
         self.close = close
         self.ended = ended ?? close
     }
@@ -789,9 +787,7 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacMusicTimeline(player: player, fullPlayer: showMusicTimes,
-                                 expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
-                    .fixedSize(horizontal: false, vertical: true)
+                MacMusicTimeline(player: player, fullPlayer: false)
             } else {
                 video
             }
@@ -1116,13 +1112,20 @@ private struct MacSkipAction: View {
 }
 
 @Animatable
-private struct MacMusicTimeline: View {
+package struct MacMusicTimeline: View {
     let player: MacPlayer
     let fullPlayer: Bool
     var expansion: CGFloat
 
-    var body: some View {
+    package init(player: MacPlayer, fullPlayer: Bool) {
+        self.player = player
+        self.fullPlayer = fullPlayer
+        expansion = fullPlayer || player.musicTimelineExpanded ? 1 : 0
+    }
+
+    package var body: some View {
         MacTimeline(player: player, expansion: expansion, fullPlayer: fullPlayer)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

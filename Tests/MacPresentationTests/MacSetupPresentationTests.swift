@@ -1236,6 +1236,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try session.moveSetup(viewer, to: .lockOffer)
         try session.moveSetup(viewer, to: nil)
         session.choosingServer = false
+        root.home.setGlobalRowEnabled(false, for: .continueWatching)
         PlozzMacApp.hostedWindow.session = session
         defer { session.cancelPreparation(); session.closePlayer(); PlozzMacApp.hostedWindow.session = nil; root.deactivate() }
         try await waitFor("Missing browser window") { session.playbackWindow?.toolbar?.isVisible == true }
@@ -1270,8 +1271,31 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let bar = mini.convert(mini.bounds, to: nil)
+        func captureTravel(_ name: String) async throws {
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            let deadline = ContinuousClock.now + .seconds(1)
+            while ContinuousClock.now < deadline {
+                let image = try await compositedFixture(window)
+                let scale = window.backingScaleFactor
+                let rows = stride(from: 0, to: Int(host.bounds.height), by: 4).filter { y in
+                    for fraction in [0.35, 0.40, 0.45, 0.5] {
+                        let x = Int(host.bounds.width * fraction * scale)
+                        if let pixel = image.colorAt(x: x, y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB),
+                           pixel.saturationComponent > 0.35 && pixel.brightnessComponent > 0.75 { return true }
+                    }
+                    return false
+                }
+                if let first = rows.first, let last = rows.last, first > Int(host.bounds.height * 0.28),
+                   last > Int(host.bounds.height * 0.68), last - first > 45 {
+                    try attach(image, name: name)
+                    return
+                }
+            }
+            XCTFail("Missing moving cover between the dock and the full player: \(name)")
+        }
         // The bottom of the artwork overlaps the seek control's generous pointer target.
         try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 16))
+        try await captureTravel("NowPlaying-Opening")
         try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .artwork }
         try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
         XCTAssertTrue(session.player === player)
@@ -1367,6 +1391,7 @@ final class MacSetupPresentationTests: XCTestCase {
         await fulfillment(of: [exited], timeout: 6)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
         XCTAssertTrue(session.player === player)
+        XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
         session.advance(by: 1)
         try await waitFor("Next song didn't retain the expanded panel") {
             session.player !== player && session.musicPanel == .lyrics && (session.player?.engine.currentTime ?? 0) > 0.3
@@ -1379,6 +1404,7 @@ final class MacSetupPresentationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try attach(await compositedFixture(window), name: "NowPlaying-Plain")
         try click(window, at: CGPoint(x: 118, y: host.bounds.height - 28))
+        try await captureTravel("NowPlaying-Closing")
         try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
         try await waitFor("Minimize didn't restore the dock") { firstView(NSSlider.self, in: host) != nil }
         try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
