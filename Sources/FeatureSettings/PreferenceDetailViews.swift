@@ -702,8 +702,7 @@ struct PlaybackDetailView: View {
     private var cinemaPreviewRows: [SettingsSplitRow] {
         guard let cinemaPreviewSupport else { return [] }
         return [SettingsSplitRow(
-            id: "cinema-previews", title: PlaybackFormSection.cinemaPreviews.title,
-            description: cinemaPreviewSupport.implicitSourceNote
+            id: "cinema-previews", title: PlaybackFormSection.cinemaPreviews.title
         ) {
             CinemaPreviewSettingsControl(settings: $playback.settings.cinemaPreviews, support: cinemaPreviewSupport)
         }.labeledControl()]

@@ -4,7 +4,7 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
-### Cinema Trailers & Intros
+### Cinema Trailers
 
 The initial player presentation resolves the feature's source and version
 before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
@@ -25,10 +25,10 @@ Request choices open after the menu closes, anchored to its ellipsis. The
 skip controls share one row with the available Info and Cast tabs and use
 the same untinted glass and reduced-effects fallback as the transport.
 
-**Next Trailer** advances one clip (**Next Intro** if an intro follows).
-**Skip Intro** skips a custom intro. **Skip All** starts the selected movie
-or episode immediately. The final or only clip offers just **Skip Trailer**
-or **Skip Intro**. Apple TV keeps focus on the primary action if it or
+**Next Trailer** advances one clip (**Next** for custom pre-rolls or compact
+layouts). **Skip All** starts the selected movie or episode immediately.
+The final or only clip offers just **Skip Trailer** or **Skip** for a custom
+pre-roll. Apple TV keeps focus on the primary action if it or
 the departing **Skip All** button had focus. Seeking back restores both actions.
 
 Skip, failed clips and unavailable catalogs fall through to the next clip or

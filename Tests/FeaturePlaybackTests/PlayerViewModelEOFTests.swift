@@ -111,10 +111,10 @@ final class PlayerViewModelEOFTests: XCTestCase {
         let second = CinemaPreview(clip: .init(id: "second", title: "Second", kind: .video), isTrailer: true)
         let intro = CinemaPreview(clip: .init(id: "intro", title: "Studio", kind: .video))
         for (queue, expected) in [
-            ([first, second, intro], ["Next Trailer", "Next Intro", "Skip Intro"]),
-            ([intro, first], ["Skip Intro", "Skip Trailer"]),
+            ([first, second, intro], ["Next Trailer", "Next", "Skip"]),
+            ([intro, first], ["Next", "Skip Trailer"]),
             ([first], ["Skip Trailer"]),
-            ([intro], ["Skip Intro"])
+            ([intro], ["Skip"])
         ] {
             let session = CinemaPreviewSession()
             var labels: [String] = []

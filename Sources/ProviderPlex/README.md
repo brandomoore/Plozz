@@ -118,7 +118,7 @@ and watch state, remain bounded to 50 distinct native numeric keys, and reject
 duplicate or unrequested responses. Global Discover IDs never enter this path;
 the shared loader retains individual/search recovery for unavailable copies.
 
-## Cinema Trailers & Intros
+## Cinema Trailers
 
 `cinemaPreviews` creates an authenticated [PMS play queue](https://developer.plex.tv/pms/)
 for the exact library item. It sends `extrasPrefixCount` even at zero (pre-roll

@@ -240,12 +240,12 @@ Apple TV's **Player** group also contains **Show and hide controls by tapping th
 independent of Seeking. It applies to the on-demand player.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
-**Resuming playback** on Apple TV, iPhone and iPad. **Cinema Trailers & Intros** follows
+**Resuming playback** on Apple TV, iPhone and iPad. **Cinema Trailers** follows
 for eligible profiles, then **Streaming quality** on mobile only.
 The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
 
-**Cinema Trailers & Intros** is off by default. Turning it on reveals choices for the
+**Cinema Trailers** is off by default. Turning it on reveals choices for the
 profile's video sources. **Server** uses Jellyfin or Emby intros before movies
 or episodes, or Plex trailers and intros before movies only. **Plex trailers** changes
 only the Plex count; **Pre-roll only** requests no Plex trailers. **Plozz**

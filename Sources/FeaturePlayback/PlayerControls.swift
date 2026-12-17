@@ -7,7 +7,7 @@ import CoreModels
 public extension CinemaPreviewSession {
     var transportCaption: LocalizedStringResource {
         if current?.isTrailer == true { return "Trailer \(index + 1) of \(count)" }
-        return "Intro \(index + 1) of \(count)"
+        return "\(index + 1) of \(count)"
     }
 
     var advertisedTitle: MediaItem? {
@@ -16,9 +16,8 @@ public extension CinemaPreviewSession {
     }
 
     internal var cinemaActionTitle: LocalizedStringResource {
-        guard current?.isTrailer == true else { return "Skip Intro" }
-        guard let next else { return "Skip Trailer" }
-        return next.isTrailer ? "Next Trailer" : "Next Intro"
+        if let next { return next.isTrailer && current?.isTrailer == true ? "Next Trailer" : "Next" }
+        return current?.isTrailer == true ? "Skip Trailer" : "Skip"
     }
 }
 
@@ -52,7 +51,7 @@ struct PlayerCinemaButtons: View {
             Button(action: session.skip) {
                 Label {
                     if compact && session.next != nil {
-                        if session.current?.isTrailer == true { Text("Next") } else { Text("Skip") }
+                        Text("Next")
                     } else {
                         Text(session.cinemaActionTitle)
                     }

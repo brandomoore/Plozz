@@ -9,8 +9,6 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     let hasPlexMovies: Bool
     let hasEpisodeServer: Bool
     var hasServer: Bool { hasPlexMovies || hasEpisodeServer }
-    static let plozzNote: LocalizedStringResource = "Plozz picks trailers for movies in your libraries."
-    var implicitSourceNote: LocalizedStringResource? { hasServer ? nil : Self.plozzNote }
 
     public init?(
         isKids: Bool, accounts: [Account], libraries: LoadState<[AggregatedLibrary]>, disabledLibraryKeys: Set<String>
@@ -81,8 +79,6 @@ public struct CinemaPreviewSettingsControl: View {
         #else
         SettingsSectionGroup {
             controls
-        } footer: {
-            if let note = support.implicitSourceNote { Text(note) }
         }
         #endif
     }
@@ -139,9 +135,9 @@ public struct CinemaPreviewSettingsControl: View {
     }
 
     private var sourceNote: LocalizedStringResource {
-        if settings.source == .plozz { return CinemaPreviewSettingsSupport.plozzNote }
-        if support.hasPlexMovies { return "Plex trailers and intros play before movies only." }
-        return "Your server chooses the trailers and intros."
+        if settings.source == .plozz { return "Trailers for movies in your libraries." }
+        if support.hasPlexMovies { return "Plex plays trailers and pre-rolls before movies only." }
+        return "Includes any custom pre-rolls."
     }
 
     private func sourceLabel(_ source: CinemaPreviewSettings.Source) -> Text {
