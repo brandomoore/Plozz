@@ -121,6 +121,12 @@ same `SeerConnectionsView` and authentication implementation.
   secure store; expiration requires sign-in, never fallback to an administrator key.
   Uninitialized servers must be configured in Seerr itself.
 
+## Display language
+
+`SeerClient` sends BCP 47 language tags without formatting overrides for
+Trending, Upcoming, search, requested titles, and seasons. Popular movies and
+TV omit `language` because Seerr treats it as an original-language filter.
+
 ## Season episode lists
 
 Season episode lists use the metadata source selected in Seerr. Its TVDB adapter

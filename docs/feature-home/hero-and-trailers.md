@@ -299,7 +299,9 @@ for a covered page, another item's theme, or a settings preview.
 
 - **Trailers** — Server-owned trailer files retain in-app playback and take
   priority across the title's server copies. Server-supplied YouTube links and
-  TMDB's documented videos API supply external trailer actions. Hero trailer
+  TMDB's documented videos API supply external trailer actions. Discover also
+  uses YouTube trailers or teasers from Seerr's existing title response without
+  waiting for other metadata, even after a cached miss. Hero trailer
   buttons are always icon-only, using the shared cutout-arrow `TrailerActionIcon`
   for external links. "Watch on YouTube" is a VoiceOver label, not visible button
   text; overflow menus use "Trailer" with an external-opening symbol.

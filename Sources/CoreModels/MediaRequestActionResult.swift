@@ -207,12 +207,14 @@ public struct MediaRequestAvailability: Sendable, Equatable {
     public var hasDownloadActivity: Bool
     public var seasons: [MediaSeasonRequestState]
     public var seriesPosterURL: URL?
+    public var youTubeTrailerVideoID: String?
 
     public init(
         status: MediaAvailabilityStatus,
         downloadProgress: Double? = nil,
         hasDownloadActivity: Bool = false,
         seriesPosterURL: URL? = nil,
+        youTubeTrailerVideoID: String? = nil,
         seasons: [MediaSeasonRequestState] = []
     ) {
         self.status = status
@@ -220,6 +222,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
         self.hasDownloadActivity = hasDownloadActivity
         self.seasons = seasons
         self.seriesPosterURL = seriesPosterURL
+        self.youTubeTrailerVideoID = youTubeTrailerVideoID
     }
 
     public var requestPickerSeasons: [MediaSeasonRequestState] {

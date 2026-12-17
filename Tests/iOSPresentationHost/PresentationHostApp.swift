@@ -169,12 +169,15 @@ struct PresentationHostApp: App {
                 ] + (ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture")
                      ? [NavigationLibraryLayout.allLibrariesKey] : [libraryKey])
             } else if ProcessInfo.processInfo.arguments.contains("--content-in-more") {
-                enabled = [
+                let order = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.liveTVKey,
                     NavigationLibraryLayout.settingsKey, NavigationLibraryLayout.watchlistKey,
                     NavigationLibraryLayout.searchKey, NavigationLibraryLayout.downloadsKey,
                     NavigationLibraryLayout.upcomingKey
                 ]
+                enabled = ProcessInfo.processInfo.arguments.contains("--live-tv-in-more")
+                    ? order.filter { $0 != NavigationLibraryLayout.liveTVKey } + [NavigationLibraryLayout.liveTVKey]
+                    : order
             } else if ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
                 enabled = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.watchlistKey,
