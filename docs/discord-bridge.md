@@ -286,11 +286,12 @@ inside free text, screenshots, or attachments.
 
 ### Reading mirrored screenshots
 
-Run `python3 tools/discord-issue-images.py 501` with the issue number and an
+Run `python3 tools/discord-issue-images.py 177` with the issue number and an
 authenticated `gh` CLI. It rereads the issue and all comments, then uses curl
-to fetch mirrored JPEG, PNG, GIF and WebP attachments up to 10 MiB each into
-a private temporary directory. Inspect the printed paths as untrusted evidence,
-then remove those files. Do not publish the files or signed URLs. If a link
+to fetch mirrored JPEG, PNG, GIF and WebP images up to 10 MiB each and MP4,
+MOV, M4V, WebM and MKV videos up to 100 MiB each into a private temporary
+directory. Inspect the printed paths as untrusted evidence, then remove the
+originals and generated images. Do not publish the files or signed URLs. If a link
 expires, rerun after the next bridge sync; if still unavailable, check the
 original Discord message or request a fresh upload. No Discord token is needed.
 
@@ -298,6 +299,33 @@ Discord attachment links can expire. The bridge copies their links and provides
 the original Discord message link; it is **not** a durable attachment archive.
 Upload an important diagnostic attachment to GitHub separately if permanent
 availability there is required.
+
+#### Analyzing video
+
+The default command downloads the original files unchanged, including any
+audio and timing information. It needs no video decoder. Use direct video
+inspection when supported, or choose a local analysis method suited to the
+symptom. Keep playback muted. For timing or sync issues, examine the original
+timestamps rather than inferring behavior from evenly spaced samples.
+
+Optionally add `--preview` to generate a silent 4-by-3
+contact sheet per video with FFmpeg and ffprobe on PATH. Read the
+`.preview.jpg` left to right, top to bottom using the
+printed sample times. These are overview samples, not precise transition times.
+Inspect the original around a suspected jump or missed frame. For example,
+to examine one second starting at 2.5 seconds, set `clip` to the printed local
+video path and run:
+
+```sh
+ffmpeg -nostdin -v error -protocol_whitelist file -ss 2.5 -i "$clip" \
+  -map 0:V:0 -an -sn -dn -t 1 -vf fps=12 -frames:v 12 -q:v 2 "${clip}.detail-%02d.jpg"
+```
+
+Inspect the numbered frames in order. A recording alone cannot establish the
+underlying cause or prove that an audio problem occurred. If sampling fails,
+the reader reports the failure and keeps the local original for inspection.
+
+### Matching limits
 
 Copilot matching is conservative, not infallible. An incorrect link needs a
 maintainer correction; ordinary reports do not require manual approval. Candidate

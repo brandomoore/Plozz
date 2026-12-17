@@ -399,7 +399,9 @@ final class PlayerRotationInteractionTests: XCTestCase {
     }
 
     private func closePlayer() {
-        revealControls()
+        if !app.buttons["Close player"].isHittable {
+            app.otherElements["rotation-video-surface"].firstMatch.tap()
+        }
         app.buttons["Close player"].tap()
         XCTAssertTrue(app.buttons["Open rotation player"].wait(
             for: \.isHittable, toEqual: true, timeout: 10

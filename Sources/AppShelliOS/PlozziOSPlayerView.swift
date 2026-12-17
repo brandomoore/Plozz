@@ -124,6 +124,7 @@ struct PlozziOSPlayerView: View {
     @State private var cinema = CinemaPreviewSession()
     private var displayedPlayer: PlayerViewModel? { cinema.player ?? viewModel }
     @State private var keyboardActions = PlozziOSPlayerKeyboardActions()
+    @State private var controlsHideClose = false
     @State private var playbackSession: PlozziOSAppModel.PlaybackSession?
     @State private var playerIdentity = UUID()
     @State private var handoffTask: Task<Void, Never>?
@@ -192,15 +193,10 @@ struct PlozziOSPlayerView: View {
                         keyboardActions: keyboardActions,
                         hasVersions: cinema.player == nil && PlayerVersionSelection.versions(for: versionItem).count > 1,
                         versionsPresented: presentsVersions,
-                        onShowVersions: { presentsVersions = true },
-                        onClose: { dismiss() }
+                        onShowVersions: { presentsVersions = true }
                     )
                     .id(ObjectIdentifier(viewModel))
-                } else if versionChoice.prompt == nil {
-                    closeButton
                 }
-            } else if versionChoice.prompt == nil {
-                closeButton
             }
             if versionChoice.prompt != nil {
                 PlayerVersionChoiceOverlay(model: versionChoice)
@@ -210,6 +206,27 @@ struct PlozziOSPlayerView: View {
         // The portrait pre-play list fades to black before the player rotates.
         .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
+        .onPreferenceChange(PlayerCloseHiddenKey.self) { controlsHideClose = $0 }
+        .overlay {
+            if versionChoice.prompt == nil {
+                closeButton
+                    .opacity(controlsHideClose ? 0 : 1)
+                    .allowsHitTesting(!controlsHideClose)
+                    .accessibilityHidden(controlsHideClose)
+            }
+        }
+        // The fullscreen cover and the window can finish rotating on different
+        // frames. Keep preparation running behind the incoming black surface.
+        .accessibilityHidden(orientation.isRotatingIntoPlayback)
+        .allowsHitTesting(!orientation.isRotatingIntoPlayback)
+        .overlay {
+            if orientation.isRotatingIntoPlayback {
+                Color.black.ignoresSafeArea()
+                    .transition(.opacity)
+            }
+        }
+        .animation(orientation.isRotatingIntoPlayback ? nil : .easeOut(duration: 0.15),
+                   value: orientation.isRotatingIntoPlayback)
         .seerRequestDestination(appModel.seerService)
         .adaptiveStatusOverlay(isPresented: cinema.player != nil && appModel.transientStatusPresenter.message != nil) {
             TransientStatusView(presenter: appModel.transientStatusPresenter)

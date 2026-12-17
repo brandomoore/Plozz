@@ -891,6 +891,13 @@ for the full 44-point hit area. Use its AX frames for measurements.
 same Live player with its presentation-controls row over the upper-left corner.
 The fullscreen row must clear the camera; the compact row must use only its
 preview-local spacing.
+
+For a folded Duo Home return, start a Continue Watching title directly in
+landscape, close it, then tap the profile avatar to open Settings. Repeat on a
+warm launch and in the opposite orientation. Check that the avatar stays visible
+at its original position through the slide and remains a single hittable button
+after the portrait snapshot is gone.
+
 For visual evidence capture the whole folded display with
 `xcrun simctl io "$PLOZZ_SIM_ID" screenshot --display=1 player.png`, not an
 XCTest app crop. For the Big Buck Bunny footage capture, place a rights-cleared

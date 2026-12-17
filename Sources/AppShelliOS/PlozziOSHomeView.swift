@@ -561,7 +561,9 @@ struct PlozziOSHomeView: View {
                     )
                 }
             }
-            if !usesScrollingPageActions {
+            // Reinsert the pinned profile item when playback ends. UIKit can
+            // otherwise drop it when restoring the vertical bar after rotation.
+            if !usesScrollingPageActions && (!usesVerticalToolbar || playbackRequest == nil) {
                 PlozziOSSettingsToolbarItem(leadingActions: {
                     if trailerController.isPlaying && !usesVerticalToolbar {
                         PlozziOSHeroAudioMuteToolbarButton(
