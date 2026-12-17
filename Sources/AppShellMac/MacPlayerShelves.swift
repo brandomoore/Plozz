@@ -481,7 +481,7 @@ struct MacPlayerResumeCard: View {
             .accessibilityLabel(title)
             .accessibilityValue(Text(verbatim: value ?? ""))
             .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
-            .help(value.map { Text("\(title) · \($0)") } ?? title)
+            .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
         }
     }
 }
@@ -553,7 +553,7 @@ struct MacPlayerEpisodeCard: View {
     let play: () -> Void
     @Environment(\.plozzShowsProgressBars) private var progressBars
 
-    private var title: String {
+    private var title: String { // l10n:content — playlist position or episode number and media title
         let name = spoilers.title(for: item)
         if let slot { return "\(slot + 1). \(name)" }
         guard let number = item.episodeNumber, !spoilers.shouldHideText(for: item) else { return name }

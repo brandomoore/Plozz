@@ -96,7 +96,7 @@ struct MacSubtitleSettings: View {
         .macSetting("style-weight")
         percentage("Size", style.fontScale, range: SubtitleStyle.fontScaleRange, step: SubtitleStyle.fontScaleStep)
             .macSetting("subtitle-size")
-        color("Text color", style.textColor).macSetting("subtitle-color")
+        color("Text Color", style.textColor).macSetting("subtitle-color")
         percentage("Opacity", style.opacity).macSetting("style-text-opacity")
     }
 
@@ -105,9 +105,9 @@ struct MacSubtitleSettings: View {
             .toggleStyle(MacSettingsSwitchStyle())
             .macSetting("window-enabled")
         if box.wrappedValue.isEnabled {
-            color("Background color", box.color).macSetting("window-color")
-            percentage("Background opacity", box.color.alpha).macSetting("window-opacity")
-            points("Corner radius", box.cornerRadius).macSetting("window-corners")
+            color("Color", box.color).macSetting("window-color")
+            percentage("Opacity", box.color.alpha).macSetting("window-opacity")
+            points("Corner Radius", box.cornerRadius).macSetting("window-corners")
             points("Horizontal padding", box.horizontalPadding).macSetting("window-padding-x")
             points("Vertical padding", box.verticalPadding).macSetting("window-padding-y")
         }
@@ -120,12 +120,12 @@ struct MacSubtitleSettings: View {
         }
         .macSetting("dual-placement")
         points("Gap", second.gap, maximum: 24).macSetting("dual-gap")
-        Toggle("Use a different size and color", isOn: second.differentiate)
+        Toggle("Distinct Style", isOn: second.differentiate)
             .toggleStyle(MacSettingsSwitchStyle())
             .macSetting("dual-distinct")
         if second.wrappedValue.differentiate {
-            percentage("Relative size", second.relativeScale, range: 0.5...1).macSetting("dual-size")
-            color("Text color", second.textColor).macSetting("dual-color")
+            percentage("Size", second.relativeScale, range: 0.5...1).macSetting("dual-size")
+            color("Color", second.textColor).macSetting("dual-color")
         }
     }
 

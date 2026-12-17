@@ -21,7 +21,7 @@ struct PlozzMacApp: App {
     }
 
     var body: some Scene {
-        Window("Plozz", id: "main") {
+        Window(Text(verbatim: "Plozz"), id: "main") {
             if let session = windowSession {
                 MacRootView(session: session)
                     .frame(minWidth: 760, minHeight: 480)

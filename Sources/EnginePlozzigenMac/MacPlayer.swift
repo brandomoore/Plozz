@@ -76,7 +76,7 @@ package final class MacPlayer {
     let songs = MacPlayerSongs()
     private let originalTitle: String
     package var episodeTitle: (@MainActor () -> String)?
-    package var title: String { episodeTitle?() ?? originalTitle }
+    package var title: String { episodeTitle?() ?? originalTitle } // l10n:content — current media title
     package var panelContent: (any MacPlayerPanelContent)?
     package var preferences: PlaybackSettingsModel?
     @ObservationIgnored private var trackMemory: SeriesTrackMemory?
@@ -307,7 +307,7 @@ package final class MacPlayer {
     }
 
     package convenience init(
-        url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
+        url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil, // l10n:content — media title
         settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil,
         previousMusicReports: Task<Void, Never>? = nil,
         resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)? = nil
@@ -319,7 +319,7 @@ package final class MacPlayer {
 
     package convenience init(
         networkFile: NetworkFileLocator, resolver: any MediaTransportNetworkFileResolving,
-        title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
+        title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil, // l10n:content — network file name
         settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil
     ) throws {
         try self.init(input: .networkFile(networkFile, resolver), title: title, request: request,
@@ -327,7 +327,7 @@ package final class MacPlayer {
     }
 
     private init(
-        input: Input, title: String, request: MacPlaybackRequest?, provider: (any MediaProvider)?,
+        input: Input, title: String, request: MacPlaybackRequest?, provider: (any MediaProvider)?, // l10n:content — media title
         settings: PlaybackSettings, subtitles: SubtitleStyleModel?,
         resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)?
     ) throws {
@@ -1024,7 +1024,7 @@ private struct MacJumpButton: View {
     var body: some View {
         let interval = forward ? player.forward : player.backward
         let action = forward ? Text("Jump forward") : Text("Jump back")
-        let title = Text("\(action) · \(interval.title(locale: locale))")
+        let title = action + Text(verbatim: " · \(interval.title(locale: locale))")
         Button {
             if forward { player.skipForward() } else { player.skipBackward() }
         } label: {
@@ -1205,16 +1205,12 @@ private struct MacTimeline: NSViewRepresentable {
         slider.isContinuous = true
         slider.target = slider
         slider.action = #selector(Position.changed)
-        slider.setAccessibilityLabel(String(localized: "Playback position"))
         slider.setAccessibilityIdentifier("playback-position")
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.controlSize = .small
         // Keep the native thin track without shrinking the pointer target.
         slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
         slider.trackFillColor = .labelColor
-        slider.toolTip = String(localized: "Playback position")
-        slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
-        slider.total.setAccessibilityLabel(player.isMusic ? String(localized: "Total") : String(localized: "Remaining time"))
         for label in [slider.elapsed, slider.total] {
             let style: NSFont.TextStyle = player.isMusic ? .caption1 : .callout
             label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize,
@@ -1232,6 +1228,13 @@ private struct MacTimeline: NSViewRepresentable {
 
     func updateNSView(_ view: NSStackView, context: Context) {
         let slider = context.coordinator
+        let locale = context.environment.locale
+        let position = LocalizedStringResource("Playback position").macString(locale: locale)
+        let total: LocalizedStringResource = player.isMusic ? "Total" : "Remaining time"
+        slider.toolTip = position
+        slider.setAccessibilityLabel(position)
+        slider.elapsed.setAccessibilityLabel(LocalizedStringResource("Elapsed time").macString(locale: locale))
+        slider.total.setAccessibilityLabel(total.macString(locale: locale))
         guard slider.player !== player else { return }
         slider.subscriptions.removeAll()
         slider.player = player
@@ -1558,7 +1561,7 @@ struct MacTrackOption: Identifiable {
     enum ID: Hashable { case decoder(Int), sidecar(Int) }
     var id: ID { track.deliverySource == nil ? .decoder(track.id) : .sidecar(track.id) }
     let track: MediaTrack
-    let title: String
+    let title: String // l10n:content — provider name and locale-formatted track attributes
     static let off = LocalizedStringResource("subtitlePicker.option.off", defaultValue: "Off")
 
     func isAvailable(secondary: Bool, other: Int?, bitmapPrimary: Bool) -> Bool {
@@ -1566,12 +1569,8 @@ struct MacTrackOption: Identifiable {
     }
 
     static func rows(_ tracks: [MediaTrack], locale: Locale) -> [Self] {
-        func localized(_ resource: LocalizedStringResource) -> String {
-            var resource = resource
-            resource.locale = locale
-            return String(localized: resource) // l10n:content - native menu labels are rebuilt in the current app locale.
-        }
-        func title(_ label: TrackLabel) -> String {
+        func localized(_ resource: LocalizedStringResource) -> String { resource.macString(locale: locale) }
+        func title(_ label: TrackLabel) -> String { // l10n:content — combines provider text and localized qualifiers
             let base: String = switch label.base {
             case .content(let value): value
             case .trackNumber(let number): localized("Track \(number)")

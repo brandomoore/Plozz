@@ -120,7 +120,7 @@ struct MacHeroScore: View {
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
-        .help("\(score.displayName) \(score.displayValue)")
+        .help(Text(verbatim: "\(score.displayName) \(score.displayValue)"))
     }
 }
 

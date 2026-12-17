@@ -718,7 +718,7 @@ struct MacSiloForm: View {
                         }.padding(6).contentShape(.rect)
                     }
                     .buttonStyle(MacCardButtonStyle())
-                    .accessibilityValue(profile.has_pin ? Text("Locked") : Text(""))
+                    .accessibilityValue(Text("Locked"), isEnabled: profile.has_pin)
                 }
             } actions: {}
         case .pin(let profile):

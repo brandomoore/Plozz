@@ -1,6 +1,6 @@
 import Foundation
 
-/// Copy for the Profile Lock feature, shared by tvOS and iOS.
+/// Copy for the Profile Lock feature, shared by all app shells.
 ///
 /// The feature is a lock; the PIN is the credential people create/change/remove.
 public enum ProfileLockCopy {

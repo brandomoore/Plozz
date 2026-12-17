@@ -36,7 +36,7 @@
 		<string>_emby._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find and connect to media servers on your local network.</string>
+	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
 	<key>TMDBBearerToken</key>
 	<string>$(TMDB_BEARER_TOKEN)</string>
 	<key>TMDBProxyBaseURL</key>

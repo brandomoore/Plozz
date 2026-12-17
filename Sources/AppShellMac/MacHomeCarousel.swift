@@ -152,7 +152,7 @@ struct MacHomeSettings: View {
                                     if enabled { hero.settings.randomLibraryKeys.insert(entry.key) }
                                     else { hero.settings.randomLibraryKeys.remove(entry.key) }
                                 })) {
-                                    Text("\(entry.serverName) · \(entry.library.displayName)")
+                                    Text(verbatim: "\(entry.serverName) · ") + entry.library.displayName
                                 }
                                 .disabled(hero.settings.randomLibraryKeys.intersection(keys) == [entry.key])
                             }

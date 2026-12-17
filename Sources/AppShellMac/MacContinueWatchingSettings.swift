@@ -56,7 +56,7 @@ struct MacContinueWatchingSettings: View {
             .accessibilityIdentifier("home-merge-next-up")
             .macSetting("continue-next-up")
         }
-        Picker("When selected", selection: Binding(
+        Picker("When selecting an item", selection: Binding(
             get: { home.continueWatchingAction }, set: home.setContinueWatchingAction
         )) {
             ForEach(ContinueWatchingAction.allCases, id: \.self) { Text($0.displayName).tag($0) }
@@ -84,6 +84,7 @@ private struct MacResumeArtworkPreview: View {
     let style: ContinueWatchingArtworkStyle
     let details: ContinueWatchingPlaybackDetails
     let showsCaption: Bool
+    @Environment(\.locale) private var locale
 
     var body: some View {
         GeometryReader { geometry in
@@ -98,7 +99,8 @@ private struct MacResumeArtworkPreview: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 MacResumeArtwork(style: style, details: details, item: Self.episode, showsCaption: showsCaption,
-                                 image: artwork, logo: style == .logoAndArtwork ? Self.logo : nil, title: Self.episode.title)
+                                 image: artwork, logo: style == .logoAndArtwork ? Self.logo : nil,
+                                 title: Self.wordmark.macString(locale: locale))
                     .frame(width: width, height: height)
                     .scaleEffect(scale)
                     .frame(width: width * scale, height: height * scale)
@@ -114,7 +116,7 @@ private struct MacResumeArtworkPreview: View {
     }
 
     private static let wordmark = LocalizedStringResource("continueWatchingArtwork.logoPlaceholder", defaultValue: "LOGO")
-    private static let episode = MediaItem(id: "continue-watching-preview", title: String(localized: wordmark),
+    private static let episode = MediaItem(id: "continue-watching-preview", title: "",
                                            kind: .episode, seasonNumber: 1, episodeNumber: 2, runtime: 3600, resumePosition: 1500)
 
     private static let landscape = illustration("mountain.2.fill", sky: .indigo, horizon: .pink)

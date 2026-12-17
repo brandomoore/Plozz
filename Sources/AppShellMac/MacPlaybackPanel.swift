@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import EnginePlozzigenMac
+import SharedRendering
 import SwiftUI
 
 @MainActor
@@ -29,7 +30,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     var info: MacPlayerInfo {
         let media = item
         let parent = media.kind == .episode ? (media.parentTitle ?? selected.parentTitle) : nil
-        let name = hideSpoilers ? String(localized: spoilers.maskedTitle(for: media)) : media.title
+        let name = hideSpoilers ? spoilers.maskedTitle(for: media).macString(locale: .current) : media.title
         let number = media.seasonEpisodeLabel ?? selected.seasonEpisodeLabel
         let secondary = [number, parent != nil && (!hideSpoilers || number == nil) ? name : nil]
             .compactMap { $0 }.joined(separator: " · ")

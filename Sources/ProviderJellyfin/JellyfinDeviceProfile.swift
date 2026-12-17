@@ -11,7 +11,7 @@ public struct JellyfinDeviceProfile: Sendable, Hashable {
     public var deviceID: String
     public var version: String
 
-    public static var defaultDevice: String {
+    public static var defaultDevice: String { // l10n:content — protocol device name sent to the server
         #if os(macOS)
         "Mac"
         #else

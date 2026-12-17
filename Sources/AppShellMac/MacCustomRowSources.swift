@@ -12,10 +12,10 @@ extension HomeContentSource {
         guard library.supportsCustomRowSource(self, accounts: accounts) else { return Text("Unavailable source") }
         guard let account = accounts.first(where: matches) else { return nil }
         let owner = account.provider.session
-        let context = Text("\(owner.server.name) · \(owner.userName)")
+        let context = Text(verbatim: "\(owner.server.name) · \(owner.userName)")
         if case .library = feed { return context }
         if let entry = library.homeLibraries.first(where: { $0.key == libraryKey }) {
-            return Text("\(entry.library.displayName) · \(context)")
+            return entry.library.displayName + Text(verbatim: " · ") + context
         }
         return context
     }
@@ -111,7 +111,7 @@ struct MacRowSourceCatalog {
                 Directory(kind: kind, accountID: id, serverUserID: viewer,
                           credential: account.credentialRevision, libraryID: libraryID, root: ObjectIdentifier(library))
             }
-            let owner = Text("\(session.server.name) · \(session.userName)")
+            let owner = Text(verbatim: "\(session.server.name) · \(session.userName)")
             if capabilities.contains(.personalCollections) {
                 groups.append(Group(id: id, title: owner, feeds: [], directories: [directory(.personal, nil)]))
             }
@@ -130,7 +130,7 @@ struct MacRowSourceCatalog {
                     if capabilities.contains(.libraryCollections) { directories.append(directory(.collections, media.id)) }
                     if capabilities.contains(.videoPlaylists) { directories.append(directory(.playlists, media.id)) }
                 }
-                groups.append(Group(id: entry.key, title: Text("\(media.displayName) · \(owner)"),
+                groups.append(Group(id: entry.key, title: media.displayName + Text(verbatim: " · ") + owner,
                                     feeds: feeds.filter { library.supportsCustomRowSource($0, accounts: accounts) },
                                     directories: directories))
             }

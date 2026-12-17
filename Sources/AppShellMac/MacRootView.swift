@@ -1642,7 +1642,7 @@ public final class MacSession {
         self.player = player
     }
 
-    private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
+    private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil, // l10n:content — media title
                          liveRoute: HomeLiveTVRoute? = nil,
                          replacing current: MacPlayer? = nil,
                          replacingStream: Bool = false,
@@ -1741,7 +1741,7 @@ public final class MacSession {
         }
     }
 
-    func open(_ url: URL, title: String? = nil, offline: (PlaybackRequest, any MediaProvider)? = nil) {
+    func open(_ url: URL, title: String? = nil, offline: (PlaybackRequest, any MediaProvider)? = nil) { // l10n:content — file or download name
         guard canOpenFile else { failure = AppError.accessRestricted.userMessage; return }
         guard url.isFileURL, !busy || musicCursor.preparing != nil, player == nil || player?.isMusic == true else { return }
         suspendMusic()
@@ -1894,7 +1894,7 @@ public struct MacRootView: View {
                 }
             }
         }
-        .alert("Plozz", isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
+        .alert(Text(verbatim: "Plozz"), isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
             Button("OK") { session.failure = nil }
         } message: {
             if let failure = session.failure { Text(failure) }
@@ -2033,12 +2033,12 @@ struct MacProfilePIN: View {
     var body: some View {
         VStack(spacing: 16) {
             if let request {
-                if request.parental { Text("Parental PIN").font(.title2) }
+                if request.parental { Text(KidsProfileCopy.parentalPIN).font(.title2) }
                 Text(request.profile.name).font(.title2)
             }
-            else if removing { Text("Remove Profile PIN").font(.title2) }
-            else if editing { Text("Change Profile PIN").font(.title2) }
-            else { Text("Set Profile PIN").font(.title2) }
+            else if removing { Text(ProfileLockCopy.delete).font(.title2) }
+            else if editing { Text(ProfileLockCopy.editPIN).font(.title2) }
+            else { Text(ProfileLockCopy.createTitle).font(.title2) }
             if editing { SecureField("Current PIN", text: $currentPIN) }
             if !removing {
                 SecureField(editing ? "New 4-digit PIN" : "4-digit PIN", text: $pin)
@@ -2337,7 +2337,7 @@ private struct MacLibrarySettings: View {
         let hasLiveTV = !library.liveTVChoices.isEmpty || library.liveTVDiscoveryFailed
         Form {
             if hasLibraries {
-                MacSettingsSection(title: "Media libraries", systemImage: "rectangle.stack") {
+                MacSettingsSection(title: "Included libraries", systemImage: "rectangle.stack") {
                     MacLibraryChoices(library: library)
                 }
                 .macSetting("profile-library-inclusion")
@@ -2349,7 +2349,7 @@ private struct MacLibrarySettings: View {
                             do { try library.showLiveTV(enabled, on: owner) }
                             catch { session.failure = "Couldn’t save Live TV sources." }
                         })) {
-                            Text("\(owner.account.server.name) · \(owner.account.userName)")
+                            Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)")
                         }.disabled(session.player?.isLive == true || session.busy)
                     }
                     if library.liveTVDiscoveryFailed {
@@ -2365,7 +2365,7 @@ private struct MacLibrarySettings: View {
         }
         .overlay {
             if !hasLibraries && !hasLiveTV {
-                ContentUnavailableView("No libraries available", systemImage: "rectangle.stack")
+                ContentUnavailableView("No libraries available.", systemImage: "rectangle.stack")
             }
         }
     }

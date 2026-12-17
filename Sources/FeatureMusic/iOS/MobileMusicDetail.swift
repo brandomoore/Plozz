@@ -49,11 +49,11 @@ private extension MobileMusicAlbumDetail {
         guard let count = album.trackCount else {
             return album.year.map { Text(verbatim: String($0)) }
         }
-        let tracks = Text("\(count) tracks · \(MusicFormat.duration(album.totalDuration))")
+        let songs = Text(MusicCopy.songCount(count)) + Text(verbatim: " · \(MusicFormat.duration(album.totalDuration))")
         if let year = album.year {
-            return Text(verbatim: "\(year) · ") + tracks
+            return Text(verbatim: "\(year) · ") + songs
         }
-        return tracks
+        return songs
     }
 }
 
@@ -70,7 +70,7 @@ struct MobileMusicPlaylistDetail: View {
         MobileMusicDetailScaffold(
             title: playlist.title,
             subtitle: Text("Playlist"),
-            metadata: Text("\(tracks.count) tracks"),
+            metadata: Text(MusicCopy.songCount(tracks.count)),
             artworkURL: playlist.artworkURL,
             artworkID: "\(playlist.sourceAccountID ?? ""):playlist:\(playlist.id)",
             artworkFallback: nil,

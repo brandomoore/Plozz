@@ -373,7 +373,7 @@ public struct MusicPlayerOverlay: View {
                     VStack {
                         if session.controller.playbackFailed {
                             HStack {
-                                Text("Couldn't play this track.")
+                                Text(MusicCopy.playbackFailed)
                                 Button("Retry") { session.controller.retryPlayback() }
                             }
                             .padding()

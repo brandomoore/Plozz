@@ -2,6 +2,21 @@
 import SwiftUI
 import CoreModels
 
+package enum ProfileAvatarCopy {
+    package static let symbols = LocalizedStringResource(
+        "profileAvatar.symbols", defaultValue: "Symbols",
+        comment: "Title of the sheet for picking an SF Symbol as a profile avatar."
+    )
+    package static let emoji = LocalizedStringResource(
+        "profileAvatar.emoji", defaultValue: "Emoji",
+        comment: "Title of the sheet for picking an emoji as a profile avatar."
+    )
+    package static let photos = LocalizedStringResource(
+        "profileAvatar.photos", defaultValue: "Photos",
+        comment: "Title of the sheet for picking a photo as a profile avatar."
+    )
+}
+
 /// Maps a `Profile.colorIndex` to a concrete tile accent color.
 ///
 /// Shared across platforms so `CoreModels` stays Foundation-only. The palette is

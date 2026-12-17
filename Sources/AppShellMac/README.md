@@ -11,6 +11,9 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
+The native target uses the [shared localization pipeline](../../docs/localization.md),
+including profile and music resources and the iOS local-network permission prompt.
+
 Onboarding opens the server chooser with a default profile created silently.
 Only added profiles start with the profile editor. Connect a server and choose
 libraries, or choose **Not Now** to use local files, then select an appearance

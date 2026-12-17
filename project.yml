@@ -73,6 +73,8 @@ targets:
       - path: App/Resources/Fonts
         type: folder
       - path: App/Resources/Localizable.xcstrings
+      # Share the reviewed local-network prompt. Only the Mac plist declares Mac permissions.
+      - path: App/PlozziOS/InfoPlist.xcstrings
     info:
       path: App/PlozzMac/Info.plist
       properties:
@@ -82,7 +84,7 @@ targets:
         LSApplicationCategoryType: public.app-category.entertainment
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
-        NSLocalNetworkUsageDescription: "Find and connect to media servers on your local network."
+        NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSBonjourServices:
           - _emby._tcp
         NSAppTransportSecurity:

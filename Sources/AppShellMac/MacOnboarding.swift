@@ -108,7 +108,7 @@ private struct MacSetupProfiles: View {
                 }
                 .buttonStyle(MacCardButtonStyle())
                 .help(Text(verbatim: profile.name))
-                .accessibilityValue(profile.isLocked ? Text("Locked") : Text(""))
+                .accessibilityValue(Text("Locked"), isEnabled: profile.isLocked)
             }
         }
         .frame(maxWidth: CGFloat(profiles.count) * 148)
@@ -132,8 +132,8 @@ struct MacWelcome: View {
                 if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
                     Menu(profile.name, systemImage: "lock.open") {
                         Button("Lock Profile", action: session.lockCurrentProfile)
-                        Button("Change Profile PIN…") { editingPIN = true }
-                        Button("Remove Profile PIN…") { removingPIN = true }
+                        Button { editingPIN = true } label: { Text(ProfileLockCopy.editPIN) }
+                        Button { removingPIN = true } label: { Text(ProfileLockCopy.delete) }
                     }
                 }
                 MacProviderChoices { provider in
@@ -231,7 +231,7 @@ private struct MacSourceTileLabel: View {
         .joined(separator: ", ")
 
     var body: some View {
-        let subtitle: String? = switch kind {
+        let subtitle: String? = switch kind { // l10n:content — protocol and service names
         case .mediaShare: Self.shareProtocols
         case .iptv: "M3U · Xtream"
         case .subsonic: "Subsonic"
@@ -481,11 +481,11 @@ struct MacFirstRun: View {
                 case .lockOffer:
                     VStack(spacing: 12) {
                         MacProfileAvatar(profile: profile, size: 88)
-                        Label("Profile PIN", systemImage: profile.isLocked ? "lock.fill" : "lock")
+                        Label { Text(ProfileLockCopy.title) } icon: { Image(systemName: profile.isLocked ? "lock.fill" : "lock") }
                             .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                         Text(verbatim: profile.name).font(.headline)
                         if !profile.isLocked {
-                            Text("Require a PIN to open this profile on this Mac.")
+                            Text(ProfileLockCopy.explanation)
                                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                     }
@@ -493,7 +493,7 @@ struct MacFirstRun: View {
                         Button("Back") { move(.theme) }.keyboardShortcut("[")
                         if profile.lock == nil {
                             Button("Not Now") { move(nil) }
-                            Button("Set Profile PIN…") { creatingPIN = true }.macProviderPrimary()
+                            Button { creatingPIN = true } label: { Text(ProfileLockCopy.create) }.macProviderPrimary()
                         } else {
                             Button("Continue") { move(nil) }.macProviderPrimary()
                         }
@@ -564,9 +564,9 @@ struct MacProfileEditor: View {
                         Picker("Picture", selection: Binding(get: {
                             tab == .photos && accounts.isEmpty ? .symbols : tab
                         }, set: { tab = $0 })) {
-                            Text("Symbols").tag(Tab.symbols)
-                            Text("Emoji").tag(Tab.emoji)
-                            if !accounts.isEmpty { Text("Photos").tag(Tab.photos) }
+                            Text(ProfileAvatarCopy.symbols).tag(Tab.symbols)
+                            Text(ProfileAvatarCopy.emoji).tag(Tab.emoji)
+                            if !accounts.isEmpty { Text(ProfileAvatarCopy.photos).tag(Tab.photos) }
                         }.pickerStyle(.segmented).labelsHidden()
                         if tab == .photos && !accounts.isEmpty {
                             MacAvatarPhotos(profile: profile, accounts: accounts, selection: $choice)

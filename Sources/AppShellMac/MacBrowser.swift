@@ -100,8 +100,9 @@ struct MacBrowser: View {
                     } else if !liveAccounts.isEmpty {
                         Section("Live TV") {
                             ForEach(liveAccounts, id: \.account.id) { owner in
-                                Label("\(owner.account.server.name) · \(owner.account.userName)",
-                                      systemImage: "antenna.radiowaves.left.and.right")
+                                Label {
+                                    Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)")
+                                } icon: { Image(systemName: "antenna.radiowaves.left.and.right") }
                                     .tag(Destination.live(owner.account.id))
                             }
                         }
@@ -119,7 +120,7 @@ struct MacBrowser: View {
                             }
                         } header: {
                             if library.additional.isEmpty { Text("Libraries") }
-                            else { Text("\(owner.account.server.name) · \(owner.account.userName)") }
+                            else { Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)") }
                         }
                     }
                 }
@@ -159,23 +160,23 @@ struct MacBrowser: View {
                         MacProfilePicker()
                             .disabled(session.player != nil)
                     }
-                    Button("Edit Profile…") { editingProfile = session.roster.first { $0.id == session.profileID } }
+                    Button("Edit Profile") { editingProfile = session.roster.first { $0.id == session.profileID } }
                         .disabled(session.player != nil)
-                    Button("Add Profile…") { profileName = ""; addingProfile = true }
+                    Button("Add Profile") { profileName = ""; addingProfile = true }
                         .disabled(session.player != nil)
                     if session.roster.first(where: { $0.id == session.profileID })?.lock != nil {
                         Button("Lock Profile", action: session.lockCurrentProfile)
-                        Button("Change Profile PIN…") { pinAction = .change }.disabled(session.player != nil)
-                        Button("Remove Profile PIN…") { pinAction = .remove }.disabled(session.player != nil)
+                        Button { pinAction = .change } label: { Text(ProfileLockCopy.editPIN) }.disabled(session.player != nil)
+                        Button { pinAction = .remove } label: { Text(ProfileLockCopy.delete) }.disabled(session.player != nil)
                     } else {
-                        Button("Set Profile PIN…") { pinAction = .create }.disabled(session.player != nil)
+                        Button { pinAction = .create } label: { Text(ProfileLockCopy.create) }.disabled(session.player != nil)
                     }
                     Divider()
                     Picker("Server", selection: Binding(get: { library.account.id }, set: {
                         session.select(profile: session.profileID, account: $0)
                     })) {
                         ForEach(session.accounts, id: \.id) { account in
-                            Text("\(account.server.name) · \(account.userName)").tag(account.id)
+                            Text(verbatim: "\(account.server.name) · \(account.userName)").tag(account.id)
                         }
                     }.disabled(session.player != nil)
                     Button("Connect a server") { session.choosingServer = true }.disabled(session.player != nil)
@@ -190,7 +191,7 @@ struct MacBrowser: View {
                     }
                     SettingsLink()
                     Divider()
-                    Button("Sign Out…") { signingOut = true }.disabled(session.player != nil)
+                    Button("Sign Out") { signingOut = true }.disabled(session.player != nil)
                 } label: {
                     Label {
                         Text(verbatim: profile?.name ?? library.account.userName)
@@ -458,7 +459,7 @@ private struct MacLiveTV: View {
         let loading = refreshing || (channels.sourceID != nil && matches == nil && failure == nil)
         let loadingGuide = owner.liveTV?.supportsGuide == true && !request.ids.isEmpty
             && displayedGuide != request && !guideFailure && failure == nil
-        let source = Text("\(owner.account.server.name) · \(owner.account.userName)")
+        let source = Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)")
         List(selection: $selection) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -675,7 +676,8 @@ private struct MacLiveChannelRow: View {
                                         .progressViewStyle(.linear).controlSize(.small)
                                         .tint(ThemePalette.brandBlue).frame(width: 64)
                                         .accessibilityLabel("Program progress")
-                                    Text("\(show.start, format: .dateTime.hour().minute()) – \(show.end, format: .dateTime.hour().minute())")
+                                    (Text(show.start, format: .dateTime.hour().minute()) + Text(verbatim: " – ")
+                                        + Text(show.end, format: .dateTime.hour().minute()))
                                         .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                             }
@@ -898,7 +900,7 @@ struct MacHome: View {
                         ForEach(issues) { issue in
                             let title = library.home.visibility.homeRowName(for: issue.id).map { Text(verbatim: $0) }
                                 ?? issue.choice.macTitle
-                            Text("\(title): \(Text(issue.explanation))")
+                            title + Text(verbatim: ": ") + Text(issue.explanation)
                         }
                         Button("Retry") { library.revision = UUID() }
                     }
@@ -1027,7 +1029,7 @@ struct MacHome: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             home.visibility.homeRowName(for: id).map { Text(verbatim: $0) } ?? choice.macName
                                             if let entry = choice.library {
-                                                Text("\(entry.library.displayName) · \(entry.serverName)")
+                                                (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
                                                     .font(.subheadline).foregroundStyle(.secondary)
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1206,13 +1208,13 @@ private extension HomeRowChoice {
 
     var macTitle: Text {
         guard let library else { return macName }
-        return Text("\(macName) · \(library.library.displayName) · \(library.serverName)")
+        return macName + Text(verbatim: " · ") + library.library.displayName + Text(verbatim: " · \(library.serverName)")
     }
 }
 
 extension SpoilerSettings {
     func title(for item: MediaItem) -> String {
-        shouldHideText(for: item) ? String(localized: maskedTitle(for: item)) : item.title
+        shouldHideText(for: item) ? maskedTitle(for: item).macString(locale: .current) : item.title
     }
 }
 
@@ -1273,7 +1275,7 @@ struct MacHeroPager: View {
                 let item = titles[dot.index]
                 let selected = dot.index == index
                 let width = selected ? Metrics.activeWidth : Metrics.dotSize
-                let label = Text("\(dot.index + 1) of \(titles.count): \(spoilers.title(for: item))")
+                let label = Text("\(dot.index + 1) of \(titles.count)") + Text(verbatim: ": \(spoilers.title(for: item))")
                 Button {
                     select(item)
                 } label: {
@@ -1421,7 +1423,7 @@ struct MacHero: View {
 }
 
 struct MacHeroCopy {
-    let title: String
+    let title: String // l10n:content — resolved media title
     let summary: String?
     let facts: String
     let logoURL: URL?
@@ -1531,7 +1533,7 @@ struct MacHeroMetadata: View {
 }
 
 private struct MacHeroWordmark: View {
-    let title: String
+    let title: String // l10n:content — fallback for provider artwork
     let url: URL?
     let size: HeroLogoSize
     @Environment(MacSession.self) private var session
@@ -1800,7 +1802,7 @@ private struct MacContinueWatchingCard: View {
         .modifier(MacBrowseCardInteraction())
         .accessibilityLabel(title)
         .accessibilityValue(Text(verbatim: value ?? ""))
-        .help(value.map { Text("\(title) · \($0)") } ?? title)
+        .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
         .accessibilityHint(plays ? Text("Play") : Text("Open detail page"))
         .contextMenu { MacContinueWatchingActions(item: item, openDetails: openDetails) }
     }
@@ -1874,7 +1876,7 @@ struct MacLibraryCard: View {
         .contentShape(.rect)
         .accessibilityLabel(entry.library.displayName)
         .accessibilityValue(Text(verbatim: showServer ? entry.serverName : ""))
-        .help(Text("\(entry.library.displayName) · \(entry.serverName)"))
+        .help(entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
         .task(id: cover) {
             collage = nil
             guard let cover, let library else { return }
@@ -2762,7 +2764,7 @@ private struct MacSourceDetail: View {
                     Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
                         ForEach(copies) { copy in
                             if let account = root.source(copy.accountID)?.account {
-                                Text("\(account.server.name) · \(account.userName)").tag(copy.id)
+                                Text(verbatim: "\(account.server.name) · \(account.userName)").tag(copy.id)
                             }
                         }
                     }.frame(maxWidth: 220).help("Choose server")

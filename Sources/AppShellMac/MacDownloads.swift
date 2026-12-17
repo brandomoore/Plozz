@@ -205,7 +205,7 @@ private final class OriginalFileDelegate: NSObject, URLSessionTaskDelegate {
 }
 
 struct MacDownloadLabel {
-    let title: String
+    let title: String // l10n:content — saved movie or episode name
     let detail: String?
 
     init(_ record: DownloadedMediaRecord, spoilers: SpoilerSettings) {
@@ -256,8 +256,8 @@ struct MacDownloadsView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 if downloads.records.isEmpty {
-                    ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
-                                           description: Text("Movies and episodes saved on this Mac appear here."))
+                    ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
+                                           description: Text("Downloaded movies and episodes appear here."))
                 } else {
                     Divider().padding(.top, DownloadLayout.sectionInset)
                     ForEach(downloads.records) { record in

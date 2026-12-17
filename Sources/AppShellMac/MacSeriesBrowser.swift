@@ -257,7 +257,7 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
         }
     }
 
-    @ViewBuilder private func resumeActions(_ action: Text, subtitle: String) -> some View {
+    @ViewBuilder private func resumeActions(_ action: Text, subtitle: String) -> some View { // l10n:content — episode number and name
         Button("Resume", systemImage: "play.fill") { play(false) }
             .accessibilityLabel(action)
             .help(action)

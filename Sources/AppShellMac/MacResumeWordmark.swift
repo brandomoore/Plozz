@@ -4,7 +4,7 @@ import SwiftUI
 
 struct MacResumeWordmark: View {
     let logo: CGImage?
-    let title: String
+    let title: String // l10n:content — provider title when no wordmark is available
     let pending: Bool
     let backdropPixels: CGImage?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -17,14 +17,14 @@ package protocol MacPlayerPanelContent: AnyObject {
 }
 
 package struct MacPlayerInfo {
-    let title: String
-    let subtitle: String?
+    let title: String // l10n:content — playing title
+    let subtitle: String? // l10n:content — episode or song metadata
     let name: String
     let facts: String?
     let overview: String?
     let artwork: AnyView?
 
-    package init(title: String, subtitle: String? = nil, name: String? = nil, facts: String? = nil,
+    package init(title: String, subtitle: String? = nil, name: String? = nil, facts: String? = nil, // l10n:content — media metadata
                  overview: String? = nil, artwork: AnyView? = nil) {
         self.title = title
         self.subtitle = subtitle
@@ -156,8 +156,8 @@ private struct SongAnchor: PreferenceKey {
 }
 
 private struct PlayerPill: View {
-    let title: String
-    let subtitle: String?
+    let title: String // l10n:content — media title
+    let subtitle: String? // l10n:content — episode or song metadata
     let art: AnyView?
     let square: Bool
     let selected: Bool

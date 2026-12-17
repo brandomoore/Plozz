@@ -149,7 +149,7 @@ struct MacAvatarBackground: View {
             } else if let source = profile.avatarPhotoSource,
                       let account = accounts.first(where: { $0.id == source.accountID }) {
                 Label("Account photo", systemImage: "photo").font(.headline)
-                Text("\(account.userName) · \(account.server.name)")
+                Text(verbatim: "\(account.userName) · \(account.server.name)")
                     .multilineTextAlignment(.center).foregroundStyle(palette.secondaryText)
             } else {
                 Text("Account photo unavailable.").foregroundStyle(palette.secondaryText)

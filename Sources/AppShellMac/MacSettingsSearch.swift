@@ -107,10 +107,7 @@ struct MacSettingsCatalog {
             "spoiler-treatment": "Episode artwork",
             "spoilers": "Hide spoilers for unwatched episodes",
             "hero-hide-watched": "Hide watched titles",
-            "home-row-arrangement": "Customize Home", "continue-action": "When selected",
-            "profile-library-inclusion": "Media libraries", "window-enabled": "Show background",
-            "dual-distinct": "Use a different size and color", "dual-size": "Relative size",
-            "window-color": "Background color", "window-opacity": "Background opacity",
+            "home-row-arrangement": "Customize Home", "window-enabled": "Show background",
             "window-padding-x": "Horizontal padding", "window-padding-y": "Vertical padding"
         ]
         pages = routes
@@ -141,7 +138,7 @@ struct MacSettingsCatalog {
             section = entry.subtitlePage == .dual ? "Secondary" : entry.subtitlePage == .background ? "Background" : "Text"
         default: section = nil
         }
-        if let section { return Text("\(Text(page.title)) › \(Text(section))") }
+        if let section { return Text(page.title) + Text(verbatim: " › ") + Text(section) }
         return Text(page.title)
     }
 }
@@ -325,8 +322,6 @@ private struct MacSettingsField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Field {
         let field = Field()
-        field.placeholderString = String(localized: "Search settings")
-        field.setAccessibilityLabel(field.placeholderString)
         field.delegate = context.coordinator
         field.recentsAutosaveName = nil
         field.maximumRecents = 0
@@ -335,6 +330,11 @@ private struct MacSettingsField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
+        let placeholder = LocalizedStringResource("Search settings").macString(locale: context.environment.locale)
+        if field.placeholderString != placeholder {
+            field.placeholderString = placeholder
+            field.setAccessibilityLabel(placeholder)
+        }
         context.coordinator.parent = self
         if field.stringValue != query { field.stringValue = query }
     }

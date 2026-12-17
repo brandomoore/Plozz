@@ -1,11 +1,14 @@
 # FeatureMusic
 
-Music browsing (artists / albums / tracks) on **Apple TV, iPhone and iPad**, with
+Music browsing (artists / albums / songs) on **Apple TV, iPhone and iPad**, with
 an app-scoped audio player that is **independent** of the full-screen video `PlayerViewModel`,
 so audio keeps playing as the user navigates the rest of the app.
 The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
+
+`MusicCopy` in CoreModels shares song labels, counts and playback failure text
+with native Mac. Provider IDs and `MusicTrack` remain unchanged.
 
 The mobile Music landing page puts its large title and the shell's shared circular
 profile button in one scrolling header. The header remains available during

@@ -99,15 +99,15 @@ private struct MacMusicBar: ViewModifier {
 }
 
 private struct MacSongLabel: View {
-    let title: String
-    let subtitle: String?
+    let title: String // l10n:content — song name
+    let subtitle: String? // l10n:content — artist and album
     var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: title).font(.headline)
             if failed {
-                Label("Couldn’t play this song.", systemImage: "exclamationmark.triangle")
+                Label { Text(MusicCopy.playbackFailed) } icon: { Image(systemName: "exclamationmark.triangle") }
                     .labelStyle(.titleAndIcon).font(.subheadline)
             } else if let subtitle {
                 Text(verbatim: subtitle).font(.subheadline).opacity(0.85)
@@ -156,7 +156,7 @@ struct MacMusicReturnBar: View {
                 if session.queueShuffled {
                     Image(systemName: "shuffle").accessibilityLabel("Shuffle on").help("Shuffle on")
                 }
-                Text("\(session.queueIndex + 1) / \(session.queue.count)")
+                Text(verbatim: "\(session.queueIndex + 1) / \(session.queue.count)")
                     .accessibilityLabel("\(session.queueIndex + 1) of \(session.queue.count)")
                     .opacity(0.85)
                 Text(Duration.seconds(suspended.position), format: .time(pattern: .minuteSecond))
@@ -249,7 +249,7 @@ struct MacMiniPlayer: View {
 
 private struct MacNowPlaying: View {
     let player: MacPlayer
-    let subtitle: String?
+    let subtitle: String? // l10n:content — artist and album
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -314,7 +314,7 @@ struct MacMusicQueue: View {
                order.tracks.indices.contains(current) {
                 HStack {
                     Text("Queue").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text("\(current + 1) / \(order.tracks.count)")
+                    Text(verbatim: "\(current + 1) / \(order.tracks.count)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityLabel("\(current + 1) of \(order.tracks.count)")
                     Spacer()
@@ -577,7 +577,7 @@ private struct MacMusicPage: View {
                 if !items.tracks.isEmpty {
                     if searching {
                         HStack(spacing: MusicLayout.rowSpacing) {
-                            Text("Songs").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            Text(MusicCopy.songs).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             Spacer()
                             MacMusicPlayButtons(scope: scope, tracks: items.tracks)
                         }
@@ -628,7 +628,7 @@ private struct MacMusicPage: View {
         Picker("Browse", selection: selection) {
             Text("Albums").tag(MusicItemKind.album)
             Text("Artists").tag(MusicItemKind.artist)
-            Text("Songs").tag(MusicItemKind.track)
+            Text(MusicCopy.songs).tag(MusicItemKind.track)
             Text("Playlists").tag(MusicItemKind.playlist)
         }
         .labelsHidden().pickerStyle(.segmented)
@@ -656,12 +656,12 @@ private struct MacMusicGroup<Content: View>: View {
 }
 
 private struct MacMusicLink<Destination: View>: View {
-    let title: String
+    let title: String // l10n:content — provider music item name
     let kind: MusicItemKind
     let url: URL?
     let compact: Bool
     var count: Int?
-    var subtitle: String?
+    var subtitle: String? // l10n:content — artist and year
     @ViewBuilder let destination: () -> Destination
     @State private var hovered = false
 
@@ -678,7 +678,7 @@ private struct MacMusicLink<Destination: View>: View {
                     if let count {
                         Group {
                             if kind == .artist { Text("^[\(count) album](inflect: true)") }
-                            else { Text("^[\(count) song](inflect: true)") }
+                            else { Text(MusicCopy.songCount(count)) }
                         }.font(.subheadline).foregroundStyle(.secondary)
                     } else if let subtitle, !subtitle.isEmpty {
                         Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -703,7 +703,7 @@ private struct MacMusicLink<Destination: View>: View {
 private struct MacAlbum: View {
     let scope: MacMusicScope
     let id: String
-    let title: String
+    let title: String // l10n:content — album or playlist name
     let artworkURL: URL?
     let duration: TimeInterval?
     var isPlaylist = false
@@ -728,7 +728,7 @@ private struct MacAlbum: View {
                         HStack(spacing: MusicLayout.rowInset) {
                             if isPlaylist { Text("Playlist") }
                             if let year { Text(verbatim: String(year)) }
-                            if let tracks { Text("^[\(tracks.count) song](inflect: true)") }
+                            if let tracks { Text(MusicCopy.songCount(tracks.count)) }
                             if let duration, duration.isFinite, duration > 0 {
                                 Text(Duration.seconds(duration), format: .units(allowed: [.hours, .minutes], width: .abbreviated))
                             }
@@ -848,7 +848,7 @@ private struct MacMusicTrackRow: View {
     let track: MusicTrack
     let index: Int
     let showArtwork: Bool
-    let subtitle: String?
+    let subtitle: String? // l10n:content — artist and album
     let isCurrent: Bool
     let play: () -> Void
     let playOnly: () -> Void

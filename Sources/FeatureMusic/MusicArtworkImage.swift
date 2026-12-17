@@ -429,6 +429,7 @@ struct PlaylistCard: View {
     let playlist: MusicPlaylist
     var width: CGFloat = 260
     let action: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         MusicCard(
@@ -436,7 +437,11 @@ struct PlaylistCard: View {
             systemPlaceholder: "music.note.list",
             width: width,
             title: playlist.title,
-            subtitle: playlist.trackCount.map { "\($0) tracks" },
+            subtitle: playlist.trackCount.map { count in
+                var resource = MusicCopy.songCount(count)
+                resource.locale = locale
+                return String(AttributedString(localized: resource).characters)
+            },
             action: action
         )
     }

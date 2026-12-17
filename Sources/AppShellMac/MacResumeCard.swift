@@ -160,7 +160,7 @@ struct MacResumeArtwork: View {
     let showsCaption: Bool
     let image: CGImage?
     let logo: CGImage?
-    let title: String
+    let title: String // l10n:content — media title for artwork fallback
     var logoPending = false
     var carriesTitle = false
     var hidePlayback = false

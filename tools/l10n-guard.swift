@@ -485,27 +485,26 @@ let catalogKeys: Set<String> = {
     return Set(strings.keys)
 }()
 
-let sourcesRoot = "\(repoRoot)/Sources"
-guard let walker = FileManager.default.enumerator(atPath: sourcesRoot) else {
-    FileHandle.standardError.write(Data("✗ Could not read \(sourcesRoot)\n".utf8))
-    exit(2)
-}
-
 var findings: [Finding] = []
 var scanned = 0
 
-for case let path as String in walker where path.hasSuffix(".swift") {
-    let relative = "Sources/\(path)"
-    let absolute = "\(sourcesRoot)/\(path)"
-    guard let source = try? String(contentsOfFile: absolute, encoding: .utf8) else { continue }
-    scanned += 1
+for root in ["Sources"] + config.auditedPaths.filter({ $0.hasPrefix("App/") }) {
+    guard let walker = FileManager.default.enumerator(atPath: "\(repoRoot)/\(root)") else {
+        FileHandle.standardError.write(Data("✗ Could not read \(root)\n".utf8))
+        exit(2)
+    }
+    for case let path as String in walker where path.hasSuffix(".swift") {
+        let relative = "\(root)/\(path)"
+        let source = try String(contentsOfFile: "\(repoRoot)/\(relative)", encoding: .utf8)
+        scanned += 1
 
-    let isAudited = config.auditedPaths.contains { relative == $0 || relative.hasPrefix($0 + "/") }
-    let tree = Parser.parse(source: source)
-    let analyzer = Analyzer(config: config, catalogKeys: catalogKeys, relativePath: relative,
-                            source: source, tree: tree, isAudited: isAudited)
-    analyzer.walk(tree)
-    findings += analyzer.findings
+        let isAudited = config.auditedPaths.contains { relative == $0 || relative.hasPrefix($0 + "/") }
+        let tree = Parser.parse(source: source)
+        let analyzer = Analyzer(config: config, catalogKeys: catalogKeys, relativePath: relative,
+                                source: source, tree: tree, isAudited: isAudited)
+        analyzer.walk(tree)
+        findings += analyzer.findings
+    }
 }
 
 let auditedCount = config.auditedPaths.count

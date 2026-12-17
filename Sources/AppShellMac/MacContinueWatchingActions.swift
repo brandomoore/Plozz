@@ -1,12 +1,14 @@
 #if os(macOS)
 import AppKit
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 struct MacContinueWatchingActions: View {
     let item: MediaItem
     let openDetails: () -> Void
     @Environment(MacSession.self) private var session
+    @Environment(\.locale) private var locale
 
     var body: some View {
         if let root = session.library,
@@ -68,11 +70,11 @@ struct MacContinueWatchingActions: View {
                     let alert = NSAlert()
                     alert.messageText = session.spoilers.title(for: subject)
                     if action == .removeFromContinueWatching {
-                        alert.informativeText = String(localized: "Jellyfin will clear any saved playback position.")
+                        alert.informativeText = LocalizedStringResource("Jellyfin will clear any saved playback position.").macString(locale: locale)
                     }
-                    let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+                    let cancel = alert.addButton(withTitle: LocalizedStringResource("Cancel").macString(locale: locale))
                     cancel.keyEquivalent = "\u{1b}"
-                    alert.addButton(withTitle: String(localized: action.title))
+                    alert.addButton(withTitle: action.title.macString(locale: locale))
                     return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
                 }
             } catch {

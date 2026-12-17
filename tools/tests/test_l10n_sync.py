@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import plistlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,29 @@ def info_documents(*languages: str) -> dict[Path, dict]:
 
 
 class LanguageReleaseParityTests(unittest.TestCase):
+    def test_shared_permission_catalog_checks_each_target_and_rejects_orphan_prompts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = Path("InfoPlist.xcstrings")
+            network = "NSLocalNetworkUsageDescription"
+            camera = "NSCameraUsageDescription"
+            (root / catalog).write_text(json.dumps({"strings": {network: entry("nl"), camera: entry("nl")}}))
+            ios, mac = Path("iOS.plist"), Path("App/PlozzMac/Info.plist")
+            (root / mac).parent.mkdir(parents=True)
+            (root / ios).write_bytes(plistlib.dumps({network: "en value", camera: "en value"}))
+            (root / mac).write_bytes(plistlib.dumps({network: "en value"}))
+            with patch.object(l10n_sync, "REPO", root), patch.object(
+                l10n_sync, "INFOPLIST_PAIRS", [(catalog, ios), (catalog, mac)]
+            ):
+                self.assertEqual(l10n_sync.infoplist_problems(), [])
+                (root / mac).write_bytes(plistlib.dumps({network: "new value"}))
+                self.assertIn(str(mac), l10n_sync.infoplist_problems()[0])
+                (root / mac).write_bytes(plistlib.dumps({}))
+                self.assertIn(network, l10n_sync.infoplist_problems()[0])
+                (root / mac).write_bytes(plistlib.dumps({network: "en value"}))
+                (root / ios).write_bytes(plistlib.dumps({network: "en value"}))
+                self.assertTrue(any(camera in error for error in l10n_sync.infoplist_problems()))
+
     def test_episode_indices_are_identifiers_but_release_counts_require_plurals(self) -> None:
         for key in ("Season %lld · Episode %lld", "S%lld · E%lld", "Season %lld premiere"):
             with self.subTest(key=key):
@@ -59,7 +83,7 @@ class LanguageReleaseParityTests(unittest.TestCase):
                 self.assertEqual(len(l10n_sync.plural_problems({key: {}})), 1)
 
     def test_version_number_is_an_identifier_but_version_counts_require_plurals(self) -> None:
-        self.assertEqual(l10n_sync.plural_problems({"Version %lld": {}}), [])
+        self.assertEqual(l10n_sync.plural_problems({"Version %lld": {}, "Version %lld · %@": {}, "%lld–%lld of %lld": {}}), [])
         for key in ("%lld versions", "%lld versions selected"):
             with self.subTest(key=key):
                 self.assertEqual(len(l10n_sync.plural_problems({key: {}})), 1)
