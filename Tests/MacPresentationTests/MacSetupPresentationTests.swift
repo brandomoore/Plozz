@@ -1260,7 +1260,8 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let bar = mini.convert(mini.bounds, to: nil)
-        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 32))
+        // The bottom of the artwork overlaps the seek control's generous pointer target.
+        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 16))
         try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .queue }
         try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
         XCTAssertTrue(session.player === player)
