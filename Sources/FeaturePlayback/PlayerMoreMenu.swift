@@ -247,21 +247,23 @@ public enum PlayerMoreMenu {
                 let choices = PlayerVolumeBoost.allCases.map { boost in
                     let title = boost == .off ? localized("Off")
                         : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
-                    return UIAction(title: title, state: model.volumeBoost == boost ? .on : .off) { _ in
+                    return UIAction(title: title, identifier: .init("player.boost.\(boost.rawValue)"),
+                                    attributes: .keepsMenuPresented, state: model.volumeBoost == boost ? .on : .off) { _ in
                         guard actions.isCurrent(), model.audioOptions.first(where: \.isSelected)?.id == track,
+                              model.engineCapabilities.contains(.volumeBoost),
                               model.engineCapabilities.contains(.surroundVolumeBoost) == surround else { return }
                         actions.setVolumeBoost(boost, surround)
                     }
                 }
-                audio.append(UIMenu(title: localized("Volume Boost"),
-                                    options: .singleSelection, children: choices))
+                // UIKit's singleSelection would check a requested level before audio takes over.
+                audio.append(UIMenu(title: localized("Volume Boost"), identifier: .init("player.boost"), children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {
                 audio.append(UIMenu(options: .displayInline, children: [
                     destination("Audio Sync…", .audioSync)
                 ]))
             }
-            entries[.audio] = UIMenu(title: menu.title, children: audio)
+            entries[.audio] = UIMenu(title: menu.title, identifier: .init("player.audio"), children: audio)
         }
         if let maximum = availability.maximumSpeed, model.engineCapabilities.contains(.playbackSpeed) {
             let speeds = speedPresets.filter { $0 <= maximum }.map { speed in
@@ -571,7 +573,10 @@ private struct PlayerNativeSectionMenu: View {
             onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner, kind: kind) }
         )
         .anchorOverflow(at: overflowOrigin)
-        .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)
+        .refreshingOptions(
+            circadian: section == nil ? model.circadian?.settings : nil,
+            audio: kind == .audio || kind == .playbackOptions ? model.audioEffects : nil
+        )
         .frame(width: 44, height: 44)
         .id(presentation.generation)
     }

@@ -233,6 +233,58 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testMovieBoostCanStartAfterOpeningSegmentIsEvicted() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url)
+        let session = try XCTUnwrap(engine.nativeVideoSession)
+        let cache = try XCTUnwrap(session.cache)
+        let player = try XCTUnwrap(engine.currentAVPlayer)
+        player.isMuted = true
+        player.volume = 0.375
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { item.currentTime().seconds > 5 && engine.supportsSurroundVideoVolumeGain }
+        let now = item.currentTime().seconds
+        let range = try XCTUnwrap(item.loadedTimeRanges.map(\.timeRangeValue).first {
+            $0.start.seconds <= now && $0.end.seconds > now
+        })
+        let opening = try XCTUnwrap(session.gainSegmentSource(atSeconds: range.start.seconds))
+        let shift = try XCTUnwrap(engine.presentationAxisMap.shiftSeconds(atItemSeconds: now))
+        let target = now + shift - session.firstKeyframeSeconds
+        let current = try XCTUnwrap(session.gainSegmentSource(atSeconds: target))
+        XCTAssertLessThan(opening.segmentIndex, current.segmentIndex)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        func packetStart() async throws -> Double {
+            let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                          layout: kAudioChannelLayoutTag_AAC_5_1)
+            let deadline = ContinuousClock.now + .seconds(2)
+            while ContinuousClock.now < deadline {
+                if let packet = try reader.next(at: now) { return packet.start }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTFail("No cached audio at the moving playhead")
+            throw CancellationError()
+        }
+        let reference = try await packetStart()
+        cache.evictBelow(current.segmentIndex)
+        XCTAssertNil(session.gainSegmentSource(atSeconds: range.start.seconds))
+        XCTAssertEqual(session.gainSegmentSource(atSeconds: target)?.identity, current.identity)
+        let recovered = try await packetStart()
+        XCTAssertEqual(recovered, reference, accuracy: 1.0 / 48_000)
+        XCTAssertTrue(engine.setSurroundVideoVolumeGain(4))
+        try await waitForAudio { engine.appliedStreamingVideoGain == 4 || item.currentTime().seconds > now + 2 }
+        XCTAssertEqual(engine.appliedStreamingVideoGain, 4)
+        XCTAssertEqual(player.volume, 0)
+        XCTAssertTrue(engine.setSurroundVideoVolumeGain(1))
+        XCTAssertEqual(player.volume, 0.375)
+        XCTAssertTrue(player.currentItem === item && player.isMuted)
+    }
+
+    @MainActor
     func testSpatialBoostReadsCompleteFragmentsBeforeTheMovieSegmentSeals() async throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
         let engine = try AetherEngine()
@@ -255,8 +307,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let ends = FragmentedMP4RandomAccess.children(bytes, from: 0, to: bytes.count)
             .filter { $0.type == "mdat" }.map { $0.payload.upperBound }
         guard ends.count >= 3 else { return XCTFail("The fixture needs multiple progressive fragments") }
-        let reader = RemuxGainSamples(session: session, timeline: .onDemand(item, planOrigin: session.firstKeyframeSeconds),
-                                      sampleRate: 48_000, layout: kAudioChannelLayoutTag_AAC_5_1)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                      layout: kAudioChannelLayoutTag_AAC_5_1)
         struct Output {
             let gain = VideoVolumeGain(previous: 2)
             var timestamps = [Int]()
@@ -394,8 +449,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let native = AVPlayerItemSampleBufferOutput(configuration: configuration)
         item.add(native)
         defer { item.remove(native) }
-        let cached = RemuxGainSamples(session: session, timeline: .onDemand(item, planOrigin: session.firstKeyframeSeconds),
-                                     sampleRate: 48_000, layout: kAudioChannelLayoutTag_AAC_5_1)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        let cached = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                     layout: kAudioChannelLayoutTag_AAC_5_1)
 
         func leftChannel(_ pcm: CMSampleBuffer) -> [Float] {
             guard let block = pcm.dataBuffer, block.dataLength == pcm.numSamples * 24 else { return [] }

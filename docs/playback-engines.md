@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/cd23eb0bd266077d211b939304737509377778fc)
-at commit `cd23eb0bd266077d211b939304737509377778fc`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/83ee0dade0ee30195a30699535452b5d12da5e2c)
+at commit `83ee0dade0ee30195a30699535452b5d12da5e2c`, integrating upstream
 **7.82.0** (`422784f7f1309129537f307decddb29acb093062`).
 Playback diagnostics show `AetherEngine v7.82.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -910,7 +910,9 @@ Older systems can decode the selected audio from a local
 remux's cached fragments. For on-demand playback, the opening video timestamp
 of the buffered run anchors boosted audio after a seek. If the buffered range
 starts on a later audio packet, the reader subtracts the measured track gap
-before checking the picture boundary. Live playback uses the
+before checking the picture boundary. If the opening file has already left
+the cache, the reader uses the measured timeline at the playhead and the
+current fragment's timestamp offset, without pausing or seeking. Live playback uses the
 offset stated by the item's first playlist. For direct HLS on earlier systems,
 the relay indexes the playlists AVPlayer requests and decodes the selected audio
 on a worker. It retains up to 4 MiB of fragment data before Boost and up to
