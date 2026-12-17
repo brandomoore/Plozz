@@ -100,7 +100,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
                                nativeSidebar ? "--multiview-native-sidebar" : "--inline-live-tv"]
         app.launch()
         defer { app.terminate() }
-        startProductionChannel(in: app)
+        startProductionChannel(in: app, revealControls: false)
         let timeline = app.buttons["live-channel-timeline"]
         let video = app.buttons["live-channel-reveal-surface"]
         for button: XCUIRemote.Button in [.select, .left, .right, .up, .down] {
@@ -789,7 +789,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [
             XCTNSPredicateExpectation(predicate: uninterrupted, object: continuity)
         ], timeout: 8), .completed, "The renderer must remain visible on every sampled frame until the native cover owns it: \(String(describing: continuity.value))")
-        XCTAssertTrue(app.buttons["live-channel-timeline"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["live-channel-reveal-surface"].waitForExistence(timeout: 8))
         let samples = guideFrames(in: app).dropFirst(previous.count)
         let evidence = XCTAttachment(string: "\(resting)\n\(Array(samples))\n\(pictureMotion(in: app))")
         evidence.name = "Guide and renderer presentation frames"
@@ -2271,10 +2271,20 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
     }
 
     @MainActor
-    private func startProductionChannel(in app: XCUIApplication) {
+    private func startProductionChannel(in app: XCUIApplication, revealControls: Bool = true) {
         select(app.buttons["live-tv-channel-channels-1"], in: app)
         selectMenuItem("Play channel", in: app)
         XCTAssertTrue(app.staticTexts["multiview-fixture-player-1"].waitForExistence(timeout: 10))
+        if revealControls { revealChannelControls(in: app) }
+    }
+
+    @MainActor
+    private func revealChannelControls(in app: XCUIApplication) {
+        let surface = app.buttons["live-channel-reveal-surface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 3))
+        assertNativeFocus(surface, in: app)
+        XCTAssertFalse(app.buttons["live-channel-timeline"].exists)
+        XCUIRemote.shared.press(.select)
     }
 
     @MainActor
@@ -2512,6 +2522,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         if reduceGlass { app.launchArguments.append("--reduce-panel-glass") }
         app.launch()
         XCTAssertTrue(app.staticTexts["multiview-fixture-player-1"].waitForExistence(timeout: 10))
+        revealChannelControls(in: app)
         XCTAssertTrue(app.buttons["live-channel-playback"].waitForExistence(timeout: 10))
         return app
     }

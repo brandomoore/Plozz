@@ -21,10 +21,8 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Open rotation player"].waitForExistence(timeout: 10))
         app.buttons["Open rotation player"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 25), app.debugDescription)
-        // Let the initial HUD time out before tapping so Pause cannot move out
-        // from under the tap at the end of its first auto-hide interval.
         let pause = app.buttons["Pause"]
-        XCTAssertTrue(pause.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(pause.exists)
         backgroundPoint.tap()
         XCTAssertTrue(pause.waitForExistence(timeout: 3))
         pause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -93,7 +91,7 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["rotation-load-count"].wait(for: \.label, toEqual: "Loads 2", timeout: 10))
         XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "1.0", timeout: 10))
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Pause"].exists)
         backgroundPoint.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
         app.buttons["Pause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

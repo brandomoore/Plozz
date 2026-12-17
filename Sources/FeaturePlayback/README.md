@@ -2936,8 +2936,9 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-The normal transport uses the device's **Auto-hide delay**
-on initial playback and Play/Pause, including in single-channel Live TV.
+Video starts with the transport hidden, including in single-channel Live TV.
+Loading and buffering do not reveal it. The device's **Auto-hide delay**
+applies on resume and, if enabled, on pause.
 Zero hides immediately when eligible. Opening or using the controls gives
 the viewer at least four seconds after the last interaction, or the configured
 delay if longer. On Apple TV, a nonzero delay allows up to one second of grace

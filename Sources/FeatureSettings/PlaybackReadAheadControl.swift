@@ -65,9 +65,9 @@ public struct PlaybackControlsDelayControl: View {
         } description: {
             let manualDelay = duration(PlaybackControlsDelay.interactionDelay(for: seconds))
             if mode == .whilePlayingOrPaused {
-                Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+                Text("Applies when you pause or resume. Controls you open stay visible for \(manualDelay).")
             } else {
-                Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
+                Text("Applies when you resume playback. Controls you open stay visible for \(manualDelay).")
             }
         }
     }

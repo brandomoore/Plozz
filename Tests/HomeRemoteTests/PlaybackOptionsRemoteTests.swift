@@ -143,6 +143,8 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         let watch = app.buttons["Watch channel"]
         XCTAssertTrue(waitUntil { watch.exists && watch.hasFocus }, app.debugDescription)
         XCUIRemote.shared.press(.select)
+        assertNativeFocus("live-channel-reveal-surface", in: app, step: "before-reveal")
+        XCUIRemote.shared.press(.select)
         assertNativeFocus("live-channel-timeline", in: app, step: "normal-timeline-entry")
         XCUIRemote.shared.press(.up)
         assertNativeFocus("live-channel-go-live", in: app, step: "normal-first-up")
@@ -358,6 +360,8 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
             if live {
                 let watch = app.buttons["Watch channel"]
                 XCTAssertTrue(waitUntil { watch.exists && watch.hasFocus }, app.debugDescription)
+                XCUIRemote.shared.press(.select)
+                assertNativeFocus("live-channel-reveal-surface", in: app, step: "before-reveal")
                 XCUIRemote.shared.press(.select)
             }
             let audio = app.buttons[live ? "live-channel-audio" : "player-control-waveform"]

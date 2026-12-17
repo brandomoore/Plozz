@@ -744,11 +744,9 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             for: \.label, toEqual: "Frame: ready", timeout: 10
         ), app.staticTexts["category-preview-frame"].label)
         let fullscreen = app.buttons["live-channel-fullscreen"]
-        if !fullscreen.isHittable {
-            preview.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.25)).tap()
-        }
+        app.buttons["Show controls"].tap()
         let playPause = app.buttons["live-channel-play-pause"]
-        XCTAssertTrue(playPause.exists)
+        XCTAssertTrue(playPause.waitForExistence(timeout: 5))
         playPause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         capture("channel-tap-starts-top-preview", in: app)
@@ -786,6 +784,8 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             for: \.label, toEqual: "Frame: ready", timeout: 10
         ))
         let playPause = app.buttons["live-channel-play-pause"]
+        XCTAssertFalse(playPause.exists)
+        app.buttons["Show controls"].tap()
         XCTAssertTrue(playPause.waitForExistence(timeout: 5))
         playPause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
@@ -805,6 +805,10 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["category-preview-loads"].wait(
             for: \.label, toEqual: "Loads: 2", timeout: 10
         ))
+        // A paused replacement may have no frame until the viewer resumes it.
+        let resume = app.buttons["Play"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.tap()
         XCTAssertTrue(app.staticTexts["category-preview-frame"].wait(
             for: \.label, toEqual: "Frame: ready", timeout: 10
         ))
@@ -823,6 +827,8 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             for: \.label, toEqual: "Frame: ready", timeout: 10
         ))
         let playPause = app.buttons["live-channel-play-pause"]
+        XCTAssertFalse(playPause.exists)
+        app.buttons["Show controls"].tap()
         XCTAssertTrue(playPause.waitForExistence(timeout: 5))
         playPause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
@@ -841,9 +847,8 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             for: \.label, toEqual: "Frame: ready", timeout: 10
         ))
         let fullscreen = app.buttons["live-channel-fullscreen"]
-        if !fullscreen.isHittable {
-            preview.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.25)).tap()
-        }
+        app.buttons["Show controls"].tap()
+        XCTAssertTrue(fullscreen.waitForExistence(timeout: 5))
         fullscreen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         waitForPresentation("Fullscreen", preview: preview)
         let loads = app.staticTexts["category-preview-loads"].label

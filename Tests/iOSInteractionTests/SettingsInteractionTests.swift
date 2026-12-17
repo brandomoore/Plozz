@@ -2606,7 +2606,7 @@ final class SettingsInteractionTests: XCTestCase {
         let delay = player.sliders["auto-hide-delay"]
         XCTAssertTrue(delay.exists)
         XCTAssertEqual(delay.label, "Auto-hide delay")
-        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 4 seconds."].exists)
+        XCTAssertTrue(player.staticTexts["Applies when you resume playback. Controls you open stay visible for 4 seconds."].exists)
         let initialHeight = player.frame.height
         XCTAssertEqual(delay.value as? String, "0.25 seconds")
         capturePlaybackScreen("Playback-short-delay")
@@ -2620,7 +2620,7 @@ final class SettingsInteractionTests: XCTestCase {
         capturePlaybackScreen("Playback-fractional-delay")
         delay.adjust(toNormalizedSliderPosition: 1)
         XCTAssertEqual(delay.value as? String, "10 seconds")
-        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 10 seconds."].exists)
+        XCTAssertTrue(player.staticTexts["Applies when you resume playback. Controls you open stay visible for 10 seconds."].exists)
         XCTAssertEqual(player.frame.height, initialHeight, accuracy: 1)
         XCTAssertTrue(player.staticTexts.matching(NSPredicate(
             format: "label CONTAINS %@ AND label CONTAINS %@", "device’s Settings app", "Start PiP Automatically"

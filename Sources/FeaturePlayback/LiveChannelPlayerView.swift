@@ -167,7 +167,7 @@ public struct LiveChannelPlayerView: View {
     #endif
     @Environment(\.videoCardFocus) private var videoCardFocus
     @State private var engineInitializationFailed = false
-    @State private var controlsVisible = true
+    @State private var controlsVisible: Bool
     @State private var touchGestures = PlayerTouchGestureState()
     @State private var touchScrubbing = false
     @State private var touchBackgroundTapRevision = 0
@@ -317,6 +317,7 @@ public struct LiveChannelPlayerView: View {
         self.isAudible = isAudible
         self.countsAsWatching = countsAsWatching
         self.isMultiview = isMultiview
+        _controlsVisible = State(initialValue: isMultiview)
         self.trackPreferences = trackPreferences
         self.displayTransitionSettings = displayTransitionSettings
         self.touchSkipIntervals = touchSkipIntervals
@@ -502,6 +503,9 @@ public struct LiveChannelPlayerView: View {
                             if controlsVisible { dismissControls() }
                             else { revealControls() }
                         }
+                        .accessibilityRepresentation {
+                            if !controlsVisible { Button("Show controls", action: revealControls) }
+                        }
                 } else if isExpanded {
                     mobileGestureSurface(model: model)
                 }
@@ -537,9 +541,13 @@ public struct LiveChannelPlayerView: View {
                     LiveChannelNetworkStatus(block: networkBlock)
                 } else if hasInteractiveControls {
                     #if os(tvOS)
-                    if !controlsVisible {
+                    if !controlsVisible, !sourceMatches || model.interruption == nil {
                         LiveChannelRevealSurface(onReveal: revealControls)
+                            .accessibilityLabel("Show controls")
                             .focused($focusedControl, equals: .surface)
+                            .onChange(of: previewHandoff, initial: true) { _, handoff in
+                                if handoff != .dismissingGuide { focusAfterPresentation(.surface) }
+                            }
                             .transition(.identity)
                     }
                     #endif
@@ -686,8 +694,9 @@ public struct LiveChannelPlayerView: View {
         }
         #endif
         .task(id: autoHideRevision) {
+            guard controlsVisible else { return }
             let startedAt = ProcessInfo.processInfo.systemUptime
-            let trigger: PlaybackControlsDelay.Trigger = hudInactivity.lastInteractionAt == nil ? .initialPresentation : .interaction
+            let trigger: PlaybackControlsDelay.Trigger = hudInactivity.lastInteractionAt == nil ? .playPause : .interaction
             let grace = isMultiview ? PlaybackControlsInactivity.defaultGrace : PlaybackControlsDelay.seconds(after: trigger)
             while !Task.isCancelled {
                 guard hasInteractiveControls, controlsVisible, allowsAutoHide else { return }
@@ -780,7 +789,10 @@ public struct LiveChannelPlayerView: View {
                 model?.togglePlayPause()
             }
             .onChange(of: playbackRequest, initial: true) { _, _ in updateSource() }
-            .onChange(of: source) { _, _ in touchGestures.cancel() }
+            .onChange(of: source) { _, _ in
+                touchGestures.cancel()
+                if !isMultiview, model?.userPaused != true { dismissControls() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { touchGestures.cancel() }
             }
@@ -843,6 +855,9 @@ public struct LiveChannelPlayerView: View {
             playbackPhaseChanged(phase)
             updateDisplayTransition()
         }
+        .onChange(of: model?.isPlayingAudioOnly) { _, audioOnly in
+            if audioOnly == true { controlsVisible = true }
+        }
         .onChange(of: model?.sourceDynamicRange) { _, range in
             if displayTransition.waitsForSourceRange, range != nil, !sourceLoadNeeded,
                sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
@@ -897,7 +912,7 @@ public struct LiveChannelPlayerView: View {
             return
         }
         if phase.isInterrupted { touchGestures.cancel() }
-        if phase != .playing, !touchGestures.isActive { controlsVisible = true }
+        if isMultiview, phase != .playing, !touchGestures.isActive { controlsVisible = true }
         if isExpanded, phase.isInterrupted { focusInterruptionAction() }
     }
 
@@ -905,14 +920,13 @@ public struct LiveChannelPlayerView: View {
         autoHideRevision &+= 1
         focusRevision &+= 1
         if expanded {
-            hudInactivity = .init()
-            controlsVisible = true
+            if isMultiview { controlsVisible = true }
             reportPlaybackStartedIfNeeded()
             if model == nil {
                 focusAfterPresentation(.close)
             } else if sourceMatchesCurrentModel, model?.phase.isInterrupted == true {
                 focusInterruptionAction()
-            } else {
+            } else if controlsVisible {
                 focusPlaybackControlIfNeeded()
             }
         } else {
@@ -1308,9 +1322,7 @@ public struct LiveChannelPlayerView: View {
 
     private func hideControls() {
         guard hasInteractiveControls, allowsAutoHide else { return }
-        focusedControl = nil
-        controlsVisible = false
-        focusAfterPresentation(.surface)
+        dismissControls()
     }
 
     private func focusAfterPresentation(_ control: LiveChannelControl) {
@@ -1497,6 +1509,9 @@ public struct LiveChannelPlayerView: View {
                 onZoom: { model.videoZoom.setPinchZoom(fillsScreen: $0) },
                 onGestureStarted: dismissControls
             )
+            .accessibilityRepresentation {
+                if !controlsVisible { Button("Show controls", action: revealControls) }
+            }
             .ignoresSafeArea()
             if !touchScrubbing {
                 PlayerTouchGestureFeedbackView(state: touchGestures)
@@ -2051,7 +2066,7 @@ final class LiveChannelPlayerModel {
         get { playbackState.isLoading }
         set { playbackState.isLoading = newValue }
     }
-    private var userPaused: Bool {
+    fileprivate private(set) var userPaused: Bool {
         get { playbackState.userPaused }
         set { playbackState.userPaused = newValue }
     }

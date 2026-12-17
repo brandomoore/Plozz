@@ -380,21 +380,23 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         }
     }
 
-    func testImmediateLiveAutoHideStillAllowsOpeningAndUsingControls() {
+    func testLiveStartsHiddenAndAllowsOpeningAndUsingControlsAtAnyDelay() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
         app.launchArguments = ["--player-layout-fixture", "--live-presentation-row", "--capture-player-landscape"]
-        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "0"
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
-        let transport = app.buttons["live-channel-play-pause"]
-        XCTAssertTrue(app.buttons["fullscreen-row-probe"].waitForExistence(timeout: 5))
-        XCTAssertTrue(transport.waitForNonExistence(timeout: 3))
-        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(transport.waitForExistence(timeout: 3))
-        app.buttons["fullscreen-row-probe"].tap()
-        XCTAssertTrue(app.buttons["preview-row-probe"].waitForExistence(timeout: 3))
+        for delay in ["0", "0.25", "10"] {
+            app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = delay
+            app.launch()
+            let transport = app.buttons["live-channel-play-pause"]
+            XCTAssertTrue(app.buttons["fullscreen-row-probe"].waitForExistence(timeout: 10))
+            XCTAssertFalse(transport.exists)
+            app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
+            XCTAssertTrue(transport.waitForExistence(timeout: 3))
+            app.buttons["fullscreen-row-probe"].tap()
+            XCTAssertTrue(app.buttons["preview-row-probe"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
     }
 
     func testCompactLivePresentationRowDropsFullscreenCameraClearance() throws {

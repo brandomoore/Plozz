@@ -619,7 +619,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 #else
                 .offset(y: expanded && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #endif
-                #if !os(tvOS)
+                #if os(tvOS)
+                // The embedded UIKit guide can retain remote focus after sliding offscreen.
+                .disabled(expanded && !multiview.isEnabled && guideHandoff != .dismissingGuide)
+                #else
                 .disabled(expanded || !isActive || showsPreviewIntroduction)
                 #endif
                 .allowsHitTesting(!expanded && isActive && !showsPreviewIntroduction)
