@@ -141,6 +141,16 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertTrue(player.currentItem === item)
     }
 
+    func testRemuxBoostAnchorsToThePictureWhenAudioStartsLateOnResume() throws {
+        let picture = try XCTUnwrap(RemuxGainSamples.pictureStart(
+            advertised: 184.184, loaded: 184.1919888888889, audioLeadIn: 0.008
+        ))
+        XCTAssertEqual(picture, 184.184, accuracy: 1.0 / 48_000)
+        XCTAssertEqual(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4, audioLeadIn: 0.012), 4)
+        XCTAssertNil(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4.032, audioLeadIn: 0.012),
+                     "A seek target inside a segment isn't its opening picture")
+    }
+
     @MainActor
     func testSpatialMovieBoostStaysAppliedAcrossRemuxSegments() async throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
