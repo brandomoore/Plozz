@@ -12,9 +12,9 @@ configuration and credentials out of committed guidance.
 
 - Read the relevant code and module README before editing. Check the working
   tree and preserve unrelated or uncommitted work.
-- For Discord screenshots in issue reports or replies, use the
-  [mirrored screenshot reader](docs/discord-bridge.md#reading-mirrored-screenshots)
-  rather than relying on a previously copied CDN link.
+- For Discord screenshots and videos in issue reports or replies, use the
+  [mirrored media reader](docs/discord-bridge.md#reading-mirrored-screenshots).
+  Inspect video previews and sample relevant moments before drawing conclusions.
 - For Live TV changes, consult the [IPTV history](docs/iptv-history.md) for
   historical context, not a specification.
 - Keep changes focused on the requested behavior. Reuse existing helpers,

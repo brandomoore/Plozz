@@ -1,8 +1,12 @@
-"""Offline coverage for the local Discord screenshot reader."""
+"""Offline coverage for the local Discord media reader."""
 
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -32,3 +36,32 @@ class DiscordImageTests(unittest.TestCase):
         for status, data in [(22, b""), (0, b"<html>Not an image</html>")]:
             run.return_value = subprocess.CompletedProcess([], status, data)
             self.assertIsNone(READER["download"]("https://cdn.discordapp.com/attachments/1/2/a.png"))
+
+    @patch("subprocess.run")
+    def test_mirrored_video_requires_a_matching_container(self, run):
+        thread = "1556500000000000001"
+        url = f"https://media.discordapp.net/attachments/{thread}/456/recording.MOV?ex=abcd&hm=123&"
+        body = BRIDGE["managed_body"](BRIDGE["marker"]("reply", thread, thread), f"- [video](<{url}>)")
+        self.assertEqual(READER["images"]({"body": body, "user": {"login": BRIDGE["GITHUB_BOT"]}}), {"456": url})
+        run.return_value = subprocess.CompletedProcess([], 0, b"<html>expired</html>")
+        self.assertIsNone(READER["download"](url))
+        data = b"\x00\x00\x00\x14ftypqt  "
+        run.return_value = subprocess.CompletedProcess([], 0, data)
+        self.assertEqual(READER["download"](url), ("mov", data))
+        self.assertIsNone(READER["download"](url.replace(".MOV", ".webm")))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_portrait_video_produces_a_time_indexed_contact_sheet(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fixture.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=90x160:rate=24",
+                            "-t", "2", "-c:v", "mpeg4", str(path)], check=True, timeout=15)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                READER["sample_video"](path)
+            self.assertIn("0.00 0.17 0.33", output.getvalue())
+            self.assertIn("1.83", output.getvalue())
+            sheet = path.with_suffix(".preview.jpg")
+            size = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=width,height",
+                                            "-of", "csv=p=0", str(sheet)], timeout=15)
+            self.assertEqual(size.strip(), b"1440,900")
