@@ -1402,6 +1402,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let libraryArt = try art([.mint, .teal], "film")
         let poster = try art([.orange, .red], "sun.max.fill")
+        let savedArt = try art([.purple, .pink], "moon.stars.fill")
         let backdrop = try art([.blue, .indigo], "water.waves")
         let movie = """
         {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
@@ -1416,13 +1417,17 @@ final class MacSetupPresentationTests: XCTestCase {
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.split(separator: "?").first
             if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: libraryArt) }
+            if path?.contains("/Items/violet/Images/") == true {
+                return .init(headers: ["Content-Type": "image/tiff"], body: savedArt)
+            }
             if path?.contains("/Images/") == true {
                 return .init(headers: ["Content-Type": "image/tiff"], body: request.target.contains("Backdrop") ? backdrop : poster)
             }
             switch path {
             case "/Users/u1/Items", "/Users/u2/Items", "/Items":
-                if path == "/Users/u2/Items", request.target.contains("IsFavorite") {
-                    return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+                if request.target.contains("IsFavorite") {
+                    if path == "/Users/u2/Items" { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+                    return .json(#"{"Items":[{"Id":"violet","Name":"The Violet Hour","Type":"Series","ImageTags":{"Primary":"violet"}}],"TotalRecordCount":1}"#)
                 }
                 if !request.target.contains("Ids=sun") {
                     return .json(#"{"Items":[{"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"}}],"TotalRecordCount":1}"#)
@@ -1460,6 +1465,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let choices = MacHome.choices(for: library)
         library.home.applyRows(.init(enabled: [.libraries, .global(.watchlist)],
                                      disabled: [.global(.continueWatching), .global(.recentlyAdded)]), choices: choices)
+        library.home.setHomeRowName("Weekend Picks", for: .global(.watchlist))
         for scheme in [ColorScheme.light, .dark] {
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
@@ -1517,12 +1523,15 @@ final class MacSetupPresentationTests: XCTestCase {
                     return try XCTUnwrap(matches(color) ? image : nil, "\(topic) missing artwork; fixture paths: \(requests)")
                 }
                 let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
+                let violet: (NSColor) -> Bool = {
+                    $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
+                }
                 try await waitFor("Library cover had not reached the trailing quarter card") {
                     guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - 4,
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
-                let home = try await rendered("Shelves", x: 256, y: 350, matches: orange)
+                let home = try await rendered("Shelves", x: 256, y: 350, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
                 let cardWidth = try assertQuarterCard(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
                 let user = scheme == .dark ? "u2" : "u1"
@@ -1552,7 +1561,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
                 XCTAssertEqual(sidebar.selectedRowIndexes.count, 1)
                 sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-                _ = try await rendered("Saved", x: 256, y: 120, matches: orange)
+                // The outgoing Films grid is still mounted during the page transition.
+                let saved = try await rendered("Saved", x: 256, y: 120, matches: violet)
+                XCTAssertEqual(sidebar.selectedRow, 2)
+                XCTAssertTrue(hasWeekendName(saved, width: size.width, scheme: scheme, custom: true))
                 sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                 let frame = try XCTUnwrap(host.superview)
                 try await waitFor("Search did not expose a keyboard input") { firstView(NSSearchField.self, in: frame) != nil }
@@ -1561,7 +1573,6 @@ final class MacSetupPresentationTests: XCTestCase {
                 let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
                 let beforeSearch = await listener.requests.count
                 editor.insertText("Midnight", replacementRange: editor.selectedRange())
-                // The outgoing Watchlist contains the same orange poster. Wait for Search itself.
                 let searchDeadline = ContinuousClock.now + .seconds(5)
                 while await listener.requests.dropFirst(beforeSearch).filter({ $0.target.contains("searchTerm=Midnight") }).count < 2 {
                     guard ContinuousClock.now < searchDeadline else { return XCTFail("Search did not query both accounts") }
@@ -1575,6 +1586,153 @@ final class MacSetupPresentationTests: XCTestCase {
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.contains("IsFavorite") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("Limit=18") && $0.target.contains("ParentId=") })
+    }
+
+    private func hasWeekendName(_ image: NSBitmapImageRep, width: CGFloat, scheme: ColorScheme, custom: Bool) -> Bool {
+        let scale = CGFloat(image.pixelsWide) / width
+        func ink(_ xs: Range<Int>, _ ys: Range<Int>) -> Bool {
+            var count = 0
+            for x in xs {
+                for y in ys {
+                    guard let color = image.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))?
+                        .usingColorSpace(.sRGB) else { return false }
+                    if scheme == .light ? color.brightnessComponent < 0.53 : color.brightnessComponent > 0.65 {
+                        count += 1
+                    }
+                }
+            }
+            return count > 12
+        }
+        // "Weekend Picks" extends beyond "Watchlist" in both the sidebar and heading.
+        return ink(40..<92, 87..<104) && ink(235..<323, 22..<46)
+            && ink(108..<133, 87..<104) == custom && ink(392..<415, 22..<46) == custom
+    }
+
+    func testWatchlistMenuAndHomeNameSurviveRelaunchOnlyForTheirViewer() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        func cover(_ color: Color, symbol: String) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: Rectangle().fill(color.gradient)
+                .frame(width: 240, height: 360)
+                .overlay { Image(systemName: symbol).font(.system(size: 74)).foregroundStyle(.white) }
+            ).nsImage?.tiffRepresentation)
+        }
+        let covers = try ["coast": cover(.blue, symbol: "water.waves"),
+                          "pine": cover(.green, symbol: "tree.fill"), "sun": cover(.orange, symbol: "sun.max.fill")]
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("IsFavorite") {
+                return .json("""
+                {"Items":[{"Id":"sun","Type":"Movie","Name":"Summer Light","ImageTags":{"Primary":"sun"}},
+                          {"Id":"pine","Type":"Series","Name":"Pine Ridge","ImageTags":{"Primary":"pine"}},
+                          {"Id":"coast","Type":"Movie","Name":"Blue Coast","ImageTags":{"Primary":"coast"}}],"TotalRecordCount":3}
+                """)
+            }
+            if request.target.contains("/Images/Primary"),
+               let image = covers.first(where: { request.target.contains("/\($0.key)/") }) {
+                return .init(headers: ["Content-Type": "image/tiff"], body: image.value)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let server = MediaServer(id: "saved", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        func launch() -> MacSession {
+            let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+            session.restore { store }
+            return session
+        }
+        let original = launch()
+        original.choosingServer = true
+        try original.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let choice = WatchlistBrowsePreferences(filter: .movies, sort: .init(field: .name, direction: .ascending))
+        func exercise(_ session: MacSession, restored: Bool) async throws {
+            let library = try XCTUnwrap(session.library)
+            let viewer = try XCTUnwrap(session.viewer)
+            viewer.appearance.theme = .dark
+            viewer.hero.settings.isEnabled = false
+            viewer.home.setGlobalRowEnabled(false, for: .watchlist)
+            library.loaded = true
+            let host = NSHostingView(rootView: MacBrowser(library: library)
+                .environment(session).macAppearance(viewer.appearance).environment(\.appearsActive, true)
+                .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 570),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = host
+            window.setContentSize(.init(width: 980, height: 570))
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            try await waitFor("Missing Watchlist destination") {
+                (firstView(NSTableView.self, in: host)?.numberOfRows ?? 0) >= 3
+            }
+            let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
+            sidebar.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+            func rendered(_ name: String, filtered: Bool, custom: Bool) async throws {
+                try await waitFor("Watchlist did not settle: \(name)") {
+                    guard let frame = try? renderedShelf(host) else { return false }
+                    let scale = CGFloat(frame.pixelsWide) / host.bounds.width
+                    func pixel(_ x: Int) -> NSColor? {
+                        frame.colorAt(x: Int(CGFloat(x) * scale), y: Int(120 * scale))?.usingColorSpace(.sRGB)
+                    }
+                    guard let first = pixel(256), let second = pixel(430), let third = pixel(610) else { return false }
+                    let expected = filtered
+                        ? first.blueComponent > first.redComponent + 0.45 &&
+                            second.redComponent > second.blueComponent + 0.45 && third.saturationComponent < 0.3
+                        : first.redComponent > first.blueComponent + 0.45 &&
+                            second.greenComponent > second.redComponent + 0.25 && third.blueComponent > third.redComponent + 0.45
+                    return expected && hasWeekendName(frame, width: host.bounds.width, scheme: .dark, custom: custom)
+                }
+                try attach(renderedShelf(host), name: "Watchlist-\(name)")
+            }
+            if restored {
+                XCTAssertEqual(viewer.watchlistBrowse.preferences, choice)
+                try await rendered("Relaunched", filtered: true, custom: true)
+                viewer.home.setHomeRowName("  ", for: .global(.watchlist))
+                try await rendered("Reset", filtered: true, custom: false)
+                return
+            }
+            try await rendered("Default", filtered: false, custom: false)
+            viewer.home.setHomeRowName("  Weekend Picks  ", for: .global(.watchlist))
+            try await rendered("Renamed", filtered: false, custom: true)
+            func openMenu() throws {
+                let items = try XCTUnwrap(window.toolbar?.visibleItems)
+                let item = try XCTUnwrap(items.first { $0.label == "Sort and Filter" },
+                                         "Visible toolbar: \(items.map(\.label))")
+                let view = try XCTUnwrap(item.view)
+                let rect = view.convert(view.bounds, to: nil)
+                try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
+            }
+            try await choose("Name", in: "Sort by", open: openMenu)
+            try await waitFor("Watchlist sort didn't change") { library.watchlistBrowse.preferences.sort == choice.sort }
+            try await choose("Movies", in: "Filter", open: openMenu)
+            try await rendered("Movies", filtered: true, custom: true)
+            XCTAssertEqual(WatchlistBrowsePreferencesStore(defaults: defaults).load(), choice)
+        }
+        try await exercise(original, restored: false)
+        let firstID = original.profileID
+        original.addProfile(named: "Guest")
+        XCTAssertNotEqual(original.profileID, firstID)
+        let guest = try XCTUnwrap(original.viewer)
+        XCTAssertNil(guest.home.visibility.homeRowName(for: .global(.watchlist)))
+        XCTAssertEqual(guest.watchlistBrowse.preferences, .default)
+        guest.home.setHomeRowName("Series", for: .global(.watchlist))
+        guest.watchlistBrowse.preferences.filter = .shows
+        original.select(profile: firstID)
+        original.library?.deactivate()
+        let restored = launch()
+        defer { restored.library?.deactivate() }
+        try await exercise(restored, restored: true)
+        restored.select(profile: guest.profileID)
+        XCTAssertEqual(restored.viewer?.watchlistBrowse.preferences.filter, .shows)
+        XCTAssertEqual(restored.viewer?.home.visibility.homeRowName(for: .global(.watchlist)), "Series")
+        restored.select(profile: firstID)
+        XCTAssertNil(restored.viewer?.home.visibility.homeRowName(for: .global(.watchlist)))
+        XCTAssertEqual(restored.viewer?.watchlistBrowse.preferences, choice)
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("IsFavorite") }.count, 2)
     }
 
     func testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts() async throws {

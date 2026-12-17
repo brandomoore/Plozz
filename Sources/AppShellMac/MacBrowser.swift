@@ -90,7 +90,8 @@ struct MacBrowser: View {
                         Label("Downloads", systemImage: "arrow.down.circle").tag(Destination.downloads)
                     }
                     if library.hasWatchlist {
-                        Label("Watchlist", systemImage: "bookmark").tag(Destination.watchlist)
+                        Label { library.watchlistTitle } icon: { Image(systemName: "bookmark") }
+                            .tag(Destination.watchlist)
                     }
                     if liveAccounts.count == 1, let owner = liveAccounts.first {
                         Label("Live TV", systemImage: "antenna.radiowaves.left.and.right").tag(Destination.live(owner.account.id))
@@ -2650,17 +2651,25 @@ struct MacSearchResults: View {
     }
 }
 
+private extension MacLibrary {
+    var watchlistTitle: Text {
+        home.visibility.homeRowName(for: .global(.watchlist)).map { Text(verbatim: $0) }
+            ?? Text(HomeGlobalRow.watchlist.title)
+    }
+}
+
 private struct MacWatchlist: View {
     let library: MacLibrary
     @State private var items: [MediaItem]?
     @State private var failed = false
-    @State private var query = WatchlistBrowsePreferences.default
 
     var body: some View {
+        @Bindable var browse = library.watchlistBrowse
+        let query = browse.preferences
         let visible = query == .default ? items : items.map { query.items(from: $0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: Text("Watchlist"), count: visible?.count)
+                MacBrowseHeading(title: library.watchlistTitle, count: visible?.count)
                 if failed {
                     MacBrowseFailure(message: "Some Watchlists couldn’t load.") { library.revision = UUID() }
                 }
@@ -2669,11 +2678,11 @@ private struct MacWatchlist: View {
                 } else if !failed {
                     if items == nil {
                         ProgressView().frame(maxWidth: .infinity)
-                    } else if query.filter != .all {
+                    } else if query.filter != .all, items?.isEmpty == false {
                         ContentUnavailableView {
                             Label("No matching titles", systemImage: "line.3.horizontal.decrease.circle")
                         } actions: {
-                            Button("Clear Filters") { query.filter = .all }
+                            Button("Clear Filters") { browse.preferences.filter = .all }
                         }
                     } else {
                         ContentUnavailableView("No saved titles", systemImage: "bookmark",
@@ -2686,8 +2695,8 @@ private struct MacWatchlist: View {
             if (items?.count ?? 0) > 1 || query != .default {
                 Menu("Sort and Filter", systemImage: query.filter == .all
                      ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
-                    MacBrowseSort(sort: $query.sort, fields: WatchlistBrowsePreferences.sortFields)
-                    Picker("Filter", selection: $query.filter) {
+                    MacBrowseSort(sort: $browse.preferences.sort, fields: WatchlistBrowsePreferences.sortFields)
+                    Picker("Filter", selection: $browse.preferences.filter) {
                         ForEach(WatchlistMediaFilter.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
                 }.help("Sort and Filter")

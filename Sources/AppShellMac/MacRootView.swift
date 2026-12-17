@@ -73,6 +73,7 @@ final class MacLibrary {
     private let viewer: MacViewer
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
+    var watchlistBrowse: WatchlistBrowseModel { viewer.watchlistBrowse }
     var cards: CardStyleSettingsModel { viewer.cards }
     var hero: HeroSettingsModel { viewer.hero }
     let randomRolls = HeroRandomRollStore()

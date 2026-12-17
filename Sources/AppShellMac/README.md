@@ -219,8 +219,10 @@ without repeating the search. Select a portrait in Search or on a detail page to
 server's own person IDs, not a name-only match across accounts.
 A series opens on the season from Continue Watching
 when available. Choose a season in place, open episode details, or click the
-thumbnail to play. The Watchlist has its own
-sort and filter menu. Control-Tab and Control-Shift-Tab move between Settings pages.
+thumbnail to play. The Watchlist remembers its sort order and media filter
+for each profile. Renaming the Watchlist row in Customize Home also changes
+the sidebar label and page heading. Clear the row name to restore Watchlist.
+Control-Tab and Control-Shift-Tab move between Settings pages.
 In Settings, press Command-F to find a control. Use the arrow keys and Return
 to reveal it without changing its value. Command-[ returns to the same results.
 Queries stay in memory and are discarded when leaving search or switching

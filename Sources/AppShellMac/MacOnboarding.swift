@@ -2,6 +2,7 @@
 import CoreModels
 import CoreSecureStore
 import FeatureShareOnboarding
+import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 
@@ -335,6 +336,7 @@ final class MacViewer {
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
     let home: HomeLibraryVisibilityModel
+    let watchlistBrowse: WatchlistBrowseModel
     let cards: CardStyleSettingsModel
     let watchStatus: WatchStatusIndicatorSettingsModel
     let contentRatings: ContentRatingSettingsModel
@@ -354,6 +356,7 @@ final class MacViewer {
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
+        watchlistBrowse = WatchlistBrowseModel(store: WatchlistBrowsePreferencesStore(namespace: namespace, defaults: defaults))
         cards = CardStyleSettingsModel(
             store: CardStyleSettingsStore(defaults: defaults, namespace: namespace),
             focusStore: CardFocusStyleSettingsStore(defaults: defaults, namespace: namespace),
