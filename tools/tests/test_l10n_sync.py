@@ -42,6 +42,7 @@ def info_documents(*languages: str) -> dict[Path, dict]:
             else [
                 "NSLocalNetworkUsageDescription",
                 "NSCameraUsageDescription",
+                "NSMotionUsageDescription",
             ]
         )
         documents[catalog_path] = {
@@ -57,15 +58,21 @@ class LanguageReleaseParityTests(unittest.TestCase):
             catalog = Path("InfoPlist.xcstrings")
             network = "NSLocalNetworkUsageDescription"
             camera = "NSCameraUsageDescription"
-            (root / catalog).write_text(json.dumps({"strings": {network: entry("nl"), camera: entry("nl")}}))
+            motion = "NSMotionUsageDescription"
+            prompts = {network: "en value", camera: "en value", motion: "en value"}
+            (root / catalog).write_text(json.dumps({"strings": {key: entry("nl") for key in prompts}}))
             ios, mac = Path("iOS.plist"), Path("App/PlozzMac/Info.plist")
             (root / mac).parent.mkdir(parents=True)
-            (root / ios).write_bytes(plistlib.dumps({network: "en value", camera: "en value"}))
+            (root / ios).write_bytes(plistlib.dumps(prompts))
             (root / mac).write_bytes(plistlib.dumps({network: "en value"}))
             with patch.object(l10n_sync, "REPO", root), patch.object(
                 l10n_sync, "INFOPLIST_PAIRS", [(catalog, ios), (catalog, mac)]
             ):
                 self.assertEqual(l10n_sync.infoplist_problems(), [])
+                for mobile_only in (camera, motion):
+                    with self.subTest(key=mobile_only):
+                        (root / mac).write_bytes(plistlib.dumps({network: "en value", mobile_only: "en value"}))
+                        self.assertTrue(any(mobile_only in error for error in l10n_sync.infoplist_problems()))
                 (root / mac).write_bytes(plistlib.dumps({network: "new value"}))
                 self.assertIn(str(mac), l10n_sync.infoplist_problems()[0])
                 (root / mac).write_bytes(plistlib.dumps({}))

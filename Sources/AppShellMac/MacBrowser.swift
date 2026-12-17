@@ -285,6 +285,9 @@ struct MacBrowser: View {
                         }
                     }
                 }
+                .navigationDestination(for: MacMusicRoute.self) { route in
+                    MacLinkedMusicPage(route: route)
+                }
                 .navigationDestination(for: MacTitleRoute.self) { route in
                     let item = route.item
                     if let owner = library.source(item.sourceAccountID) {
@@ -334,6 +337,14 @@ struct MacBrowser: View {
             MacMusicDock()
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
+        }
+        .onChange(of: session.musicNavigation) { _, route in
+            guard let route else { return }
+            session.musicNavigation = nil
+            guard route.scope(in: session) != nil else { return }
+            let destination = Destination.library(route.accountID, route.sectionID)
+            paths[destination, default: NavigationPath()].append(route)
+            page.wrappedValue = destination
         }
         .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
             paths[.search] = nil

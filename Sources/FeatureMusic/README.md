@@ -8,7 +8,9 @@ builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
 
 `MusicCopy` in CoreModels shares song labels, counts and playback failure text
-with native Mac. Provider IDs and `MusicTrack` remain unchanged.
+with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
+for the song menu. Each link keeps the source account and requires a nonblank
+provider ID.
 
 The mobile Music landing page puts its large title and the shell's shared circular
 profile button in one scrolling header. The header remains available during

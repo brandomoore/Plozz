@@ -703,6 +703,7 @@ public final class MacSession {
     private struct MusicCursor {
         var index = 0
         var panel: MusicPanel?
+        var navigation: MacMusicRoute?
         var suspended: MusicReturn?
         var preparing: MacLibrary?
     }
@@ -712,6 +713,15 @@ public final class MacSession {
     var musicPanel: MusicPanel? {
         get { musicCursor.panel }
         set { musicCursor.panel = newValue }
+    }
+    var musicNavigation: MacMusicRoute? {
+        get { musicCursor.navigation }
+        set { musicCursor.navigation = newValue }
+    }
+    var playingMusicSectionID: String? {
+        guard queueOccurrences.indices.contains(queueIndex) else { return nil }
+        let occurrence = queueOccurrences[queueIndex]
+        return musicSections.first { $0.value.contains(occurrence) }?.key
     }
     var allowsLyricsFallback: Bool {
         defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
