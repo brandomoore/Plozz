@@ -579,6 +579,103 @@ final class MacPlaybackTests: XCTestCase {
     func testLiveEmby() async throws { try await exerciseServer(.emby) }
     func testLivePlex() async throws { try await exerciseServer(.plex) }
 
+    func testLiveRapidJellyfinMusic() async throws { try await rapidMusic(.jellyfin) }
+    func testLiveRapidPlexMusic() async throws { try await rapidMusic(.plex) }
+
+    private func rapidMusic(_ kind: ProviderKind) async throws {
+        let login = try await login(kind)
+        let session = try localSession()
+        session.choosingServer = true
+        try session.connect(login)
+        let root = try XCTUnwrap(session.library)
+        defer { session.cancelPreparation(); session.closePlayer(); root.deactivate() }
+        let music = try XCTUnwrap(root.provider as? any MusicProvider)
+        root.hero.settings.isEnabled = false
+        root.home.setGlobalRowEnabled(false, for: .recentlyAdded)
+        root.home.setGlobalRowEnabled(false, for: .continueWatching)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 960, height: 540))
+        window.orderFront(nil)
+        defer { window.close() }
+        try await eventually("Missing music library") { root.loaded && root.libraries.contains(where: \.isMusic) }
+        let library = try XCTUnwrap(root.visibleLibraries(of: root).first(where: \.isMusic))
+        let scope = MacMusicScope(owner: root, provider: music, section: library)
+        let page = try await music.musicItems(in: "", kind: .track, page: .init(limit: 12), libraryIDs: [library.id])
+        let tracks = page.tracks.prefix(6).map { $0.taggingSource(root.account.id) }
+        guard tracks.count == 6 else { return XCTFail("Six music tracks are required") }
+        // One warm-up and five retained bursts, as in the iPad performance lab.
+        for sample in 0...5 {
+            scope.play(tracks, startingAt: 2, in: session)
+            try await eventually("Seed song did not advance") {
+                session.queueIndex == 2 && (session.player?.engine.currentTime ?? 0) > 0.3
+            }
+            try await Self.checkRapidSelection(session: session, label: "\(kind.rawValue)-\(sample)",
+                                               expectedID: tracks[5].id) { index in
+                scope.play(tracks, startingAt: index, in: session)
+            }
+        }
+    }
+
+    /// Same rapid handoff and readiness/clock gates as MusicPlaybackPerformanceTests.
+    static func checkRapidSelection(session: MacSession, label: String, expectedID: String,
+                                    select: (Int) throws -> Void, release: () -> Void = {}) async throws {
+        let old = try XCTUnwrap(session.player)
+        let outgoing = try XCTUnwrap(old.engine.nativeAudioOnlyPlayer)
+        XCTAssertEqual(old.engine.volume, 0)
+        XCTAssertGreaterThan(outgoing.currentTime().seconds, 0.2)
+        let begin = ContinuousClock.now
+        func elapsed() -> Int {
+            let duration = begin.duration(to: .now).components
+            return Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
+        }
+        try select(3)
+        let stopped = elapsed()
+        let oldRate = outgoing.rate
+        let first = session.queueIndex
+        try await Task.sleep(for: .milliseconds(50))
+        try select(0)
+        let second = session.queueIndex
+        try await Task.sleep(for: .milliseconds(50))
+        try select(5)
+        let selected = elapsed()
+        print("MAC_RUN rapid \(label) stop=\(stopped) finalSelection=\(selected) selectedIndex=\(session.queueIndex)")
+        XCTAssertEqual(oldRate, 0, "Outgoing song did not stop synchronously")
+        XCTAssertEqual(first, 3)
+        XCTAssertEqual(second, 0)
+        guard session.queueIndex == 5 else { return XCTFail("The final selection was dropped") }
+        let deadline = ContinuousClock.now + .seconds(25)
+        var ready: Int?
+        while ContinuousClock.now < deadline {
+            if let player = session.player, player !== old, case .audio(let request) = player.request,
+               request.track.id == expectedID, session.queueIndex == 5,
+               let native = player.engine.nativeAudioOnlyPlayer, native !== outgoing,
+               native.currentItem?.status == .readyToPlay {
+                if ready == nil { ready = elapsed() }
+                let position = native.currentTime().seconds
+                if native.timeControlStatus == .playing, position > 0.2, player.engine.playbackPhase == .playing {
+                    let playback = elapsed()
+                    XCTAssertEqual(player.engine.volume, 0)
+                    XCTAssertEqual(request.queueIndex, 5)
+                    let order = session.queueOccurrences
+                    release()
+                    try await Task.sleep(for: .milliseconds(500))
+                    let progress = native.currentTime().seconds - position
+                    XCTAssertGreaterThan(progress, 0.3)
+                    XCTAssertTrue(session.player === player)
+                    XCTAssertEqual(session.queueIndex, 5)
+                    XCTAssertEqual(session.queueOccurrences, order)
+                    XCTAssertEqual(outgoing.rate, 0)
+                    XCTAssertNil(session.failure)
+                    print("MAC_RUN rapid \(label) ready=\(try XCTUnwrap(ready)) playing=\(playback) sustained=\(Int(progress * 1000))")
+                    return
+                }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("The sixth song did not sustain playback while earlier requests were pending")
+    }
+
     private struct Connection: Decodable {
         let baseURL: URL
         let username: String

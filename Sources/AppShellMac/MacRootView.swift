@@ -769,6 +769,7 @@ public final class MacSession {
 
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
+    @ObservationIgnored private var closingMusicReports = false
     struct MusicReturn: Identifiable {
         let id = UUID()
         let position: TimeInterval
@@ -783,6 +784,7 @@ public final class MacSession {
     }
 
     private var musicCursor = MusicCursor()
+    var preparingMusic: Bool { musicCursor.preparing != nil }
     private(set) var musicOrder = MusicQueueOrder()
     private var musicSections: [String: Set<Int>] = [:]
     var queue: [MusicTrack] { musicOrder.tracks }
@@ -1190,7 +1192,12 @@ public final class MacSession {
         guard let preparing else { return }
         preparing.cancel()
         versionChoice.cancel()
-        closing = preparing
+        // A pending song lookup owns no tuner or video lease. Keep the
+        // outgoing player's report chain rather than waiting on that lookup.
+        if !preparingMusic {
+            closing = preparing
+            closingMusicReports = false
+        }
         self.preparing = nil
         musicCursor.preparing = nil
         busy = false
@@ -1501,12 +1508,12 @@ public final class MacSession {
 
     private func startMusic(_ order: MusicQueueOrder, at index: Int, sections: [String: Set<Int>]) {
         let tracks = order.tracks
-        guard let library, tracks.indices.contains(index), !busy, unlockRequest == nil,
+        guard let library, tracks.indices.contains(index), !busy || preparingMusic, unlockRequest == nil,
               player == nil || player?.isMusic == true else { return }
         let ownerID = tracks[index].sourceAccountID ?? library.account.id
         guard let owner = library.source(ownerID), owner.authorized, owner.profileID == profileID,
               musicLibrariesAvailable(sections, in: library, owner: owner),
-              tracks.allSatisfy({ ($0.sourceAccountID ?? library.account.id) == ownerID }) else {
+              tracks.allSatisfy({ !$0.id.isEmpty && ($0.sourceAccountID ?? library.account.id) == ownerID }) else {
             failure = AppError.accessRestricted.userMessage
             return
         }
@@ -1528,6 +1535,10 @@ public final class MacSession {
             }
             guard let music = library.provider as? any MusicProvider else { throw AppError.invalidResponse }
             var request = try await music.audioPlaybackInfo(for: track.id, queueContext: tracks.map(\.id))
+            try Task.checkCancellation()
+            guard request.track.id == track.id, request.track.sourceAccountID.map({ $0 == owner.account.id }) ?? true else {
+                throw AppError.invalidResponse
+            }
             if let position { request.startPosition = position }
             request.queue = tracks
             request.queueIndex = index
@@ -1671,7 +1682,10 @@ public final class MacSession {
         guard player === current, !busy else { return }
         guard let library = library?.source(accountID) else { failure = AppError.accessRestricted.userMessage; return }
         busy = true
-        let previous = closing
+        // The outgoing audio decoder stopped synchronously. Order the server
+        // reports, but don't block the next song on their network round trip.
+        let previousReports = preparingMusic && closingMusicReports ? closing : nil
+        let previous = previousReports == nil ? closing : nil
         preparing = Task {
             defer {
                 if !Task.isCancelled {
@@ -1730,7 +1744,8 @@ public final class MacSession {
                     throw AppError.accessRestricted
                 }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
-                                           settings: library.playback.settings, subtitles: library.subtitles) { [weak owner = library] locator in
+                                           settings: library.playback.settings, subtitles: library.subtitles,
+                                           previousMusicReports: previousReports) { [weak owner = library] locator in
                     guard let owner, owner.authorized else { throw AppError.unauthorized }
                     let url = try await owner.resolver.resolve(locator)
                     guard owner.authorized else { throw AppError.unauthorized }
@@ -1794,6 +1809,7 @@ public final class MacSession {
         episode = nil
         if player.isMusic && musicCursor.suspended == nil { resetMusicQueue() }
         closing = player.stop()
+        closingMusicReports = player.isMusic
         self.player = nil
     }
 }
@@ -1831,12 +1847,14 @@ public struct MacRootView: View {
                         if let error { session.failure = error; library.downloads?.failure = nil }
                     }
                     .id(ObjectIdentifier(library))
-                    .disabled(session.player?.isMusic == false || session.busy)
+                    .disabled(session.player?.isMusic == false || (session.busy && !session.preparingMusic))
                     .accessibilityHidden(session.player?.isMusic == false)
                     .toolbar(session.player?.isMusic == false ? .hidden : .automatic, for: .windowToolbar)
                     .safeAreaInset(edge: .bottom) {
                         if let player = session.player, player.isMusic {
                             MacMiniPlayer(player: player).id(ObjectIdentifier(player))
+                        } else if session.preparingMusic {
+                            MacMusicLoadingBar()
                         } else if let suspended = session.musicReturn {
                             MacMusicReturnBar(suspended: suspended)
                         }
@@ -1848,7 +1866,7 @@ public struct MacRootView: View {
             } else {
                 MacWelcome()
             }
-            if session.busy && session.versionChoice.prompt == nil {
+            if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
                 VStack {
                     ProgressView()
                     Button("Cancel", action: session.cancelPreparation)

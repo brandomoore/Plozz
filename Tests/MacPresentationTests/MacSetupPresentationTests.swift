@@ -750,6 +750,126 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === wrapped)
     }
 
+    func testMountedSongsAcceptRapidSelectionsWhileFirstLookupIsHeld() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let stop = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish(); stop.continuation.finish() }
+        let audio = try silentWave()
+        let art = try XCTUnwrap(ImageRenderer(content: Rectangle().fill(Color.orange.gradient)
+            .frame(width: 120, height: 120).overlay { Image(systemName: "sun.max.fill").font(.largeTitle) })
+            .nsImage?.tiffRepresentation)
+        let songs = ["North Shore", "Southern Sky", "Daybreak", "Night Swim", "First Light", "Golden Hour"]
+            .enumerated().map { index, title in
+                #"{"Id":"song\#(index)","Type":"Audio","Name":"\#(title)","Artists":["June Vale"],"RunTimeTicks":200000000,"ImageTags":{"Primary":"art"},"Container":"wav"}"#
+            }
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"records","Name":"Records","CollectionType":"music"}]}"#)
+            }
+            if path.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+            if path.hasPrefix("/Audio/") {
+                return MacPlaybackTests.mediaResponse(request, media: audio, type: "audio/wav", etag: "\"wave\"")
+            }
+            if path.hasPrefix("/Users/u/Items/song"), let digit = path.last?.wholeNumberValue, songs.indices.contains(digit) {
+                if digit == 3 || digit == 0 { for await _ in gate.stream { break } }
+                return .json(songs[digit])
+            }
+            if request.target.contains("IncludeItemTypes=Audio") {
+                return .json(#"{"Items":[\#(songs.joined(separator: ","))],"TotalRecordCount":6}"#)
+            }
+            if path.hasSuffix("/Latest") { return .json("[]") }
+            if path == "/Sessions/Playing/Stopped" {
+                for await _ in stop.stream { break }
+                return .init(status: 204)
+            }
+            if path.hasPrefix("/Sessions/") { return .init(status: 204) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Concerts", baseURL: try await listener.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        let host = NSHostingView(rootView: MacRootView(session: session).macAppearance(session.appearance)
+            .environment(\._accessibilityReduceMotion, true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 980, height: 680),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(.init(width: 980, height: 680))
+        window.makeKeyAndOrderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); root.deactivate() }
+        try await waitFor("No music library in sidebar") {
+            root.loaded && (firstView(NSTableView.self, in: host)?.numberOfRows ?? 0) >= 5
+        }
+        let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
+        sidebar.selectRowIndexes(IndexSet(integer: sidebar.numberOfRows - 1), byExtendingSelection: false)
+        try await waitFor("No music picker") { firstView(NSSegmentedControl.self, in: host)?.segmentCount == 4 }
+        let picker = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
+        picker.selectedSegment = 2
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        let x = sidebar.convert(sidebar.bounds, to: host).maxX + 80
+        var rows: [CGFloat] = []
+        try await waitFor("Six songs did not render") {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let strip = CGRect(x: x, y: 0, width: 4, height: host.bounds.height)
+            guard let image = host.bitmapImageRepForCachingDisplay(in: strip) else { return false }
+            host.cacheDisplay(in: strip, to: image)
+            let scale = CGFloat(image.pixelsHigh) / strip.height
+            var previous = -100
+            rows = []
+            for y in 0..<Int(strip.height) {
+                guard let color = image.colorAt(x: 1, y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB),
+                      color.redComponent - color.blueComponent > 0.5 else { continue }
+                if y - previous > 10 { rows.append(CGFloat(y + 15)) }
+                previous = y
+            }
+            return rows.count == 6
+        }
+        func select(_ index: Int) throws {
+            let y = host.isFlipped ? rows[index] : host.bounds.height - rows[index]
+            try click(window, at: host.convert(.init(x: x + 65, y: y), to: nil))
+        }
+        try select(2)
+        try await waitFor("Initial selection did not play") {
+            session.queueIndex == 2 && (session.player?.engine.currentTime ?? 0) > 0.3
+        }
+        try await MacPlaybackTests.checkRapidSelection(session: session, label: "mounted", expectedID: "song5",
+                                                       select: select, release: { gate.continuation.finish() })
+        let requests = await listener.requests.map { String($0.target.prefix { $0 != "?" }) }
+        XCTAssertEqual(requests.filter { $0 == "/Sessions/Playing" || $0 == "/Sessions/Playing/Stopped" },
+                       ["/Sessions/Playing", "/Sessions/Playing/Stopped"])
+        XCTAssertTrue(requests.contains("/Users/u/Items/song3"))
+        XCTAssertTrue(requests.contains("/Users/u/Items/song0"))
+        XCTAssertFalse(requests.contains("/Audio/song3/universal") || requests.contains("/Audio/song0/universal"))
+        XCTAssertTrue(requests.contains("/Audio/song5/universal"))
+        try attach(renderedShelf(host), name: "Music-Rapid")
+        stop.continuation.finish()
+        let winner = try XCTUnwrap(session.player)
+        session.closePlayer()
+        await winner.stop()?.value
+        let reports = await listener.requests.filter {
+            ["/Sessions/Playing", "/Sessions/Playing/Stopped"].contains(String($0.target.prefix { $0 != "?" }))
+        }
+        let reportedIDs = try reports.map { request in
+            try XCTUnwrap((JSONSerialization.jsonObject(with: request.body) as? [String: Any])?["ItemId"] as? String)
+        }
+        XCTAssertEqual(reportedIDs, ["song2", "song2", "song5", "song5"])
+    }
+
     func testMutedVideoAndLiveReturnToTheEditedQueueOnlyOnExplicitResume() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -962,6 +1082,11 @@ final class MacSetupPresentationTests: XCTestCase {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         session.playTracks([.init(id: "pending", title: "Pending")], startingAt: 0)
         await fulfillment(of: [first], timeout: 5)
+        session.playTracks([.init(id: "foreign", title: "Unavailable", sourceAccountID: "unavailable")], startingAt: 0)
+        XCTAssertNotNil(session.failure)
+        XCTAssertTrue(session.preparingMusic)
+        XCTAssertEqual(session.queue.map(\.id), ["pending"])
+        session.failure = nil
         session.open(file)
         let video = try XCTUnwrap(session.player)
         XCTAssertFalse(video.isMusic)

@@ -275,6 +275,9 @@ behind one engine seek. The timeline and volume use the small native slider
 style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 The mini-player's Repeat control lets Next and Previous wrap around the queue.
+While a song loads, the list stays interactive. Selecting another song stops
+the previous one immediately and replaces the pending request. Cancel in the
+bottom bar stops the pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
 to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape
@@ -340,7 +343,21 @@ decoder container, pause, forward and backward seeks, resume and teardown.
 It also switches each file to a 480p limit and back to Maximum, checking the
 source, position, muted playback and advancing video after both changes.
 Each server needs both formats among the first 120 titles of its first three
-movie libraries. The scroll test needs a Jellyfin movie library with at
+movie libraries.
+
+`testLiveRapidJellyfinMusic` and `testLiveRapidPlexMusic` use the first six
+songs of a twelve-track request. After starting song index 2, they select
+3, 0 and 5 with 50 ms between requests. As in the
+[mobile music workload](../../docs/performance-lab.md#authorized-real-music-transitions),
+discard the warm-up and compare five samples. Timings start at the first
+selection. Mac checks the outgoing rate immediately, rather than polling
+it after all three selections. Readiness requires the correct native item;
+playback must advance past 200 ms and another 300 ms over the next 500 ms.
+The mounted Songs regression separately holds the first two lookups and the
+outgoing stop acknowledgement. The new song can start while reports remain
+ordered on the server.
+
+The scroll test needs a Jellyfin movie library with at
 least 90 posters. It drives a mounted grid and Home rail, reporting travel,
 decoded artwork, cache lookups, process CPU and display-link callback gaps.
 These gaps do not measure GPU presentation or guarantee a frame rate.

@@ -302,10 +302,12 @@ package final class MacPlayer {
     package convenience init(
         url: URL, title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil,
         settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil,
+        previousMusicReports: Task<Void, Never>? = nil,
         resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)? = nil
     ) throws {
         try self.init(input: .url(url), title: title, request: request, provider: provider,
                       settings: settings, subtitles: subtitles, resolveSubtitle: resolveSubtitle)
+        if isMusic { lastReport = previousMusicReports }
     }
 
     package convenience init(

@@ -64,6 +64,26 @@ private struct MacMusicSource: View {
     }
 }
 
+struct MacMusicLoadingBar: View {
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        if session.preparingMusic, session.unlockRequest == nil, session.musicLibrariesAvailable {
+            let track = session.queue[session.queueIndex]
+            HStack(spacing: 14) {
+                ProgressView().controlSize(.small)
+                Text(verbatim: track.title).font(.headline).lineLimit(1)
+                Spacer()
+                Button("Cancel") {
+                    if session.preparingMusic { session.cancelPreparation() }
+                }
+                .buttonBorderShape(.capsule)
+            }
+            .padding(.horizontal, 20).frame(minHeight: 60).background(.bar)
+        }
+    }
+}
+
 struct MacMusicReturnBar: View {
     let suspended: MacSession.MusicReturn
     @Environment(MacSession.self) private var session
