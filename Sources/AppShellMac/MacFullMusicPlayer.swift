@@ -10,7 +10,7 @@ extension MacSession {
     func toggleMusicFullscreen() {
         guard player?.isMusic == true, let window = playbackWindow, window.attachedSheet == nil else { return }
         let opening = musicPanel == nil
-        if opening { musicPanel = .queue }
+        if opening { musicPanel = .artwork }
         if !opening || !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
     }
 }
@@ -20,36 +20,39 @@ struct MacFullMusicPlayer: View {
     let panel: MacSession.MusicPanel
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fullscreen = false
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(geometry.size.width * 0.38, max(180, geometry.size.height - 264), 560)
+            let width = min(geometry.size.width * 0.37, max(180, geometry.size.height - 264), 560)
             let inset = max(28, min(100, geometry.size.width * 0.06))
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    HStack(spacing: 6) {
-                        Button("Minimize Player", systemImage: "chevron.down") { session.musicPanel = nil }
+                    HStack(spacing: 4) {
+                        Button("Minimize Player", systemImage: "xmark") { session.musicPanel = nil }
                             .help("Minimize Player").keyboardShortcut(.cancelAction)
                         Button("Toggle Full Screen", systemImage: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                action: session.toggleMusicFullscreen)
                             .help("Toggle Full Screen").keyboardShortcut("f", modifiers: [])
                             .disabled(session.player == nil)
                     }
-                    .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly)
-                    .padding(6).modifier(MacPlayerGlass())
+                    .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly).font(.title2)
+                    .padding(4).modifier(MacPlayerGlass())
                     Spacer()
                     if let player = session.player, player.isMusic {
-                        MacPlayerVolume(width: 120, player: player)
-                            .padding(.horizontal, 16).frame(height: 40).modifier(MacPlayerGlass())
+                        MacPlayerVolume(width: 116, player: player)
+                            .padding(.horizontal, 14).frame(height: 36).modifier(MacPlayerGlass())
                     }
                 }
-                .padding(.leading, fullscreen ? 20 : 86).padding(.trailing, 20)
+                .padding(.leading, fullscreen ? 10 : 100).padding(.trailing, 10)
                 HStack(spacing: inset) {
                     VStack(spacing: 16) {
                         MacMusicCover(url: track.artworkURL, kind: .track)
                             .frame(width: width, height: width)
                             .shadow(color: .black.opacity(0.28), radius: 24, y: 12)
+                            .scaleEffect(session.player?.musicPaused == true ? 0.73 : 1)
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: session.player?.musicPaused)
                         if let player = session.player, player.isMusic {
                             MacExpandedTransport(player: player, track: track)
                                 .id(ObjectIdentifier(player))
@@ -63,30 +66,31 @@ struct MacFullMusicPlayer: View {
                     if let player = session.player, player.isMusic {
                         Group {
                             switch panel {
+                            case .artwork: EmptyView()
                             case .queue: MacMusicQueue(player: player, embedded: true)
                             case .lyrics: MacLyricsPanel(player: player, track: track)
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(ObjectIdentifier(player))
-                    } else {
+                    } else if panel != .artwork {
                         Spacer()
                     }
                 }
                 .padding(.horizontal, inset)
                 .frame(maxWidth: 1_600, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: panel == .artwork)
                 HStack {
                     Spacer()
-                    Picker("Now Playing", selection: Binding(get: { panel }, set: { session.musicPanel = $0 })) {
-                        Label("Lyrics", systemImage: "quote.bubble").tag(MacSession.MusicPanel.lyrics)
-                        Label("Queue", systemImage: "list.bullet").tag(MacSession.MusicPanel.queue)
+                    HStack(spacing: 4) {
+                        panelButton(.lyrics, title: "Lyrics", symbol: "quote.bubble")
+                        panelButton(.queue, title: "Queue", symbol: "list.bullet")
                     }
-                    .pickerStyle(.segmented).labelsHidden().labelStyle(.titleAndIcon)
-                    .controlSize(.large).fixedSize().padding(5).modifier(MacPlayerGlass())
+                    .padding(4).modifier(MacPlayerGlass())
                 }
-                .padding(.trailing, 20)
+                .padding(.trailing, 10)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background {
@@ -111,6 +115,17 @@ struct MacFullMusicPlayer: View {
             }
         .onExitCommand { session.musicPanel = nil }
     }
+
+    private func panelButton(_ target: MacSession.MusicPanel, title: LocalizedStringKey, symbol: String) -> some View {
+        let selected = panel == target
+        return Toggle(title, systemImage: symbol, isOn: Binding(
+            get: { panel == target },
+            set: { session.musicPanel = $0 ? target : .artwork }
+        ))
+        .toggleStyle(.button).buttonBorderShape(.circle).controlSize(.large)
+        .labelStyle(.iconOnly).imageScale(.large).help(Text(title))
+        .opacity(selected || panel == .artwork ? 1 : 0.64)
+    }
 }
 
 private struct MacExpandedTransport: View {
@@ -131,7 +146,7 @@ private struct MacExpandedTransport: View {
                     }
                 }
                 .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
-                .buttonBorderShape(.circle).controlSize(.large).help("Playback Options")
+                .buttonStyle(MacVideoButtonStyle()).font(.title2).help("Playback Options")
             }
             MacPlayerView(player: player, showMusicTimes: true, close: session.closePlayer) {
                 if session.player === player { session.advance(by: 1) }

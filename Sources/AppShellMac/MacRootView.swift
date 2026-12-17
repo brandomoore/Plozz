@@ -705,7 +705,7 @@ public final class MacSession {
     }
 
     private var musicCursor = MusicCursor()
-    enum MusicPanel { case queue, lyrics }
+    enum MusicPanel { case artwork, queue, lyrics }
     var musicPanel: MusicPanel?
     var musicNavigation: MacMusicRoute?
     var playingMusicSectionID: String? {
@@ -2123,7 +2123,7 @@ public struct MacMediaCommands: Commands {
                     .disabled(session?.player?.isLive == true)
                 Divider()
                 if session?.player?.isMusic == true {
-                    Button("Now Playing") { session?.musicPanel = .queue }
+                    Button("Now Playing") { session?.musicPanel = .artwork }
                         .keyboardShortcut("n", modifiers: [.option, .command])
                     Button("Lyrics") { session?.musicPanel = .lyrics }
                         .keyboardShortcut("l", modifiers: [.option, .command])

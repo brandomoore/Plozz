@@ -16,8 +16,10 @@ import SwiftUI
     static let captionSpacing: CGFloat = 4
     static let thumbnail: CGFloat = 36
     static let playerCover: CGFloat = 40
-    static let playerWidth: CGFloat = 736
-    static let playerHeight: CGFloat = 60
+    static let playerWidth: CGFloat = 700
+    static let playerHeight: CGFloat = 54
+    static let miniCover: CGFloat = 34
+    static let utilityGap: CGFloat = 9
     static let playerMargin: CGFloat = 16
     nonisolated static let inlineModesWidth: CGFloat = 560
     static let columns = [GridItem(.adaptive(minimum: 145, maximum: DesktopMediaRailLayout.posterMaximum),
@@ -261,8 +263,9 @@ private struct MusicModeToggle: View {
             Image(systemName: symbol)
                 .resizable()
                 .fontWeight(isOn ? .bold : .medium)
-                .frame(width: large ? 19 : 17, height: large ? 15 : 14)
-                .opacity(isOn ? 1 : 0.7)
+                .frame(width: large ? 19 : 13, height: large ? 15 : 11)
+                .opacity(isOn ? 1 : 0.58)
+                .frame(width: large ? 30 : 26, height: large ? 36 : 28)
         }
         .toggleStyle(.button)
         .accessibilityLabel(Text(title))
@@ -278,29 +281,37 @@ struct MacMusicTransport: View {
 
     var body: some View {
         @Bindable var session = session
-        HStack(spacing: MusicLayout.captionSpacing) {
+        HStack(spacing: 0) {
             if inlineModes {
                 MusicModeToggle(title: "Shuffle", symbol: "shuffle", large: large,
                                 isOn: session.shuffleBinding(for: player))
                     .disabled(session.queue.count < 2 && !session.queueShuffled)
             }
             if large { Spacer(minLength: 0) }
-            Button("Previous", systemImage: "backward.fill") {
+            Button {
                 if session.player === player { session.advance(by: -1) }
+            } label: {
+                skipIcon("backward.fill")
             }
-            .help("Previous")
+            .accessibilityLabel("Previous").help("Previous")
             .disabled(session.queueIndex == 0 && !session.repeatQueue)
             .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
             if large { Spacer(minLength: 0) }
-            Button(player.playing ? "Pause" : "Play", systemImage: player.playing ? "pause.fill" : "play.fill",
-                   action: player.toggle)
-                .font(large ? .largeTitle : .title2).help(player.playing ? "Pause" : "Play")
-                .keyboardShortcut(large ? KeyboardShortcut(.space, modifiers: []) : nil)
-            if large { Spacer(minLength: 0) }
-            Button("Next", systemImage: "forward.fill") {
-                if session.player === player { session.advance(by: 1) }
+            Button(action: player.toggle) {
+                Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                    .resizable().scaledToFit()
+                    .frame(height: large ? 23 : 18)
+                    .frame(width: 36, height: 36)
             }
-            .help("Next")
+            .accessibilityLabel(player.playing ? "Pause" : "Play").help(player.playing ? "Pause" : "Play")
+            .keyboardShortcut(large ? KeyboardShortcut(.space, modifiers: []) : nil)
+            if large { Spacer(minLength: 0) }
+            Button {
+                if session.player === player { session.advance(by: 1) }
+            } label: {
+                skipIcon("forward.fill")
+            }
+            .accessibilityLabel("Next").help("Next")
             .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)
             .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
             if large { Spacer(minLength: 0) }
@@ -308,9 +319,15 @@ struct MacMusicTransport: View {
                 MusicModeToggle(title: "Repeat", symbol: "repeat", large: large, isOn: $session.repeatQueue)
             }
         }
-        .font(large ? .title2 : .title3.weight(.medium))
         .labelStyle(.iconOnly)
-        .buttonStyle(MacVideoButtonStyle())
+        .buttonStyle(MacVideoButtonStyle(.pill))
+    }
+
+    private func skipIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .resizable().scaledToFit()
+            .frame(width: large ? 30 : 21)
+            .frame(width: large ? 40 : 29, height: 36)
     }
 }
 
@@ -320,42 +337,50 @@ struct MacMiniPlayer: View {
     @State private var inlineModes = false
 
     var body: some View {
-        @Bindable var session = session
         let queue = session.queue
         let track = queue.indices.contains(session.queueIndex) ? queue[session.queueIndex] : nil
         HStack(spacing: MusicLayout.rowInset) {
             MacMusicTransport(player: player, inlineModes: inlineModes).fixedSize()
-            MacNowPlaying(player: player, track: track)
-            HStack(spacing: MusicLayout.captionSpacing) {
-                Menu("Playback Options", systemImage: "ellipsis") {
-                    Button("Now Playing", systemImage: "arrow.up.left.and.arrow.down.right") {
-                        if session.player === player { session.musicPanel = .queue }
-                    }
-                    if !inlineModes {
-                        lyricsButton
-                        MacShuffleToggle(player: player)
-                        Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
-                        Divider()
-                    }
-                    MacPlayerSkipActions(player: player)
-                    if !inlineModes {
-                        Divider()
-                        closeButton
-                    }
-                }
-                .menuStyle(.button).menuIndicator(.hidden).help("Playback Options")
+            MacNowPlaying(player: player, track: track) {
+                if inlineModes { options }
+            }
+            HStack(spacing: inlineModes ? MusicLayout.utilityGap : MusicLayout.captionSpacing) {
+                if !inlineModes { options }
                 if inlineModes { lyricsButton.help("Lyrics") }
                 MacMusicQueueButton(player: player)
-                MacPlayerVolumeButton(player: player)
                 if inlineModes { closeButton.font(.headline).help("Close Player") }
+                MacPlayerVolumeButton(player: player)
+                    .imageScale(.large)
             }
+            .padding(.leading, inlineModes ? 6 : 0)
             .fixedSize()
         }
-        .font(.title3.weight(.medium))
+        .font(.title2.weight(.medium))
         .labelStyle(.iconOnly)
         .buttonStyle(MacVideoButtonStyle())
         .modifier(MacMusicBar())
         .onGeometryChange(for: Bool.self) { $0.size.width >= MusicLayout.inlineModesWidth } action: { inlineModes = $0 }
+    }
+
+    private var options: some View {
+        @Bindable var session = session
+        return Menu("Playback Options", systemImage: "ellipsis") {
+            Button("Now Playing", systemImage: "arrow.up.left.and.arrow.down.right") {
+                if session.player === player { session.musicPanel = .artwork }
+            }
+            if !inlineModes {
+                lyricsButton
+                MacShuffleToggle(player: player)
+                Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
+                Divider()
+            }
+            MacPlayerSkipActions(player: player)
+            if !inlineModes {
+                Divider()
+                closeButton
+            }
+        }
+        .menuStyle(.button).menuIndicator(.hidden).help("Playback Options")
     }
 
     private var lyricsButton: some View {
@@ -371,9 +396,10 @@ struct MacMiniPlayer: View {
     }
 }
 
-private struct MacNowPlaying: View {
+private struct MacNowPlaying<Options: View>: View {
     let player: MacPlayer
     let track: MusicTrack?
+    @ViewBuilder let options: () -> Options
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overCover = false
@@ -382,10 +408,10 @@ private struct MacNowPlaying: View {
         let expanded = player.musicTimelineExpanded
         HStack(spacing: MusicLayout.rowInset) {
             Button {
-                if session.player === player { session.musicPanel = .queue }
+                if session.player === player { session.musicPanel = .artwork }
             } label: {
                 MacMusicCover(url: track?.artworkURL, kind: .track, compact: true)
-                    .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)
+                    .frame(width: MusicLayout.miniCover, height: MusicLayout.miniCover)
                     .overlay {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.title3.bold()).foregroundStyle(.white)
@@ -400,6 +426,8 @@ private struct MacNowPlaying: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Now Playing").help("Now Playing")
             MacSongMenu(player: player, track: track)
+            Spacer(minLength: 0)
+            options()
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: MusicLayout.playerHeight, alignment: .leading)
         .blur(radius: expanded ? MusicLayout.captionSpacing : 0)

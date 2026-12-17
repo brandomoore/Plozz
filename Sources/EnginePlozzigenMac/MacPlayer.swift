@@ -236,6 +236,7 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
+    package var musicPaused: Bool { isMusic && state == .paused }
     package func activeLyricLine(in lyrics: Lyrics) -> AnyPublisher<Int?, Never> {
         guard lyrics.isSynced else { return Just(nil).eraseToAnyPublisher() }
         return seekPosition.combineLatest(engine.clock.$currentTime)
@@ -788,7 +789,8 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacMusicTimeline(player: player, expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
+                MacMusicTimeline(player: player, fullPlayer: showMusicTimes,
+                                 expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 video
@@ -1116,16 +1118,18 @@ private struct MacSkipAction: View {
 @Animatable
 private struct MacMusicTimeline: View {
     let player: MacPlayer
+    let fullPlayer: Bool
     var expansion: CGFloat
 
     var body: some View {
-        MacTimeline(player: player, expansion: expansion)
+        MacTimeline(player: player, expansion: expansion, fullPlayer: fullPlayer)
     }
 }
 
 private struct MacTimeline: NSViewRepresentable {
     let player: MacPlayer
     var expansion: CGFloat = 0
+    var fullPlayer = false
 
     class Position: NSSlider {
         weak var player: MacPlayer?
@@ -1208,6 +1212,7 @@ private struct MacTimeline: NSViewRepresentable {
 
     final class MusicPosition: Position {
         static let hoverHeight: CGFloat = 12
+        var fullPlayer = false
         private var hoverTask: Task<Void, Never>?
         private var hovered = false
         private var focused = false
@@ -1272,7 +1277,7 @@ private struct MacTimeline: NSViewRepresentable {
 
         override func draw(_ dirtyRect: NSRect) {
             let progress = pressed ? 1 : expansion
-            let height: CGFloat = pressed ? 10 : 2 + 6 * progress
+            let height: CGFloat = pressed ? 10 : fullPlayer ? 6 : 2 + 6 * progress
             let inset = 6 + 8 * progress
             let y = isFlipped ? bounds.maxY - inset : bounds.minY + inset
             let track = CGRect(x: bounds.minX, y: y - height / 2, width: bounds.width, height: height)
@@ -1342,19 +1347,20 @@ private struct MacTimeline: NSViewRepresentable {
         slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
         slider.total.setAccessibilityLabel(String(localized: "Remaining time"))
         for label in [slider.elapsed, slider.total] {
-            let style: NSFont.TextStyle = player.isMusic ? .body : .callout
+            let style: NSFont.TextStyle = fullPlayer ? .caption1 : player.isMusic ? .body : .callout
             label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize,
                                                     weight: .medium)
-            label.textColor = .labelColor
+            label.textColor = fullPlayer ? .secondaryLabelColor : .labelColor
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
-        if player.isMusic {
+        if let music = slider as? MusicPosition {
+            music.fullPlayer = fullPlayer
             slider.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
                 .mouseEnteredAndExited, .mouseMoved, .enabledDuringMouseDrag], owner: slider, userInfo: nil))
             slider.elapsed.alphaValue = 0
             slider.total.alphaValue = 0
             let times = NSStackView(views: [slider.elapsed, NSView(), slider.total])
-            let stack = MusicStack(views: [times, slider])
+            let stack = MusicStack(views: fullPlayer ? [slider, times] : [times, slider])
             stack.orientation = .vertical
             stack.alignment = .width
             stack.spacing = -6
@@ -1406,16 +1412,21 @@ package struct MacPlayerVolume: View {
 
     package var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .accessibilityHidden(true)
+            if !player.isMusic { speaker }
             // A focused slider's key handler can outlive its presentation.
             Slider(value: Binding(get: { [weak player] in player?.volume ?? 0 },
                                   set: { [weak player] in player?.volume = $0 }))
                 .controlSize(.small)
                 .frame(width: width, height: MacVideoLayout.sliderTarget)
                 .accessibilityLabel("Volume").help("Volume")
+            if player.isMusic { speaker.font(.title2) }
         }
         .font(.headline)
+    }
+
+    private var speaker: some View {
+        Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            .accessibilityHidden(true)
     }
 }
 

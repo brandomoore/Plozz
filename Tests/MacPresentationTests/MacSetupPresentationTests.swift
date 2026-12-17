@@ -845,12 +845,12 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         func control(in window: NSWindow, offset: CGFloat) -> CGPoint {
             let size = window.contentLayoutRect.size
-            let inset = max(16, (size.width - 736) / 2)
+            let inset = max(16, (size.width - 700) / 2)
             return CGPoint(x: offset > 0 ? inset + offset : size.width - inset + offset, y: size.height / 2 + 8)
         }
         func openQueue(in window: NSWindow, name: String, currentY: Int = 198) async throws -> NSWindow {
             let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
-            try click(window, at: control(in: window, offset: -90))
+            try click(window, at: control(in: window, offset: -100))
             func popover() -> NSWindow? {
                 NSApp.windows.first {
                     $0.isVisible && !existing.contains(ObjectIdentifier($0)) &&
@@ -970,7 +970,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try attach(await compositedFixture(window), name: "Mini-glass")
                     try await checkMusicScrubber(slider, player: player, host: host, glass: true)
                 }
-                try click(window, at: control(in: window, offset: -58))
+                try click(window, at: control(in: window, offset: -26))
                 try await waitFor("Volume didn't open") { player.panel == .volume }
                 XCTAssertEqual(player.engine.volume, 0)
                 player.dismissPanel()
@@ -987,7 +987,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: control(in: window, offset: 154))
                 try await waitFor("Repeat button did not disable") { !session.repeatQueue }
                 let tracks = session.queue
-                try click(window, at: control(in: window, offset: -26))
+                try click(window, at: control(in: window, offset: -63))
                 try await waitFor("Close left the music queue active") { session.player == nil && session.queue.isEmpty }
                 session.playTracks(tracks, startingAt: 1)
             default:
@@ -1262,22 +1262,49 @@ final class MacSetupPresentationTests: XCTestCase {
         let bar = mini.convert(mini.bounds, to: nil)
         // The bottom of the artwork overlaps the seek control's generous pointer target.
         try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 16))
-        try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .queue }
+        try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .artwork }
         try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
         XCTAssertTrue(session.player === player)
         let requests = await server.requests
         XCTAssertFalse(requests.contains { $0.target.contains("/Lyrics") })
-        try await waitFor("Artwork hasn't finished its reveal") {
-            guard let bitmap = try? renderedShelf(host),
-                  let color = bitmap.colorAt(x: Int(275 * window.backingScaleFactor),
-                                             y: Int(301 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
-            return color.brightnessComponent > 0.95 && color.saturationComponent < 0.1
+        func artworkBounds(_ bitmap: NSBitmapImageRep, centered: Bool) -> CGRect {
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let row = Int(350 * scale)
+            let edges = (0..<(centered ? bitmap.pixelsWide : bitmap.pixelsWide / 2)).filter { x in
+                guard let color = bitmap.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
+                return color.brightnessComponent > 0.75 && color.saturationComponent > 0.3
+            }
+            guard let first = edges.first, let last = edges.last else { return .zero }
+            return CGRect(x: CGFloat(first) / scale, y: 350, width: CGFloat(last - first + 1) / scale, height: 1)
         }
-        try attach(await compositedFixture(window), name: "NowPlaying-Queue")
-        let picker = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
-        XCTAssertEqual(picker.segmentCount, 2)
-        picker.selectedSegment = 0
-        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        func captureArtwork(_ name: String, centered: Bool = false, scale: CGFloat = 1) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            let center: CGFloat = centered ? 550 : 269.5
+            while true {
+                let image = try await compositedFixture(window)
+                let bounds = artworkBounds(image, centered: centered)
+                let settled = abs(bounds.midX - center) < 2 && abs(bounds.width - 407 * scale) < 2
+                if settled || ContinuousClock.now >= deadline {
+                    try attach(image, name: name)
+                    XCTAssertEqual(bounds.midX, center, accuracy: 2, name)
+                    XCTAssertEqual(bounds.width, 407 * scale, accuracy: 2, name)
+                    return
+                }
+            }
+        }
+        try await captureArtwork("NowPlaying-Centered", centered: true)
+        try click(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
+        try await waitFor("Queue didn't open") { session.musicPanel == .queue }
+        try await captureArtwork("NowPlaying-Queue")
+        try key(" ", code: 49)
+        try await waitFor("Space didn't pause") { player.state == .paused }
+        try await captureArtwork("NowPlaying-Paused", scale: 0.73)
+        try key(" ", code: 49)
+        try await waitFor("Space didn't resume") { player.state == .playing }
+        try await captureArtwork("NowPlaying-Resumed")
+        try click(window, at: CGPoint(x: host.bounds.width - 30, y: 28))
+        try await waitFor("Clicking Queue again didn't center the artwork") { session.musicPanel == .artwork }
+        try click(window, at: CGPoint(x: host.bounds.width - 68, y: 28))
         try await waitFor("Lyrics didn't open") { session.musicPanel == .lyrics }
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await server.requests.contains { $0.target.hasPrefix("/Audio/1/Lyrics") }) {
@@ -1290,10 +1317,6 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNotEqual(window.toolbar?.isVisible, true)
         XCTAssertTrue(session.player === player)
         XCTAssertEqual(session.queue, tracks)
-        try key(" ", code: 49)
-        try await waitFor("Space didn't pause Now Playing") { player.state == .paused }
-        try key(" ", code: 49)
-        try await waitFor("Space didn't resume Now Playing") { player.state == .playing }
         try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 325))
         try await waitFor("Clicking a synced line didn't seek to its timestamp") {
             player.pendingPosition == nil && abs(player.engine.currentTime - 8) < 0.5
@@ -1319,7 +1342,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.setContentSize(CGSize(width: 760, height: 480))
         host.layoutSubtreeIfNeeded()
         try attach(await compositedFixture(window), name: "NowPlaying-Plain")
-        try click(window, at: CGPoint(x: 105, y: host.bounds.height - 32))
+        try click(window, at: CGPoint(x: 118, y: host.bounds.height - 28))
         try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
         try await waitFor("Minimize didn't restore the dock") { firstView(NSSlider.self, in: host) != nil }
         try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
@@ -1739,7 +1762,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
         host.layoutSubtreeIfNeeded()
-        try click(window, at: CGPoint(x: 722, y: 30))
+        try click(window, at: CGPoint(x: 704, y: 38))
         try await waitFor("Close kept the parked queue") { session.musicReturn == nil && session.queue.isEmpty }
         session.resumeMusic(closed.id)
         XCTAssertFalse(session.busy)
