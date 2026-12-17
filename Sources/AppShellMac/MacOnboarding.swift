@@ -386,6 +386,8 @@ final class MacViewer {
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
     let home: HomeLibraryVisibilityModel
+    let cards: CardStyleSettingsModel
+    let watchStatus: WatchStatusIndicatorSettingsModel
     let hero: HeroSettingsModel
     let spoilers: SpoilerSettingsModel
     let detailPage: DetailPageSettingsModel
@@ -401,6 +403,15 @@ final class MacViewer {
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
+        cards = CardStyleSettingsModel(
+            store: CardStyleSettingsStore(defaults: defaults, namespace: namespace),
+            focusStore: CardFocusStyleSettingsStore(defaults: defaults, namespace: namespace),
+            captionStore: CardCaptionSettingsStore(defaults: defaults, namespace: namespace),
+            artworkStore: ArtworkSettingsStore(defaults: defaults, namespace: namespace)
+        )
+        watchStatus = WatchStatusIndicatorSettingsModel(
+            store: WatchStatusIndicatorSettingsStore(defaults: defaults, namespace: namespace)
+        )
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))

@@ -22,16 +22,16 @@ public enum HeroLogoFit {
     ///
     /// Set to what a typical wide wordmark already occupies, so the shape that
     /// looks right today is unchanged and only the penalised shapes move.
-    static let targetAreaFraction: CGFloat = 0.775
+    package static let targetAreaFraction: CGFloat = 0.775
 
     /// How far past the nominal width a *thin* logo may stretch. Bounded so a
     /// wordmark still aligns roughly with the text and buttons beneath it.
-    static let widthFlex: CGFloat = 1.25
+    package static let widthFlex: CGFloat = 1.25
 
     /// How far past the nominal height a *tall* logo may grow. Larger than the
     /// width flex because vertical room is cheaper here: a tall logo is narrow, so
     /// it crowds nothing beside it.
-    static let heightFlex: CGFloat = 1.5
+    package static let heightFlex: CGFloat = 1.5
 
     // MARK: Ink
 
@@ -42,13 +42,13 @@ public enum HeroLogoFit {
     /// Around a third, which is what letter shapes leave once you account for
     /// counters, the gaps between words, and the transparent margin the trim
     /// stops at.
-    static let referenceInk: Double = 0.32
+    package static let referenceInk: Double = 0.32
 
     /// How hard to correct for ink. 0 disables the correction; 1 would equalise
     /// total ink exactly, which overshoots — a heavy slab face genuinely *is* a
     /// bolder logo and should still read as one. A third of the way there removes
     /// the glaring mismatches and leaves each logo recognisably itself.
-    static let inkCorrectionStrength: Double = 0.35
+    package static let inkCorrectionStrength: Double = 0.35
 
     /// Bounds on the correction, as a linear scale. Deliberately asymmetric.
     ///
@@ -57,8 +57,8 @@ public enum HeroLogoFit {
     /// a card read from across a room, and a dense logo drawn small reads as
     /// cramped rather than as balanced. So the correction does most of its work by
     /// growing the light shapes rather than by shrinking the solid ones.
-    static let minInkScale: CGFloat = 0.88
-    static let maxInkScale: CGFloat = 1.22
+    package static let minInkScale: CGFloat = 0.88
+    package static let maxInkScale: CGFloat = 1.22
 
     /// Where the correction starts fading out, and where it is gone entirely.
     ///
@@ -68,8 +68,8 @@ public enum HeroLogoFit {
     /// two logos a hair either side of it would be drawn at noticeably different
     /// sizes. So the correction eases back to neutral across this range instead of
     /// switching off at a line.
-    static let inkFadeStart: Double = 0.62
-    static let inkFadeEnd: Double = 0.9
+    package static let inkFadeStart: Double = 0.62
+    package static let inkFadeEnd: Double = 0.9
 
     /// Linear scale correcting a logo's drawn size for how much **ink** it
     /// carries.
@@ -91,7 +91,7 @@ public enum HeroLogoFit {
     /// The measurement is free. ``PreparedLogo/coverage`` is already produced by
     /// the same pixel pass that trims and tones the logo, already cached per URL,
     /// and already runs off the main actor — so this adds arithmetic, not work.
-    static func inkScale(coverage: Double) -> CGFloat {
+    package static func inkScale(coverage: Double) -> CGFloat {
         // Nothing measured at all — no ratio to form.
         guard coverage > 0 else { return 1 }
         let ratio = referenceInk / coverage

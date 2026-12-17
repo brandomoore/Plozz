@@ -78,9 +78,9 @@ public enum PlozzTheme {
         /// Kept modest. Height is what a rail spends, and past a point the
         /// reflection stops reading as the picture having a soft bottom and
         /// starts being a feature of its own that the chip then sits on top of.
-        public static let continueWatchingReflectionShare: CGFloat = 0.135
+        public static let continueWatchingReflectionShare = ContinueWatchingCardShape.reflectionShare
         /// Narrow portrait slots need a deeper band to keep the resume chip below the full poster.
-        public static let continueWatchingPortraitReflectionShare: CGFloat = 0.10
+        public static let continueWatchingPortraitReflectionShare = ContinueWatchingCardShape.portraitReflectionShare
         /// Fraction of the artwork's width trimmed from **each** side of a
         /// Continue Watching card.
         ///
@@ -89,7 +89,7 @@ public enum PlozzTheme {
         /// less of the card is left to fill underneath it — 3% a side costs
         /// nothing anyone can see on a backdrop (whose subject is centred) and
         /// buys back roughly a fifth of the fill band.
-        public static let continueWatchingArtworkSideCrop: CGFloat = 0.03
+        public static let continueWatchingArtworkSideCrop = ContinueWatchingCardShape.artworkSideCrop
     
         // MARK: Circular tile sizes (round avatars: artists, cast)
 

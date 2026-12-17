@@ -841,6 +841,11 @@ final class MacSetupPresentationTests: XCTestCase {
                     return try XCTUnwrap(matches(color) ? image : nil, "\(topic) missing artwork; fixture paths: \(requests)")
                 }
                 let orange: (NSColor) -> Bool = { $0.redComponent > $0.blueComponent + 0.45 }
+                try await waitFor("Library cover had not reached the trailing quarter card") {
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - 4,
+                        y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
+                    return edge.greenComponent > edge.redComponent + 0.3
+                }
                 let home = try await rendered("Shelves", x: 256, y: 350, matches: orange)
                 let scale = home.pixelsWide / Int(size.width)
                 let cardWidth = try assertQuarterCard(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
@@ -1867,6 +1872,61 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Hide failed") { home.visibility.rowSections(choices: choices).enabled == [row] }
     }
 
+    func testContinueWatchingSheetDiscardsAndSavesProfileLabels() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let library = try MacLibrary(account: account, store: store, http: StubHTTPClient(),
+                                     profileID: viewer.profileID, viewer: viewer)
+        defer { library.deactivate() }
+        library.libraries = [.init(id: "series", title: "Shows", kind: .series)]
+        let choices = HomeRowChoice.shared.filter { $0.id == .global(.continueWatching) }
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: viewer.home, choices: choices, library: library)
+            .macAppearance(viewer.appearance))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 430, height: 380), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        for save in [false, true] {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try click(window, at: .init(x: 286, y: 302))
+            try await waitFor("Missing Continue Watching controls") {
+                guard let content = window.attachedSheet?.contentView else { return false }
+                return firstView(NSSegmentedControl.self, in: content) != nil
+            }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let content = try XCTUnwrap(sheet.contentView)
+            let labels = try XCTUnwrap(firstView(NSSegmentedControl.self, in: content))
+            XCTAssertEqual(labels.selectedSegment, 0)
+            labels.selectedSegment = 1
+            XCTAssertTrue(labels.sendAction(labels.action, to: labels.target))
+            await Task.yield()
+            content.layoutSubtreeIfNeeded()
+            sheet.displayIfNeeded()
+            XCTAssertEqual(viewer.cards.captions.override(for: .continueWatching), .automatic)
+            if save {
+                let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                try attach(bitmap, name: "ContinueWatching-Editor")
+            }
+            try click(sheet, at: .init(x: save ? 510 : 440, y: 36))
+            try await waitFor("Continue Watching sheet did not close") { window.attachedSheet == nil }
+            let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
+            XCTAssertEqual(restored.cards.captions.override(for: .continueWatching), save ? .show : .automatic)
+        }
+    }
+
     func testContinueWatchingArtworkAndRecentlyAddedRewatchAcrossProfiles() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1977,6 +2037,23 @@ final class MacSetupPresentationTests: XCTestCase {
         let guest = MacViewer(profileID: "guest", defaults: defaults).home
         XCTAssertFalse(guest.visibility.hideWatchedRecentlyAdded)
         XCTAssertEqual(guest.continueWatchingArtworkStyle, .logoAndArtwork)
+        var movie = MediaItem(id: "movie", title: "Midnight Sun", kind: .movie, runtime: 7200, resumePosition: 1200,
+                              posterURL: portrait, backdropURL: still)
+        movie.productionYear = 2024
+        var next = try XCTUnwrap(library.continuing.first)
+        next.id = "next"
+        next.resumePosition = nil
+        next.episodeNumber = 12
+        var missing = MediaItem(id: "missing", title: "North Shore", kind: .movie, runtime: 5400, resumePosition: 3600)
+        missing.sourceAccountID = library.account.id
+        let mixed = [movie.taggingSource(library.account.id), next, missing] + library.continuing
+        for style in ContinueWatchingArtworkStyle.allCases {
+            try await render("Mixed-\(style.rawValue)", size: CGSize(width: 984, height: 362), scheme: .dark) {
+                MacContinueWatchingRail(title: Text("Continue Watching"), items: mixed, style: style,
+                                          details: .detailed, action: .openDetails, openDetails: { _ in })
+                    .environment(session)
+            }
+        }
         let row = HomeRowID.global(.recentlyAdded)
         let choice = try XCTUnwrap(MacHome.choices(for: library).first { $0.id == row })
         home.setGlobalRowEnabled(false, for: .continueWatching)

@@ -1,0 +1,244 @@
+#if os(macOS)
+import CoreModels
+import MediaDownloads
+import SharedRendering
+import SwiftUI
+
+extension ContinueWatchingArtworkStyle {
+    var macCardAspect: CGFloat {
+        switch self {
+        case .thumbnail: 16 / 9
+        case .portraitPosters: ContinueWatchingCardShape.portraitAspectRatio
+        case .logoAndArtwork: ContinueWatchingCardShape.aspectRatio
+        }
+    }
+}
+
+/// Editing a Home row is transactional, unlike editing preferences in Settings.
+@MainActor
+struct MacContinueWatchingDraft {
+    private struct HomeSeed: HomeLibraryVisibilityStoring {
+        let value: HomeLibraryVisibility
+        func load() -> HomeLibraryVisibility { value }
+        func save(_ visibility: HomeLibraryVisibility) {}
+    }
+
+    private struct CaptionSeed: CardCaptionSettingsStoring {
+        let value: CardCaptionSettings
+        func load() -> CardCaptionSettings { value }
+        func save(_ settings: CardCaptionSettings) {}
+    }
+
+    let home: HomeLibraryVisibilityModel
+    let cards: CardStyleSettingsModel
+
+    init(library: MacLibrary) {
+        home = HomeLibraryVisibilityModel(store: HomeSeed(value: library.home.visibility))
+        cards = CardStyleSettingsModel(captionStore: CaptionSeed(value: library.cards.captions))
+    }
+
+    func apply(to library: MacLibrary) {
+        guard library.active else { return }
+        library.home.setContinueWatchingShowsSeriesArtwork(home.visibility.continueWatchingShowsSeriesArtwork)
+        library.home.setContinueWatchingLayout(home.continueWatchingLayout)
+        library.home.setContinueWatchingPlaybackDetails(home.continueWatchingPlaybackDetails)
+        library.home.setContinueWatchingAction(home.continueWatchingAction)
+        library.home.setMergeNextUpIntoContinueWatching(home.visibility.mergeNextUpIntoContinueWatching)
+        library.cards.captions.setOverride(cards.captions.override(for: .continueWatching), for: .continueWatching)
+    }
+}
+
+struct MacResumeSource: Hashable {
+    let artwork: [URL]
+    let blurred: Bool
+    let logos: [URL]
+
+    init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings) {
+        let portrait = style == .portraitPosters
+        let references: [ArtworkReference]
+        if item.kind == .episode {
+            references = style.showsSeriesArtwork ? item.seriesArtworkReferences(prefersPortrait: portrait)
+                : item.artworkReferences(for: .episodeThumbnail)
+        } else if portrait {
+            references = item.artworkReferences(for: .poster)
+        } else {
+            let wide = settings.artworkReferences(for: item, placement: .landscapeCard, in: .continueWatching)
+            let backdrop = item.artworkReferences(for: .detailBackdrop, preferringLibrarySelection: true)
+            let preferBackdrop = style == .logoAndArtwork && settings.prefersTextlessArtwork(in: .continueWatching)
+            references = (preferBackdrop ? backdrop + wide : wide + backdrop)
+                + item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
+        }
+        func urls(_ references: [ArtworkReference]) -> [URL] {
+            var seen = Set<URL>()
+            return references.compactMap {
+                guard case let .remote(url) = $0, seen.insert(url).inserted else { return nil }
+                return url
+            }
+        }
+        let protected = spoilers.shouldHideThumbnail(for: item)
+        blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
+        artwork = protected && !blurred ? item.protectedSeriesURLs(portrait: portrait) : urls(references)
+        logos = style == .logoAndArtwork && !spoilers.shouldHideText(for: item)
+            ? urls(item.artworkReferences(for: .logo)) : []
+    }
+}
+
+struct MacResumeCardFace: View {
+    let item: MediaItem
+    let style: ContinueWatchingArtworkStyle
+    let details: ContinueWatchingPlaybackDetails
+    let showsCaption: Bool
+    var reservesSubtitle = false
+    @Environment(MacSession.self) private var session
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let spoilers = session.spoilers
+        let source = MacResumeSource(item: item, style: style, spoilers: spoilers,
+                                     settings: session.viewer?.cards.artwork ?? .default)
+        let series = item.kind == .episode ? item.parentTitle.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let title = series ?? spoilers.title(for: item)
+        let hidden = style == .thumbnail && spoilers.shouldHideThumbnail(for: item)
+        VStack(alignment: .leading, spacing: 7) {
+            Rectangle().fill(.quaternary)
+                .aspectRatio(style.macCardAspect, contentMode: .fit)
+                .fixedSize(horizontal: false, vertical: true)
+                .overlay {
+                    MacArtwork(candidates: source.artwork, blurred: source.blurred) { image, url, unavailable in
+                        let carriesTitle = !unavailable && url.map { item.titleBearingArtwork.contains(.remote($0)) } == true
+                        MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
+                            MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
+                                             image: image, logo: logo, title: title, logoPending: logo == nil && !missing,
+                                             carriesTitle: carriesTitle, hidePlayback: hidden,
+                                             missingArtwork: unavailable, download: download)
+                        }
+                    }
+                    .id(source)
+                    .transition(.identity)
+                }
+                .clipShape(.rect(cornerRadius: 12))
+                .accessibilityHidden(true)
+            if showsCaption {
+                let subtitle = item.posterCaptionSubtitle(showsRuntime: details == .progressOnly,
+                                                          continueWatchingSpoilers: spoilers, locale: locale)
+                VStack(alignment: .leading, spacing: 3) {
+                    item.posterCaptionText(spoilerSettings: spoilers).font(.headline).lineLimit(1, reservesSpace: true)
+                    if reservesSubtitle || subtitle != nil {
+                        Text(verbatim: subtitle ?? " ").lineLimit(1, reservesSpace: true)
+                            .foregroundStyle(.secondary).accessibilityHidden(subtitle == nil)
+                    }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(.rect)
+    }
+
+    private var download: MediaDownloadBadgeState? {
+        guard let owner = session.library?.source(item.sourceAccountID), let records = owner.downloads?.records,
+              !records.isEmpty else { return nil }
+        let match = records.first { record in
+            record.snapshot.kind == item.kind && record.snapshot.sourceItemID == item.id
+                && (item.selectedVersionID == nil || record.versionID == item.selectedVersionID)
+                && owner.authorizes(record)
+        }
+        guard let record = match else { return nil }
+        switch record.status {
+        case .completed: return .completed
+        case .preparing: return .inProgress(fraction: record.preparationFraction)
+        case .downloading, .queued: return .inProgress(fraction: record.fractionCompleted)
+        case .paused: return .paused(fraction: record.fractionCompleted)
+        case .failed: return .failed
+        }
+    }
+}
+
+struct MacResumeArtwork: View {
+    let style: ContinueWatchingArtworkStyle
+    let details: ContinueWatchingPlaybackDetails
+    let item: MediaItem
+    let showsCaption: Bool
+    let image: CGImage?
+    let logo: CGImage?
+    let title: String
+    var logoPending = false
+    var carriesTitle = false
+    var hidePlayback = false
+    var missingArtwork = false
+    var download: MediaDownloadBadgeState?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.plozzShowsProgressBars) private var progressBars
+    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 13
+
+    private var portraitBand: Bool { style == .portraitPosters && details == .detailed && !hidePlayback }
+
+    var body: some View {
+        let extended = style.showsSeriesArtwork
+        let progress = progressBars ? item.resumeProgressFraction : nil
+        let qualifier = showsCaption ? nil : item.seasonEpisodeLabel
+        let detailed = details == .detailed && (item.cardRuntimeText != nil || progress != nil
+                                               || (extended && qualifier != nil))
+        ZStack {
+            MacPosterReveal(image: image, unavailable: missingArtwork) { bitmap in
+                if let bitmap {
+                    let picture = Image(decorative: bitmap, scale: 1)
+                    switch style {
+                    case .logoAndArtwork:
+                        ExtendedArtworkFill(image: picture)
+                    case .portraitPosters where portraitBand:
+                        ExtendedArtworkFill(image: picture, artworkAspectRatio: style.macCardAspect, sideCrop: 0,
+                                            minimumReflectionShare: ContinueWatchingCardShape.portraitReflectionShare,
+                                            progressivelyBlursReflection: !reduceTransparency)
+                    default:
+                        Color.clear.overlay { ArtworkFillImage(picture) }.clipped()
+                    }
+                } else if missingArtwork {
+                    Rectangle().fill(Color.gray.opacity(0.35).gradient)
+                } else {
+                    Color.clear
+                }
+            }
+            if (style == .logoAndArtwork && !carriesTitle) || (missingArtwork && !showsCaption) {
+                MacResumeWordmark(logo: logo, title: title, pending: logoPending, backdropPixels: image)
+            } else if image == nil {
+                Image(systemName: "film").font(.title).foregroundStyle(.secondary)
+            }
+            if !hidePlayback, detailed || progress != nil || download != nil {
+                MediaArtworkChromeScrim(top: false, bottom: true,
+                    bottomStart: extended && detailed ? ContinueWatchingCardShape.scrimStart : 0.52,
+                    bottomDepth: extended && detailed ? ContinueWatchingCardShape.scrimDepth : 0.78)
+                GeometryReader { proxy in
+                    let inset = min(12, proxy.size.width * 0.08)
+                    HStack(spacing: 6) {
+                        if detailed {
+                            EpisodeWatchStatePill(item: item, showsWatched: false, showsBackground: false,
+                                barWidth: min(38, proxy.size.width * 0.42), barHeight: 6, detailText: qualifier,
+                                showsPlayGlyphWhenIdle: extended, spacing: portraitBand ? min(6, proxy.size.width * 0.025) : 8)
+                                .fittingText(size: textSize, minimumBarWidth: portraitBand ? nil : 24)
+                                .font(.body.weight(.semibold))
+                        } else if let progress {
+                            ResumeProgressCapsule(progress: progress, onLight: false, width: .infinity, height: 6, flexesToFitRow: true)
+                        }
+                        if detailed || progress == nil { Spacer(minLength: 0) }
+                        if let download { MediaDownloadBadge(state: download, size: textSize + 6) }
+                    }
+                    .background {
+                        if portraitBand {
+                            GeometryReader { content in
+                                Color.clear.preference(key: PortraitPlaybackHeightKey.self,
+                                                       value: ceil(content.size.height) + inset + 4)
+                            }
+                        }
+                    }
+                    .padding(inset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
+            }
+        }
+        .fittingPortraitPlaybackReflection(portraitBand)
+        .clipShape(.rect(cornerRadius: 12))
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+#endif

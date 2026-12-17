@@ -123,10 +123,19 @@ artwork controls. Optional recommendations
 are discovered when the editor opens. Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
-Continue Watching uses the shared per-profile artwork, playback details and
-click preferences. By default it shows artwork with a logo and opens details. Choose
-thumbnails or posters, progress only, or direct playback. Right-click a
-playable card to access both actions or restart a partly watched title.
+Settings > Home and the Continue Watching row editor preview the same three
+card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
+immediately; the row editor keeps changes local until Save. Detailed cards
+show compact playback information. Progress only removes the playback text.
+Labels follow Home by default, with an independent override for this row.
+Settings > Appearance > Cards controls progress bars and labels by surface.
+These preferences belong to the current profile.
+
+Continue Watching opens details by default, or plays directly if selected.
+Right-click for playback, details and supported show, Watchlist, watched
+state and removal actions. Actions target the card's own server account;
+Jellyfin asks before clearing a saved position. Recommendation rows do not
+offer history removal just because they use landscape artwork.
 In Settings > Appearance, spoiler protection hides episode titles and summaries
 until completion, including in Downloads and the player. Blur mode uses a
 separately cached, softened bitmap. Placeholder mode uses series artwork
@@ -175,8 +184,10 @@ volume stays at the top, collapsing to a speaker button when space is tight.
 Click the title for Info and the available Chapters, Cast, Episodes and
 Continue Watching tabs. The header and Info use the same spoiler-aware 16:9
 image. The player loads library details on demand, not on every playback
-start. Episode and resume choices go through the owning account and the
-usual version picker. Settings > Playback controls which tabs are shown.
+start. Continue Watching uses the same cards, artwork, labels and playback
+details as Home, fitted to the drawer. Choosing a card here always plays it.
+Episode and resume choices go through the owning account and the usual
+version picker. Settings > Playback controls which tabs are shown.
 Moving between tabs slides the selection and crossfades their contents.
 Reduce Motion switches immediately. Hover highlights interactive controls
 and playable cards without moving the click targets.
@@ -207,6 +218,10 @@ The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
 profiles or servers retires the cache and cancels outstanding requests.
+Newly decoded, visible posters fade in over their placeholders. Warm cache
+hits and Reduce Motion skip the fade. Only the picture transitions, not the
+playback overlay or a loaded Home hero. Continue Watching measures contrast
+off the main thread using the already decoded logo and background.
 Libraries without a cover use the shared poster collage layout. Two covers
 can be prepared concurrently, using up to six posters from the first 18
 items per library. The result is a single bitmap scoped to the profile,

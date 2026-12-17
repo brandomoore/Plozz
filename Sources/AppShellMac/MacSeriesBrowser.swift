@@ -270,6 +270,7 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
 private struct MacSeriesThumbnail: View {
     let episode: MediaItem
     let spoilers: SpoilerSettings
+    @Environment(\.plozzShowsProgressBars) private var progressBars
 
     var body: some View {
         let url = episode.artworkReferences(for: .episodeThumbnail).compactMap { reference -> URL? in
@@ -281,7 +282,7 @@ private struct MacSeriesThumbnail: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25)) }
             .overlay {
-                MacArtwork(url: art.url, blurred: art.blurred) { image in
+                MacArtwork(url: art.url, blurred: art.blurred, fadeIn: true) { image in
                     if let image { image.resizable().scaledToFill() }
                 }
             }
@@ -291,7 +292,7 @@ private struct MacSeriesThumbnail: View {
                     .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)
             }
             .overlay(alignment: .bottom) {
-                if let progress = episode.resumeProgressFraction {
+                if progressBars, let progress = episode.resumeProgressFraction {
                     ResumeProgressCapsule(progress: progress, onLight: false, width: .infinity, flexesToFitRow: true)
                         .shadow(radius: 2).padding(8)
                 }

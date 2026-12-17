@@ -92,6 +92,14 @@ final class MacBrowsePolishTests: XCTestCase {
             let rect = CGRect(x: point.x - 2, y: y - 2, width: 4, height: 4)
             let deadline = ContinuousClock.now + .seconds(5)
             while ContinuousClock.now < deadline {
+                if point == hero, #available(macOS 26, *) {
+                    let image = try await compositedFixture(window)
+                    let scale = window.backingScaleFactor
+                    let x = Int(point.x * scale)
+                    let y = image.pixelsHigh - Int((host.bounds.height - point.y) * scale)
+                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), matches(color) { return }
+                    continue
+                }
                 if let image = capture(rect),
                    let color = image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB),
                    matches(color) { return }

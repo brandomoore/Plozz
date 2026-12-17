@@ -518,6 +518,12 @@ Loading jokes wait 11 seconds before appearing by default, then retain their
 5.5-second cadence. `LoadingMessagesView` and the model share the sequencer's
 default delay; individual callers can still supply an explicit grace period.
 
+`SharedRendering` owns the portable Continue Watching artwork geometry,
+reflections, logo contrast, caption formatting, scrim, playback pill and
+download badge. CoreUI keeps UIKit image preparation and the metrics-driven
+`ResumeChipOverlay`; native macOS uses the same rendering primitives in Home,
+the player and Settings previews.
+
 Continue Watching's profile-scoped Playback details choice applies to Artwork + logo,
 Thumbnail, and Poster, on Home and library rows.
 Mobile Home's reserved row includes the refresh indicator's header height even

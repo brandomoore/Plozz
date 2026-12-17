@@ -298,66 +298,80 @@ final class MacPlayerShelves {
 struct MacPlayerShelf: View {
     let model: MacPlayerShelves
     let tab: PlayerOptionalTab
-    @State private var fadesTrailing = false
-    @State private var leadingID: String?
-
-    private static let spacing: CGFloat = 10
+    nonisolated fileprivate static let videoHeight: CGFloat = 155
+    nonisolated fileprivate static let spacing: CGFloat = 10
 
     var body: some View {
         if let session = model.session, model.hasContent(tab) {
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: Self.spacing) {
-                    if tab == .cast {
-                        ForEach(model.cast) { credit in
-                            MacPlayerCredit(credit: credit)
-                                .containerRelativeFrame(.horizontal) { width, _ in
-                                    DesktopMediaRailLayout.width(in: width, maximum: DesktopMediaRailLayout.castMaximum,
-                                                                 leadingInset: 0, spacing: Self.spacing)
-                                }
+            GeometryReader { proxy in
+                MacPlayerShelfRail(model: model, tab: tab, viewport: proxy.size.width)
+            }
+            .frame(height: tab == .cast ? 113 : Self.videoHeight, alignment: .top)
+            .environment(session)
+            .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+        }
+    }
+}
+
+private struct MacPlayerShelfRail: View {
+    let model: MacPlayerShelves
+    let tab: PlayerOptionalTab
+    let viewport: CGFloat
+    @Environment(MacSession.self) private var session
+    @State private var fadesTrailing = false
+    @State private var leadingID: String?
+
+    var body: some View {
+        let spacing = MacPlayerShelf.spacing
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: spacing) {
+                if tab == .cast {
+                    let width = DesktopMediaRailLayout.width(in: viewport, maximum: DesktopMediaRailLayout.castMaximum,
+                                                             leadingInset: 0, spacing: spacing)
+                    ForEach(model.cast) { credit in
+                        MacPlayerCredit(credit: credit).frame(width: width)
+                    }
+                } else if tab == .episodes {
+                    let currentID = model.item.id
+                    let width = MediaRailLayout.slotWidth(available: viewport, count: 3, spacing: spacing)
+                    ForEach(model.episodes, id: \.stablePresentationID) { row in
+                        let card = model.presentation(for: row, spoilers: session.spoilers)
+                        MacPlayerEpisodeCard(item: card, playing: row.id == currentID, spoilers: session.spoilers) {
+                            model.play(row)
                         }
-                    } else {
-                        let episodes = tab == .episodes
-                        let rows = episodes ? model.episodes : model.continuing
-                        let currentID = model.item.id
-                        ForEach(rows, id: \.stablePresentationID) { row in
-                            let card = episodes ? model.presentation(for: row, spoilers: session.spoilers) : row
-                            MacPlayerVideoCard(item: card, episode: episodes,
-                                               playing: episodes && row.id == currentID, spoilers: session.spoilers) {
-                                model.play(row)
-                            }
+                        .disabled(!model.canPlay)
+                        .frame(width: width)
+                    }
+                } else if let viewer = session.viewer {
+                    ForEach(model.continuing, id: \.stablePresentationID) { row in
+                        MacPlayerResumeCard(item: row, viewer: viewer, viewport: viewport) { model.play(row) }
                             .disabled(!model.canPlay)
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                MediaRailLayout.slotWidth(available: width, count: 3, spacing: Self.spacing)
-                            }
-                        }
                     }
                 }
-                .scrollTargetLayout()
             }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $leadingID, anchor: .leading)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.visibleRect.maxX < geometry.contentSize.width - 1
-            } action: { _, more in fadesTrailing = more }
-            .mask {
-                HStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, fadesTrailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: Self.spacing * 3)
-                }
-            }
-            .frame(height: tab == .cast ? 113 : 155, alignment: .top)
-            .onChange(of: tab, initial: true) { _, tab in
-                if tab == .episodes, let index = model.episodes.firstIndex(where: { $0.id == model.item.id }) {
-                    leadingID = model.episodes[max(0, index - 1)].stablePresentationID
-                } else {
-                    leadingID = nil
-                }
-            }
-            .id(tab)
-            .environment(session)
+            .scrollTargetLayout()
         }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $leadingID, anchor: .leading)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.visibleRect.maxX < geometry.contentSize.width - 1
+        } action: { _, more in fadesTrailing = more }
+        .mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, fadesTrailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: spacing * 3)
+            }
+        }
+        .onChange(of: tab, initial: true) { _, tab in
+            if tab == .episodes, let index = model.episodes.firstIndex(where: { $0.id == model.item.id }) {
+                leadingID = model.episodes[max(0, index - 1)].stablePresentationID
+            } else {
+                leadingID = nil
+            }
+        }
+        .id(tab)
     }
 }
 
@@ -391,26 +405,71 @@ private struct MacPlayerCredit: View {
     }
 }
 
-private struct MacPlayerVideoCard: View {
+struct MacPlayerResumeCard: View {
     let item: MediaItem
-    let episode: Bool
+    let viewer: MacViewer
+    let viewport: CGFloat
+    let play: () -> Void
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let style = viewer.home.continueWatchingArtworkStyle
+        let captions = style.showsCaptions(settings: viewer.cards.captions)
+        let spoilers = viewer.spoilers.settings
+        let title = item.posterCaptionText(spoilerSettings: spoilers)
+        let value = item.posterCaptionSubtitle(continueWatchingSpoilers: spoilers, locale: locale)
+        MacPlayerResumeSlot(viewport: viewport, aspect: style.macCardAspect) {
+            Button(action: play) {
+                MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
+                                  showsCaption: captions, reservesSubtitle: true)
+            }
+            .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect, artworkRadius: 12))
+            .pointerStyle(.link)
+            .accessibilityLabel(title)
+            .accessibilityValue(Text(verbatim: value ?? ""))
+            .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
+            .help(value.map { Text("\(title) · \($0)") } ?? title)
+        }
+    }
+}
+
+private struct MacPlayerResumeSlot: Layout {
+    let viewport: CGFloat
+    let aspect: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let card = subviews.first else { return .zero }
+        // Start with full-height artwork to measure the actual caption lines and spacing.
+        let height = MacPlayerShelf.videoHeight
+        let full = card.sizeThatFits(.init(width: height * aspect, height: nil))
+        let captions = max(0, full.height - height)
+        let maximum = max(1, (height - captions) * aspect)
+        let width = DesktopMediaRailLayout.width(in: viewport, maximum: maximum,
+                                                  leadingInset: 0, spacing: MacPlayerShelf.spacing)
+        return CGSize(width: width, height: card.sizeThatFits(.init(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .init(width: bounds.width, height: nil))
+    }
+}
+
+private struct MacPlayerEpisodeCard: View {
+    let item: MediaItem
     let playing: Bool
     let spoilers: SpoilerSettings
     let play: () -> Void
+    @Environment(\.plozzShowsProgressBars) private var progressBars
 
     private var title: String {
         let name = spoilers.title(for: item)
-        if !episode { return item.kind == .episode ? item.parentTitle ?? name : name }
         guard let number = item.episodeNumber, !spoilers.shouldHideText(for: item) else { return name }
         return "E\(number) · \(name)"
     }
 
     private var artwork: MacEpisodeArtwork {
-        let placements: [ArtworkPlacement] = item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
-        for placement in placements {
-            for case let .remote(url) in item.artworkReferences(for: placement) {
-                return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
-            }
+        for case let .remote(url) in item.artworkReferences(for: .episodeThumbnail) {
+            return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
         }
         return MacEpisodeArtwork(item, url: nil, spoilers: spoilers)
     }
@@ -432,13 +491,13 @@ private struct MacPlayerVideoCard: View {
             Rectangle().fill(.quaternary)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
-                    MacArtwork(url: art.url, maxPixels: 480, blurred: art.blurred) { image in
+                    MacArtwork(url: art.url, maxPixels: 480, blurred: art.blurred, fadeIn: true) { image in
                         if let image { image.resizable().scaledToFill() }
                         else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if let progress = item.resumeProgressFraction {
+                    if progressBars, let progress = item.resumeProgressFraction {
                         ResumeProgressCapsule(progress: progress, onLight: false, width: .infinity,
                                               height: 3, flexesToFitRow: true)
                             .shadow(radius: 2).padding(8)
@@ -449,7 +508,6 @@ private struct MacPlayerVideoCard: View {
                 .accessibilityHidden(true)
             Text(verbatim: title).font(.headline)
             HStack(spacing: 4) {
-                if !episode, let number = item.seasonEpisodeLabel { Text(verbatim: number) }
                 if item.isPlayed && !item.hasVisiblePlaybackProgress {
                     Text("Watched")
                 } else if let runtime = item.cardRuntimeText {

@@ -71,6 +71,7 @@ final class MacLibrary {
     private let viewer: MacViewer
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
+    var cards: CardStyleSettingsModel { viewer.cards }
     var hero: HeroSettingsModel { viewer.hero }
     let randomRolls = HeroRandomRollStore()
     let shelves = MacHomeShelves()
@@ -335,12 +336,15 @@ final class MacLibrary {
         downloads = try MacDownloads(library: self, profileID: profileID, store: store)
     }
 
+    let supportsEpisodeDismissal: Bool
+
     init(account: Account, store: AccountStore, http: any HTTPClient = URLSessionHTTPClient(),
          profileID: String = ProfileStore.defaultProfileID, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, viewer: MacViewer? = nil, shares: MacShares? = nil) throws {
         self.account = account
         self.store = store
         self.shares = shares
+        supportsEpisodeDismissal = account.server.provider != .jellyfin || localState != nil
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         guard viewer == nil || viewer?.profileID == profileID else { throw AppError.accessRestricted }
         self.viewer = viewer ?? MacViewer(profileID: profileID)
@@ -355,8 +359,11 @@ final class MacLibrary {
             provider = ShareProvider(session: session, localMediaContext: local, credentialRevision: account.credentialRevision,
                                      sessionFactory: factory, catalogCoordinator: shares.catalog, durableLocalStateStore: localState)
         case .jellyfin, .emby:
+            let local = LocalMediaContext(accountID: account.id, profileID: profileID,
+                                          profileNamespace: namespace, serverUserID: account.userID)
             provider = JellyfinProvider(session: session, accountID: account.id,
-                                        credentialRevision: account.credentialRevision, http: http, hybridEngineEnabled: true)
+                                        credentialRevision: account.credentialRevision, localMediaContext: local,
+                                        durableStore: localState, http: http, hybridEngineEnabled: true)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
                                     credentialRevision: account.credentialRevision, http: http, hybridEngineEnabled: true,
@@ -1516,6 +1523,7 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
+        .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
         .focusedSceneValue(\.macSession, session)
         .task(id: session.player == nil) {
             if session.player == nil { session.restore() }
@@ -1778,6 +1786,7 @@ public struct MacPlaybackSettings: View {
         .onChange(of: pages) { if !pages.contains(page) { page = .appearance } }
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
+        .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
         .macAppearance(session.appearance)
@@ -1844,6 +1853,22 @@ private struct MacAppearanceSettings: View {
             if let viewer = session.viewer {
                 @Bindable var spoilers = viewer.spoilers
                 @Bindable var detail = viewer.detailPage
+                @Bindable var watchStatus = viewer.watchStatus
+                MacSettingsSection(title: "Cards", systemImage: "rectangle.stack") {
+                    Toggle("Show progress bars", isOn: $watchStatus.showsProgressBars)
+                    DisclosureGroup("Card labels") {
+                        ForEach([CardCaptionView.home, .continueWatching, .homeLibraries, .browse, .search, .watchlist], id: \.self) { view in
+                            Picker(view.displayName, selection: Binding(
+                                get: { viewer.cards.captions.customization(in: view) },
+                                set: { viewer.cards.captions.setOverride($0, for: view) }
+                            )) {
+                                ForEach(view.customizationChoices) { choice in
+                                    Text(choice.displayName).tag(choice)
+                                }
+                            }
+                        }
+                    }
+                }
                 MacSettingsSection(title: "Ratings & spoilers", systemImage: "eye.slash") {
                     Toggle("Show ratings on detail pages", isOn: $detail.settings.showsHeaderRatings)
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)

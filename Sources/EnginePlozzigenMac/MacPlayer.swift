@@ -882,6 +882,8 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
 struct MacPlayerRollover: ViewModifier {
     var pressed = false
     var artwork = false
+    var artworkAspect: CGFloat = 16 / 9
+    var artworkRadius: CGFloat = 8
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
@@ -891,10 +893,10 @@ struct MacPlayerRollover: ViewModifier {
         content
             .overlay(alignment: .top) {
                 if artwork {
-                    let shape = RoundedRectangle(cornerRadius: 8)
+                    let shape = RoundedRectangle(cornerRadius: artworkRadius)
                     shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
-                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .aspectRatio(artworkAspect, contentMode: .fit)
                         .allowsHitTesting(false)
                 } else {
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
@@ -908,16 +910,23 @@ struct MacPlayerRollover: ViewModifier {
 package struct MacVideoButtonStyle: ButtonStyle {
     package enum Face { case icon, pill, artwork }
     private let face: Face
+    private let artworkAspect: CGFloat
+    private let artworkRadius: CGFloat
     @Environment(\.isEnabled) private var enabled
 
-    package init(_ face: Face = .icon) { self.face = face }
+    package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9, artworkRadius: CGFloat = 8) {
+        self.face = face
+        self.artworkAspect = artworkAspect
+        self.artworkRadius = artworkRadius
+    }
 
     package func makeBody(configuration: Configuration) -> some View {
         let size = face == .icon ? MacVideoLayout.button : nil
         configuration.label
             .frame(width: size, height: size)
             .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
-            .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork))
+            .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
+                                        artworkAspect: artworkAspect, artworkRadius: artworkRadius))
             .opacity(enabled ? 1 : 0.6)
     }
 }

@@ -487,7 +487,9 @@ private struct MacMusicTrackRow: View {
 
 @MainActor
 final class MacArtworkCache {
+    let id = UUID()
     private let images = NSCache<NSString, CGImage>()
+    private let fallbackChoices = NSCache<NSArray, NSURL>()
     private let slots = ConcurrencyLimiter(limit: 6)
     private let collageSlots = ConcurrencyLimiter(limit: 2)
     private var emptyCovers: [String: ContinuousClock.Instant] = [:]
@@ -506,6 +508,7 @@ final class MacArtworkCache {
 
     init() {
         images.totalCostLimit = 128 << 20
+        fallbackChoices.countLimit = 256
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpShouldSetCookies = false
@@ -520,6 +523,7 @@ final class MacArtworkCache {
         emptyCovers.removeAll()
         client.invalidateAndCancel()
         images.removeAllObjects()
+        fallbackChoices.removeAllObjects()
     }
 
     private func cacheKey(_ url: URL, maxPixels: Int, blurred: Bool) -> String {
@@ -527,12 +531,30 @@ final class MacArtworkCache {
     }
 
     func cached(_ url: URL, maxPixels: Int, blurred: Bool = false) -> Image? {
+        cachedBitmap(url, maxPixels: maxPixels, blurred: blurred).map { Image(decorative: $0, scale: 1) }
+    }
+
+    func cachedBitmap(_ url: URL, maxPixels: Int, blurred: Bool) -> CGImage? {
         let key = cacheKey(url, maxPixels: maxPixels, blurred: blurred)
         guard !retired, let image = images.object(forKey: key as NSString) else { return nil }
         #if DEBUG
         hits += 1
         #endif
-        return Image(decorative: image, scale: 1)
+        return image
+    }
+
+    func preferredURL(in urls: [URL], maxPixels: Int, blurred: Bool) -> URL? {
+        guard urls.count > 1, let fallback = fallbackChoices.object(forKey: urls as NSArray) as URL?,
+              images.object(forKey: cacheKey(fallback, maxPixels: maxPixels, blurred: blurred) as NSString) != nil,
+              let first = urls.first,
+              images.object(forKey: cacheKey(first, maxPixels: maxPixels, blurred: blurred) as NSString) == nil else {
+            return urls.first
+        }
+        return fallback
+    }
+
+    func rememberFallback(_ url: URL, in urls: [URL]) {
+        fallbackChoices.setObject(url as NSURL, forKey: urls as NSArray)
     }
 
     func image(url: URL, maxPixels: Int, library: MacLibrary, blurred: Bool = false) async throws -> CGImage {
@@ -717,44 +739,159 @@ final class MacArtworkCache {
 }
 
 struct MacArtwork<Content: View>: View {
-    let url: URL?
-    var maxPixels = 560
-    var blurred = false
-    @ViewBuilder let content: (Image?) -> Content
+    private let urls: [URL]
+    let maxPixels: Int
+    let blurred: Bool
+    private let fadeIn: Bool
+    private let content: (CGImage?, URL?, Bool) -> Content
     @Environment(MacSession.self) private var session
-    private struct Request: Equatable {
-        let url: URL
+    private struct Request: Hashable {
+        let urls: [URL]
         let maxPixels: Int
         let blurred: Bool
-        let owner: ObjectIdentifier
+        let owner: UUID
     }
-    @State private var resolved: (Request, Image)?
+    @State private var resolved: (request: Request, image: CGImage?, url: URL?)?
+
+    init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
+         @ViewBuilder content: @escaping (Image?) -> Content) {
+        self.init(url: url, maxPixels: maxPixels, blurred: blurred, fadeIn: fadeIn) { image, _ in content(image) }
+    }
+
+    /// `unavailable` distinguishes a missing or failed logo from a pending one.
+    init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
+         @ViewBuilder content: @escaping (_ image: Image?, _ unavailable: Bool) -> Content) {
+        self.urls = url.map { [$0] } ?? []
+        self.maxPixels = maxPixels
+        self.blurred = blurred
+        self.content = { bitmap, _, unavailable in
+            let image = bitmap.map { Image(decorative: $0, scale: 1) }
+            return content(image, unavailable)
+        }
+        self.fadeIn = fadeIn
+    }
+
+    init(candidates: [URL], maxPixels: Int = 560, blurred: Bool = false,
+         @ViewBuilder content: @escaping (CGImage?, URL?, Bool) -> Content) {
+        self.urls = candidates
+        self.maxPixels = maxPixels
+        self.blurred = blurred
+        self.fadeIn = false
+        self.content = content
+    }
 
     var body: some View {
-        let library = session.library
+        let library = session.library.flatMap { $0.active ? $0 : nil }
         let request = library.flatMap { owner in
-            url.map { Request(url: $0, maxPixels: maxPixels, blurred: blurred, owner: ObjectIdentifier(owner)) }
+            urls.isEmpty ? nil : Request(urls: urls, maxPixels: maxPixels, blurred: blurred, owner: owner.artwork.id)
         }
-        let visible = resolved?.0 == request ? resolved?.1 : url.flatMap {
-            library?.artwork.cached($0, maxPixels: maxPixels, blurred: blurred)
+        let current = resolved?.request == request
+        let url = current ? resolved?.url : library?.artwork.preferredURL(in: urls, maxPixels: maxPixels, blurred: blurred)
+        let visible = (current ? resolved?.image : nil) ?? url.flatMap {
+            library?.artwork.cachedBitmap($0, maxPixels: maxPixels, blurred: blurred)
         }
-        content(visible)
-            .task(id: request) {
-                guard let request, let library else { resolved = nil; return }
-                guard resolved?.0 != request else { return }
-                if let visible { resolved = (request, visible); return }
+        let unavailable = request == nil || (current && visible == nil)
+        Group {
+            if fadeIn {
+                MacPosterReveal(image: visible, unavailable: unavailable) { image in
+                    content(image, url, unavailable)
+                }
+                .id(request)
+                .transition(.identity)
+            } else {
+                content(visible, url, unavailable)
+            }
+        }
+        .task(id: request) {
+            guard !Task.isCancelled else { return }
+            guard let request, let library else { resolved = nil; return }
+            guard resolved?.request != request || resolved?.image == nil else { return }
+            if let visible { resolved = (request, visible, url); return }
+            if resolved != nil { resolved = nil }
+            for candidate in request.urls {
                 do {
-                    let image = try await library.artwork.image(url: request.url, maxPixels: maxPixels, library: library,
+                    let image = try await library.artwork.image(url: candidate, maxPixels: maxPixels, library: library,
                                                                blurred: request.blurred)
                     try Task.checkCancellation()
-                    guard session.library === library else { return }
-                    resolved = (request, Image(decorative: image, scale: 1))
+                    guard session.library === library, library.active else { return }
+                    if candidate != request.urls.first { library.artwork.rememberFallback(candidate, in: request.urls) }
+                    resolved = (request, image, candidate)
+                    return
                 } catch is CancellationError {
                     return
                 } catch {
-                    if !Task.isCancelled { PlozzLog.networking.error("Mac artwork unavailable.") }
+                    guard !Task.isCancelled, session.library === library, library.active else { return }
+                    PlozzLog.networking.error("Mac artwork unavailable.")
+                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted { break }
                 }
             }
+            resolved = (request, nil, nil)
+        }
     }
+}
+
+struct MacPosterReveal<Content: View>: View {
+    let image: CGImage?
+    let unavailable: Bool
+    let content: (CGImage?) -> Content
+    @State private var pending: MacPendingPoster.Reference?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(image: CGImage?, unavailable: Bool, @ViewBuilder content: @escaping (CGImage?) -> Content) {
+        self.image = image
+        self.unavailable = unavailable
+        self.content = content
+        _pending = State(initialValue: image == nil && !unavailable ? .init() : nil)
+    }
+
+    var body: some View {
+        let reveal = !reduceMotion && image != nil && pending?.isVisible == true
+        ZStack {
+            if image == nil || pending != nil {
+                content(nil)
+                    .accessibilityHidden(image != nil)
+                    .transition(.identity)
+            }
+            if let image {
+                content(image)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+        }
+        .background {
+            if let pending, image == nil, !unavailable {
+                MacPendingPoster(reference: pending)
+                    .frame(minWidth: 1, minHeight: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .transaction(value: image != nil) { transaction in
+            // Match CoreUI's UIKit-only PosterArtworkReveal, including the placeholder underlay.
+            transaction.animation = reveal ? .easeInOut(duration: 0.36) : nil
+            guard image != nil, pending != nil else { return }
+            transaction.addAnimationCompletion(criteria: .removed) { pending = nil }
+        }
+    }
+}
+
+/// Sample the clipped viewport only on delivery, without observing scrolling on every card.
+private struct MacPendingPoster: NSViewRepresentable {
+    @MainActor final class Reference {
+        weak var view: NSView?
+        var isVisible: Bool {
+            guard let view, view.window?.isVisible == true, !view.isHiddenOrHasHiddenAncestor else { return false }
+            return !view.visibleRect.isEmpty
+        }
+    }
+
+    let reference: Reference
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        reference.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 #endif

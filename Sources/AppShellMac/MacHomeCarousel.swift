@@ -76,30 +76,10 @@ struct MacHomeSettings: View {
 
     var body: some View {
         @Bindable var hero = library.hero
-        @Bindable var home = library.home
         let libraries = library.heroLibraries
         Form {
             MacSettingsSection(title: "Continue Watching", systemImage: "play.circle") {
-                if library.homeLibraries.contains(where: { LibraryHomeRowKind.available(for: $0).contains(.nextUp) }) {
-                    Toggle("Include Next Up", isOn: Binding(
-                        get: { home.visibility.mergeNextUpIntoContinueWatching },
-                        set: home.setMergeNextUpIntoContinueWatching
-                    ))
-                    .disabled(!home.isGlobalRowEnabled(.continueWatching))
-                }
-                Picker("Artwork", selection: $home.continueWatchingArtworkStyle) {
-                    ForEach(ContinueWatchingArtworkStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                Picker("Playback details", selection: Binding(
-                    get: { home.continueWatchingPlaybackDetails }, set: home.setContinueWatchingPlaybackDetails
-                )) {
-                    ForEach(ContinueWatchingPlaybackDetails.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                Picker("When selected", selection: Binding(
-                    get: { home.continueWatchingAction }, set: home.setContinueWatchingAction
-                )) {
-                    ForEach(ContinueWatchingAction.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
+                MacContinueWatchingSettings(library: library)
             }
             MacSettingsSection(title: "Featured titles", systemImage: "rectangle.stack") {
                 Toggle("Show featured titles", isOn: $hero.settings.isEnabled)
