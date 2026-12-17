@@ -702,13 +702,17 @@ public final class MacSession {
 
     private struct MusicCursor {
         var index = 0
+        var panel: MusicPanel?
         var suspended: MusicReturn?
         var preparing: MacLibrary?
     }
 
     private var musicCursor = MusicCursor()
     enum MusicPanel { case queue, lyrics }
-    var musicPanel: MusicPanel?
+    var musicPanel: MusicPanel? {
+        get { musicCursor.panel }
+        set { musicCursor.panel = newValue }
+    }
     var allowsLyricsFallback: Bool {
         defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
     }
@@ -1409,7 +1413,6 @@ public final class MacSession {
     }
 
     private func resetMusicQueue() {
-        musicPanel = nil
         musicOrder = MusicQueueOrder()
         musicSections = [:]
         musicCursor = MusicCursor()
@@ -1483,10 +1486,9 @@ public final class MacSession {
         }
         let panel = musicPanel
         closePlayer()
-        musicPanel = panel
         musicOrder = order
         musicSections = sections
-        musicCursor = MusicCursor(index: index)
+        musicCursor = MusicCursor(index: index, panel: panel)
         prepareMusic(owner: owner)
     }
 

@@ -288,8 +288,19 @@ package final class MacPlayer {
     private(set) var controls = true
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
-    var scrubbing = false
-    package fileprivate(set) var musicTimelineExpanded = false
+    private struct TimelineInteraction {
+        var scrubbing = false
+        var expanded = false
+    }
+    private var timeline = TimelineInteraction()
+    var scrubbing: Bool {
+        get { timeline.scrubbing }
+        set { timeline.scrubbing = newValue }
+    }
+    package fileprivate(set) var musicTimelineExpanded: Bool {
+        get { timeline.expanded }
+        set { timeline.expanded = newValue }
+    }
     var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
@@ -1153,6 +1164,7 @@ private struct MacTimeline: NSViewRepresentable {
         weak var player: MacPlayer?
         let elapsed = NSTextField(labelWithString: "")
         let total = NSTextField(labelWithString: "")
+        var labelLocale: Locale?
         var subscriptions: Set<AnyCancellable> = []
         private var displayedSecond: Double?
         private var duration: Double = 0
@@ -1399,11 +1411,14 @@ private struct MacTimeline: NSViewRepresentable {
     func updateNSView(_ view: NSStackView, context: Context) {
         let slider = context.coordinator
         let locale = context.environment.locale
-        let position = LocalizedStringResource("Playback position").macString(locale: locale)
-        slider.toolTip = player.isMusic ? nil : position
-        slider.setAccessibilityLabel(position)
-        slider.elapsed.setAccessibilityLabel(LocalizedStringResource("Elapsed time").macString(locale: locale))
-        slider.total.setAccessibilityLabel(LocalizedStringResource("Remaining time").macString(locale: locale))
+        if slider.labelLocale != locale || slider.player !== player {
+            slider.labelLocale = locale
+            let position = LocalizedStringResource("Playback position").macString(locale: locale)
+            slider.toolTip = player.isMusic ? nil : position
+            slider.setAccessibilityLabel(position)
+            slider.elapsed.setAccessibilityLabel(LocalizedStringResource("Elapsed time").macString(locale: locale))
+            slider.total.setAccessibilityLabel(LocalizedStringResource("Remaining time").macString(locale: locale))
+        }
         if let music = slider as? MusicPosition { music.expansion = expansion }
         guard slider.player !== player else { return }
         slider.subscriptions.removeAll()
