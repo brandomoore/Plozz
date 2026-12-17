@@ -154,6 +154,7 @@ final class PlayerOrientationTests: XCTestCase {
         coordinator.preference = .landscape
         coordinator.request = request
         coordinator.makeContent = { _, _ in AnyView(Color.blue.ignoresSafeArea()) }
+        anchor.view.backgroundColor = .systemBackground
         window.rootViewController = anchor
         window.makeKeyAndVisible()
         defer {
@@ -163,10 +164,17 @@ final class PlayerOrientationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { scene.activationState == .foregroundActive }
+        try await waitUntil {
+            scene.activationState == .foregroundActive && anchor.view.bounds.height > anchor.view.bounds.width
+                && anchor.view.layer.presentation() != nil
+        }
+        window.layoutIfNeeded()
         coordinator.reconcile()
         let player = try XCTUnwrap(coordinator.host)
         XCTAssertTrue(player.orientation.isPlaybackActive)
+        let underlay = try XCTUnwrap(anchor.view.subviews.first { $0.accessibilityIdentifier == "player-opening-underlay" })
+        XCTAssertGreaterThan(underlay.bounds.height, underlay.bounds.width)
+        XCTAssertFalse(underlay.isUserInteractionEnabled)
         let deadline = ContinuousClock.now + .seconds(3)
         var frames = 0
         while (player.isBeingPresented || player.view.window == nil), ContinuousClock.now < deadline {
@@ -181,6 +189,7 @@ final class PlayerOrientationTests: XCTestCase {
         XCTAssertGreaterThan(frames, 0)
         XCTAssertEqual(player.supportedInterfaceOrientations, .landscape)
         try await waitUntil { coordinator.host == nil }
+        XCTAssertNil(underlay.superview)
         if !UIAccessibility.isReduceMotionEnabled {
             XCTAssertNotNil(player.transitioningDelegate,
                             "An early Close must preserve the landscape slide even before scene geometry catches up.")

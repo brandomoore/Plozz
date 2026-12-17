@@ -796,7 +796,22 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
             self.host = host
             presentedID = request.id
             transitioning = true
+            // UIKit lays out the presenting page for landscape before the player
+            // covers it. Keep the last portrait frame above that live reflow.
+            let rotating = supportsPreference && !orientation.supportedMask.contains(.portrait)
+                && presenter.view.bounds.height > presenter.view.bounds.width
+            let underlay = rotating ? presenter.view.snapshotView(afterScreenUpdates: false) : nil
+            if let underlay {
+                underlay.frame = presenter.view.bounds
+                underlay.isUserInteractionEnabled = false
+                underlay.accessibilityElementsHidden = true
+                underlay.accessibilityIdentifier = "player-opening-underlay"
+                presenter.view.addSubview(underlay)
+            } else if rotating {
+                PlozzLog.playback.error("Player opening could not preserve the portrait presentation.")
+            }
             presenter.present(host, animated: true) { [weak self] in
+                underlay?.removeFromSuperview()
                 self?.transitioning = false
                 self?.reconcile()
             }

@@ -29,13 +29,20 @@ private struct SkipButtonFramePreference: PreferenceKey {
     }
 }
 
+struct PlayerCloseHiddenKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 struct PlozziOSPlayerControlsOverlay: View {
     let viewModel: PlayerViewModel
     let keyboardActions: PlozziOSPlayerKeyboardActions
     let hasVersions: Bool
     let versionsPresented: Bool
     let onShowVersions: () -> Void
-    let onClose: () -> Void
+    let onClose: (() -> Void)?
 
     @State private var controlsVisible = true
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
@@ -70,7 +77,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     init(
         viewModel: PlayerViewModel, keyboardActions: PlozziOSPlayerKeyboardActions,
         hasVersions: Bool, versionsPresented: Bool, onShowVersions: @escaping () -> Void,
-        onClose: @escaping () -> Void
+        onClose: (() -> Void)? = nil
     ) {
         self.viewModel = viewModel
         self.keyboardActions = keyboardActions
@@ -356,6 +363,7 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     var body: some View {
         interactiveControls
+        .preference(key: PlayerCloseHiddenKey.self, value: !controlsVisible || isScrubbing)
         .plozzSheet(item: $presentedSheet, onDismiss: { scheduleAutoHide() }) { sheet in
             switch sheet {
             case .speed:
@@ -802,12 +810,19 @@ private struct PlozziOSPlayerTopBar: View {
     let subtitleLayout: SubtitleControlsLayout
     let pictureInPictureAvailable: Bool
     let onTogglePictureInPicture: () -> Void
-    let onClose: () -> Void
+    let onClose: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            PlozziOSPlayerCloseButton(action: onClose)
-                .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
+            Group {
+                if let onClose {
+                    PlozziOSPlayerCloseButton(action: onClose)
+                } else {
+                    // The fullscreen host keeps Close mounted across player changes.
+                    Color.clear.frame(width: 44, height: 44).allowsHitTesting(false)
+                }
+            }
+            .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
             PlayerGlassControlGroup {
                 PlozziOSAirPlayRouteButton()

@@ -2778,7 +2778,7 @@ struct PlozziOSDetailHeroForeground: View {
         var extras: [InlineExtra] = []
         // Next to Play: on a title you don't have, the trailer and Request are
         // the only two things you can actually do.
-        if trailerItem != nil, onPlayTrailer != nil {
+        if onPlayTrailer != nil {
             extras.append(.trailer)
         }
         extras.append(contentsOf: actions.filter(\.action.isPrimaryDetailAction).map { InlineExtra.primary($0) })
@@ -3377,6 +3377,12 @@ struct PlozziOSHeroMetadata: View {
                         }
                     }
                     .foregroundStyle(palette.primaryText.opacity(0.92))
+                } else if reservesSeriesMetadata {
+                    HStack {
+                        MediaBadgeChip(badge: MediaBadge("", style: .rating))
+                        Text(verbatim: " ").font(metadataFont)
+                    }
+                    .hidden()
                 }
 
                 if let descriptionText {
@@ -3420,6 +3426,11 @@ struct PlozziOSHeroMetadata: View {
                             style == .compactPortrait ? .center : .leading
                         )
                     }
+                } else if reservesSeriesMetadata {
+                    Text(verbatim: " ")
+                        .font(textScale == 1 ? .body : .system(size: overviewFontSize * textScale))
+                        .lineLimit(textSize.descriptionLineLimit(base: 2), reservesSpace: true)
+                        .hidden()
                 }
 
                 if mode == .home, !effectiveRatings.isEmpty || effectiveFamilyGuidanceAge != nil {
@@ -3441,6 +3452,10 @@ struct PlozziOSHeroMetadata: View {
                             familyGuidanceAge: effectiveFamilyGuidanceAge
                         )
                         .padding(.vertical, 8)
+                    } else if reservesSeriesMetadata {
+                        MetadataMediaBadgeChip(badge: MediaBadge("", style: .prominent))
+                            .padding(.vertical, 8)
+                            .hidden()
                     }
                 } else if mode == .detail,
                     !factComponents.isEmpty
@@ -3463,6 +3478,11 @@ struct PlozziOSHeroMetadata: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { availableWidth = width }
         }
+    }
+
+    // Episode cards initially carry only the parent series identity and artwork.
+    private var reservesSeriesMetadata: Bool {
+        content == .information && rootPresentation.kind == .series
     }
 
     private var rootPresentation: HeroPresentation {

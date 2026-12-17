@@ -133,6 +133,60 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
+    func testCompactSeriesPlayStaysPutAsMetadataAndTrailerArrive() async throws {
+        let app = PlozziOSAppModel()
+        let seed = MediaItem(id: "show", title: "Signal", kind: .series, allowsTitleBasedMetadataMatching: false)
+        var show = seed
+        show.overview = String(repeating: "An expedition beyond the stars. ", count: 5)
+        show.officialRating = "PG"
+        show.productionYear = 2026
+        let episode = MediaItem(
+            id: "episode", title: "Pilot", kind: .episode, seasonNumber: 1, episodeNumber: 1,
+            mediaInfo: .init(video: .init(width: 1920, height: 1080))
+        )
+        let trailer = MediaItem(id: "trailer", title: "Preview", kind: .video)
+        func foreground(_ item: MediaItem, trailer: MediaItem?) -> some View {
+            let presentation = HeroPresentation(item: item, artworkStyle: .compactPortrait, surface: .detail)
+            return PlozziOSDetailHeroForeground(
+                item: item, rootItem: item, playableItem: episode,
+                sources: [], selectedSourceAccountID: nil, versions: [], selectedVersionID: nil,
+                onSelectSource: { _ in }, onSelectVersion: { _ in },
+                presentation: presentation, fallbackPresentation: presentation,
+                style: .compactPortrait, actionHandler: SizingActions(), onPlay: { _, _ in },
+                trailerItem: trailer, onPlayTrailer: { _ in }
+            )
+            .frame(height: 265, alignment: .top)
+        }
+        let content = VStack(spacing: 0) {
+            foreground(seed, trailer: nil)
+            foreground(show, trailer: nil)
+            foreground(show, trailer: trailer)
+        }
+        .environment(app)
+        .background(Color.black)
+        .ignoresSafeArea()
+        try await withWindow(content, sizeClass: .compact) { window in
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let frames = try (0..<3).map { index in
+                let region = CGRect(x: 0, y: (window.bounds.height - 795) / 2 + CGFloat(index) * 265,
+                                    width: window.bounds.width, height: 265)
+                let crop = try XCTUnwrap(image.cgImage?.cropping(to: region.applying(
+                    CGAffineTransform(scaleX: image.scale, y: image.scale)
+                )))
+                return try XCTUnwrap(HeroTextInk.frames(
+                    in: UIImage(cgImage: crop, scale: image.scale, orientation: .up),
+                    terms: ["S1 E1"], darkTerms: ["S1 E1"]
+                )["S1 E1"])
+            }
+            for frame in frames.dropFirst() {
+                XCTAssertEqual(frame.minX, frames[0].minX, accuracy: 2)
+                XCTAssertEqual(frame.minY, frames[0].minY, accuracy: 2)
+            }
+        }
+    }
+
     func testCompactDetailBadgesStayCloseToSynopsisAndActions() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID
