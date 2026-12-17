@@ -233,6 +233,12 @@ window agree on its orientation and geometry. The player owns a single Close
 button through loading and transport startup; the transport reserves its space
 and waits for window insets before drawing the adjacent controls.
 
+On phones with a vertical bar, freeze the landscape player before dismissal
+changes the camera-safe corner. Slide that frame over the original portrait
+page until the bar edge and horizontal insets return. Never reuse the page
+across windows, profiles, or authorization changes. Check the entire slide:
+settled Home frames alone cannot detect a temporary change in card width.
+
 The native push is the mobile detail entrance. The title or ready logo, synopsis,
 badges, actions, and rows appear as soon as each is available, without an extra
 fade, slide, or stagger. The plain Play button fits its icon and

@@ -74,6 +74,7 @@ final class PlozziOSPlayerOrientation {
     private(set) var isRotatingIntoPlayback = false
     @ObservationIgnored weak var host: PlozziOSOrientationHostingController?
     @ObservationIgnored var close: () -> Void = {}
+    fileprivate let slideTransition = PlozziOSPlayerSlideTransition()
 
     init(preference: PlaybackOrientation, isPlaybackActive: Bool = true) {
         self.preference = preference
@@ -193,7 +194,6 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
     private var requestGeneration = 0
     private var hasAppeared = false
     private var geometryTask: Task<Void, Error>?
-    private let slideTransition = PlozziOSPlayerSlideTransition()
     private var landscapeDirection = PlozziOSLandscapeDirection()
     private var landscapeTarget: UIInterfaceOrientation?
     private var motionSuspended = false
@@ -345,8 +345,8 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
            PlozziOSWindowOrientation.browsingMask(
                for: window.traitCollection.userInterfaceIdiom, windowSize: window.bounds.size
            ) == .portrait {
-            if !UIAccessibility.isReduceMotionEnabled, slideTransition.prepare(view) {
-                transitioningDelegate = slideTransition
+            if !UIAccessibility.isReduceMotionEnabled, orientation.slideTransition.prepare(view) {
+                transitioningDelegate = orientation.slideTransition
             } else {
                 modalTransitionStyle = .crossDissolve
             }
@@ -685,6 +685,7 @@ private struct PlozziOSLiveOrientationAttachment: UIViewControllerRepresentable 
 }
 
 struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable {
+    @Environment(PlozziOSAppModel.self) private var appModel: PlozziOSAppModel?
     @Environment(\.self) private var environment
     @Binding var item: PlozziOSPlaybackRequest?
     let preference: PlaybackOrientation
@@ -703,6 +704,10 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
     func updateUIViewController(_ controller: Anchor, context: Context) {
         let coordinator = context.coordinator
         coordinator.request = item
+        coordinator.browsingIdentity = { [weak appModel] in
+            guard let appModel, appModel.isActiveProfileAuthorized else { return nil }
+            return appModel.externalPlaybackContext().identity
+        }
         coordinator.preference = preference
         coordinator.versionSelectionMode = versionSelectionMode
         coordinator.makeContent = { request, orientation in
@@ -731,6 +736,8 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
 
     static func dismantleUIViewController(_ controller: Anchor, coordinator: Coordinator) {
         coordinator.request = nil
+        coordinator.returnFrame?.removeFromSuperview()
+        coordinator.browsingIdentity = { nil }
         coordinator.host?.tearDown()
         coordinator.host?.dismiss(animated: false)
         coordinator.host = nil
@@ -755,6 +762,8 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
         var deviceOrientation: () -> UIDeviceOrientation = { UIDevice.current.orientation }
         var makeContent: ((PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> AnyView)?
         var clearRequest: ((UUID) -> Void)?
+        var browsingIdentity: () -> String? = { nil }
+        weak var returnFrame: UIView?
         private var transitioning = false
 
         func close(_ id: UUID) {
@@ -792,7 +801,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
                 }
                 if let request, let makeContent {
                     host.orientation.updatePreference(preference)
-                    host.rootView = makeContent(request, host.orientation)
+                    host.rootView = host.orientation.slideTransition.playerContent(makeContent(request, host.orientation))
                 }
                 return
             }
@@ -800,6 +809,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
             var presenter: UIViewController = anchor
             while let parent = presenter.parent { presenter = parent }
             guard presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return }
+            returnFrame?.removeFromSuperview()
             let supportsPreference = presenter.view.window.map { window in
                 PlozziOSPlayerOrientation.supportsPreference(
                     idiom: presenter.traitCollection.userInterfaceIdiom,
@@ -818,15 +828,20 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
                 && presenter.view.bounds.height > presenter.view.bounds.width
             if rotating { orientation.prepareLandscapeEntrance() }
             orientation.close = { [weak self] in self?.close(request.id) }
+            // UIKit lays out the presenting page for landscape before the player
+            // covers it. Keep the last portrait frame above that live reflow.
+            let underlay = rotating ? presenter.view.snapshotView(afterScreenUpdates: false) : nil
+            if supportsPreference, preference != .portrait, !UIAccessibility.isReduceMotionEnabled {
+                returnFrame = orientation.slideTransition.preserveBrowsingFrame(
+                    of: presenter.view, underlay: underlay, identity: { [weak self] in self?.browsingIdentity() }
+                )
+            }
             let host = PlozziOSOrientationHostingController(
-                rootView: makeContent(request, orientation), orientation: orientation
+                rootView: orientation.slideTransition.playerContent(makeContent(request, orientation)), orientation: orientation
             )
             self.host = host
             presentedID = request.id
             transitioning = true
-            // UIKit lays out the presenting page for landscape before the player
-            // covers it. Keep the last portrait frame above that live reflow.
-            let underlay = rotating ? presenter.view.snapshotView(afterScreenUpdates: false) : nil
             if let underlay {
                 underlay.frame = presenter.view.bounds
                 underlay.isUserInteractionEnabled = false
