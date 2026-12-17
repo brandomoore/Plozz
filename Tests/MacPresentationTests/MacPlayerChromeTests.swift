@@ -333,6 +333,170 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertNil(player.panelContent)
     }
 
+    func testPlaylistKeepsDuplicateSlotsAndAdvancesIndependentlyOfTabVisibility() async throws {
+        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let artwork = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 480, height: 270)).nsImage?.tiffRepresentation)
+        let first = #"{"Id":"a","Type":"Episode","Name":"Daybreak","SeriesId":"show","SeasonId":"one","ParentIndexNumber":1,"IndexNumber":1,"RunTimeTicks":350000000,"ImageTags":{"Primary":"blue"}}"#
+        let last = #"{"Id":"b","Type":"Movie","Name":"Aurora","RunTimeTicks":350000000,"BackdropImageTags":["wide"]}"#
+        let pendingPage = expectation(description: "Next slot requested")
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: artwork) }
+            switch path {
+            case "/Playlists/slow/Items":
+                pendingPage.fulfill()
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[\#(first),\#(last)],"TotalRecordCount":2}"#)
+            case "/Playlists/list/Items":
+                return .json(#"{"Items":[\#(first),\#(first),\#(last)],"TotalRecordCount":3}"#)
+            case "/Users/u/Items/a": return .json(first)
+            case "/Users/u/Items/b": return .json(last)
+            case "/Users/u/Items" where request.target.contains("Ids=a"): return .json(#"{"Items":[\#(first)]}"#)
+            case "/Users/u/Items" where request.target.contains("Ids=b"): return .json(#"{"Items":[\#(last)]}"#)
+            case "/Items/a/PlaybackInfo", "/Items/b/PlaybackInfo":
+                return .json(#"{"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}"#)
+            case "/Videos/a/stream.mp4", "/Videos/b/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "playlist")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let address = try await server.start()
+        let source = MediaServer(id: "fixture", name: "Cinema", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let owner = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        viewer.playback.settings.autoPlayNextEpisode = false
+        viewer.playback.settings.autoPlayNextPlaylistItem = true
+        viewer.spoilers.settings.isEnabled = false
+        let list = MediaItem(id: "list", title: "Evening", kind: .playlist).taggingSource(owner.account.id)
+        var selected: MacTitleRoute?
+        let grid = NSHostingView(rootView: NavigationStack {
+            MacVideoPlaylistMembers(owner: owner, playlist: list)
+                .navigationDestination(for: MacTitleRoute.self) { route in
+                    Color.clear.onAppear { selected = route }
+                }
+        }.environment(session).environment(\.colorScheme, .dark).background(.black))
+        let browser = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480), styleMask: [.borderless],
+                               backing: .buffered, defer: false)
+        browser.isReleasedWhenClosed = false
+        browser.contentView = grid
+        browser.orderFront(nil)
+        defer { browser.close() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await server.requests.contains { $0.target.hasPrefix("/Playlists/list/Items") }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Playlist did not fetch members") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        while !(await server.requests.contains { $0.target.hasPrefix("/Items/a/Images/Primary") }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("No playlist artwork") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try click(browser, at: .init(x: 90, y: 340))
+        try await waitFor("Playlist card didn't open") { selected != nil }
+        let origin = try XCTUnwrap(selected?.playlistOrigin)
+        let item = origin.item
+        XCTAssertEqual(origin.index, 0)
+        XCTAssertEqual(origin.totalCount, 3)
+        XCTAssertNotEqual(selected, MacTitleRoute(item: item, playlistOrigin: .init(
+            playlistID: "list", accountID: owner.account.id, index: 1, totalCount: 3, item: origin.item
+        )))
+        browser.orderOut(nil)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 760, height: 480))
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); owner.deactivate() }
+        session.play(item, playlistOrigin: origin)
+        try await waitFor("First playlist slot didn't start") { session.player?.state == .playing }
+        let original = try XCTUnwrap(session.player)
+        let playlist = try XCTUnwrap(session.videoPlaylist)
+        let panel = try XCTUnwrap(original.panelContent)
+        XCTAssertNil(panel.previous)
+        XCTAssertNotNil(panel.next)
+        XCTAssertEqual(original.engine.volume, 0)
+        original.toggle()
+        let shelf = try XCTUnwrap(panel.shelf(.playlist))
+        let host = NSHostingView(rootView: shelf.frame(width: 650, height: 155).padding(16).background(.black)
+            .environment(\.colorScheme, .dark))
+        let drawer = NSWindow(contentRect: .init(x: 0, y: 0, width: 682, height: 187), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        drawer.isReleasedWhenClosed = false
+        drawer.contentView = host
+        drawer.orderFront(nil)
+        defer { drawer.close() }
+        try await waitFor("Playlist didn't resolve duplicate slots") {
+            playlist.items.count == 3 && original.state == .paused
+                && item.posterURL.flatMap { owner.artwork.cached($0, maxPixels: 480) } != nil
+        }
+        XCTAssertEqual(playlist.items[0]?.id, playlist.items[1]?.id)
+        let renderDeadline = ContinuousClock.now + .seconds(5)
+        while true {
+            let frame = try await compositedFixture(drawer)
+            let scale = frame.pixelsWide / 682
+            if [55, 250, 450].allSatisfy({ x in
+                guard let color = frame.colorAt(x: x * scale, y: 42 * scale)?.usingColorSpace(.sRGB) else { return false }
+                return color.blueComponent > 0.9 && color.blueComponent - color.greenComponent > 0.25
+            }) {
+                try attach(frame, name: "Playlist-Duplicates")
+                break
+            }
+            guard ContinuousClock.now < renderDeadline else { return XCTFail("Playlist stills did not resolve") }
+        }
+        try click(drawer, at: .init(x: 310, y: 100))
+        try await waitFor("Repeated item did not play as a new slot") {
+            session.player !== original && session.player?.state == .playing && playlist.currentIndex == 1
+        }
+        let repeated = try XCTUnwrap(session.player)
+        XCTAssertTrue(session.videoPlaylist === playlist)
+        XCTAssertEqual(repeated.engine.volume, 0)
+        viewer.playback.settings.playlistInPlayer = false
+        XCTAssertNil(repeated.panelContent?.shelf(.playlist))
+        XCTAssertNotNil(repeated.panelContent?.info)
+        try await waitFor("Duplicate never became seekable") { repeated.engine.duration > 30 }
+        let seek = try XCTUnwrap(repeated.seek(repeated.engine.duration - 1))
+        await seek.value
+        try await waitFor("Hidden playlist didn't advance at EOF") {
+            session.player?.title == "Aurora" && session.player?.state == .playing && playlist.currentIndex == 2
+        }
+        let final = try XCTUnwrap(session.player)
+        XCTAssertNil(final.panelContent?.next)
+        XCTAssertEqual(final.engine.volume, 0)
+        session.finished(final)
+        XCTAssertNil(session.player)
+        XCTAssertNil(session.videoPlaylist)
+        viewer.playback.settings.autoPlayNextEpisode = true
+        viewer.playback.settings.autoPlayNextPlaylistItem = false
+        let slow = VideoPlaylistPlaybackOrigin(playlistID: "slow", accountID: owner.account.id, index: 0,
+                                              totalCount: 2, item: item)
+        session.play(item, playlistOrigin: slow)
+        try await waitFor("Playlist restart failed") { session.player?.state == .playing }
+        let restarted = try XCTUnwrap(session.player)
+        let next = try XCTUnwrap(restarted.panelContent?.next)
+        next()
+        await fulfillment(of: [pendingPage], timeout: 5)
+        XCTAssertTrue(session.busy)
+        session.cancelPreparation()
+        gate.continuation.finish()
+        XCTAssertTrue(session.player === restarted)
+        XCTAssertEqual(session.videoPlaylist?.currentIndex, 0)
+        session.finished(restarted)
+        XCTAssertFalse(session.busy, "Disabled playlist autoplay fell through to the next episode")
+        XCTAssertNil(session.player)
+    }
+
     private func inspectSongMenu(open: () throws -> Void) async throws {
         let inspected = expectation(description: "Inspected music destinations without opening external apps")
         let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)

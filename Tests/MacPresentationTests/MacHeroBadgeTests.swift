@@ -1,4 +1,7 @@
+import AppKit
 import CoreModels
+import SharedRendering
+import SwiftUI
 import XCTest
 @testable import AppShellMac
 
@@ -56,5 +59,91 @@ final class MacHeroBadgeTests: XCTestCase {
         let invalid = ExternalRating(source: .critic, value: .infinity, scale: .percent)
         let badges = MacHeroBadges(ratings: [server, invalid, other, server], familyGuidanceAge: nil, formats: [])
         XCTAssertEqual(badges.ratings, [server, other])
+    }
+
+    @MainActor
+    func testHeroRendersDistinctCriticAndAudienceMarksAndHonorsExplicitVerdicts() throws {
+        func image(_ source: RatingSource, _ value: Double, _ verdict: RatingVerdict? = nil) throws -> Data {
+            try renderedScore(.init(source: source, value: value, scale: .percent, verdict: verdict))
+        }
+
+        for source in [RatingSource.rottenTomatoes, .rottenTomatoesAudience] {
+            XCTAssertEqual(try image(source, 60), try image(source, 60, .positive))
+            XCTAssertNotEqual(try image(source, 60), try image(source, 60, .negative))
+            XCTAssertEqual(try image(source, 59), try image(source, 59, .negative))
+            XCTAssertNotEqual(try image(source, 59), try image(source, 59, .positive))
+        }
+        XCTAssertNotEqual(try image(.rottenTomatoes, 80), try image(.rottenTomatoesAudience, 80))
+        XCTAssertNotEqual(try image(.rottenTomatoes, 35), try image(.rottenTomatoesAudience, 35))
+    }
+
+    @MainActor
+    func testServerTextOverridesKnownArtworkExceptTMDB() throws {
+        let display = ExternalRating.ProviderDisplay(sourceID: "club", name: "Film Club", value: "7.7", order: 0)
+        let tmdb = ExternalRating(source: .tmdb, value: 7.7, scale: .outOfTen)
+        let imdb = ExternalRating(source: .imdb, value: 7.7, scale: .outOfTen)
+        var server = ExternalRating(source: .provider, value: 7.7, scale: .outOfTen, providerDisplay: display)
+        let custom = try renderedScore(server)
+        server.source = .imdb
+        XCTAssertEqual(try renderedScore(server), custom)
+        XCTAssertNotEqual(try renderedScore(imdb), custom)
+        server.source = .tmdb
+        XCTAssertEqual(try renderedScore(server), try renderedScore(tmdb))
+        XCTAssertNotEqual(try renderedScore(server), custom)
+    }
+
+    @MainActor
+    private func renderedScore(_ score: ExternalRating) throws -> Data {
+        let badges = MacHeroBadges(ratings: [score], familyGuidanceAge: nil, formats: [])
+        return try XCTUnwrap(ImageRenderer(content: badges.fixedSize()).nsImage?.tiffRepresentation)
+    }
+
+    @MainActor
+    func testHeroRatingArtworkInBothPalettes() throws {
+        let ratings: [ExternalRating] = [
+            .init(source: .rottenTomatoes, value: 93, scale: .percent),
+            .init(source: .rottenTomatoesAudience, value: 48, scale: .percent),
+            .init(source: .imdb, value: 8.2, scale: .outOfTen),
+            .init(source: .tmdb, value: 7.7, scale: .outOfTen,
+                  providerDisplay: .init(sourceID: "tmdb", name: "TMDB", value: "7.7", order: 3)),
+            .init(source: .anilist, value: 85, scale: .percent)
+        ]
+        let other: [ExternalRating] = [
+            .init(source: .rottenTomatoes, value: 39, scale: .percent),
+            .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
+            .init(source: .metacritic, value: 73, scale: .outOfHundred),
+            .init(source: .community, value: 8, scale: .outOfTen),
+            .init(source: .critic, value: 86, scale: .percent),
+            .init(source: .provider, value: 8, scale: .outOfTen,
+                  providerDisplay: .init(sourceID: "club", name: "Film Club", value: "A", order: 5))
+        ]
+        for palette in [ThemePalette.dark, .light] {
+            let fixture = VStack(alignment: .leading) {
+                MacHeroBadges(ratings: ratings, familyGuidanceAge: nil, formats: [])
+                MacHeroBadges(ratings: other, familyGuidanceAge: nil, formats: [])
+            }
+            .fixedSize()
+            .padding()
+            .foregroundStyle(palette.primaryText)
+            .background(palette.backgroundBase)
+            .tint(.pink)
+            .environment(\.themePalette, palette)
+            .environment(\.colorScheme, palette.isLight ? .dark : .light)
+            let renderer = ImageRenderer(content: fixture)
+            renderer.scale = 2
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            attachment.name = palette.isLight ? "Hero ratings – light" : "Hero ratings – dark"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            let variant = palette.isLight ? "OnLight" : ""
+            for asset in ["RatingTomatoFresh", "RatingTomatoRotten", "RatingPopcornFresh" + variant,
+                          "RatingPopcornRotten" + variant, "IMDbLogo", "TMDBPrimaryShortBlue",
+                          palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark"] {
+                XCTAssertNotNil(NSImage(named: asset), asset)
+            }
+        }
     }
 }

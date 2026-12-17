@@ -66,11 +66,21 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     }
 
     var previous: (() -> Void)? {
+        if let shelves, let playlist = shelves.playlist {
+            let index = playlist.currentIndex - 1
+            guard index >= 0 else { return nil }
+            return { shelves.selectSlot(index) }
+        }
         guard let shelves, let episode = shelves.previous else { return nil }
         return { shelves.play(episode) }
     }
 
     var next: (() -> Void)? {
+        if let shelves, let playlist = shelves.playlist {
+            let index = playlist.currentIndex + 1
+            guard index < playlist.totalCount else { return nil }
+            return { shelves.selectSlot(index) }
+        }
         guard let shelves, let episode = shelves.next else { return nil }
         return { shelves.play(episode) }
     }

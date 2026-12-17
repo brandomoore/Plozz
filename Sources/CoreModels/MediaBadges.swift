@@ -578,7 +578,14 @@ public extension MediaItem {
         guard let progress = cardProgressFraction, progress > 0, progress < 1 else {
             return nil
         }
-        let remainingSeconds = max(0, runtime * (1 - progress))
+        // Subtract elapsed seconds directly: 5400 * (1 - 3600/5400) rounds above 1800.
+        let elapsed: TimeInterval
+        if self.runtime == runtime, let resumePosition, resumePosition > 0, resumePosition < runtime {
+            elapsed = resumePosition
+        } else {
+            elapsed = runtime * progress
+        }
+        let remainingSeconds = runtime - elapsed
         guard remainingSeconds > 0 else { return nil }
         // Round up so in-progress cards don't show "0m" near completion.
         let roundedUpMinutes = max(1, Int(ceil(remainingSeconds / 60)))

@@ -39,7 +39,7 @@ struct MacSignIn: View {
     var body: some View {
         VStack(spacing: 0) {
             if !selected {
-                MacProviderSheet(title: Text("Connect Server"), height: 270, width: 660) {
+                MacProviderSheet(title: Text("Connect Server"), height: 288, width: 660) {
                     MacProviderChoices { kind = $0; selected = true }
                 } actions: {}
             } else if kind == .mediaShare {

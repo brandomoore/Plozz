@@ -69,6 +69,7 @@ targets:
       - path: App/PlozzMac
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
+      - path: Sources/CoreUI/Resources/RatingAssets.xcassets
       - path: App/Resources/Fonts
         type: folder
       - path: App/Resources/Localizable.xcstrings

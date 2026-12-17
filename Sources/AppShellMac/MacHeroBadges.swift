@@ -26,15 +26,19 @@ struct MacHeroBadges: View {
     let ratings: [ExternalRating]
     let familyGuidanceAge: Double?
     let formats: [MediaBadge]
+    let textSize: HeroTextSize
+    @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
     @Environment(\.locale) private var locale
 
-    init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge]) {
+    init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
+         textSize: HeroTextSize = .default) {
         var seen: Set<String> = []
         self.ratings = ratings.filter {
             ($0.providerDisplay != nil || (0...$0.scale.maximum).contains($0.value)) && seen.insert($0.id).inserted
         }
         self.familyGuidanceAge = familyGuidanceAge.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.formats = formats
+        self.textSize = textSize
     }
 
     var body: some View {
@@ -51,7 +55,7 @@ struct MacHeroBadges: View {
                     .accessibilityLabel(description)
                     .help(description)
                 }
-                ForEach(ratings) { MacHeroScore(score: $0) }
+                ForEach(ratings) { MacHeroScore(score: $0, scale: badgeScale * textSize.scale) }
             }
             let technical = HStack(spacing: 6) {
                 ForEach(formats) { MacHeroFormat(badge: $0) }
@@ -79,26 +83,17 @@ struct MacHeroBadges: View {
 
 private struct MacHeroScore: View {
     let score: ExternalRating
+    let scale: CGFloat
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        HStack(spacing: 5) {
-            HStack(spacing: 3) {
-                if score.providerDisplay == nil {
-                    switch score.source.icon {
-                    case .star: Image(systemName: "star.fill")
-                    case .critic, .tomato: Image(systemName: "quote.bubble.fill")
-                    case .popcorn: Image(systemName: "popcorn.fill")
-                    default: EmptyView()
-                    }
-                }
-                Text(verbatim: score.displayName)
+        HStack(spacing: RatingSourceMetrics.iconToValue * scale) {
+            RatingSourceMark(rating: score, size: RatingSourceMetrics.regularSize * scale, assets: .main) {
+                $0.foregroundStyle(palette.secondaryText)
             }
-            .font(.caption.bold())
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(palette.primaryText.opacity(0.16), in: .rect(cornerRadius: 6))
             Text(verbatim: score.displayValue)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
         .help("\(score.displayName) \(score.displayValue)")

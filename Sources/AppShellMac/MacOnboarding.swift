@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import CoreSecureStore
+import FeatureShareOnboarding
 import SharedRendering
 import SwiftUI
 
@@ -206,6 +207,8 @@ private struct MacAppearanceOption<Preview: View>: View {
     let action: () -> Void
     @ViewBuilder let preview: Preview
     @Environment(\.controlSize) private var controlSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
@@ -220,10 +223,16 @@ private struct MacAppearanceOption<Preview: View>: View {
                 }
             }
             .padding(6)
-            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 12))
-            .contentShape(.rect(cornerRadius: 12))
+            .background(.primary.opacity(hovered ? 0.10 : 0.05), in: .rect(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(.primary.opacity(selected ? 0.85 : hovered ? 0.35 : 0), lineWidth: 1.5)
+            }
+            .contentShape(.rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
         .accessibilityLabel(Text(title))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -231,6 +240,7 @@ private struct MacAppearanceOption<Preview: View>: View {
 
 struct MacProviderChoices: View {
     let select: (ProviderKind) -> Void
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private static let servers: [ProviderKind] = [.jellyfin, .plex, .emby, .silo]
     private static var otherSources: [ProviderKind] {
@@ -244,10 +254,16 @@ struct MacProviderChoices: View {
     static var providers: [ProviderKind] { servers + otherSources }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            MacSourceGroup(title: "Media Servers", providers: Self.servers, columns: 2, select: select)
-            MacSourceGroup(title: "Other Sources", providers: Self.otherSources,
-                           columns: Self.otherSources.count, select: select)
+        let choices = VStack(alignment: .leading, spacing: 16) {
+            MacSourceGroup(title: "Media Servers", providers: Self.servers, select: select)
+            MacSourceGroup(title: "Other Sources", providers: Self.otherSources, select: select)
+        }
+        .controlSize(.regular)
+
+        if #available(macOS 26, *), !reduceTransparency {
+            choices.buttonStyle(.plain)
+        } else {
+            choices.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 16))
         }
     }
 }
@@ -255,48 +271,75 @@ struct MacProviderChoices: View {
 private struct MacSourceGroup: View {
     let title: LocalizedStringResource
     let providers: [ProviderKind]
-    let columns: Int
     let select: (ProviderKind) -> Void
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .headline) private var minimumTileWidth: CGFloat = 184
 
     var body: some View {
-        VStack(alignment: .leading) {
+        // Keep pairs aligned, but allow the three Debug sources to share a row.
+        let minimum = providers.count == 3 ? minimumTileWidth : max(220, minimumTileWidth)
+        VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 12)], spacing: 12) {
                 ForEach(providers, id: \.self) { kind in
                     Button { select(kind) } label: {
-                        HStack {
-                            MacProviderMark(kind: kind).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 0) {
-                                switch kind {
-                                case .mediaShare:
-                                    Text("Add Share").font(.headline)
-                                    Text("Network folder").font(.subheadline).foregroundStyle(palette.secondaryText)
-                                case .iptv:
-                                    Text(verbatim: kind.displayName).font(.headline)
-                                    Text(verbatim: "M3U · Xtream").font(.subheadline).foregroundStyle(palette.secondaryText)
-                                case .subsonic:
-                                    Text(verbatim: "Navidrome").font(.headline)
-                                    Text(verbatim: "Subsonic").font(.subheadline).foregroundStyle(palette.secondaryText)
-                                default:
-                                    Text(verbatim: kind.displayName).font(.headline)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                        if #available(macOS 26, *), !reduceTransparency {
+                            MacSourceTileLabel(kind: kind)
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+                        } else {
+                            MacSourceTileLabel(kind: kind)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.roundedRectangle(radius: 14))
-                    .controlSize(.regular)
                     .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
                 }
             }
         }
+    }
+}
+
+private struct MacSourceTileLabel: View {
+    let kind: ProviderKind
+    @Environment(\.themePalette) private var palette
+
+    private static let shareProtocols = MediaShareTransportCatalog.preferenceOrder
+        .filter { MediaShareTransportCatalog.descriptor(for: $0)?.isImplemented == true }
+        .map(\.badgeLabel)
+        .joined(separator: ", ")
+
+    var body: some View {
+        let subtitle: String? = switch kind {
+        case .mediaShare: Self.shareProtocols
+        case .iptv: "M3U · Xtream"
+        case .subsonic: "Subsonic"
+        default: nil
+        }
+        HStack(spacing: 8) {
+            MacProviderMark(kind: kind).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                switch kind {
+                case .mediaShare: Text("Add Share")
+                case .subsonic: Text(verbatim: "Navidrome")
+                default: Text(verbatim: kind.displayName)
+                }
+                if let subtitle {
+                    Text(verbatim: subtitle).font(.caption).foregroundStyle(palette.secondaryText)
+                }
+            }
+            .font(.headline)
+            .foregroundStyle(palette.primaryText)
+            .multilineTextAlignment(.leading)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                .foregroundStyle(palette.secondaryText).accessibilityHidden(true)
+        }
+        .frame(minHeight: 48)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 }
 

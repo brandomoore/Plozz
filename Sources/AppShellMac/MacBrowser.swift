@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import CoreModels
 import CoreNetworking
 import EnginePlozzigenMac
@@ -25,13 +26,16 @@ struct MacProfilePicker: View {
 
 struct MacTitleRoute: Hashable {
     let item: MediaItem
+    var playlistOrigin: VideoPlaylistPlaybackOrigin?
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item.stablePresentationID == rhs.item.stablePresentationID && lhs.item.kind == rhs.item.kind
+            && lhs.playlistOrigin == rhs.playlistOrigin
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(item.stablePresentationID)
         hasher.combine(item.kind)
+        hasher.combine(playlistOrigin)
     }
 }
 
@@ -270,7 +274,12 @@ struct MacBrowser: View {
                 .navigationDestination(for: MacTitleRoute.self) { route in
                     let item = route.item
                     if let owner = library.source(item.sourceAccountID) {
-                        MacSourceDetail(root: library, owner: owner, item: item)
+                        if item.kind == .playlist {
+                            MacVideoPlaylistMembers(owner: owner, playlist: item)
+                        } else {
+                            MacSourceDetail(root: library, owner: owner, item: item)
+                                .environment(\.macPlaylistOrigin, route.playlistOrigin)
+                        }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
                     }
@@ -1460,7 +1469,8 @@ private struct MacHeroMetadata: View {
                     .help(summary)
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
-                          formats: detail ? MacHeroCopy.formats(for: item, version: version) : [])
+                          formats: detail ? MacHeroCopy.formats(for: item, version: version) : [],
+                          textSize: textSize)
                 .font(.system(size: bodySize * textSize.scale * 0.87, weight: .semibold))
         }
         .foregroundStyle(palette.primaryText)
@@ -1555,6 +1565,7 @@ private struct MacHeroPlay: View {
     let version: MediaVersion?
     let quality: StreamingQuality
     @Environment(MacSession.self) private var session
+    @Environment(\.macPlaylistOrigin) private var playlistOrigin
     @State private var resolver = MacHeroPlayback()
     @State private var requested = false
 
@@ -1563,7 +1574,7 @@ private struct MacHeroPlay: View {
         let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? item : item
         Button {
             if container { requested = true }
-            else { session.play(item, version: version, quality: quality) }
+            else { session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin) }
         } label: {
             MacHeroPlayLabel(item: target)
                 .opacity(requested ? 0 : 1)
@@ -1884,20 +1895,35 @@ private struct MacLiveCard: View {
 
 extension EnvironmentValues {
     @Entry var macRailInset: CGFloat = 28
+    @Entry var macPlaylistOrigin: VideoPlaylistPlaybackOrigin? = nil
 }
 
 struct MacRailPaging: Equatable {
     let previous: CGFloat?
     let next: CGFloat?
-    let leadingInset: CGFloat
 
-    init(offset: CGFloat, maximum: CGFloat, pitch: CGFloat, count: Int, leadingInset: CGFloat = 0) {
-        self.leadingInset = leadingInset
+    init(offset: CGFloat, maximum: CGFloat, pitch: CGFloat, count: Int) {
         // Move by complete cards, not by the viewport (which also includes the quarter-card cue).
         let first = (min(max(0, offset), max(0, maximum)) / pitch).rounded()
         previous = offset > 0.5 && maximum > 0.5 ? max(0, first - CGFloat(count)) * pitch : nil
         next = maximum - max(0, offset) > 0.5 ? min(maximum, (first + CGFloat(count)) * pitch) : nil
     }
+}
+
+private struct MacRailViewport: NSViewRepresentable {
+    @MainActor final class Reference {
+        weak var marker: NSView?
+    }
+
+    let reference: Reference
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        reference.marker = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 struct MacCardRail<Cards: View>: View {
@@ -1908,6 +1934,8 @@ struct MacCardRail<Cards: View>: View {
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @State private var viewport = MacRailViewport.Reference()
     @State private var position = ScrollPosition(edge: .leading)
     @State private var paging: MacRailPaging?
     @State private var viewportWidth: CGFloat = 900
@@ -1950,7 +1978,9 @@ struct MacCardRail<Cards: View>: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spacing) {
                     cards(cardWidth)
-                }.scrollTargetLayout()
+                }
+                .scrollTargetLayout()
+                .background { MacRailViewport(reference: viewport).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .contentMargins(.leading, inset, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
@@ -1962,17 +1992,37 @@ struct MacCardRail<Cards: View>: View {
                 // and the sidebar safe area. Count them in the origin, not the travel distance.
                 MacRailPaging(offset: geometry.contentOffset.x + geometry.contentInsets.leading,
                               maximum: geometry.contentSize.width - geometry.containerSize.width,
-                              pitch: cardWidth + spacing, count: count, leadingInset: geometry.contentInsets.leading)
+                              pitch: cardWidth + spacing, count: count)
             } action: { _, targets in paging = targets }
         }
     }
 
     private func scroll(to offset: CGFloat?) {
         guard let offset else { return }
+        // With a sidebar, a short rail can lie entirely before document x = 0.
+        // SwiftUI sometimes drops the reverse command there. Use the native clip bounds directly.
+        if let scroll = viewport.marker?.enclosingScrollView, let document = scroll.documentView,
+           document.frame.width + scroll.contentInsets.left + scroll.contentInsets.right > scroll.contentSize.width {
+            let clip = scroll.contentView
+            let x = direction == .leftToRight
+                ? document.frame.minX - scroll.contentInsets.left + offset
+                : document.frame.maxX + scroll.contentInsets.right - clip.bounds.width - offset
+            let origin = CGPoint(x: x, y: clip.bounds.minY)
+            if reduceMotion {
+                clip.scroll(to: origin)
+                scroll.reflectScrolledClipView(clip)
+            } else {
+                NSAnimationContext.runAnimationGroup { animation in
+                    animation.duration = 0.3
+                    animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    clip.animator().setBoundsOrigin(origin)
+                }
+            }
+            return
+        }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
             if offset == 0 {
-                // A short rail can end before document x = 0. Target the actual resting origin.
-                position.scrollTo(x: -(paging?.leadingInset ?? 0))
+                position.scrollTo(edge: .leading)
             } else {
                 position.scrollTo(x: offset)
             }
@@ -2004,6 +2054,7 @@ struct MacPoster: View {
     var source: String?
     var appearance = HomeRowAppearance()
     var captionView: CardCaptionView = .home
+    var playlistOrigin: VideoPlaylistPlaybackOrigin?
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -2013,7 +2064,7 @@ struct MacPoster: View {
         let showsCaption = style != .featured && captions.showsLabels(
             in: captionView, hasArtworkTitle: style == .landscape && appearance.titleLogo == .on
         )
-        NavigationLink(value: MacTitleRoute(item: item)) {
+        NavigationLink(value: MacTitleRoute(item: item, playlistOrigin: playlistOrigin)) {
             VStack(alignment: .leading, spacing: 8) {
                 MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption)
                 if showsCaption {
@@ -2168,7 +2219,7 @@ struct MacGrid: View {
     }
 }
 
-private struct MacBrowseHeading: View {
+struct MacBrowseHeading: View {
     let title: Text
     let count: Int?
 
@@ -2188,7 +2239,7 @@ private struct MacBrowseHeading: View {
     }
 }
 
-private struct MacBrowseFailure: View {
+struct MacBrowseFailure: View {
     let message: LocalizedStringResource
     let retry: () -> Void
 
@@ -2224,13 +2275,22 @@ private struct MacSection: View {
     let section: MediaLibrary
     @State private var request = PageRequest()
     @State private var capabilities: LibraryQueryCapabilities?
+    @State private var playlists = false
 
     var body: some View {
-        MacSectionPage(owner: owner, section: section, request: request) { request.filters = .all }
+        MacSectionPage(owner: owner, section: section, request: request, playlists: playlists) { request.filters = .all }
+            .id(playlists)
             .id(owner.catalogRevision)
             .id([request.sort.field.rawValue, request.sort.direction.rawValue, request.filters.filter.rawValue])
             .toolbar {
-                if let capabilities, let query = provider as? any MediaLibraryQueryProviding {
+                if [.movie, .series].contains(section.kind),
+                   (provider as? any CapabilityReporting)?.capabilities.contains(.videoPlaylists) == true {
+                    Picker("Browse", selection: $playlists) {
+                        Text("Titles").tag(false)
+                        Text("Playlists").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                }
+                if !playlists, let capabilities, let query = provider as? any MediaLibraryQueryProviding {
                     Menu("Sort and Filter", systemImage: request.filters.isEmpty
                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
                         MacBrowseSort(sort: $request.sort, fields: query.supportedSortFields(in: section.id, kind: section.kind)
@@ -2265,6 +2325,7 @@ private struct MacSectionPage: View {
     let owner: MacLibrary
     let section: MediaLibrary
     let request: PageRequest
+    let playlists: Bool
     let clearFilters: () -> Void
     @State private var items: [MediaItem] = []
     @State private var total: Int?
@@ -2275,8 +2336,8 @@ private struct MacSectionPage: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: section.displayName, count: total)
-                if !items.isEmpty { MacGrid(items: items) }
+                MacBrowseHeading(title: playlists ? Text("Playlists") : section.displayName, count: total)
+                if !items.isEmpty { MacGrid(items: items, captionView: playlists ? .playlists : .browse) }
                 if let failure {
                     MacBrowseFailure(message: failure) { self.failure = nil }
                 } else if more {
@@ -2285,7 +2346,18 @@ private struct MacSectionPage: View {
                             var next = request
                             next.startIndex = start
                             guard owner.authorized else { throw AppError.unauthorized }
-                            let page = try await owner.provider.items(in: section.id, kind: section.kind, page: next)
+                            let page: MediaPage
+                            if playlists {
+                                page = try await owner.provider.videoPlaylists(in: section.id, page: .init(startIndex: start))
+                                guard page.startIndex == start, page.items.count <= PageRequest.defaultLimit,
+                                      page.totalCount >= page.endIndex, !page.items.isEmpty || !page.hasMore,
+                                      page.items.allSatisfy({ !$0.id.isEmpty && $0.kind == .playlist
+                                          && MacPlayerShelves.belongs($0, to: owner.account.id) }) else {
+                                    throw AppError.invalidResponse
+                                }
+                            } else {
+                                page = try await owner.provider.items(in: section.id, kind: section.kind, page: next)
+                            }
                             try Task.checkCancellation()
                             guard owner.authorized else { throw AppError.unauthorized }
                             total = page.totalCount
@@ -2297,6 +2369,8 @@ private struct MacSectionPage: View {
                             if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load this library." }
                         }
                     }
+                } else if items.isEmpty, playlists {
+                    ContentUnavailableView("No playlists in this library.", systemImage: "list.and.film")
                 } else if items.isEmpty, !request.filters.isEmpty {
                     ContentUnavailableView {
                         Label("No matching titles", systemImage: "line.3.horizontal.decrease.circle")
@@ -2491,6 +2565,7 @@ private struct MacSourceDetail: View {
 struct MacDetailActions: View {
     let library: MacLibrary
     let item: MediaItem
+    @Environment(\.macPlaylistOrigin) private var playlistOrigin
     let downloadVersion: MediaVersion?
     let trailer: MediaItem?
     let versions: [MediaVersion]
@@ -2536,7 +2611,8 @@ struct MacDetailActions: View {
             Menu {
                 if (item.resumePosition ?? 0) > 0 {
                     Button("Start Over", systemImage: "arrow.counterclockwise") {
-                        session.play(item, version: versions.first { $0.id == versionID }, quality: quality, restart: true)
+                        session.play(item, version: versions.first { $0.id == versionID }, quality: quality, restart: true,
+                                     playlistOrigin: playlistOrigin)
                     }
                 }
                 if versions.count > 1 {

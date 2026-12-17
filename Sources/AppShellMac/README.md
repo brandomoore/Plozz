@@ -197,8 +197,9 @@ On macOS 26 and later the video controls use native Liquid Glass. Earlier system
 use material, with an opaque alternative for Reduce Transparency. Transport,
 audio, subtitles and playback options share a compact bar at the bottom;
 volume stays at the top, collapsing to a speaker button when space is tight.
-Click the title for Info and the available Chapters, Cast, Episodes and
-Continue Watching tabs. The header and Info use the same spoiler-aware 16:9
+Click the title for Info and the available Chapters, Cast, Episodes, Playlist
+and Continue Watching tabs. Info stays visible even when all five optional
+tabs are off. The header and Info use the same spoiler-aware 16:9
 image. The player loads library details on demand, not on every playback
 start. Continue Watching uses the same cards, artwork, labels and playback
 details as Home, fitted to the drawer. Choosing a card here always plays it.
@@ -207,6 +208,12 @@ version picker. Settings > Playback controls which tabs are shown.
 Moving between tabs slides the selection and crossfades their contents.
 Reduce Motion switches immediately. Hover highlights interactive controls
 and playable cards without moving the click targets.
+
+In a supported movie or TV library, choose **Playlists** in the toolbar,
+open a playlist and play a member from its detail page. The player keeps
+server order, including repeated entries, and loads additional slots as
+needed. Playlist order takes precedence over episode order. **Autoplay next
+playlist item** is independent of both episode autoplay and tab visibility.
 
 Auto-hide delay applies on playback start and resume, and on pause if
 enabled. Reopening or using the controls gives at least four seconds after

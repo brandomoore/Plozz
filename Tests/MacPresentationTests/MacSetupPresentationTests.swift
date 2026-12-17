@@ -638,6 +638,10 @@ final class MacSetupPresentationTests: XCTestCase {
                     MacPlaybackSettings(session: session, page: page).defaultAppStorage(defaults)
                 }
             }
+            try await render("PlayerTabs-\(scheme == .dark ? "dark" : "light")-560",
+                             size: CGSize(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+                MacPlaybackSettings(session: session, page: .playback).defaultAppStorage(defaults)
+            }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: false)
             library.home.setGlobalRowEnabled(true, for: .recentlyAdded)
             try await render("Rows-\(scheme == .dark ? "dark" : "light")-430",
@@ -677,7 +681,7 @@ final class MacSetupPresentationTests: XCTestCase {
             defaults.removeObject(forKey: "com.plozz.logo")
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
-                try await render("Welcome-\(label)", size: size, scheme: scheme) {
+                try await render("Welcome-\(label)", size: size, scheme: scheme, composited: true) {
                     MacFirstRun(viewer: viewer, profile: profile)
                         .environment(session).defaultAppStorage(defaults)
                 }
@@ -705,7 +709,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     ]) { _ in XCTFail("Unexpected connection") }
                 }
                 for kind in [nil] + MacProviderChoices.providers.filter({ $0 != .plex }).map(Optional.some) {
-                    try await render("\(kind?.rawValue ?? "Connect")-\(label)", size: size, scheme: scheme) {
+                    try await render("\(kind?.rawValue ?? "Connect")-\(label)", size: size, scheme: scheme, composited: kind == nil) {
                         MacSignIn(deviceID: "fixture", connect: { _ in XCTFail("Unexpected connection") },
                                   connectMany: { _ in XCTFail("Unexpected connections") }, initialProvider: kind) { _ in
                             XCTFail("Unexpected share")
@@ -3509,7 +3513,7 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     private func render<Content: View>(_ name: String, size: CGSize, scheme: ColorScheme, qr: URL? = nil,
-                                      scrollToEnd: Bool = false,
+                                      scrollToEnd: Bool = false, composited: Bool = false,
                                       inspect: (NSBitmapImageRep) throws -> Void = { _ in },
                                       beforeCapture: () async throws -> Void = {},
                                       beforeClose: () async throws -> Void = {},
@@ -3539,6 +3543,9 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         try await beforeCapture()
         var bitmap = try capture()
+        if composited, #available(macOS 26, *) {
+            bitmap = try await compositedFixture(window)
+        }
         if scrollToEnd {
             let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
             let document = try XCTUnwrap(scroll.documentView)

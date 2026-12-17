@@ -759,6 +759,7 @@ public final class MacSession {
         didSet { LivePlaybackBufferStore(defaults: defaults).save(liveBuffer) }
     }
     @ObservationIgnored private var episode: MediaItem?
+    private(set) var videoPlaylist: VideoPlaylistPlaybackContext?
     @ObservationIgnored private var episodeQuality: StreamingQuality = .original
     var busy = false
 
@@ -1131,14 +1132,32 @@ public final class MacSession {
         closing = preparing
         self.preparing = nil
         busy = false
-        queue = []
-        episode = nil
+        if player == nil {
+            queue = []
+            episode = nil
+        }
     }
 
     var spoilers: SpoilerSettings { viewer?.spoilers.settings ?? .default }
 
     func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false,
-              continuation: MacPlayer.StreamContinuation? = nil) {
+              playlistOrigin: VideoPlaylistPlaybackOrigin? = nil) {
+        var playlist: VideoPlaylistPlaybackContext?
+        if let origin = playlistOrigin, origin.containsSelection(item) {
+            guard let owner = library?.source(origin.accountID), owner.authorized,
+                  !origin.playlistID.isEmpty, origin.index >= 0, origin.index < origin.totalCount,
+                  MacPlayerShelves.belongs(origin.item, to: origin.accountID) else {
+                failure = AppError.accessRestricted.userMessage
+                return
+            }
+            playlist = VideoPlaylistPlaybackContext(origin: origin, provider: owner.provider)
+        }
+        playVideo(item, version: version, quality: quality, restart: restart, playlist: playlist)
+    }
+
+    private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original,
+                           restart: Bool = false, continuation: MacPlayer.StreamContinuation? = nil,
+                           playlist: VideoPlaylistPlaybackContext?) {
         guard !busy, player == nil || player?.isMusic == true else { return }
         guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
         guard item.locallyValidatedPlayableSource, !item.opensExternalSource else {
@@ -1152,6 +1171,7 @@ public final class MacSession {
         var versionItem = opened
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
                 replacingStream: continuation != nil, configureVideo: { player, owner, request in
+            self.videoPlaylist = playlist
             player.streamContinuation = continuation
             self.configureStreamMenu(for: player, item: versionItem, quality: quality, owner: owner, request: request)
         }) { library in
@@ -1236,6 +1256,7 @@ public final class MacSession {
             guard let self, let player, self.player === player, !self.busy,
                   let owner, self.library?.source(owner.account.id) === owner, owner.authorized,
                   let continuation = player.continuationForStreamChange() else { return }
+            let playlist = self.videoPlaylist
             switch change {
             case .version(let id):
                 guard id != current, let version = versions.first(where: { $0.id == id }),
@@ -1243,11 +1264,11 @@ public final class MacSession {
                       target.sourceAccountID == owner.account.id, target.locallyValidatedPlayableSource,
                       !target.opensExternalSource else { return }
                 self.stopPlayer()
-                self.play(target, version: version, quality: quality, continuation: continuation)
+                self.playVideo(target, version: version, quality: quality, continuation: continuation, playlist: playlist)
             case .quality(let choice):
                 guard choice != quality, let support, support.validationMessage(for: choice) == nil else { return }
                 self.stopPlayer()
-                self.play(item.selectingVersion(sourceID), quality: choice, continuation: continuation)
+                self.playVideo(item.selectingVersion(sourceID), quality: choice, continuation: continuation, playlist: playlist)
             }
         }
     }
@@ -1255,7 +1276,15 @@ public final class MacSession {
     func finished(_ finished: MacPlayer) {
         guard player === finished else { return }
         let current = episode
+        let playlist = videoPlaylist
         closePlayer()
+        if let playlist {
+            if viewer?.playback.settings.autoPlayNextPlaylistItem == true,
+               playlist.currentIndex + 1 < playlist.totalCount {
+                preparePlaylistSlot(playlist.currentIndex + 1, in: playlist, from: nil)
+            }
+            return
+        }
         guard let current, let library = library?.source(current.sourceAccountID),
               library.playback.settings.autoPlayNextEpisode else { return }
         busy = true
@@ -1277,6 +1306,45 @@ public final class MacSession {
                 busy = false
                 preparing = nil
                 failure = "Couldn’t load the next episode."
+            }
+        }
+    }
+
+    func playPlaylistSlot(_ index: Int, in playlist: VideoPlaylistPlaybackContext, from current: MacPlayer) {
+        guard videoPlaylist === playlist, current.canChangeStream else { return }
+        preparePlaylistSlot(index, in: playlist, from: current)
+    }
+
+    private func preparePlaylistSlot(_ index: Int, in playlist: VideoPlaylistPlaybackContext, from current: MacPlayer?) {
+        guard !busy, player === current,
+              index >= 0, index < playlist.totalCount, index != playlist.currentIndex,
+              let owner = library?.source(playlist.accountID), owner.authorized, owner.profileID == profileID else { return }
+        let quality = episodeQuality
+        let previous = closing
+        busy = true
+        preparing = Task {
+            do {
+                await previous?.value
+                try Task.checkCancellation()
+                let item = try await playlist.item(at: index)
+                try Task.checkCancellation()
+                guard player === current, library?.source(playlist.accountID) === owner, owner.authorized,
+                      owner.profileID == profileID, unlockRequest == nil else { throw AppError.accessRestricted }
+                guard let item, MacPlayerShelves.belongs(item, to: playlist.accountID),
+                      [.movie, .episode, .video].contains(item.kind), item.locallyValidatedPlayableSource,
+                      !item.isMetadataOnlyEpisode, !item.opensExternalSource, !item.isUpcomingUnaired else {
+                    throw AppError.notFound
+                }
+                busy = false
+                preparing = nil
+                stopPlayer()
+                playlist.advance(to: index)
+                playVideo(item, quality: quality, playlist: playlist)
+            } catch {
+                guard !Task.isCancelled else { return }
+                busy = false
+                preparing = nil
+                failure = (error as? AppError)?.userMessage ?? "Couldn’t load the playlist."
             }
         }
     }
@@ -1458,6 +1526,7 @@ public final class MacSession {
 
     func closePlayer() {
         guard let player else { return }
+        if busy { cancelPreparation() }
         stopPlayer()
         if let library, let stopped = closing, !player.isMusic, !player.isLive {
             Task {
@@ -1469,6 +1538,7 @@ public final class MacSession {
 
     private func stopPlayer() {
         guard let player else { return }
+        videoPlaylist = nil
         playingLiveRoute = nil
         volume = player.volume
         episode = nil
@@ -1962,6 +2032,7 @@ private struct MacPlayerSettings: View {
                     @Bindable var playback = viewer.playback
                     if session.library != nil {
                         Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
+                        Toggle("Autoplay next playlist item", isOn: $playback.settings.autoPlayNextPlaylistItem)
                         Toggle("Identify songs", isOn: $playback.settings.identifySongs)
                     }
                     Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
@@ -2001,7 +2072,7 @@ private struct MacPlayerSettings: View {
                     }
                 }
                 MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {
-                    ForEach(PlayerOptionalTab.allCases.filter { $0 != .playlist && ($0 == .chapters || session.library != nil) },
+                    ForEach(PlayerOptionalTab.allCases.filter { $0 == .chapters || session.library != nil },
                             id: \.self) { tab in
                         Toggle(isOn: $playback.settings[dynamicMember: tab.visibilityKeyPath]) {
                             Text(tab.title)

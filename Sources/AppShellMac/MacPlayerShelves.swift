@@ -65,6 +65,16 @@ final class MacPlayerShelves {
     fileprivate var continuing: [MediaItem] { visibleHistory?.items ?? [] }
     fileprivate var cast: [MediaPersonCredit] { MediaPersonCredit.ordered(item.cast) }
     fileprivate var canPlay: Bool { player?.canChangeStream == true && session?.busy == false }
+    var playlist: VideoPlaylistPlaybackContext? {
+        guard current, let playlist = session?.videoPlaylist, playlist.accountID == library.account.id,
+              playlist.totalCount > 0, library.authorized else { return nil }
+        return playlist
+    }
+
+    func selectSlot(_ index: Int) {
+        guard let playlist, let player, canPlay else { return }
+        session?.playPlaylistSlot(index, in: playlist, from: player)
+    }
 
     fileprivate func presentation(for episode: MediaItem, spoilers: SpoilerSettings) -> MediaItem {
         guard episode.id == selected.id else { return episode }
@@ -82,7 +92,8 @@ final class MacPlayerShelves {
             return !spoilers.shouldHideText(for: selected) && !spoilers.shouldHideText(for: item) && !item.cast.isEmpty
         case .episodes: return !episodes.isEmpty
         case .continueWatching: return !continuing.isEmpty
-        case .chapters, .playlist: return false
+        case .playlist: return playlist != nil
+        case .chapters: return false
         }
     }
 
@@ -158,7 +169,7 @@ final class MacPlayerShelves {
         PlozzLog.playback.error("Couldn’t load Mac player information.")
     }
 
-    nonisolated private static func belongs(_ item: MediaItem, to account: String) -> Bool {
+    nonisolated static func belongs(_ item: MediaItem, to account: String) -> Bool {
         (item.sourceAccountID == nil || item.sourceAccountID == account)
             && (item.selectedSourceAccountID == nil || item.selectedSourceAccountID == account)
             && item.allSourceAccountIDs.allSatisfy { $0 == account }
@@ -342,7 +353,14 @@ private struct MacPlayerShelfRail: View {
                         .disabled(!model.canPlay)
                         .frame(width: width)
                     }
-                } else if let viewer = session.viewer {
+                } else if tab == .playlist, let playlist = model.playlist {
+                    let width = MediaRailLayout.slotWidth(available: viewport, count: 3, spacing: spacing)
+                    ForEach(0..<playlist.totalCount, id: \.self) { index in
+                        MacPlaylistSlot(model: model, playlist: playlist, index: index)
+                            .frame(width: width)
+                            .id(String(index))
+                    }
+                } else if tab == .continueWatching, let viewer = session.viewer {
                     ForEach(model.continuing, id: \.stablePresentationID) { row in
                         MacPlayerResumeCard(item: row, viewer: viewer, viewport: viewport) { model.play(row) }
                             .disabled(!model.canPlay)
@@ -367,6 +385,8 @@ private struct MacPlayerShelfRail: View {
         .onChange(of: tab, initial: true) { _, tab in
             if tab == .episodes, let index = model.episodes.firstIndex(where: { $0.id == model.item.id }) {
                 leadingID = model.episodes[max(0, index - 1)].stablePresentationID
+            } else if tab == .playlist, let playlist = model.playlist {
+                leadingID = String(max(0, playlist.currentIndex - 1))
             } else {
                 leadingID = nil
             }
@@ -454,22 +474,65 @@ private struct MacPlayerResumeSlot: Layout {
     }
 }
 
+private struct MacPlaylistSlot: View {
+    let model: MacPlayerShelves
+    let playlist: VideoPlaylistPlaybackContext
+    let index: Int
+    @Environment(MacSession.self) private var session
+    @State private var failure: AppError?
+
+    var body: some View {
+        Group {
+            if let item = playlist.items[index], MacPlayerShelves.belongs(item, to: playlist.accountID) {
+                let playing = index == playlist.currentIndex
+                MacPlayerEpisodeCard(item: playing ? model.presentation(for: item, spoilers: session.spoilers) : item,
+                                     playing: playing, spoilers: session.spoilers, slot: index) {
+                    model.selectSlot(index)
+                }
+                .disabled(!model.canPlay || !item.locallyValidatedPlayableSource || item.opensExternalSource
+                          || item.isMetadataOnlyEpisode || item.isUpcomingUnaired)
+            } else if let failure {
+                Button("Retry") { playlist.retry() }.help(Text(failure.userMessage))
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task(id: playlist.retryGeneration) {
+            guard model.playlist === playlist else { return }
+            failure = nil
+            do {
+                guard let item = try await playlist.item(at: index), MacPlayerShelves.belongs(item, to: playlist.accountID)
+                else { throw AppError.invalidResponse }
+            } catch {
+                guard !Task.isCancelled, model.playlist === playlist else { return }
+                failure = (error as? AppError) ?? .invalidResponse
+            }
+        }
+    }
+}
+
 private struct MacPlayerEpisodeCard: View {
     let item: MediaItem
     let playing: Bool
     let spoilers: SpoilerSettings
+    var slot: Int?
     let play: () -> Void
     @Environment(\.plozzShowsProgressBars) private var progressBars
 
     private var title: String {
         let name = spoilers.title(for: item)
+        if let slot { return "\(slot + 1). \(name)" }
         guard let number = item.episodeNumber, !spoilers.shouldHideText(for: item) else { return name }
         return "E\(number) · \(name)"
     }
 
     private var artwork: MacEpisodeArtwork {
-        for case let .remote(url) in item.artworkReferences(for: .episodeThumbnail) {
-            return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
+        let placements: [ArtworkPlacement] = item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
+        for placement in placements {
+            for case let .remote(url) in item.artworkReferences(for: placement) {
+                return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
+            }
         }
         return MacEpisodeArtwork(item, url: nil, spoilers: spoilers)
     }

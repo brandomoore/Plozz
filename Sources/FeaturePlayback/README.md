@@ -551,7 +551,7 @@ reducing text. The fixed-height player additionally prioritizes remaining time
 over an episode qualifier rather than stacking the decorations or wrapping text.
 
 Settings > Playback > **Player tabs** controls Chapters, Cast, Episodes, Playlist,
-and Continue Watching independently on TV, iPhone, and iPad. All five default on;
+and Continue Watching independently on TV, iPhone, iPad and native Mac. All five default on;
 existing Continue Watching choices are preserved. Info is always available.
 The profile-scoped preferences filter the shared tab list without changing its
 order or fixed panel height. Enabled tabs still require relevant content.
@@ -2808,6 +2808,10 @@ Real-server playback automation is documented in
 [`docs/provider-playback-tests.md`](../../docs/provider-playback-tests.md).
 Its synthetic harness checks and real-server results are separate; neither a
 missing provider/configuration nor a skipped XCTest is a successful live run.
+
+`CoreModels.VideoPlaylistPlaybackContext` owns the sparse, account-scoped
+playlist and shared page loads. FeaturePlayback re-exports the type for
+existing clients. The native Mac shell uses it without linking the UIKit player.
 
 The player's Playlist tab uses standalone, full-height media cards spaced like
 Cast. Episodes uses one continuous row across seasons in an Info-style panel,
