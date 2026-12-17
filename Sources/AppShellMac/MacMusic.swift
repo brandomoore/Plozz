@@ -210,9 +210,7 @@ struct MacMiniPlayer: View {
                 }
             }
             .fixedSize()
-            MacMusicCover(url: track?.artworkURL, kind: .track, compact: true)
-                .frame(width: MusicLayout.playerCover, height: MusicLayout.playerCover)
-            MacNowPlaying(player: player, subtitle: track?.subtitle)
+            MacNowPlaying(player: player, artwork: track?.artworkURL, subtitle: track?.subtitle)
             HStack(spacing: MusicLayout.captionSpacing) {
                 Menu("Playback Options", systemImage: "ellipsis") {
                     if !inlineModes {
@@ -249,18 +247,27 @@ struct MacMiniPlayer: View {
 
 private struct MacNowPlaying: View {
     let player: MacPlayer
+    let artwork: URL?
     let subtitle: String?
     @Environment(MacSession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let expanded = player.musicTimelineExpanded
+        HStack(spacing: MusicLayout.rowInset) {
+            MacMusicCover(url: artwork, kind: .track, compact: true)
+                .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)
             MacSongLabel(title: player.title, subtitle: subtitle, failed: player.failed)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: MusicLayout.playerHeight, alignment: .leading)
+        .blur(radius: expanded ? MusicLayout.captionSpacing : 0)
+        .opacity(expanded ? 0.1 : 1)
+        .overlay(alignment: .bottom) {
             MacPlayerView(player: player, close: session.closePlayer, ended: {
                 if session.player === player { session.advance(by: 1) }
             })
-            .padding(.vertical, -MusicLayout.captionSpacing)
         }
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .animation(reduceMotion ? nil : .easeOut(duration: expanded ? 0.14 : 0.34), value: expanded)
     }
 }
 

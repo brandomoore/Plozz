@@ -282,6 +282,7 @@ package final class MacPlayer {
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
     var scrubbing = false
+    package fileprivate(set) var musicTimelineExpanded = false
     var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
@@ -778,7 +779,8 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacTimeline(player: player).fixedSize(horizontal: false, vertical: true)
+                MacMusicTimeline(player: player, expansion: player.musicTimelineExpanded ? 1 : 0)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 video
             }
@@ -1102,10 +1104,21 @@ private struct MacSkipAction: View {
     }
 }
 
+@Animatable
+private struct MacMusicTimeline: View {
+    let player: MacPlayer
+    var expansion: CGFloat
+
+    var body: some View {
+        MacTimeline(player: player, expansion: expansion)
+    }
+}
+
 private struct MacTimeline: NSViewRepresentable {
     let player: MacPlayer
+    var expansion: CGFloat = 0
 
-    final class Position: NSSlider {
+    class Position: NSSlider {
         weak var player: MacPlayer?
         let elapsed = NSTextField(labelWithString: "")
         let total = NSTextField(labelWithString: "")
@@ -1160,9 +1173,6 @@ private struct MacTimeline: NSViewRepresentable {
             maxValue = max(1, seconds)
             isEnabled = seconds > 0
             displayedSecond = nil
-            if player?.isMusic == true {
-                total.stringValue = isEnabled ? Duration.seconds(seconds).formatted(.time(pattern: timePattern)) : "–:––"
-            }
         }
 
         func display(_ value: Double) {
@@ -1173,16 +1183,132 @@ private struct MacTimeline: NSViewRepresentable {
             if displayedSecond != second {
                 displayedSecond = second
                 elapsed.stringValue = Duration.seconds(second).formatted(.time(pattern: timePattern))
-                if player?.isMusic != true {
-                    let remaining = max(0, duration.rounded() - second)
-                    total.stringValue = isEnabled ? "−" + Duration.seconds(remaining).formatted(.time(pattern: timePattern)) : "–:––"
-                }
+                let remaining = max(0, duration.rounded() - second)
+                total.stringValue = isEnabled ? "−" + Duration.seconds(remaining).formatted(.time(pattern: timePattern)) : "–:––"
                 setAccessibilityValueDescription(elapsed.stringValue)
             }
         }
     }
 
-    func makeCoordinator() -> Position { Position() }
+    final class MusicPosition: Position {
+        private var hoverTask: Task<Void, Never>?
+        private var hovered = false
+        private var focused = false
+        private var pressed: Bool { player?.scrubbing == true }
+        var expansion: CGFloat = 0 {
+            didSet {
+                elapsed.alphaValue = max(0, expansion * 3 - 2)
+                total.alphaValue = elapsed.alphaValue
+                needsDisplay = true
+            }
+        }
+
+        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
+        override func mouseMoved(with event: NSEvent) {
+            guard isEnabled, !hovered else { return }
+            // Keep the full click target, but don't hide metadata while reading the artist.
+            let y = convert(event.locationInWindow, from: nil).y
+            guard (isFlipped ? bounds.maxY - y : y - bounds.minY) <= 12 else {
+                cancelHover()
+                return
+            }
+            guard hoverTask == nil else { return }
+            hoverTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(200)) }
+                catch { return }
+                guard let self, !Task.isCancelled, window != nil, isEnabled else { return }
+                hovered = true
+                refresh()
+            }
+        }
+
+        private func cancelHover() {
+            hoverTask?.cancel()
+            hoverTask = nil
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            cancelHover()
+            hovered = false
+            refresh()
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            focused = true
+            refresh()
+            return true
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            focused = false
+            refresh()
+            return true
+        }
+
+        private func refresh() {
+            player?.musicTimelineExpanded = pressed || hovered || focused
+            needsDisplay = true
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let progress = pressed ? 1 : expansion
+            let height: CGFloat = pressed ? 10 : 2 + 6 * progress
+            let inset = 6 + 8 * progress
+            let y = isFlipped ? bounds.maxY - inset : bounds.minY + inset
+            let track = CGRect(x: bounds.minX, y: y - height / 2, width: bounds.width, height: height)
+            let path = NSBezierPath(roundedRect: track, xRadius: height / 2, yRadius: height / 2)
+            NSColor.labelColor.withAlphaComponent(0.18 + 0.12 * progress).setFill()
+            path.fill()
+            guard isEnabled, maxValue > 0 else { return }
+            let width = track.width * CGFloat(doubleValue / maxValue)
+            let x = userInterfaceLayoutDirection == .rightToLeft ? track.maxX - width : track.minX
+            path.addClip()
+            NSColor.labelColor.withAlphaComponent(0.76 + 0.24 * progress).setFill()
+            CGRect(x: x, y: track.minY, width: width, height: height).fill()
+        }
+
+        // A knobless track maps both edges directly to time, without a native thumb inset.
+        private func preview(_ event: NSEvent) {
+            guard bounds.width > 0 else { return }
+            let x = convert(event.locationInWindow, from: nil).x
+            let fraction = min(1, max(0, (x - bounds.minX) / bounds.width))
+            display(maxValue * (userInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction))
+            needsDisplay = true
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard isEnabled, let player else { return }
+            cancelHover()
+            hovered = true
+            player.scrubbing = true
+            preview(event)
+            refresh()
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            if pressed { preview(event) }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard pressed else { return }
+            preview(event)
+            hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+            player?.scrubbing = false
+            player?.seek(doubleValue)
+            refresh()
+        }
+
+        func detach() {
+            cancelHover()
+            if pressed { player?.scrubbing = false }
+            player?.musicTimelineExpanded = false
+        }
+    }
+
+    func makeCoordinator() -> Position { player.isMusic ? MusicPosition() : Position() }
 
     func makeNSView(context: Context) -> NSStackView {
         let slider = context.coordinator
@@ -1193,29 +1319,43 @@ private struct MacTimeline: NSViewRepresentable {
         slider.setAccessibilityIdentifier("playback-position")
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.controlSize = .small
-        // Keep the native thin track without shrinking the pointer target.
+        // The visual track can shrink without shrinking the pointer target.
         slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
         slider.trackFillColor = .labelColor
-        slider.toolTip = String(localized: "Playback position")
         slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
-        slider.total.setAccessibilityLabel(player.isMusic ? String(localized: "Duration") : String(localized: "Remaining time"))
+        slider.total.setAccessibilityLabel(String(localized: "Remaining time"))
         for label in [slider.elapsed, slider.total] {
-            let style: NSFont.TextStyle = player.isMusic ? .caption1 : .callout
+            let style: NSFont.TextStyle = player.isMusic ? .body : .callout
             label.font = .monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize,
                                                     weight: .medium)
             label.textColor = .labelColor
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
+        if player.isMusic {
+            slider.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+                .mouseEnteredAndExited, .mouseMoved, .enabledDuringMouseDrag], owner: slider, userInfo: nil))
+            slider.elapsed.alphaValue = 0
+            slider.total.alphaValue = 0
+            let times = NSStackView(views: [slider.elapsed, NSView(), slider.total])
+            let stack = NSStackView(views: [times, slider])
+            stack.orientation = .vertical
+            stack.alignment = .width
+            stack.spacing = -6
+            stack.setHuggingPriority(.defaultLow, for: .horizontal)
+            return stack
+        }
+        slider.toolTip = String(localized: "Playback position")
         let stack = NSStackView(views: [slider.elapsed, slider, slider.total])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = player.isMusic ? 4 : 8
+        stack.spacing = 8
         stack.setHuggingPriority(.defaultLow, for: .horizontal)
         return stack
     }
 
     func updateNSView(_ view: NSStackView, context: Context) {
         let slider = context.coordinator
+        if let music = slider as? MusicPosition { music.expansion = expansion }
         guard slider.player !== player else { return }
         slider.subscriptions.removeAll()
         slider.player = player
@@ -1232,6 +1372,7 @@ private struct MacTimeline: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: NSStackView, coordinator: Position) {
+        (coordinator as? MusicPosition)?.detach()
         coordinator.subscriptions.removeAll()
         coordinator.player = nil
     }

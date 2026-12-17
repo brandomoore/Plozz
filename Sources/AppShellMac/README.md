@@ -309,11 +309,13 @@ not start recognition. See [song identification](../FeaturePlayback/README.md#re
 for the shared matching lifecycle and Mac App ID service requirement.
 
 Repeated skips update the timeline immediately and combine pending requests
-behind one engine seek. The timeline and volume use the small native slider
-style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
+behind one engine seek. The video timeline and volume use the small native slider
+style. Both timelines keep a 28-point pointer target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 The music player floats above the bottom of the content pane, clear of the
-sidebar. Use Option-Command-Left or Right for the previous or next song.
+sidebar. Hover over the thin line below the song or focus it with the keyboard
+to see elapsed and remaining time. Press or drag anywhere on the line to
+enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Repeat lets both wrap around the queue. Click the speaker for volume or
 **Playback Options** (the ellipsis) to skip by the configured intervals.
 In narrow windows, Shuffle, Repeat and Close Player move into that menu.
