@@ -4,6 +4,7 @@ import Combine
 import CoreModels
 import EnginePlozzigenMac
 import MetadataKit
+import SharedRendering
 import SwiftUI
 
 extension MacSession {
@@ -223,22 +224,38 @@ private struct MacLyricLines: View {
     let lyrics: Lyrics
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var active: Int?
-    private static let anchor = UnitPoint(x: 0.5, y: 0.34)
+    @State private var hovered: Int?
+    @FocusState private var focused: Int?
+    private static let anchor = UnitPoint(x: 0.5, y: 0.38)
 
     var body: some View {
         let synced = lyrics.isSynced
+        let soften = synced && !opaque && contrast == .standard
         GeometryReader { geometry in
+            let size = min(46, max(25, geometry.size.width * 0.064))
             ScrollViewReader { proxy in
                 ScrollView {
-                    lines
+                    lines(size: size, soften: soften)
                         .padding(.top, synced ? geometry.size.height * Self.anchor.y : 20)
                         .padding(.bottom, synced ? geometry.size.height * (1 - Self.anchor.y) : 20)
                 }
                 .scrollIndicators(.hidden)
+                .mask {
+                    if soften {
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0), .init(color: .black, location: 0.13),
+                            .init(color: .black, location: 0.84), .init(color: .clear, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    } else {
+                        Rectangle()
+                    }
+                }
                 .onReceive(player.activeLyricLine(in: lyrics)) { index in
                     guard synced, index != active else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                    withAnimation(reduceMotion ? nil : LyricLineAppearance.advance) {
                         active = index
                         proxy.scrollTo(index ?? 0, anchor: Self.anchor)
                     }
@@ -250,10 +267,14 @@ private struct MacLyricLines: View {
         }
     }
 
-    private var lines: some View {
-        LazyVStack(alignment: .leading, spacing: 22) {
+    private func lines(size: CGFloat, soften: Bool) -> some View {
+        LazyVStack(alignment: .leading, spacing: size * 0.85) {
             ForEach(lyrics.lines.indices, id: \.self) { index in
                 let line = lyrics.lines[index]
+                let appearance = LyricLineAppearance(index: index, active: active)
+                let highlighted = hovered == index || focused == index || index == active
+                let adjacent = active.map { abs(index - $0) == 1 } == true
+                let dimmed = adjacent ? 0.62 : appearance.opacity
                 if let start = line.start, start.isFinite, start >= 0, !line.text.isEmpty {
                     Button {
                         if session.player === player, session.unlockRequest == nil, session.musicLibrariesAvailable {
@@ -261,20 +282,33 @@ private struct MacLyricLines: View {
                         }
                     } label: {
                         Text(verbatim: line.text).multilineTextAlignment(.leading)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .scaleEffect(highlighted || reduceMotion ? 1 : appearance.scale, anchor: .leading)
+                            .blur(radius: soften && !highlighted ? appearance.blur : 0)
+                            .opacity(highlighted ? 1 : soften ? dimmed : 0.8)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .opacity(index == active ? 1 : 0.62)
+                    .focused($focused, equals: index)
+                    .onHover { inside in
+                        if inside { hovered = index }
+                        else if hovered == index { hovered = nil }
+                    }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered == index)
                     .accessibilityAddTraits(index == active ? .isSelected : [])
                 } else {
-                    Text(verbatim: line.text)
+                    Text(verbatim: line.text.isEmpty ? " " : line.text)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let source = lyrics.source {
                 Text(verbatim: source.displayName).font(.callout).foregroundStyle(.secondary)
             }
         }
-        .font(.largeTitle.bold())
+        .font(.system(size: size, weight: .bold))
+        .lineSpacing(size * 0.1)
+        .padding(.horizontal, 8)
     }
 }
 #endif

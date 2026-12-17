@@ -328,7 +328,8 @@ full screen. Pausing shrinks the cover without moving the controls.
 The top-left X returns to browsing without stopping music.
 
 **Lyrics** (Option-Command-L) follows the current line using the same timing
-as iPad. Click a timed line to seek. Plain lyrics scroll manually. The Mac
+as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,
+then click to seek. Plain lyrics scroll manually. The Mac
 requests lyrics from the song's own server only while the panel is open.
 If the server has none and lyrics lookups are enabled, it can send the song's
 title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.

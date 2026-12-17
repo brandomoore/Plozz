@@ -1196,7 +1196,17 @@ final class MacSetupPresentationTests: XCTestCase {
             let path = request.target.prefix { $0 != "?" }
             if path == "/art" { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
             if path == "/Audio/1/Lyrics" {
-                return .json(#"{"Lyrics":[{"Text":"One more turn around the sun","Start":0},{"Text":"Over the hill","Start":80000000},{"Text":"Through the orchard","Start":120000000},{"Text":"Toward the bay","Start":160000000}]}"#)
+                return .json("""
+                {"Lyrics":[
+                    {"Text":"One more turn around the sun","Start":0},
+                    {"Text":"Over the hill","Start":80000000},
+                    {"Text":"Through the orchard","Start":120000000},
+                    {"Text":"Toward the bay","Start":140000000},
+                    {"Text":"Past the last little house on the shore","Start":160000000},
+                    {"Text":"We follow the light","Start":180000000},
+                    {"Text":"All the way home","Start":190000000}
+                ]}
+                """)
             }
             if path == "/Audio/2/Lyrics" {
                 return .json(#"{"Lyrics":[{"Text":"On a quiet street"},{"Text":"The morning waits"}]}"#)
@@ -1313,11 +1323,37 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let time = player.engine.currentTime
         try await waitFor("Music didn't continue during the transition") { player.engine.currentTime > time + 0.2 }
-        try attach(await compositedFixture(window), name: "NowPlaying-Lyrics")
+        func captureLyrics(_ name: String, activeY: CGFloat) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                let image = try await compositedFixture(window)
+                let scale = window.backingScaleFactor
+                func brightness(_ y: CGFloat) -> CGFloat {
+                    var peak: CGFloat = 0
+                    for row in Int((y - 12) * scale)..<Int((y + 12) * scale) {
+                        for x in stride(from: Int(550 * scale), to: Int(700 * scale), by: 4) {
+                            guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { continue }
+                            peak = max(peak, color.greenComponent)
+                        }
+                    }
+                    return peak
+                }
+                let current = brightness(activeY)
+                let next = brightness(activeY + 62)
+                if (current > 0.91 && next > 0.52 && next < 0.84) || ContinuousClock.now >= deadline {
+                    try attach(image, name: name)
+                    XCTAssertGreaterThan(current, 0.91)
+                    XCTAssertGreaterThan(next, 0.52)
+                    XCTAssertLessThan(next, 0.84)
+                    return
+                }
+            }
+        }
+        try await captureLyrics("NowPlaying-Lyrics", activeY: 306)
         XCTAssertNotEqual(window.toolbar?.isVisible, true)
         XCTAssertTrue(session.player === player)
         XCTAssertEqual(session.queue, tracks)
-        try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 325))
+        try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 365))
         try await waitFor("Clicking a synced line didn't seek to its timestamp") {
             player.pendingPosition == nil && abs(player.engine.currentTime - 8) < 0.5
         }
