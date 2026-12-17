@@ -107,6 +107,7 @@ struct MacRowGrid: View {
 
     var body: some View {
         if model.scopeIsCurrent {
+            let watchlist = home?.rowID == .global(.watchlist)
             let matches = model.query == model.appliedQuery ? visible(model.items) : []
             let load = Load(query: model.query, request: request, snapshot: model.liveSnapshot)
             ScrollView {
@@ -130,7 +131,9 @@ struct MacRowGrid: View {
                             }
                         }
                     }
-                    if let error = model.error {
+                    if watchlist && library.feeds.watchlistFailed {
+                        MacBrowseFailure(message: "Some Watchlists couldn’t load.") { library.revision = UUID() }
+                    } else if let error = model.error {
                         MacBrowseFailure(message: error.userMessage) { request += 1 }
                     } else if model.isLoading || loaded != load {
                         ProgressView().frame(maxWidth: .infinity)
@@ -146,6 +149,9 @@ struct MacRowGrid: View {
                 .padding(.vertical, 18)
             }
             .id(model.query)
+            .task(id: watchlist ? library.revision : nil) {
+                if watchlist && model.scopeIsCurrent { await library.feeds.loadWatchlist(in: library) }
+            }
             .task(id: load) {
                 guard loaded != load else { return }
                 await model.load()

@@ -47,6 +47,20 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    /// Keep the window ordered so SwiftUI runs its normal appearance and layout
+    /// lifecycle, but don't take focus or show the fixture on any display.
+    func offscreenWindow(size: CGSize) -> NSPanel {
+        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.alphaValue = 0
+        let edge = NSScreen.screens.map(\.frame.maxX).max() ?? 0
+        panel.setFrameOrigin(.init(x: edge + 100, y: 0))
+        return panel
+    }
+
     func queueClick(_ window: NSWindow, at point: CGPoint) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -94,6 +108,12 @@ extension XCTestCase {
 
 @MainActor
 final class MacSetupPresentationTests: XCTestCase {
+    private lazy var bitmapWindow: NSPanel = {
+        let panel = offscreenWindow(size: .zero)
+        addTeardownBlock { @MainActor in panel.close() }
+        return panel
+    }()
+
     private lazy var previewWindow: NSWindow = {
         let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         // Ordering dozens of previews in rapid succession can exhaust AppKit's animation workers.
@@ -125,11 +145,9 @@ final class MacSetupPresentationTests: XCTestCase {
         var observed: (ThemePalette, ColorScheme, Bool)?
         let host = NSHostingView(rootView: ThemeProbe { observed = ($0, $1, $2) }
             .macAppearance(model).environment(\.colorScheme, .light))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 180),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = offscreenWindow(size: .init(width: 300, height: 180))
         window.contentView = host
-        window.orderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         for theme in [AppTheme.pureBlack, .dark, .system, .light] {
             model.theme = theme
@@ -2194,7 +2212,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertNil(player.seek(3))
                 XCTAssertEqual(catalog.snapshot.recentChannels.first?.name, name)
                 XCTAssertEqual(catalog.snapshot.recentChannels.first?.route.accountID, owner.account.id)
-                let view = try XCTUnwrap(self.previewWindow.contentView)
+                let view = try XCTUnwrap(self.bitmapWindow.contentView)
                 @MainActor func hasTimeline(_ view: NSView) -> Bool {
                     view.accessibilityIdentifier() == "playback-position" || view.subviews.contains(where: hasTimeline)
                 }
@@ -4412,7 +4430,7 @@ final class MacSetupPresentationTests: XCTestCase {
                                       beforeClose: () async throws -> Void = {},
                                       @ViewBuilder content: () -> Content) async throws {
         let palette = ThemePalette.palette(for: .system, systemColorScheme: scheme)
-        let window = previewWindow
+        let window = composited ? previewWindow : bitmapWindow
         window.setContentSize(size)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         let opaque = composited ? await useOpaqueFixtureSurface(window) : NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -4423,7 +4441,7 @@ final class MacSetupPresentationTests: XCTestCase {
             .environment(\._accessibilityReduceTransparency, opaque))
         host.sizingOptions = []
         window.contentView = host
-        window.orderFront(nil)
+        if composited { window.orderFront(nil) } else { window.orderBack(nil) }
         defer {
             window.orderOut(nil)
             window.contentView = nil

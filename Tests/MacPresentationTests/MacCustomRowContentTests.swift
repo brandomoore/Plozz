@@ -324,12 +324,9 @@ final class MacCustomRowContentTests: XCTestCase {
         }.frame(width: 760, height: 520).background { MacPageBackground() }
             .environment(session).macAppearance(session.appearance))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 520),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = offscreenWindow(size: .init(width: 760, height: 520))
         window.contentView = host
-        window.setContentSize(.init(width: 760, height: 520))
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func findScroll(_ view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView, (scroll.documentView?.bounds.height ?? 0) > 2_000 { return scroll }

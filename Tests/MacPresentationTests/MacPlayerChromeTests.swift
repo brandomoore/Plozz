@@ -302,8 +302,14 @@ final class MacPlayerChromeTests: XCTestCase {
         let window = try XCTUnwrap(mainWindow())
         let host = try XCTUnwrap(window.contentView)
         let originalFrame = window.frame
-        defer { window.setFrame(originalFrame, display: true) }
+        defer {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setFrame(originalFrame, display: false)
+        }
         window.setContentSize(.init(width: 760, height: 480))
+        window.ignoresMouseEvents = false
+        window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
         func browsingControlsVisible() -> Bool {
             window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true

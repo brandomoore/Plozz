@@ -49,13 +49,10 @@ final class MacAppearanceControlsTests: XCTestCase {
         .environment(\.colorScheme, scheme)
         .environment(\._accessibilityReduceMotion, compact))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = offscreenWindow(size: .init(width: width, height: height))
         window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
 
         func wait(_ message: String, until ready: () throws -> Bool) async throws {

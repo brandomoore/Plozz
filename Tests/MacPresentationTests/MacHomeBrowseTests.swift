@@ -66,8 +66,25 @@ final class MacHomeBrowseTests: XCTestCase {
         let choices = MacHome.choices(for: root)
         let row = HomeRowID.global(.recentlyAdded)
         root.home.applyRows(.init(enabled: [row], disabled: choices.map(\.id).filter { $0 != row }), choices: choices)
+        let (window, path) = mount(root, session: session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        try await wait { host.subviews.contains { $0 is NSScrollView || !$0.subviews.isEmpty } }
+        try capture(host, "Home-Row")
+        try click(window, at: .init(x: 87, y: host.bounds.height - 36))
+        try await wait { path.opened?.model.items.count == 28 }
+        XCTAssertEqual(path.opened?.rowID, row)
+        XCTAssertEqual(path.opened?.model.title, "Orbit")
+        try capture(host, "Home-Grid")
+        path.value.removeLast()
+        try await wait { path.opened == nil }
+        XCTAssertTrue(path.value.isEmpty)
+    }
+
+    private func mount(_ root: MacLibrary, session: MacSession) -> (NSWindow, NavigationState) {
         let path = NavigationState()
-        let binding = Binding(get: { path.value }, set: { path.value = $0 })
+        @Bindable var navigation = path
+        let binding = $navigation.value
         let host = NSHostingView(rootView: NavigationStack(path: binding) {
             MacHome(library: root, openDetails: { _ in }, openLibrary: { _ in })
                 .navigationDestination(for: MacHomeBrowseRoute.self) { route in
@@ -75,40 +92,39 @@ final class MacHomeBrowseTests: XCTestCase {
                         .onAppear { path.opened = route }
                         .onDisappear { path.opened = nil }
                 }
+                .navigationDestination(for: MacTitleRoute.self) { route in
+                    if let owner = root.source(route.item.sourceAccountID) {
+                        MacDetail(library: owner, item: route.item)
+                    }
+                }
         }.environment(\.macBrowserPath, binding).background { MacPageBackground() }
             .environment(session).macAppearance(session.appearance).environment(\._accessibilityReduceMotion, true))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { window.close() }
-        func wait(_ condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(4)
-            while !condition() {
-                guard ContinuousClock.now < deadline else { throw AppError.invalidResponse }
-                try await Task.sleep(for: .milliseconds(15))
+        window.orderBack(nil)
+        XCTAssertFalse(window.isKeyWindow)
+        return (window, path)
+    }
+
+    private func wait(line: UInt = #line, _ condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !(await condition()) {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Navigation did not settle", line: line)
+                throw AppError.invalidResponse
             }
+            try await Task.sleep(for: .milliseconds(15))
         }
-        func capture(_ name: String) throws {
-            let image = try renderedShelf(host)
-            let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
-                                          uniformTypeIdentifier: "public.png")
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
-        try await wait { host.subviews.contains { $0 is NSScrollView || !$0.subviews.isEmpty } }
-        try capture("Home-Row")
-        try click(window, at: .init(x: 87, y: host.bounds.height - 36))
-        try await wait { path.opened?.model.items.count == 28 }
-        XCTAssertEqual(path.opened?.rowID, row)
-        XCTAssertEqual(path.opened?.model.title, "Orbit")
-        try capture("Home-Grid")
-        binding.wrappedValue.removeLast()
-        try await wait { path.opened == nil }
-        XCTAssertTrue(path.value.isEmpty)
+    }
+
+    private func capture(_ host: NSView, _ name: String) throws {
+        let image = try renderedShelf(host)
+        let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @Observable fileprivate final class NavigationState {
@@ -116,23 +132,106 @@ final class MacHomeBrowseTests: XCTestCase {
         var opened: MacHomeBrowseRoute?
     }
 
+    func testWatchlistSeeAllReconcilesOnlyConfirmedRemovalOnBack() async throws {
+        actor Favorites {
+            var removed = false
+            func reply(_ request: LoopbackHTTPServer.Request) -> LoopbackHTTPServer.Response {
+                let path = request.target.prefix { $0 != "?" }
+                let east = path.contains("/east/")
+                if path.hasSuffix("/FavoriteItems/42") {
+                    guard request.method == "DELETE", east else { return .init(status: 404) }
+                    removed = true
+                    return .json("{}")
+                }
+                let film = """
+                {"Id":"42","Name":"\(east ? "Alpine" : "Beacon")","Type":"Movie",
+                 "ProviderIds":{"Tmdb":"\(east ? 710 : 720)"},"UserData":{"IsFavorite":\(!east || !removed)}}
+                """
+                if request.target.contains("Filters=IsFavorite") {
+                    var items = east && removed ? [] : [film]
+                    if east {
+                        items += (1...12).map { #"{"Id":"\#($0)","Name":"Film \#($0)","Type":"Movie"}"# }
+                    }
+                    return .json(#"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(items.count)}"#)
+                }
+                if request.target.contains("Ids=42") { return .json(#"{"Items":[\#(film)]}"#) }
+                if path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") { return .json("[]") }
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        let favorites = Favorites()
+        let server = try LoopbackHTTPServer { await favorites.reply($0) }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["east", "west"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.hero.settings.isEnabled = false
+        root.loaded = true
+        root.home.setHomeRowName("Orbit", for: .global(.watchlist))
+        let choices = MacHome.choices(for: root)
+        let row = HomeRowID.global(.watchlist)
+        root.home.applyRows(.init(enabled: [row], disabled: choices.map(\.id).filter { $0 != row }), choices: choices)
+        let (window, path) = mount(root, session: session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        func tap(_ x: CGFloat, _ top: CGFloat) throws {
+            host.layoutSubtreeIfNeeded()
+            try click(window, at: host.convert(.init(x: x, y: host.isFlipped ? top : host.bounds.height - top), to: nil))
+        }
+        try await wait { root.feeds.watchlist?.count == 14 }
+        try tap(87, 36)
+        try await wait { path.opened?.model.items.count == 14 }
+        let route = try XCTUnwrap(path.opened)
+        route.model.query.sort = .init(field: .name, direction: .ascending)
+        try await wait { route.model.appliedQuery == route.model.query && !route.model.isLoading }
+        XCTAssertEqual(route.model.items.prefix(2).map(\.title), ["Alpine", "Beacon"])
+        let revision = root.revision
+        for reject in [true, false] {
+            let before = await server.requests.count
+            try tap(reject ? 238 : 80, 114)
+            try await wait {
+                let requests = await server.requests.dropFirst(before)
+                return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
+            }
+            try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
+            try tap(186, 244)
+            try await wait {
+                await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
+            }
+            if !reject { try await wait { root.revision != revision } }
+            path.value.removeLast()
+            try await wait { path.opened === route && !route.model.isLoading && route.model.items.count == (reject ? 14 : 13) }
+            if reject { XCTAssertEqual(root.revision, revision) }
+            XCTAssertEqual(route.model.items.filter { $0.id == "42" }.map(\.title), reject ? ["Alpine", "Beacon"] : ["Beacon"])
+            XCTAssertEqual(route.model.appliedQuery.sort?.field, .name)
+        }
+        let requests = await server.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("/FavoriteItems/42") }.map(\.target),
+                       ["/Users/west/FavoriteItems/42", "/Users/east/FavoriteItems/42"])
+        XCTAssertEqual(requests.filter { $0.target.contains("Filters=IsFavorite") }.count, 4)
+        XCTAssertFalse(window.isKeyWindow)
+    }
+
     func testWatchlistSortsAndFiltersBeyondPreviewAndRetiresOnProfileChange() async throws {
-        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let server = try LoopbackHTTPServer { _ in
+            let movies = (0..<40).map { #"{"Id":"\#($0)","Name":"Film \#($0)","Type":"Movie"}"# }
+            return .json("""
+            {"Items":[\(movies.joined(separator: ",")),{"Id":"z","Name":"Zenith","Type":"Series"},
+             {"Id":"a","Name":"Alpine","Type":"Series","ParentId":"hidden"}],"TotalRecordCount":42}
+            """)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["viewer"])
         let root = try XCTUnwrap(session.library)
         defer { root.deactivate(); session.library?.deactivate() }
         root.home.setGlobalRowEnabled(true, for: .watchlist)
         let account = root.account.id
         root.home.setEnabled(false, for: "\(account):hidden")
-        var saved = (0..<40).map {
-            MediaItem(id: "\($0)", title: "Film \($0)", kind: .movie, sourceAccountID: account)
-        }
-        saved += [
-            MediaItem(id: "z", title: "Zenith", kind: .series, sourceAccountID: account),
-            MediaItem(id: "a", title: "Alpine", kind: .series, sourceAccountID: account, libraryID: "hidden")
-        ]
+        await root.feeds.loadWatchlist(in: root)
+        let saved = try XCTUnwrap(root.feeds.watchlist)
         let row = try XCTUnwrap(root.homePresentations(saved: saved).first { $0.id == .global(.watchlist) })
         let route = try XCTUnwrap(MacHomeBrowseRoute(row: row, title: Text("Watchlist"), library: root,
-                                                    session: session, saved: saved))
+                                                    session: session))
         route.model.query.media = .shows
         route.model.query.sort = .init(field: .name, direction: .ascending)
         await route.model.load()
@@ -168,7 +267,7 @@ final class MacHomeBrowseTests: XCTestCase {
         await root.shelves.load(root.shelfRequests(discovering: false), for: root)
         let row = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == id })
         let route = try XCTUnwrap(MacHomeBrowseRoute(row: row, title: Text("Films"), library: root,
-                                                    session: session, saved: []))
+                                                    session: session))
         await route.model.load()
         XCTAssertNil(route.model.error)
         let items = route.visibleItems(route.model.items, in: root)
@@ -178,6 +277,6 @@ final class MacHomeBrowseTests: XCTestCase {
         root.home.setEnabled(false, for: library.key)
         XCTAssertFalse(route.model.scopeIsCurrent)
         XCTAssertTrue(route.model.items.isEmpty)
-        XCTAssertNil(MacHomeBrowseRoute(row: row, title: Text("Films"), library: root, session: session, saved: []))
+        XCTAssertNil(MacHomeBrowseRoute(row: row, title: Text("Films"), library: root, session: session))
     }
 }

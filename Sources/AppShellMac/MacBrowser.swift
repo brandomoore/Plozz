@@ -785,8 +785,6 @@ struct MacHome: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedID: String?
     @State private var draw: (key: HeroRandomRollStore.Key, items: [MediaItem])?
-    @State private var saved: [MediaItem]?
-    @State private var savedFailed = false
     @State private var customizing = false
     static func choices(for library: MacLibrary) -> [HomeRowChoice] {
         let libraries = library.homeLibraries
@@ -801,12 +799,14 @@ struct MacHome: View {
     var body: some View {
         let choices = Self.choices(for: library)
         let rows = library.home.visibility.rowSections(choices: choices).enabled
-        let presentations = Dictionary(library.homePresentations(saved: saved ?? []).map { ($0.id, $0) },
-                                       uniquingKeysWith: { first, _ in first })
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
         let showsSaved = rows.contains(.global(.watchlist))
             || (library.hasWatchlist && settings.isActive && settings.isEnabled(.watchlist))
+        let saved = showsSaved ? library.feeds.watchlist : nil
+        let savedFailed = showsSaved && library.feeds.watchlistFailed
+        let presentations = Dictionary(library.homePresentations(saved: saved ?? []).map { ($0.id, $0) },
+                                       uniquingKeysWith: { first, _ in first })
         let randomKey = library.heroRandomKey
         let titles = library.featuredTitles(saved: saved ?? [], random: draw?.key == randomKey ? draw?.items ?? [] : [],
                                             retaining: selectedID)
@@ -875,7 +875,7 @@ struct MacHome: View {
                     }
                 }
                 .environment(\.macRailInset, heroSlot == .hidden ? 28 : DesktopMediaRailLayout.pageInset)
-                if showsSaved && savedFailed {
+                if savedFailed {
                     HStack {
                         Text("Some Watchlists couldn’t load.")
                         Button("Retry") { library.revision = UUID() }
@@ -922,16 +922,7 @@ struct MacHome: View {
             draw = (randomKey, items)
         }
         .task(id: showsSaved ? library.revision : nil) {
-            savedFailed = false
-            guard showsSaved else { saved = nil; return }
-            do {
-                let result = try await library.combinedWatchlist()
-                try Task.checkCancellation()
-                saved = result.value
-                savedFailed = !result.failures.isEmpty
-            } catch {
-                if !Task.isCancelled { saved = nil; savedFailed = true }
-            }
+            if showsSaved { await library.feeds.loadWatchlist(in: library) }
         }
         .sheet(isPresented: $customizing) {
             MacHomeRows(home: library.home, choices: choices, library: library, loading: library.shelves.loading,
@@ -967,7 +958,7 @@ struct MacHome: View {
         guard MacHomeBrowseRoute.supports(row) else { return nil }
         return .home {
             guard let path, let route = MacHomeBrowseRoute(
-                row: row, title: title, library: library, session: session, saved: saved ?? []
+                row: row, title: title, library: library, session: session
             ) else { return }
             path.wrappedValue.append(route)
         }
@@ -2687,11 +2678,11 @@ private extension MacLibrary {
 
 private struct MacWatchlist: View {
     let library: MacLibrary
-    @State private var items: [MediaItem]?
-    @State private var failed = false
 
     var body: some View {
         @Bindable var browse = library.watchlistBrowse
+        let items = library.feeds.watchlist
+        let failed = library.feeds.watchlistFailed
         let query = browse.preferences
         let visible = query == .default ? items : items.map { query.items(from: $0) }
         ScrollView {
@@ -2729,19 +2720,7 @@ private struct MacWatchlist: View {
                 }.help("Sort and Filter")
             }
         }
-        .task(id: library.revision) {
-            failed = false
-            do {
-                let saved = try await library.combinedWatchlist()
-                try Task.checkCancellation()
-                items = saved.value
-                failed = !saved.failures.isEmpty
-            } catch {
-                guard !Task.isCancelled else { return }
-                items = nil
-                failed = true
-            }
-        }
+        .task(id: library.revision) { await library.feeds.loadWatchlist(in: library) }
     }
 }
 

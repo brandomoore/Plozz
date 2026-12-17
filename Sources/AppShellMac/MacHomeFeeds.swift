@@ -11,6 +11,9 @@ import Observation
 final class MacHomeFeeds {
     var recent: [MediaItem] = []
     var continuing: [MediaItem] = []
+    private(set) var watchlist: [MediaItem]?
+    private(set) var watchlistFailed = false
+    @ObservationIgnored private var watchlistRevision: UUID?
     private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     private(set) var snapshotRevision = UUID()
     private var generation: UUID?
@@ -24,6 +27,27 @@ final class MacHomeFeeds {
         previousHistory = [:]
         recent = []
         continuing = []
+        watchlist = nil
+        watchlistRevision = nil
+        watchlistFailed = false
+    }
+
+    func loadWatchlist(in root: MacLibrary) async {
+        let revision = root.revision
+        guard root.active, !Task.isCancelled else { return }
+        if watchlistRevision == revision, ([root] + root.additional).allSatisfy(\.authorized) { return }
+        watchlistRevision = nil
+        do {
+            let result = try await root.combinedWatchlist()
+            guard root.active, !Task.isCancelled, revision == root.revision else { return }
+            watchlist = result.value
+            watchlistFailed = !result.failures.isEmpty
+            if !watchlistFailed { watchlistRevision = revision }
+        } catch {
+            guard root.active, !Task.isCancelled, revision == root.revision else { return }
+            watchlist = nil
+            watchlistFailed = true
+        }
     }
 
     func recordPlayback(_ item: MediaItem, owner: MacLibrary) {

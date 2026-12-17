@@ -25,7 +25,7 @@ final class MacHomeBrowseRoute: Hashable {
         }
     }
 
-    init?(row: HomePresentationRow, title: Text, library: MacLibrary, session: MacSession, saved: [MediaItem]) {
+    init?(row: HomePresentationRow, title: Text, library: MacLibrary, session: MacSession) {
         guard Self.supports(row), session.library === library, session.unlockRequest == nil,
               session.profileID == library.profileID else { return nil }
         let visibility = library.home.visibility
@@ -36,7 +36,7 @@ final class MacHomeBrowseRoute: Hashable {
         let snapshot: (@MainActor () -> [MediaItem]?)?
         switch row.id {
         case .global(.continueWatching): snapshot = { [weak library] in library?.continuing }
-        case .global(.watchlist): snapshot = { saved }
+        case .global(.watchlist): snapshot = { [weak library] in library?.feeds.watchlist ?? [] }
         default: snapshot = nil
         }
         let model = HomeRowBrowseFactory.make(

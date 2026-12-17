@@ -63,12 +63,9 @@ final class MacContinueWatchingSettingsTests: XCTestCase {
         .formStyle(.grouped)
         .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 490, height: 372),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = offscreenWindow(size: .init(width: 490, height: 372))
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
 
         func labels(in view: NSView) -> NSSegmentedControl? {

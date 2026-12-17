@@ -246,11 +246,14 @@ to reveal it without changing its value. Command-[ returns to the same results.
 Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
-The Watchlist row, sidebar and hero actions share one request per account
-until refresh. When both Watchlist sources are off, non-Plex heroes use
+The Watchlist row, See All grid and sidebar share the viewer's live list.
+Returning from Details refreshes the grid after a confirmed change without
+resetting its sort or filters. The list and hero actions share one request
+per account until refresh. When both Watchlist sources are off, non-Plex heroes use
 the individual title instead of downloading all favorites.
-Hosted tests use isolated accounts. Window-chrome tests mount them in the
-app's main SwiftUI scene; other fixtures supply their own windows.
+Hosted tests use isolated accounts. Use `offscreenWindow(size:)` for bitmap
+captures and pointer checks. Reserve visible windows for focus, fullscreen
+and compositing. Window-chrome tests mount the real SwiftUI scene.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
 On macOS 26 and later the video controls use native Liquid Glass. Earlier systems

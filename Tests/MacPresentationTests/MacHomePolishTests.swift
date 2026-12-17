@@ -76,11 +76,9 @@ final class MacHomePolishTests: XCTestCase {
             .background(Color(red: 0, green: 0, blue: 1)))
         host.sizingOptions = []
         // 52pt inset + three 272pt cards and 16pt gaps + a 68pt peek.
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 984, height: 310),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = offscreenWindow(size: .init(width: 984, height: 310))
         window.contentView = host
-        window.orderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
 
         // Sample the actual artwork placeholders, not the frames proposed by the rail.

@@ -26,7 +26,7 @@ struct PlozzMacApp: App {
                 MacRootView(session: session)
                     .frame(minWidth: 760, minHeight: 480)
             } else {
-                Color.clear
+                EmptyTestScene()
             }
         }
         .defaultSize(width: 1240, height: 800)
@@ -35,5 +35,20 @@ struct PlozzMacApp: App {
         .commands { MacMediaCommands() }
         Settings { MacPlaybackSettings(session: session) }
             .windowStyle(.hiddenTitleBar)
+    }
+
+    // Suppressing the sole Window scene terminates the test runner when a fixture
+    // closes. Keep it alive but invisible until a real window test supplies a session.
+    private struct EmptyTestScene: NSViewRepresentable {
+        final class Placeholder: NSView {
+            override func viewWillMove(toWindow window: NSWindow?) {
+                super.viewWillMove(toWindow: window)
+                window?.alphaValue = 0
+                window?.ignoresMouseEvents = true
+            }
+        }
+
+        func makeNSView(context: Context) -> Placeholder { Placeholder() }
+        func updateNSView(_ view: Placeholder, context: Context) {}
     }
 }

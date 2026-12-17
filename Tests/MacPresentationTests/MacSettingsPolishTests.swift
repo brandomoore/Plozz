@@ -245,11 +245,9 @@ final class MacSettingsPolishTests: XCTestCase {
             }
         }.formStyle(.grouped).macAppearance(viewer.appearance).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 720),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = offscreenWindow(size: .init(width: 560, height: 720))
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func capture(_ name: String) throws {
             host.layoutSubtreeIfNeeded()
@@ -455,13 +453,10 @@ final class MacSettingsPolishTests: XCTestCase {
             .defaultAppStorage(defaults)
             .transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = offscreenWindow(size: size)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.animationBehavior = .none
-        window.isReleasedWhenClosed = false
         window.contentView = host
-        window.orderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
 
         func rendersDelayThumb() throws -> Bool {

@@ -67,12 +67,9 @@ final class MacPlayerShelvesTests: XCTestCase {
         let card = MacPlayerResumeCard(item: item, viewer: viewer, viewport: 674) { plays += 1 }
         let host = NSHostingView(rootView: card.environment(session).environment(\.colorScheme, .dark))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 220, height: 155),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = offscreenWindow(size: .init(width: 220, height: 155))
         window.contentView = host
-        window.orderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func snapshot() async throws -> Data {
             await Task.yield()
@@ -398,14 +395,10 @@ final class MacPlayerShelvesTests: XCTestCase {
             .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true)
             .environment(\.colorScheme, .dark).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 706, height: 255), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = offscreenWindow(size: .init(width: 706, height: 255))
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
-        window.setContentSize(.init(width: 706, height: 255))
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
         defer { window.close() }
         func capture(_ name: String) throws {
             let image = try renderedShelf(host)
