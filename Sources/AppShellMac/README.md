@@ -242,7 +242,8 @@ volume stays at the top, collapsing to a speaker button when space is tight.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9
-image. The player loads library details on demand, not on every playback
+image without a progress overlay. Cast uses larger portraits with tighter
+spacing and up to two lines for names. The player loads library details on demand, not on every playback
 start. Select a Cast portrait for a biography and other playable credits.
 Opening a person does not switch playback. Continue Watching uses the same cards, artwork, labels and playback
 details as Home, fitted to the drawer. The open drawer follows Home as each
@@ -252,7 +253,8 @@ Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
 Moving between tabs slides the selection and crossfades their contents.
 Reduce Motion switches immediately. Hover highlights interactive controls
-and playable cards without moving the click targets.
+and playable cards without moving the click targets. The pointer hides with
+the controls over the active video and returns on movement or window change.
 
 In a supported movie or TV library, choose **Playlists** in the toolbar,
 open a playlist and play a member from its detail page. The player keeps

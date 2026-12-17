@@ -1249,6 +1249,20 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         try await eventually("Playback clock did not advance") { player.engine.currentTime > 0.3 }
         try await eventually("Controls stayed visible while playing") { !player.controls }
+        func trackingView(in view: NSView) -> PlayerWindow.KeyMonitor? {
+            if let monitor = view as? PlayerWindow.KeyMonitor { return monitor }
+            for child in view.subviews {
+                if let monitor = trackingView(in: child) { return monitor }
+            }
+            return nil
+        }
+        let monitor = try XCTUnwrap(trackingView(in: host.view))
+        XCTAssertTrue(monitor.visibleRect.contains(CGPoint(x: 480, y: 270)))
+        let movement = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .init(x: 480, y: 270),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+        monitor.mouseMoved(with: movement)
+        XCTAssertTrue(player.controls, "Moving over the picture should reveal the controls immediately")
         let editor = NSTextView(frame: .init(x: 0, y: 0, width: 200, height: 40))
         host.view.addSubview(editor)
         XCTAssertTrue(window.makeFirstResponder(editor))

@@ -126,6 +126,46 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertLessThan(resumed.duration(to: .now), .seconds(1))
     }
 
+    func testIdleCursorFollowsTheControlsAndReleasesOnMovementWindowChangeAndExit() throws {
+        let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
+        player.volume = 0
+        defer { player.stop() }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 400),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var hidden: [Bool] = []
+        let monitor = PlayerWindow.KeyMonitor(player: player, close: {}, setCursorHidden: { hidden.append($0) })
+        window.contentView = monitor
+        XCTAssertTrue(monitor.trackingAreas.contains { $0.options.contains([.mouseMoved, .activeInKeyWindow, .inVisibleRect]) })
+        XCTAssertNil(monitor.hitTest(.zero))
+        monitor.updateCursor(controlsVisible: false, overVideo: false)
+        XCTAssertTrue(hidden.isEmpty)
+        monitor.updateCursor(controlsVisible: true, overVideo: true)
+        monitor.updateCursor(controlsVisible: false, overVideo: true)
+        XCTAssertEqual(hidden, [true])
+        let move = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .init(x: 110, y: 100),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+        monitor.mouseMoved(with: move)
+        monitor.updateCursor(controlsVisible: false, overVideo: true)
+        XCTAssertEqual(hidden, [true, false], "A stale redraw hid the moving pointer")
+        func fade() {
+            monitor.updateCursor(controlsVisible: true, overVideo: true)
+            monitor.updateCursor(controlsVisible: false, overVideo: true)
+            XCTAssertEqual(hidden.last, true)
+        }
+        fade()
+        monitor.updateCursor(controlsVisible: true, overVideo: true)
+        XCTAssertEqual(hidden.last, false)
+        fade()
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertEqual(hidden.last, false)
+        fade()
+        window.contentView = nil
+        XCTAssertEqual(hidden.last, false)
+    }
+
     func testDrawerCrossfadesBetweenShelvesWithoutMovingTheTabs() async throws {
         let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
         player.volume = 0
@@ -676,6 +716,8 @@ final class MacPlayerChromeTests: XCTestCase {
             player.state == .paused && abs(player.engine.currentTime - 17) < 0.5
         }
 
+        try await checkInfoThumbnail(player)
+
         // cacheDisplay omits the hardware-decoded layer. Keep the paused engine's
         // real timeline, but put known, bright pixels behind the production overlay.
         let sizes = [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)]
@@ -781,6 +823,47 @@ final class MacPlayerChromeTests: XCTestCase {
             }
         }
         XCTAssertLessThan(maximumChange, 0.02, "Showing controls covered or dimmed the picture at \(name)")
+    }
+
+    private func checkInfoThumbnail(_ player: MacPlayer) async throws {
+        let art = LinearGradient(colors: [.indigo, .teal], startPoint: .leading, endPoint: .trailing)
+            .overlay { Image(systemName: "sailboat.fill").font(.system(size: 44)).foregroundStyle(.white) }
+        let info = MacPlayerInfo(title: "Orbit", name: "Night Crossing", facts: "S1 E1",
+                                 overview: "The crew follows a ribbon of light across the horizon.", artwork: AnyView(art))
+        player.panelContent = ColorShelves()
+        defer { player.panelContent = nil }
+        let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: info)
+            .frame(width: 660, height: 190, alignment: .top).background(.black)
+            .environment(\._accessibilityReduceTransparency, true).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 190), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 40, y: 160))
+        await Task.yield()
+        let frame = try capture(host, name: "Drawer-CleanInfo")
+        let scale = frame.pixelsWide / 660
+        func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+            try XCTUnwrap(frame.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+        }
+        // The horizontal gradient should stay uninterrupted through the bottom of the art.
+        for x in [48, 190] {
+            let reference = try pixel(x, 150)
+            XCTAssertGreaterThan(reference.saturationComponent, 0.35)
+            for y in 158...166 {
+                XCTAssertEqual(try pixel(x, y).redComponent, reference.redComponent, accuracy: 0.03)
+            }
+        }
+        for x in 14...66 {
+            let color = try pixel(x, 17)
+            XCTAssertLessThan(abs(color.blueComponent - color.redComponent), 0.08)
+        }
     }
 
     private func captureCompositedPlayer(_ window: NSWindow, name: String) async throws {

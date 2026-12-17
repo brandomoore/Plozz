@@ -95,14 +95,32 @@ final class MacPlayerShelvesTests: XCTestCase {
             let image = try XCTUnwrap(ImageRenderer(content: color.frame(width: 240, height: 144)).cgImage)
             return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         }
-        let portrait = try art(.blue)
+        let people = [("June Vale", "Pilot"), ("Eleanor Montgomery", "Captain"), ("Maya Liu", "Engineer"),
+                      ("Avery Torres", "Doctor"), ("Lauren Callahan", "Navigator"), ("Leo Finch", "Guide"),
+                      ("Robin Blake", "Director")]
+        let colors: [Color] = [.blue, .purple, .orange, .teal, .pink, .indigo, .green]
+        let portraits = try colors.map { color in
+            try XCTUnwrap(ImageRenderer(content: Rectangle().fill(color.gradient)
+                .frame(width: 160, height: 160)
+                .overlay(alignment: .bottom) {
+                    Image(systemName: "person.fill").font(.system(size: 118)).foregroundStyle(.white.opacity(0.8))
+                }).nsImage?.tiffRepresentation)
+        }
         let still = try art(.orange)
-        let title = #"{"Id":"orbit","Name":"Orbit","Type":"Movie","People":[{"Id":"actor","Type":"Actor","Name":"June Vale","Role":"Pilot","PrimaryImageTag":"blue"}]}"#
+        let cast = people.enumerated().map { index, person in
+            let id = index == 0 ? "actor" : "actor\(index)"
+            return #"{"Id":"\#(id)","Type":"Actor","Name":"\#(person.0)","Role":"\#(person.1)","PrimaryImageTag":"art"}"#
+        }
+        let title = #"{"Id":"orbit","Name":"Orbit","Type":"Movie","People":[\#(cast.joined(separator: ","))]}"#
         let credit = #"{"Id":"coast","Name":"The Coast","Type":"Movie","BackdropImageTags":["orange"]}"#
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path.contains("/Images/") {
-                return .init(headers: ["Content-Type": "image/png"], body: path.contains("/actor/") ? portrait : still)
+                if let id = path.split(separator: "/").first(where: { $0.hasPrefix("actor") }) {
+                    let index = Int(id.dropFirst(5)) ?? 0
+                    return .init(headers: ["Content-Type": "image/tiff"], body: portraits[index])
+                }
+                return .init(headers: ["Content-Type": "image/png"], body: still)
             }
             if request.target.contains("PersonIds=actor") {
                 return .json(#"{"Items":[\#(title),{"Id":"series","Name":"Series","Type":"Series"},\#(credit)]}"#)
@@ -170,7 +188,7 @@ final class MacPlayerShelvesTests: XCTestCase {
             host.cacheDisplay(in: sample, to: image)
             return image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
         }
-        let face = CGPoint(x: 82, y: 165)
+        let face = CGPoint(x: 46, y: 163)
         let work = CGPoint(x: 425, y: 145)
         func showsFace() -> Bool {
             guard let color = pixel(face) else { return false }
@@ -184,6 +202,20 @@ final class MacPlayerShelvesTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try click(window, at: .init(x: 95, y: 225))
         try await waitFor("Cast did not render the portrait", showsFace)
+        try await waitFor("The visible cast did not finish loading") {
+            guard let frame = try? renderedShelf(host) else { return false }
+            let scale = frame.pixelsWide / 706
+            return (0..<5).allSatisfy { index in
+                let color = frame.colorAt(x: (46 + index * 129) * scale, y: 90 * scale)?.usingColorSpace(.sRGB)
+                return (color?.saturationComponent ?? 0) > 0.45
+            }
+        }
+        let castFrame = try renderedShelf(host)
+        let castShot = XCTAttachment(data: try XCTUnwrap(castFrame.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+        castShot.name = "Player-Cast-Spacing"
+        castShot.lifetime = .keepAlways
+        add(castShot)
         try click(window, at: face)
         try await waitFor("The owning provider didn't receive the person lookup") {
             await server.requests.contains { $0.target.contains("?Ids=actor") || $0.target.contains("&Ids=actor") }

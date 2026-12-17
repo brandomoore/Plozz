@@ -1,6 +1,4 @@
 #if os(macOS)
-import AetherEngine
-import Combine
 import CoreModels
 import SwiftUI
 
@@ -81,6 +79,7 @@ struct MacTitleDrawer: View {
         }
         .buttonStyle(MacVideoButtonStyle(.pill))
         .focusable(true, interactions: .edit)
+        .focusEffectDisabled()
         .onKeyPress(.return, phases: .down) { _ in select(); return .handled }
         .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }
@@ -105,9 +104,6 @@ private struct PlayerInfoCard: View {
         HStack(alignment: .top, spacing: 16) {
             if let art = info.artwork {
                 PlayerArtwork(image: art, height: 117, radius: 10)
-                    .overlay(alignment: .bottom) {
-                        PlayerInfoProgress(engine: player.engine).padding(10)
-                    }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: info.name).font(.title2.bold()).lineLimit(2).help(info.name)
@@ -140,27 +136,6 @@ private struct PlayerInfoCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-}
-
-private struct PlayerInfoProgress: View {
-    let engine: AetherEngine
-    @State private var progress = 0.0
-
-    var body: some View {
-        Capsule().fill(.white.opacity(0.38))
-            .frame(height: 3)
-            .overlay(alignment: .leading) {
-                GeometryReader { proxy in
-                    Capsule().fill(.white).frame(width: proxy.size.width * progress)
-                }
-            }
-            .opacity(progress > 0 ? 1 : 0)
-            .accessibilityHidden(true)
-            .onReceive(engine.clock.$currentTime.map { $0.rounded(.down) }.removeDuplicates()) { time in
-                let duration = engine.duration
-                progress = duration > 0 && time.isFinite ? min(1, max(0, time / duration)) : 0
-            }
     }
 }
 #endif

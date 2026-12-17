@@ -336,6 +336,7 @@ struct MacPlayerShelf: View {
     nonisolated fileprivate static let videoHeight: CGFloat = 155
     nonisolated static let spacing: CGFloat = 10
     nonisolated static let portraitSize: CGFloat = 72
+    fileprivate static let castPortrait: CGFloat = 88
 
     var body: some View {
         if let session = model.session, model.hasContent(tab) {
@@ -358,7 +359,7 @@ struct MacPlayerShelf: View {
                     }
                 }
             }
-            .frame(height: tab == .cast && person == nil ? 113 : Self.videoHeight, alignment: .top)
+            .frame(height: tab == .cast && person == nil ? 144 : Self.videoHeight, alignment: .top)
             .onChange(of: person) { old, new in
                 if new == nil { face = old?.person.id }
             }
@@ -383,11 +384,10 @@ private struct MacPlayerShelfRail: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: spacing) {
                 if tab == .cast {
-                    let width = DesktopMediaRailLayout.width(in: viewport, maximum: DesktopMediaRailLayout.castMaximum,
-                                                             leadingInset: 0, spacing: spacing)
+                    let width = DesktopMediaRailLayout.width(in: viewport, maximum: 128, leadingInset: 0, spacing: spacing)
                     ForEach(model.cast) { credit in
                         Button { open(credit) } label: {
-                            MacPlayerCredit(credit: credit).frame(width: width).contentShape(.rect)
+                            MacPlayerCredit(credit: credit, width: width).frame(width: width).contentShape(.rect)
                         }
                         .modifier(MacBrowseCardInteraction())
                         .focusable(true, interactions: .edit)
@@ -451,18 +451,19 @@ private struct MacPlayerShelfRail: View {
 
 private struct MacPlayerCredit: View {
     let credit: MediaPersonCredit
+    let width: CGFloat
 
     var body: some View {
         let person = credit.person
-        VStack(spacing: 4) {
-            MacPersonPortrait(person: person, size: MacPlayerShelf.portraitSize).padding(.bottom, 4)
-            Text(verbatim: person.name).font(.headline).help(person.name)
+        VStack(spacing: 2) {
+            MacPersonPortrait(person: person, size: min(width, MacPlayerShelf.castPortrait)).padding(.bottom, 4)
+            Text(verbatim: person.name).font(.headline).lineLimit(2).help(person.name)
             if !credit.characters.isEmpty {
                 let roles = credit.characters.joined(separator: ", ")
-                Text(verbatim: roles).font(.subheadline).foregroundStyle(.secondary).help(roles)
+                Text(verbatim: roles).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).help(roles)
             }
         }
-        .lineLimit(1)
+        .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
     }
 }

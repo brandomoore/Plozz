@@ -677,8 +677,6 @@ package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
     let close: () -> Void
     let ended: () -> Void
-    @Environment(\.appearsActive) private var active
-    @State private var inside = false
 
     package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
         self.player = player
@@ -710,11 +708,10 @@ package struct MacPlayerView: View {
             Color.clear.contentShape(.rect)
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)
-                .pointerVisibility(inside && active && !player.controls ? .hidden : .automatic)
             MacVideoChrome(player: player, visible: player.controls, close: close)
         }
         .frame(idealWidth: 760, idealHeight: 480)
-        .background(PlayerWindow(player: player, close: close))
+        .background(PlayerWindow(player: player, controlsVisible: player.controls, close: close))
         .task { await player.loadSegments() }
         .fileImporter(isPresented: $player.importingSubtitle,
                       allowedContentTypes: ["srt", "vtt", "ssa", "ass"].compactMap { UTType(filenameExtension: $0) }) { result in
@@ -730,13 +727,6 @@ package struct MacPlayerView: View {
         .onChange(of: player.panelSettings.identifySongs) { player.updateSongs() }
         .onReceive(player.engine.$videoRoute.removeDuplicates().receive(on: DispatchQueue.main)) { [weak player] _ in
             player?.updateSongs()
-        }
-        // AppKit may keep the last hover responder until the next pointer event.
-        .onContinuousHover { [weak player, inside = $inside] phase in
-            switch phase {
-            case .active: inside.wrappedValue = true; player?.reveal()
-            case .ended: inside.wrappedValue = false
-            }
         }
     }
 }
@@ -1658,34 +1648,87 @@ private struct MacCaptions: View {
 
 struct PlayerWindow: NSViewRepresentable {
     let player: MacPlayer
+    let controlsVisible: Bool
     let close: () -> Void
 
     func makeNSView(context: Context) -> KeyMonitor {
         KeyMonitor(player: player, close: close)
     }
 
-    func updateNSView(_ nsView: KeyMonitor, context: Context) {}
+    func updateNSView(_ nsView: KeyMonitor, context: Context) {
+        nsView.updateCursor(controlsVisible: controlsVisible, overVideo: nsView.pointerOverVideo)
+    }
+
+    static func dismantleNSView(_ view: KeyMonitor, coordinator: ()) {
+        view.restoreCursor()
+    }
 
     final class KeyMonitor: NSView {
         private weak var player: MacPlayer?
         private let close: () -> Void
         private var monitor: Any?
+        private let setCursorHidden: (Bool) -> Void
+        private var cursorHidden = false
+        private var controlsVisible = true
 
-        init(player: MacPlayer, close: @escaping () -> Void) {
+        init(player: MacPlayer, close: @escaping () -> Void,
+             setCursorHidden: @escaping (Bool) -> Void = NSCursor.setHiddenUntilMouseMoves) {
             self.player = player
             self.close = close
+            self.setCursorHidden = setCursorHidden
             super.init(frame: .zero)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+                                                                  .mouseEnteredAndExited, .mouseMoved, .enabledDuringMouseDrag],
+                                           owner: self, userInfo: nil))
         }
 
         required init?(coder: NSCoder) { nil }
 
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        var pointerOverVideo: Bool {
+            guard let window, window.isKeyWindow, window.attachedSheet == nil, NSApp.modalWindow == nil,
+                  !isHiddenOrHasHiddenAncestor else { return false }
+            let location = NSEvent.mouseLocation
+            return visibleRect.contains(convert(window.convertPoint(fromScreen: location), from: nil))
+                && NSWindow.windowNumber(at: location, belowWindowWithWindowNumber: 0) == window.windowNumber
+        }
+
+        func updateCursor(controlsVisible: Bool, overVideo: @autoclosure () -> Bool) {
+            guard self.controlsVisible != controlsVisible else { return }
+            self.controlsVisible = controlsVisible
+            guard !controlsVisible, overVideo() else { restoreCursor(); return }
+            // AppKit restores the cursor on the first movement, even before SwiftUI redraws.
+            setCursorHidden(true)
+            cursorHidden = true
+        }
+
+        func restoreCursor() {
+            guard cursorHidden else { return }
+            setCursorHidden(false)
+            cursorHidden = false
+        }
+
+        @objc private func windowResignedKey(_ notification: Notification) { restoreCursor() }
+
+        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+        override func mouseMoved(with event: NSEvent) {
+            restoreCursor()
+            player?.reveal()
+        }
+        override func mouseExited(with event: NSEvent) { restoreCursor() }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            restoreCursor()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             player?.window = window
-            guard window != nil else { return }
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey(_:)),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window, window === event.window,
+                guard let self, let window = self.window, window === event.window,
                       window.attachedSheet == nil, NSApp.modalWindow == nil,
                       !(window.firstResponder is NSTextView),
                       event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
