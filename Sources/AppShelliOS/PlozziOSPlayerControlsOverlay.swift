@@ -1000,7 +1000,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
 
     @ViewBuilder private var title: some View {
         if let session = viewModel.cinemaSession, PlayerTouchLayout.usesCompactTitle(in: availableSize) {
-            Text("\(Text(session.transportCaption)) · \(viewModel.controls.title)")
+            (Text(session.transportCaption) + Text(verbatim: " · ") + Text(verbatim: viewModel.controls.title))
                 .accessibilityIdentifier("player-cinema-position")
         } else {
             Text(viewModel.controls.title)

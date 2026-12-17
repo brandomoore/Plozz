@@ -6,7 +6,12 @@ import CoreModels
 
 public extension CinemaPreviewSession {
     var transportCaption: LocalizedStringResource {
-        if current?.isTrailer == true { return "Trailer \(index + 1) of \(count)" }
+        if current?.isTrailer == true {
+            return LocalizedStringResource(
+                "Trailer \(index + 1, format: .number) of \(count, format: .number)",
+                comment: "Player position: the current trailer number followed by the total number of clips."
+            )
+        }
         return "\(index + 1) of \(count)"
     }
 
