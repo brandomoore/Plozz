@@ -11,6 +11,13 @@ actor CinemaPreviewCatalog {
     private let origin: ResolvedAccount
     private let accounts: [ResolvedAccount]
     private let scope: LibraryMatchScope
+    private let libraries: LibraryContentLayout
+    private struct Shelf: Sendable {
+        let account: ResolvedAccount
+        let libraryID: String
+        var key: String { "\(account.account.id):\(libraryID)" }
+    }
+    private var selectedShelves: [Shelf]?
     private nonisolated let checkCurrent: @MainActor @Sendable () throws -> Void
     private nonisolated let deadline = ContinuousClock.now.advanced(by: .seconds(3))
     private var interrupted = Set<String>()
@@ -18,15 +25,24 @@ actor CinemaPreviewCatalog {
     nonisolated var expired: Bool { ContinuousClock.now >= deadline }
 
     init(
-        origin: ResolvedAccount, accounts: [ResolvedAccount], scope: LibraryMatchScope,
+        origin: ResolvedAccount, accounts: [ResolvedAccount], scope: LibraryMatchScope, libraries: LibraryContentLayout,
         checkCurrent: @escaping @MainActor @Sendable () throws -> Void
     ) {
         self.origin = origin
         // IPTV VOD can be the feature, but its search would bootstrap a full
         // catalog. It has neither a bounded title lookup nor attached trailers.
-        let ordered = [origin] + accounts.filter { $0.account.id != origin.account.id }
+        var ordered = [origin] + accounts.filter { $0.account.id != origin.account.id }
+        if !libraries.order.isEmpty {
+            let ranks = ordered.map { account in
+                libraries.order.firstIndex {
+                    $0.hasPrefix("\(account.account.id):") && !libraries.hidden.contains($0)
+                } ?? Int.max
+            }
+            ordered = zip(ordered, ranks).sorted { $0.1 < $1.1 }.map(\.0)
+        }
         self.accounts = Array(ordered.filter { $0.provider.kind != .iptv }.prefix(4))
         self.scope = scope
+        self.libraries = libraries
         self.checkCurrent = checkCurrent
     }
 
@@ -47,8 +63,64 @@ actor CinemaPreviewCatalog {
         }
     }
 
+    private func orderedShelves() async throws -> [Shelf] {
+        let inventory: [[Shelf]] = try await collect(
+            accounts, key: \.account.id, budget: .milliseconds(550)
+        ) { [scope] account in
+            let available: [MediaLibrary]
+            if let cached = LibraryInventoryStore.shared.load(for: account) {
+                available = cached
+            } else {
+                available = try await account.provider.libraries()
+            }
+            return available.compactMap { library in
+                guard CinemaPreviewSettings.offersTrailers(library, on: account.provider.kind),
+                      scope.allows(accountID: account.account.id, libraryID: library.id) else { return nil }
+                return Shelf(account: account, libraryID: library.id)
+            }
+        }
+        let shelves = inventory.flatMap { $0 }
+        let byKey = Dictionary(shelves.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        return libraries.sections(available: shelves.map(\.key)).enabled.prefix(Self.probeLimit).compactMap { byKey[$0] }
+    }
+
+    private func movies(in shelves: [Shelf], recommendations: Bool) async throws -> [[MediaItem]] {
+        let sources = shelves.filter {
+            !recommendations || $0.account.provider.kind.usesMediaBrowserAPI || $0.account.provider.kind == .plex
+        }
+        let limiter = ConcurrencyLimiter(limit: 4)
+        return try await collect(
+            sources, key: \.key, owner: { $0.account.account.id },
+            budget: recommendations ? .milliseconds(550) : .milliseconds(1_100)
+        ) { [scope, checkCurrent] shelf in
+            try await limiter.runUnlessCancelled {
+                try await checkCurrent()
+                let provider = shelf.account.provider
+                let items: [MediaItem]
+                if recommendations {
+                    let hubs = try await provider.libraryHubs(libraryID: shelf.libraryID, kind: .movie, limit: Self.width * 2)
+                    items = hubs.prefix(3).flatMap(\.items)
+                } else {
+                    let page = PageRequest(limit: Self.shelfSize, sort: .init(field: .dateAdded, direction: .descending))
+                    items = try await provider.items(in: shelf.libraryID, kind: .movie, page: page).items
+                }
+                return items.prefix(Self.shelfSize).compactMap { item in
+                    guard item.libraryID == nil || item.libraryID == shelf.libraryID else { return nil }
+                    return CinemaPreviewDiscovery.movie(
+                        item.taggingLibrary(shelf.libraryID), on: shelf.account, scope: scope
+                    )
+                }
+            }
+        }
+    }
+
     func recentMovies() async throws -> [[MediaItem]] {
-        try await collect(accounts, key: \.account.id, budget: .milliseconds(1_100)) { [scope, checkCurrent] account in
+        if libraries != .init() {
+            let shelves = try await orderedShelves()
+            selectedShelves = shelves
+            return try await movies(in: shelves, recommendations: false)
+        }
+        return try await collect(accounts, key: \.account.id, budget: .milliseconds(1_100)) { [scope, checkCurrent] account in
             let id = account.account.id
             let provider = account.provider
             let recent: [MediaItem]
@@ -92,6 +164,7 @@ actor CinemaPreviewCatalog {
     /// Use one native recommendation shelf per server only if recent movies
     /// haven't filled the queue. Never request the unbounded account Watchlist.
     func recommendations(for feature: MediaItem) async throws -> [[MediaItem]] {
+        if let selectedShelves { return try await movies(in: selectedShelves, recommendations: true) }
         let sources = accounts.filter { $0.provider.kind.usesMediaBrowserAPI || $0.provider.kind == .plex }
         return try await collect(sources, key: \.account.id, budget: .milliseconds(550)) { [scope, checkCurrent] account in
             let id = account.account.id

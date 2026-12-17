@@ -245,15 +245,19 @@ for eligible profiles, then **Streaming quality** on mobile only.
 The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
 
-**Cinema Trailers** is off by default. Turning it on reveals choices for the
-profile's video sources. **Server** uses Jellyfin or Emby intros before movies
-or episodes, or Plex trailers and intros before movies only. **Plex trailers** changes
-only the Plex count; **Pre-roll only** requests no Plex trailers. **Plozz**
-selects up to five trailers for library movies and also works with Silo and
-network shares. When only Plozz is available, enabling the setting selects it
-without showing a one-option menu. Switching accounts never silently opts a
-profile into Plozz trailers. Both watched filters default on and are hidden
-when only a Plex pre-roll is requested. Kids profiles have no cinema controls.
+**Cinema Trailers** shows On or Off and opens a separate page. It starts off.
+**Automatic** uses the playing server’s trailers or pre-rolls first. If none
+are available, Plozz picks trailers from the profile’s movie libraries.
+**Server only** never falls back: Jellyfin and Emby can supply movie or episode
+queues; Plex supplies movie queues only. Plex also supports **Pre-roll only**.
+**Plozz** skips server queues and works with network shares and Silo too.
+With no native queue provider, enabling selects Plozz without a one-option menu.
+The count applies to Plozz picks and Plex movies, not to Jellyfin or Emby.
+
+With multiple eligible libraries, Automatic and Plozz show **Trailer libraries**.
+Reorder or disable libraries here without changing Home, navigation, the playing
+server's queue or the feature itself. A single enabled library needs no editor.
+Both watched filters default on. Kids profiles have no cinema controls.
 
 Playback's **Video** section groups Video upscaling and beta-only Dolby Vision
 conversion in one card, followed by a card for Video buffer

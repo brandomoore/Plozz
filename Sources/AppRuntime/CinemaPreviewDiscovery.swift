@@ -36,21 +36,30 @@ public final class CinemaPreviewDiscovery {
 
         let catalog = CinemaPreviewCatalog(
             origin: origin, accounts: accounts.filter(Self.isOnlineVideo), scope: scope,
+            libraries: settings.libraries,
             checkCurrent: { try self.checkCurrent() }
         )
-        let result: [CinemaPreview]
-        switch settings.source {
-        case .server:
-            guard origin.provider.kind.usesMediaBrowserAPI || (origin.provider.kind == .plex && item.kind == .movie)
-            else { return [] }
-            let native = try await catalog.serverPreviews(for: item, trailerCount: settings.trailerCount)
+        var result: [CinemaPreview] = []
+        let kind = origin.provider.kind
+        if settings.source != .plozz, kind.usesMediaBrowserAPI || (kind == .plex && item.kind == .movie) {
+            let native: [CinemaPreview]
+            do {
+                native = try await catalog.serverPreviews(for: item, trailerCount: settings.trailerCount)
+            } catch AppError.notFound where settings.source == .automatic {
+                // An optional queue endpoint may not be installed. Do not treat
+                // cancellation or denied access as permission to try another source.
+                native = []
+            }
             let candidates = native.compactMap { validated($0, owner: owner, feature: item) }
             let watched = try await watchedCopies(of: candidates, catalog: catalog)
             // Only Plex exposes a client-side count. The other servers own
             // their complete intro sequence, including any unclassified bumpers.
             let limit = origin.provider.kind == .plex ? settings.trailerCount : Int.max
             result = queue(candidates, excluding: watched, limit: limit)
-        case .plozz:
+        }
+        // A pre-roll is a complete server selection, not an invitation to top it up.
+        if result.isEmpty, settings.source != .server {
+            try checkCurrent()
             result = try await curated(for: item, catalog: catalog)
         }
         try checkCurrent()
@@ -258,6 +267,9 @@ public final class CinemaPreviewDiscovery {
             let probes = try await catalog.trailers(for: batch)
             let usable = probes.compactMap { preview -> CinemaPreview? in
                 guard let owner = preview.advertised?.sourceAccountID else { return nil }
+                if let library = preview.clip.libraryID, settings.libraries.hidden.contains("\(owner):\(library)") {
+                    return nil
+                }
                 return validated(preview, owner: owner, feature: feature)
             }
             watched += try await watchedCopies(of: usable, catalog: catalog)

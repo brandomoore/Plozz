@@ -489,7 +489,7 @@ struct PlaybackDetailView: View {
     var canDownloadSubtitles: Bool = true
     var subtitleProfileID: String?
     var section: PlaybackSettingsSection = .playback
-    var cinemaPreviewSupport: CinemaPreviewSettingsSupport?
+    var cinemaPreviewSupport: () -> CinemaPreviewSettingsSupport? = { nil }
 
     /// The three classifiable content types the per-type rules apply to, in the
     /// order shown in Settings (`.other` always follows the base, so it isn't
@@ -700,11 +700,18 @@ struct PlaybackDetailView: View {
     }
 
     private var cinemaPreviewRows: [SettingsSplitRow] {
-        guard let cinemaPreviewSupport else { return [] }
+        guard let support = cinemaPreviewSupport() else { return [] }
         return [SettingsSplitRow(
             id: "cinema-previews", title: PlaybackFormSection.cinemaPreviews.title
         ) {
-            CinemaPreviewSettingsControl(settings: $playback.settings.cinemaPreviews, support: cinemaPreviewSupport)
+            SettingsPageLink {
+                CinemaPreviewSettingsPage(model: playback, support: cinemaPreviewSupport)
+            } label: {
+                CinemaPreviewSettingsLabel(settings: playback.settings.cinemaPreviews, support: support)
+            }
+            .buttonStyle(SettingsFormButtonStyle())
+            .accessibilityIdentifier("cinema-previews")
+            .settingsSearchAnchor("cinema-previews")
         }.labeledControl()]
     }
 

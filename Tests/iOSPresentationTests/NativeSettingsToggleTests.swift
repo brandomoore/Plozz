@@ -470,23 +470,22 @@ final class NativeSettingsToggleTests: XCTestCase {
         ))
         for width: CGFloat in [390, 834] {
             let store = PlaybackSettingsStore(defaults: defaults, namespace: "viewer-\(Int(width))")
-            @Bindable var model = PlaybackSettingsModel(store: store)
+            let model = PlaybackSettingsModel(store: store)
             window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
             window.rootViewController = UIHostingController(rootView:
-                SettingsPageList {
-                    CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: support)
-                }
-                .environment(\.themePalette, .dark)
+                CinemaPreviewSettingsPage(model: model) { support }
+                    .environment(\.themePalette, .dark)
             )
             window.makeKeyAndVisible()
             try await settle(window)
-            XCTAssertEqual(listedSwitches(in: window).count, 1)
-            let toggle = try XCTUnwrap(listedSwitches(in: window).first)
+            let initialControls = switches(in: window)
+            XCTAssertEqual(initialControls.count, 1)
+            let toggle = try XCTUnwrap(initialControls.first)
             toggle.setOn(true, animated: false)
             toggle.sendActions(for: .valueChanged)
             try await settle(window)
             XCTAssertEqual(store.load().cinemaPreviews, .init(isEnabled: true, source: .plozz))
-            let controls = listedSwitches(in: window).sorted {
+            let controls = switches(in: window).sorted {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
             }
             XCTAssertEqual(controls.count, 3)

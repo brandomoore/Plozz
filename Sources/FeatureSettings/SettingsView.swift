@@ -1124,7 +1124,7 @@ public struct SettingsView: View {
                 canDownloadSubtitles: activeProfileCanDownloadSubtitles,
                 subtitleProfileID: activeProfile.id,
                 section: route == .subtitles ? .subtitles : .playback,
-                cinemaPreviewSupport: route == .playback ? cinemaPreviewSupport : nil
+                cinemaPreviewSupport: { route == .playback ? cinemaPreviewSupport : nil }
             )
         case .subtitleStyle(let liveTV):
             if let subtitleStyleDestination {

@@ -2484,6 +2484,7 @@ struct PlozziOSPlaybackSettingsView: View {
     @State private var showsAdvancedStreaming = false
     @State private var showsAdvancedPlayback = false
     @State private var showsPlayerTabs = false
+    @State private var showsCinemaTrailers = false
     @State private var showsSkipMarkerSettings = false
 
     private static let policyCategories: [ContentCategory] = [.movie, .tvShow, .anime]
@@ -2497,6 +2498,9 @@ struct PlozziOSPlaybackSettingsView: View {
         .navigationTitle("Playback")
         .navigationDestination(isPresented: $showsPlayerTabs) {
             PlayerTabSettingsView(model: model)
+        }
+        .navigationDestination(isPresented: $showsCinemaTrailers) {
+            CinemaPreviewSettingsPage(model: model) { cinemaPreviewSupport }
         }
         .navigationDestination(isPresented: $showsSkipMarkerSettings) {
             SkipMarkerSettingsView(model: model)
@@ -2591,8 +2595,15 @@ struct PlozziOSPlaybackSettingsView: View {
             .settingsSearchGroup(["ask-before-resuming", "resume-rewind"])
         case .cinemaPreviews:
             if let cinemaPreviewSupport {
-                CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: cinemaPreviewSupport)
-                    .settingsSearchGroup(["cinema-previews"])
+                SettingsSectionGroup {
+                    Button { showsCinemaTrailers = true } label: {
+                        CinemaPreviewSettingsLabel(settings: model.settings.cinemaPreviews, support: cinemaPreviewSupport)
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("cinema-previews")
+                    .settingsSearchAnchor("cinema-previews")
+                }
+                .settingsSearchGroup(["cinema-previews"])
             }
         case .seeking:
             SettingsSectionGroup(section.title) {

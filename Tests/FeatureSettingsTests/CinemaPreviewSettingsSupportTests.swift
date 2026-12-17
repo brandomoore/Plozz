@@ -7,7 +7,7 @@ final class CinemaPreviewSettingsSupportTests: XCTestCase {
     func testPlozzOnlyLibrariesDoNotImplicitlySwitchAnExistingServerSelection() throws {
         for provider in [ProviderKind.silo, .mediaShare] {
             let available = try XCTUnwrap(support([provider]))
-            let saved = CinemaPreviewSettings(isEnabled: true, trailerCount: 0)
+            let saved = CinemaPreviewSettings(isEnabled: true, source: .server, trailerCount: 0)
             XCTAssertFalse(available.hasServer)
             XCTAssertFalse(available.isEnabled(saved))
             let enabled = available.enabling(saved, from: saved.source)
@@ -15,6 +15,31 @@ final class CinemaPreviewSettingsSupportTests: XCTestCase {
             XCTAssertEqual(enabled.trailerCount, 1)
             XCTAssertTrue(available.isEnabled(enabled))
         }
+    }
+
+    func testAutomaticUsesOnlyEligibleProfileLibrariesAndRetainsOrderAcrossSourceChanges() throws {
+        func library(_ kind: ProviderKind, _ id: String, _ type: MediaItemKind = .movie) -> AggregatedLibrary {
+            AggregatedLibrary(
+                accountID: kind.rawValue, accountName: "Viewer", serverName: "Server", providerKind: kind,
+                library: MediaLibrary(id: id, title: "Movies", kind: type)
+            )
+        }
+        let movies = [library(.plex, "1"), library(.jellyfin, "1"), library(.emby, "2"), library(.mediaShare, "movies")]
+        let hidden = library(.plex, "3")
+        let available = try XCTUnwrap(support(
+            [.plex, .jellyfin, .emby, .mediaShare, .iptv],
+            libraries: movies + [hidden, library(.plex, "tv", .series), library(.iptv, "vod"), library(.silo, "inactive")],
+            disabled: [hidden.key]
+        ))
+        let keys = movies.map(\.key)
+        XCTAssertEqual(available.trailerLibraries.map(\.key), keys)
+        var settings = available.enabling(.init(), from: .automatic)
+        XCTAssertEqual(settings.libraries.sections(available: keys).enabled, keys)
+        settings.libraries.apply(.init(enabled: [keys[3], keys[1], keys[0]], disabled: [keys[2]]), available: keys)
+        let server = available.enabling(settings, from: .server)
+        let restored = available.enabling(server, from: .plozz)
+        XCTAssertEqual(restored.libraries.sections(available: keys).enabled, [keys[3], keys[1], keys[0]])
+        XCTAssertEqual(restored.libraries.hidden, [keys[2]])
     }
 
     func testPlexOffersPreRollOnlyForMoviesWithoutHidingFiltersForOtherServers() throws {

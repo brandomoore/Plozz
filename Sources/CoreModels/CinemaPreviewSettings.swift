@@ -3,13 +3,13 @@ import Foundation
 /// Per-profile preferences for previews before a movie or episode.
 public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public enum Source: String, Codable, CaseIterable, Sendable {
-        case server, plozz
+        case automatic, server, plozz
 
         /// Zero requests only the Plex pre-roll. Jellyfin and Emby choose their own count.
         public var trailerCounts: ClosedRange<Int> {
             switch self {
             case .server: 0...5
-            case .plozz: 1...5
+            case .automatic, .plozz: 1...5
             }
         }
 
@@ -32,14 +32,24 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     }
     public var hideWatchedMovies: Bool
     public var hideWatchedTrailers: Bool
+    public var libraries: LibraryContentLayout
+
+    public static func offersTrailers(_ library: MediaLibrary, on provider: ProviderKind) -> Bool {
+        guard provider != .iptv, provider != .subsonic, !library.isMusic,
+              !library.isServerCollectionDirectory else { return false }
+        return library.kind == .movie || library.kind == .mixedLibrary
+            || (provider == .silo && library.kind == .video)
+            || (provider.usesMediaBrowserAPI && library.kind == .folder)
+    }
 
     public init(
         isEnabled: Bool = false,
-        source: Source = .server,
+        source: Source = .automatic,
         playBefore: PlayBefore = .movies,
         trailerCount: Int = 2,
         hideWatchedMovies: Bool = true,
-        hideWatchedTrailers: Bool = true
+        hideWatchedTrailers: Bool = true,
+        libraries: LibraryContentLayout = .init()
     ) {
         self.isEnabled = isEnabled
         self.source = source
@@ -47,6 +57,7 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         self.trailerCount = source.boundedCount(trailerCount)
         self.hideWatchedMovies = hideWatchedMovies
         self.hideWatchedTrailers = hideWatchedTrailers
+        self.libraries = libraries
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,13 +65,14 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         let defaults = Self()
         self.init(
             isEnabled: try values.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? defaults.isEnabled,
-            source: try values.decodeIfPresent(Source.self, forKey: .source) ?? defaults.source,
+            source: try values.decodeIfPresent(Source.self, forKey: .source) ?? .server,
             playBefore: try values.decodeIfPresent(PlayBefore.self, forKey: .playBefore) ?? defaults.playBefore,
             trailerCount: try values.decodeIfPresent(Int.self, forKey: .trailerCount) ?? defaults.trailerCount,
             hideWatchedMovies: try values.decodeIfPresent(Bool.self, forKey: .hideWatchedMovies)
                 ?? defaults.hideWatchedMovies,
             hideWatchedTrailers: try values.decodeIfPresent(Bool.self, forKey: .hideWatchedTrailers)
-                ?? defaults.hideWatchedTrailers
+                ?? defaults.hideWatchedTrailers,
+            libraries: try values.decodeIfPresent(LibraryContentLayout.self, forKey: .libraries) ?? .init()
         )
     }
 }

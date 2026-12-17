@@ -9,6 +9,13 @@ and the diagnostics overlay.
 The initial player presentation resolves the feature's source and version
 before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
 external handoff or in-player transition does not start a new pre-show.
+In [Automatic](../FeatureSettings/README.md), an eligible server queue wins,
+including a single custom pre-roll. An empty queue falls back to library
+trailers; an authorization failure or cancellation does not. The managed
+picker interleaves eligible movies in the profile's library order within the
+same discovery deadline. A library disabled for trailers can still play the
+main feature.
+
 `CinemaPreviewSession` plays each existing clip through an isolated player.
 The transport projects clip clocks onto a single segmented timeline; it never
 adds clip time to the feature. Only a finished trailer goes into the

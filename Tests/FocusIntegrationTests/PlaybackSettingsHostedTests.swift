@@ -355,13 +355,13 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             subtitleStyle: SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults)),
             subtitlePolicy: SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults)),
             audioPolicy: AudioPolicyModel(store: AudioPolicyStore(defaults: defaults)),
-            cinemaPreviewSupport: CinemaPreviewSettingsSupport(
+            cinemaPreviewSupport: { CinemaPreviewSettingsSupport(
                 isKids: false, accounts: [plex], libraries: .idle, disabledLibraryKeys: []
-            )
+            ) }
         )
         let row = try XCTUnwrap(page.playbackFormRows.first { $0.id == "cinema-previews" })
         window.rootViewController = UIHostingController(rootView:
-            SettingsFormLayout(title: Text("Playback"), rows: [row])
+            NavigationStack { SettingsFormLayout(title: Text("Playback"), rows: [row]) }
                 .environment(\.themePalette, .dark)
                 .frame(width: SettingsFormMetrics.pageWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -377,7 +377,16 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             XCTAssertEqual(nativeFocusItems(in: window).count, expected)
         }
         try await checkFocusTargets(1)
-        playback.settings.cinemaPreviews = .init(isEnabled: true, trailerCount: 0)
+        playback.settings.cinemaPreviews = .init(isEnabled: true)
+        try await checkFocusTargets(1)
+        window.rootViewController = UIHostingController(rootView:
+            CinemaPreviewSettingsPage(model: playback, support: page.cinemaPreviewSupport)
+                .environment(\.themePalette, .dark)
+                .frame(width: SettingsFormMetrics.pageWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+        try await checkFocusTargets(6)
+        playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server, trailerCount: 0)
         try await checkFocusTargets(3) // Enable, source and Plex trailer count.
         playback.settings.cinemaPreviews.source = .plozz
         try await checkFocusTargets(6) // Also play-before and both watched filters.

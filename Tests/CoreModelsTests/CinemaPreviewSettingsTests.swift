@@ -10,7 +10,7 @@ final class CinemaPreviewSettingsTests: XCTestCase {
             let playback = try JSONDecoder().decode(PlaybackSettings.self, from: Data(json.utf8))
             XCTAssertFalse(playback.showUpNextCard)
             XCTAssertEqual(playback.cinemaPreviews, CinemaPreviewSettings(
-                isEnabled: false, source: .server, playBefore: .movies, trailerCount: 2,
+                isEnabled: false, source: .automatic, playBefore: .movies, trailerCount: 2,
                 hideWatchedMovies: true, hideWatchedTrailers: true
             ))
         }
@@ -20,6 +20,7 @@ final class CinemaPreviewSettingsTests: XCTestCase {
         let json = #"{"cinemaPreviews":{"isEnabled":true,"trailerCount":0}}"#
         var settings = try JSONDecoder().decode(PlaybackSettings.self, from: Data(json.utf8)).cinemaPreviews
         XCTAssertTrue(settings.isEnabled)
+        XCTAssertEqual(settings.source, .server)
         XCTAssertEqual(settings.trailerCount, 0)
         settings.source = .plozz
         XCTAssertEqual(settings.trailerCount, 1)
@@ -41,7 +42,8 @@ final class CinemaPreviewSettingsTests: XCTestCase {
         let model = PlaybackSettingsModel(store: guest)
         let previews = CinemaPreviewSettings(
             isEnabled: true, source: .plozz, playBefore: .both, trailerCount: 4,
-            hideWatchedMovies: false, hideWatchedTrailers: false
+            hideWatchedMovies: false, hideWatchedTrailers: false,
+            libraries: .init(order: ["b:movies", "a:movies"], hidden: ["a:movies"])
         )
         model.settings.cinemaPreviews = previews
         XCTAssertEqual(guest.load().cinemaPreviews, previews)
