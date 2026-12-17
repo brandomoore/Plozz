@@ -425,6 +425,27 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual([shows.callCount, films.callCount], [1, 1])
     }
 
+    func testBroadSearchPrefersPlayableTitlesEvenWithoutAnExactLibraryHit() async {
+        let examples: [(String, String, MediaItemKind)] = [
+            ("dune", "Dune: Prophecy", .series),
+            ("HALLOWEEN", "Halloween II", .movie),
+            ("Alien", "Alien: Earth", .series),
+            ("ironman", "Iron Man 2", .movie),
+            ("cafe", "Café Society", .movie)
+        ]
+        for (query, title, kind) in examples {
+            let library = SearchStubProvider(results: [.init(id: "playable", title: title, kind: kind)])
+            let other = SearchStubProvider(results: [.init(id: "mention", title: "Making of \(query)", kind: .movie)],
+                                           providerKind: .plex, accountID: "other")
+            let model = makeVM(providers: [other, library], seerSearch: { term in
+                [discoveryItem(1, term, .movie), discoveryItem(2, term, .series)]
+            })
+            model.query = query
+            let pages = await rankedPages(during: model)
+            XCTAssertEqual(pages, [["playable", "seer:1", "seer:2", "mention"]], query)
+        }
+    }
+
     func testLocalStudioSearchSkipsNetworkDebounce() async {
         let provider = StudioSearchStub(results: [], searchesOnDevice: true)
         provider.onPage = { _, library, start in
