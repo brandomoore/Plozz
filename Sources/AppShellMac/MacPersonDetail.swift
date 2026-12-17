@@ -143,7 +143,7 @@ struct MacPersonLink<Label: View>: View {
 struct MacSearchPeople: View {
     let library: MacLibrary
     let people: [SearchPerson]
-    var shouldOpen: ((SearchPerson) -> Bool)?
+    let shouldOpen: (SearchPerson) -> Bool
 
     var body: some View {
         MacPersonLinks { focus, open in
@@ -151,7 +151,7 @@ struct MacSearchPeople: View {
                 if let id = hit.accountID, let owner = library.source(id) {
                     MacPersonLink(route: MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources),
                                   focus: focus, open: { route in
-                                      if shouldOpen?(hit) != false { open(route) }
+                                      if shouldOpen(hit) { open(route) }
                                   }) {
                         HStack(spacing: 14) {
                             MacPersonPortrait(person: hit.person, size: 54)

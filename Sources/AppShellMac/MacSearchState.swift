@@ -1,6 +1,5 @@
 #if os(macOS)
 import CoreModels
-import CoreNetworking
 import FeatureSearchCore
 import Foundation
 import Observation
@@ -66,12 +65,7 @@ final class MacSearchState {
         case .person(let person):
             guard current.people.contains(person) else { return false }
         }
-        do {
-            try history.store.record(selection)
-        } catch {
-            PlozzLog.app.error("Could not save local search selection.")
-            session.failure = "Couldn’t save recent searches."
-        }
+        session.recordSearchSelection(selection, in: history.store)
         return true
     }
 

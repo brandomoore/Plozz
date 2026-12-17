@@ -293,29 +293,82 @@ final class MacBrowsePolishTests: XCTestCase {
             if width == 760 {
                 try goBack(window)
                 try await waitFor("Search field didn't return") { field()?.stringValue == "Alex Rivera" && portraitVisible() }
-                let input = try XCTUnwrap(field())
-                XCTAssertTrue(window.makeFirstResponder(input))
-                let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
-                editor.selectAll(nil)
-                editor.deleteBackward(nil)
-                try await waitFor("Recently searched portrait didn't appear") {
-                    guard field()?.stringValue == "", let pixel = pixel(leading + 9, 95) else { return false }
-                    return pixel.blueComponent > pixel.redComponent + 0.35
-                }
-                try capture("Recent")
                 let history = try XCTUnwrap(session.searchHistory(for: root))
                 let recent = try history.store.results()
                 XCTAssertEqual(recent.count, 1, "Nested titles and repeated opens should not add entries")
                 guard case .person(let saved) = recent.first else { return XCTFail("Expected the selected person") }
                 XCTAssertEqual(saved.id, hit.id)
-                try click(window, at: .init(x: leading + 25, y: host.bounds.height - 95))
+
+                let filter = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
+                filter.selectedSegment = 2
+                XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+                func movieVisible(at y: CGFloat) -> Bool {
+                    guard let color = pixel(leading + 16, y) else { return false }
+                    return color.redComponent > color.blueComponent + 0.4
+                }
+                func personVisible(at y: CGFloat) -> Bool {
+                    guard let color = pixel(leading + 9, y) else { return false }
+                    return color.blueComponent > color.redComponent + 0.43
+                }
+                func openMovie(at y: CGFloat) async throws {
+                    let before = await server.requests.count
+                    try click(window, at: .init(x: leading + 25, y: host.bounds.height - y))
+                    try await waitFor("Movie didn't open The Coast") {
+                        let fetched = await server.requests.dropFirst(before).contains { $0.target.contains("Ids=coast") }
+                        return fetched && field() == nil
+                    }
+                    try goBack(window)
+                }
+                try await waitFor("Movie missing after switching filters") { movieVisible(at: 150) }
+                try await openMovie(at: 150)
+                try await waitFor("Movie filter didn't return") {
+                    field()?.stringValue == "Alex Rivera" && movieVisible(at: 150)
+                }
+                let input = try XCTUnwrap(field())
+                XCTAssertTrue(window.makeFirstResponder(input))
+                let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
+                editor.selectAll(nil)
+                editor.deleteBackward(nil)
+                let movieID = "item:" + workItem.stablePresentationID
+                let personID = "person:" + hit.id
+                try await waitFor("Recently Searched didn't show movie then person") {
+                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                }
+                XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
+                try capture("Recent")
+                try click(window, at: .init(x: leading + 25, y: host.bounds.height - 180))
                 try await waitFor("Recent person didn't reopen the credit grid") { hasPoster() }
                 try goBack(window)
-                try await waitFor("Recent selections didn't return") { field()?.stringValue == "" && !hasPoster() }
-                try click(window, at: .init(x: host.bounds.maxX - 52, y: host.bounds.height - 34))
-                try await waitFor("Clear didn't remove the recent selection") {
-                    (try? history.store.results().isEmpty) == true
+                try await waitFor("Reopened person didn't move ahead of the movie") {
+                    field()?.stringValue == "" && personVisible(at: 95) && movieVisible(at: 180)
                 }
+                XCTAssertEqual(try history.store.results().map(\.id), [personID, movieID])
+                try capture("RecentPersonFirst")
+                try await openMovie(at: 180)
+                try await waitFor("Reopened movie didn't move ahead of the person") {
+                    field()?.stringValue == "" && movieVisible(at: 95) && personVisible(at: 180)
+                }
+                XCTAssertEqual(try history.store.results().map(\.id), [movieID, personID])
+                root.home.setEnabled(true, for: "\(root.account.id):hidden")
+                try await waitFor("History from another library selection remained visible") {
+                    !movieVisible(at: 95) && !personVisible(at: 180)
+                }
+                XCTAssertTrue(try XCTUnwrap(session.searchHistory(for: root)).store.results().isEmpty)
+                root.home.setEnabled(false, for: "\(root.account.id):hidden")
+                try await waitFor("Restoring library access didn't restore recent order") {
+                    movieVisible(at: 95) && personVisible(at: 180)
+                }
+                try click(window, at: .init(x: host.bounds.maxX - 52, y: host.bounds.height - 34))
+                try await waitFor("Clear didn't restore editing") {
+                    guard let editor = field()?.currentEditor() else { return false }
+                    return window.firstResponder === editor && !movieVisible(at: 95) && !personVisible(at: 180)
+                }
+                let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+                window.sendEvent(key)
+                try await waitFor("Typing after Clear didn't reach Search") { field()?.stringValue == "a" }
+                XCTAssertTrue(try history.store.results().isEmpty)
             }
         }
         let requests = await server.requests

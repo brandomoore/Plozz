@@ -181,8 +181,9 @@ space. Select a Live TV channel and press Return to watch it. Right-click
 a download for the actions available at its current stage. Search can show
 Recently Added from visible libraries before typing. **Recently Searched**
 saves only titles and people opened from results on this Mac, not typed queries.
-It follows the current profile, accounts and library access. **Clear** removes
-the profile's recent selections. Search keeps the query,
+It follows the current profile, accounts and library access. Reopening a selection
+moves it to the top. **Clear** removes the profile's recent selections and
+returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
 when a library is hidden. Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see

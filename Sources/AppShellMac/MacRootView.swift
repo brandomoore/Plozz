@@ -790,6 +790,15 @@ public final class MacSession {
         return (audience, RecentSearchStore(namespace: namespace, audience: audience, accounts: accounts, defaults: defaults))
     }
 
+    func recordSearchSelection(_ selection: RecentSearchResult, in store: RecentSearchStore) {
+        do {
+            try store.record(selection)
+        } catch {
+            PlozzLog.app.error("Could not save local search selection.")
+            failure = "Couldn’t save recent searches."
+        }
+    }
+
     func restore() {
         guard store == nil else { return }
         do { localState = try DurableLocalStateStoreFactory.userIndependent() }

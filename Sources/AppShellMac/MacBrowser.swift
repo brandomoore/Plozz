@@ -2412,7 +2412,7 @@ private struct MacSearch: View {
         let request = search.request(in: library)
         Group {
             if request.term.isEmpty {
-                MacSearchLanding(library: library)
+                MacSearchLanding(library: library) { focused = true }
             } else {
                 MacSearchResults(library: library, search: search, request: request)
                     .id(request.term)
@@ -2449,7 +2449,9 @@ extension MacLibrary {
 
 private struct MacSearchLanding: View {
     let library: MacLibrary
+    let focusSearch: () -> Void
     @Environment(MacSession.self) private var session
+    @Environment(\.macBrowserPath) private var path
     @State private var audience: RecentSearchStore.Audience?
     @State private var selections: [RecentSearchResult] = []
     @State private var failed = false
@@ -2473,6 +2475,7 @@ private struct MacSearchLanding: View {
                                     active.store.clear()
                                     selections = []
                                     failed = false
+                                    focusSearch()
                                 }
                                 .accessibilityLabel("Clear recent searches")
                                 .padding(.trailing, 28)
@@ -2480,8 +2483,12 @@ private struct MacSearchLanding: View {
                             if failed { Text("Recent searches unavailable").padding(.horizontal, 28) }
                             ForEach(recent) { result in
                                 switch result {
-                                case .item(let item): recentTitle(item)
-                                case .person(let person): MacSearchPeople(library: library, people: [person])
+                                case .item(let item):
+                                    recentTitle(item, audience: history.audience)
+                                case .person(let person):
+                                    MacSearchPeople(library: library, people: [person]) { hit in
+                                        reopen(.person(hit), audience: history.audience)
+                                    }
                                 }
                             }
                         }
@@ -2495,19 +2502,34 @@ private struct MacSearchLanding: View {
         }
         .onChange(of: history?.audience, initial: true) { _, next in
             audience = next
-            failed = false
-            do {
-                selections = try history?.store.results() ?? []
-            } catch {
-                PlozzLog.app.error("Could not read local search selections.")
-                selections = []
-                failed = true
-            }
+            load(history?.store)
         }
     }
 
-    private func recentTitle(_ item: MediaItem) -> some View {
-        NavigationLink(value: MacTitleRoute(item: item)) {
+    private func load(_ store: RecentSearchStore?) {
+        do {
+            selections = try store?.results() ?? []
+            failed = false
+        } catch {
+            PlozzLog.app.error("Could not read local search selections.")
+            selections = []
+            failed = true
+        }
+    }
+
+    private func reopen(_ result: RecentSearchResult, audience: RecentSearchStore.Audience) -> Bool {
+        guard let active = session.searchHistory(for: library), active.audience == audience,
+              selections.contains(where: { $0.id == result.id }) else { return false }
+        session.recordSearchSelection(result, in: active.store)
+        load(active.store)
+        return true
+    }
+
+    private func recentTitle(_ item: MediaItem, audience: RecentSearchStore.Audience) -> some View {
+        Button {
+            guard let path, reopen(.item(item), audience: audience) else { return }
+            path.wrappedValue.append(MacTitleRoute(item: item))
+        } label: {
             HStack(spacing: 14) {
                 MacCardFace(item: item, style: .poster, titleLogo: .off).frame(width: 44).frame(width: 54)
                 VStack(alignment: .leading, spacing: 3) {
