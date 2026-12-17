@@ -203,7 +203,9 @@ It follows the current profile, accounts and library access. Reopening a selecti
 moves it to the top. **Clear** removes the profile's recent selections and
 returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
-when a library is hidden. Filter mixed results by media type or **Cast & Crew**
+when a library is hidden. A studio name finds credited movies in enabled
+libraries, even if the name isn't in the title. Each server can contribute
+results before slower servers finish. Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
 **Known for** and any biography the server supplies. Credits use each
 server's own person IDs, not a name-only match across accounts.

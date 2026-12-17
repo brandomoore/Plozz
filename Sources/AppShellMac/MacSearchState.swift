@@ -99,13 +99,16 @@ final class MacSearchState {
         do {
             try await Task.sleep(for: .milliseconds(120))
             guard isCurrent() else { return }
+            let query = LibrarySearchQuery(request.term)
             let people = PersonMatches()
             let response = try await library.combined(onResults: { matches in
                 guard isCurrent() else { return }
                 self.snapshot = (request, Results(sections: [.init(kind: .topResults, items: matches)]))
             }) { provider, id in
-                let page = try await provider.searchIncludingCredits(query: request.term, limit: 100,
-                                                                    excludingLibraries: request.scope.disabledLibraryIDs(for: id))
+                let page = try await SearchViewModel.libraryPage(
+                    query: query, accountID: id, provider: provider, scope: request.scope, limit: 100,
+                    current: { isCurrent() && library.source(id)?.authorized == true }
+                )
                 try Task.checkCancellation()
                 await people.add(page, account: id, scope: request.scope)
                 return page.items

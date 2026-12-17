@@ -2446,17 +2446,22 @@ private struct MacSearch: View {
     @Bindable var search: MacSearchState
     @FocusState private var focused: Bool
 
+    private var prompt: LocalizedStringKey {
+        ([library] + library.additional).contains { $0.active && $0.provider is any LibraryStudioProviding }
+            ? "Search titles, people, and studios" : "Search titles and people"
+    }
+
     var body: some View {
         let request = search.request(in: library)
         Group {
             if request.term.isEmpty {
-                MacSearchLanding(library: library) { focused = true }
+                MacSearchLanding(library: library, prompt: prompt) { focused = true }
             } else {
                 MacSearchResults(library: library, search: search, request: request)
                     .id(request.term)
             }
         }
-        .searchable(text: $search.query, placement: .toolbar, prompt: "Search titles and people")
+        .searchable(text: $search.query, placement: .toolbar, prompt: Text(prompt))
         .searchFocused($focused)
         .onAppear { if search.query.isEmpty { focused = true } }
     }
@@ -2487,6 +2492,7 @@ extension MacLibrary {
 
 private struct MacSearchLanding: View {
     let library: MacLibrary
+    let prompt: LocalizedStringKey
     let focusSearch: () -> Void
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
@@ -2500,7 +2506,7 @@ private struct MacSearchLanding: View {
         let recent = history?.audience == audience ? selections : []
         Group {
             if suggestions.isEmpty && recent.isEmpty && !failed {
-                ContentUnavailableView("Search titles and people", systemImage: "magnifyingglass",
+                ContentUnavailableView(prompt, systemImage: "magnifyingglass",
                                        description: Text("Results come from your selected libraries."))
             } else {
                 ScrollView {
@@ -2589,7 +2595,7 @@ private struct MacSearchLanding: View {
     }
 }
 
-private struct MacSearchResults: View {
+struct MacSearchResults: View {
     let library: MacLibrary
     let search: MacSearchState
     let request: MacSearchState.Request

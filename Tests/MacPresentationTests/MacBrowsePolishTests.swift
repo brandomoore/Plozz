@@ -9,6 +9,197 @@ import XCTest
 
 @MainActor
 final class MacBrowsePolishTests: XCTestCase {
+    func testStudioSearchShowsFastMoviesMergesOwnersAndRejectsLateAndDeniedResults() async throws {
+        let slow = AsyncStream.makeStream(of: Void.self)
+        let hidden = AsyncStream.makeStream(of: Void.self)
+        let switched = AsyncStream.makeStream(of: Void.self)
+        defer {
+            slow.continuation.finish()
+            hidden.continuation.finish()
+            switched.continuation.finish()
+        }
+        func art(_ colors: [Color], _ symbol: String) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content:
+                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .frame(width: 220, height: 330).overlay {
+                        Image(systemName: symbol).font(.system(size: 72)).foregroundStyle(.white)
+                    }).nsImage?.tiffRepresentation)
+        }
+        let posters = try ["bay": art([.orange, .red], "sailboat.fill"), "moon": art([.teal, .indigo], "moon.stars.fill"),
+                           "peak": art([.mint, .green], "mountain.2.fill")]
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            let parameters = URLComponents(string: request.target)?.queryItems ?? []
+            func parameter(_ key: String) -> String? { parameters.first { $0.name == key }?.value }
+            let west = path.contains("/west/") || parameter("UserId") == "west"
+            if path.contains("/Images/Primary"), let id = path.split(separator: "/").dropFirst().first,
+               let image = posters[String(id)] {
+                return .init(headers: ["Content-Type": "image/tiff"], body: image)
+            }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Movies","CollectionType":"movies"},{"Id":"hidden","Name":"Hidden","CollectionType":"movies"}]}"#)
+            }
+            if path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") { return .json("[]") }
+            if parameter("Ids") == "bay" {
+                return .json(#"{"Items":[{"Id":"bay","Name":"Across the Bay","Type":"Movie","ProviderIds":{"Tmdb":"100"}}]}"#)
+            }
+            if path == "/Studios", let term = parameter("SearchTerm") {
+                if west && term == "Northlight" { for await _ in slow.stream { break } }
+                if west && term == "Sundial" { return .init(status: 403) }
+                if term == "North" { for await _ in hidden.stream { break } }
+                if term == "Northl" { for await _ in switched.stream { break } }
+                let id = west ? "west-studio" : "east-studio"
+                return .json(#"{"Items":[{"Id":"\#(id)","Name":"Northlight Pictures","Type":"Studio"}],"TotalRecordCount":1}"#)
+            }
+            if let studio = parameter("StudioIds") {
+                guard studio == (west ? "west-studio" : "east-studio"), parameter("ParentId") == "films" else {
+                    return .init(status: 400)
+                }
+                let index = parameter("StartIndex") == "1" ? 1 : 0
+                let id = index == 0 ? "bay" : west ? "peak" : "moon"
+                let title = index == 0 ? "Across the Bay" : west ? "High Country" : "Moonrise"
+                let external = index == 0 ? 100 : west ? 101 : 102
+                return .json(#"{"Items":[{"Id":"\#(id)","Name":"\#(title)","Type":"Movie","ImageTags":{"Primary":"art"},"ParentId":"films","ProviderIds":{"Tmdb":"\#(external)"},"Studios":[{"Id":"\#(studio)","Name":"Northlight Pictures"}]}],"StartIndex":\#(index),"TotalRecordCount":2}"#)
+            }
+            if parameter("searchTerm") == "Northlight Pictures" {
+                return .json(#"{"Items":[{"Id":"title","Name":"Northlight Pictures","Type":"Movie"}]}"#)
+            }
+            if west && parameter("searchTerm") == "Sundial" {
+                return .json(#"{"Items":[{"Id":"denied","Name":"Sundial","Type":"Movie"}]}"#)
+            }
+            if !west && parameter("searchTerm") == "Sundial" {
+                return .json(#"{"Items":[{"Id":"healthy","Name":"Sundial Coast","Type":"Movie"}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        for id in ["east", "west"] {
+            let media = MediaServer(id: id, name: id.capitalized, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let owners = [library] + library.additional
+        for owner in owners { library.home.setEnabled(false, for: "\(owner.account.id):hidden") }
+        let search = MacSearchState()
+        search.query = "Northlight"
+        let request = search.request(in: library)
+        let host = NSHostingView(rootView: StudioHost(library: library, search: search, request: request)
+            .environment(session).background { MacPageBackground() }.macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 440),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        let start = ContinuousClock.now
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func color(_ x: Int) -> NSColor? {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let area = CGRect(x: CGFloat(x), y: host.isFlipped ? 109 : 327, width: 4, height: 4)
+            guard let image = host.bitmapImageRepForCachingDisplay(in: area) else { return nil }
+            host.cacheDisplay(in: area, to: image)
+            return image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+        }
+        try await waitFor("Fast studio results were blocked by the west server") {
+            guard let pixel = color(60) else { return false }
+            return pixel.redComponent > pixel.blueComponent + 0.55
+        }
+        let first = start.duration(to: .now)
+        let pending = search.results(for: request, in: library)
+        XCTAssertTrue(pending.loading)
+        XCTAssertEqual(pending.items.map(\.id), ["bay", "moon"])
+        let reached = await server.requests.contains { $0.target.hasPrefix("/Studios?") && $0.target.contains("UserId=west") }
+        XCTAssertTrue(reached)
+        slow.continuation.finish()
+        try await waitFor("Merged studio search didn't render all three posters") {
+            guard !search.results(for: request, in: library).loading,
+                  let first = color(60), let second = color(232), let third = color(415) else { return false }
+            return first.redComponent > first.blueComponent + 0.55
+                && [second, third].allSatisfy { $0.saturationComponent > 0.45 && $0.brightnessComponent > 0.58 }
+        }
+        print("MAC_STUDIO firstRendered=\(first) allRendered=\(start.duration(to: .now))")
+        let results = search.results(for: request, in: library)
+        XCTAssertNil(results.failure)
+        XCTAssertEqual(Set(results.items.map(\.id)), ["bay", "moon", "peak"])
+        XCTAssertEqual(results.items.count, 3)
+        XCTAssertEqual(Set(results.items.first { $0.id == "bay" }?.sources.map(\.accountID) ?? []), Set(owners.map(\.account.id)))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+        shot.name = "Studio-Merged"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let owner = try XCTUnwrap(results.items.first?.sourceAccountID.flatMap { library.source($0) })
+        try click(window, at: .init(x: 67, y: host.bounds.height - 111))
+        try await waitFor("Studio movie did not open on its owning server") {
+            await server.requests.contains {
+                $0.target.hasPrefix("/Users/\(owner.account.userID)/Items?") && $0.target.contains("Ids=bay")
+            }
+        }
+        window.contentView = nil
+        for term in ["Northlight Pictures", "Sundial"] {
+            search.query = term
+            let next = search.request(in: library)
+            await search.load(next, in: library)
+            let final = search.results(for: next, in: library)
+            if term == "Sundial" {
+                XCTAssertEqual(final.items.map(\.id), ["healthy"])
+                XCTAssertNotNil(final.failure)
+            } else {
+                XCTAssertEqual(final.items.first?.id, "title")
+                XCTAssertEqual(Set(final.items.map(\.id)), ["title", "moon", "bay", "peak"])
+            }
+        }
+        for term in ["North", "Northl"] {
+            search.query = term
+            let next = search.request(in: library)
+            let task = Task { await search.load(next, in: library) }
+            defer { task.cancel() }
+            try await waitFor("No pending studio query") {
+                await server.requests.contains { $0.target.contains("NameStartsWith=\(term)&") }
+            }
+            if term == "North" {
+                library.home.setEnabled(false, for: "\(library.account.id):films")
+                hidden.continuation.finish()
+            } else {
+                session.addProfile(named: "Other")
+                switched.continuation.finish()
+            }
+            await task.value
+            XCTAssertTrue(search.results(for: next, in: library).items.isEmpty)
+        }
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("ParentId=hidden") })
+    }
+
+    private struct StudioHost: View {
+        let library: MacLibrary
+        let search: MacSearchState
+        let request: MacSearchState.Request
+        @State private var path = NavigationPath()
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                MacSearchResults(library: library, search: search, request: request)
+                    .navigationDestination(for: MacTitleRoute.self) { route in
+                        if let owner = library.source(route.item.sourceAccountID) {
+                            MacDetail(library: owner, item: route.item)
+                        }
+                    }
+            }
+            .environment(\.macBrowserPath, $path)
+        }
+    }
+
     func testTagGridMatchesSparseLibrariesSortsFiltersAndRetiresWithViewer() async throws {
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
@@ -306,6 +497,7 @@ final class MacBrowsePolishTests: XCTestCase {
             if path == "/Users/u/Views" {
                 return .json(#"{"Items":[{"Id":"hidden","Name":"Private"},{"Id":"allowed","Name":"Movies"}]}"#)
             }
+            if path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") { return .json("[]") }
             if path == "/Persons" || request.target.contains("?Ids=person") || request.target.contains("&Ids=person") {
                 return .json(#"{"Items":[\#(person)]}"#)
             }

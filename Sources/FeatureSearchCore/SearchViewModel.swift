@@ -418,6 +418,51 @@ public final class SearchViewModel {
         }
     }
 
+    /// A progressive caller may publish one account before the rest. Wait for
+    /// both reads on that account: either can revoke access to the other's hits.
+    package nonisolated static func libraryPage(
+        query: LibrarySearchQuery, accountID: String, provider: any MediaProvider,
+        scope: LibraryMatchScope, limit: Int, current: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> MediaSearchPage {
+        func titles() async throws -> MediaSearchPage {
+            try await provider.searchIncludingCredits(query: query.text, limit: limit,
+                                                       excludingLibraries: scope.disabledLibraryIDs(for: accountID))
+        }
+        guard query.canSearchCredits, let studios = provider as? any LibraryStudioProviding else {
+            return try await titles()
+        }
+        async let movies = StudioSearch.movies(query: query, accountID: accountID, provider: studios,
+                                               scope: scope, limit: limit, current: current)
+        var result = AccountResults()
+        var page = MediaSearchPage()
+        do {
+            page = try await titles()
+            result.titles = .success(LibraryHits(items: page.items))
+        } catch {
+            try Task.checkCancellation()
+            let reason = error as? AppError ?? .invalidResponse
+            if error is CancellationError || reason == .cancelled { throw CancellationError() }
+            if reason.deniesLibraryAccess { throw reason }
+            result.titles = .failure(reason)
+        }
+        do {
+            result.studios = .success(LibraryHits(items: try await movies))
+        } catch {
+            try Task.checkCancellation()
+            let reason = error as? AppError ?? .invalidResponse
+            if error is CancellationError || reason == .cancelled { throw CancellationError() }
+            result.studios = .failure(reason)
+            PlozzLog.networking.debug("Studio search was unavailable on one library account.")
+        }
+        try Task.checkCancellation()
+        guard await current() else { throw CancellationError() }
+        guard let hits = result.hits else {
+            throw result.failures.first(where: \.deniesLibraryAccess) ?? result.failures.first ?? AppError.invalidResponse
+        }
+        page.items = hits.items
+        return page
+    }
+
     /// Searches every active account concurrently and round-robin interleaves the
     /// per-account hits, tagging each with its owning account so a tapped result
     /// routes to the right provider. Resilient: if some accounts fail their hits
