@@ -1088,6 +1088,11 @@ final class MacPlaybackTests: XCTestCase {
         try key("f", code: 3, in: window)
         await fulfillment(of: [entered], timeout: 6)
         XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        player.panel = .title
+        try key("\u{1b}", code: 53, in: window)
+        XCTAssertNil(player.panel)
+        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        XCTAssertTrue(session.player === player)
         let exited = expectation(forNotification: NSWindow.didExitFullScreenNotification, object: window)
         try key("f", code: 3, in: window)
         await fulfillment(of: [exited], timeout: 6)

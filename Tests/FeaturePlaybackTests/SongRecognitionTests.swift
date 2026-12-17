@@ -1,11 +1,31 @@
 import XCTest
 import CoreModels
 
-@testable import FeaturePlayback
+@testable import SongRecognitionKit
 
 /// Refs #351: what the background song watch is willing to show.
 final class SongRecognitionTests: XCTestCase {
     private let start: TimeInterval = 1_000
+
+    @MainActor
+    func testPausingKeepsTheMatchButSeekingAndStoppingClearIt() {
+        let model = SongRecognitionModel()
+        let lifecycle = SongRecognitionLifecycle(model: model)
+        let song = SongMatch(title: "Song", artist: "Artist", artworkURL: nil, appleMusicURL: nil)
+        model.isAvailable = true
+        model.heard(song)
+
+        lifecycle.stop(clear: false)
+        XCTAssertEqual(model.state, .found(song))
+        XCTAssertTrue(model.isAvailable)
+        lifecycle.stop(preserveAvailability: true)
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertTrue(model.isAvailable)
+        model.heard(song)
+        lifecycle.stop()
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertFalse(model.isAvailable)
+    }
 
     func testMusicServiceSearchesPreserveTitleAndArtistWithoutInventingTrackIDs() throws {
         let song = SongMatch(title: "A/B? & #夏", artist: "Artist + guest", artworkURL: nil,

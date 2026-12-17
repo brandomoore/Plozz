@@ -58,7 +58,7 @@ downloads and share playback keep their own routes.
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
-| Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
+| Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
 Settings > Libraries controls Live TV sources per profile. Enable **Live TV**
 in Customize Home to show channels from those sources. Use the guide's star
@@ -159,7 +159,21 @@ Live TV inherits the library style unless a separate style is enabled.
 On macOS 26 and later the video controls use native Liquid Glass. Earlier systems
 use material, with an opaque alternative for Reduce Transparency. Transport,
 audio, subtitles and playback options share a compact bar at the bottom;
-volume stays at the top. Showing controls leaves the center of the video clear.
+volume stays at the top, collapsing to a speaker button when space is tight.
+Click the title for Info and the available Chapters, Cast, Episodes and
+Continue Watching tabs. The header and Info use the same spoiler-aware 16:9
+image. The player loads library details on demand, not on every playback
+start. Episode and resume choices go through the owning account and the
+usual version picker. Settings > Playback controls which tabs are shown.
+
+When **Identify songs** is enabled, a confirmed match on an eligible
+decoded video stream adds a separate album cover beside the title. Click
+it and use the external-link menu to open the matched Apple Music track
+when available or search other music services. The player uses decoded audio, never the
+microphone. Downloads, local files, Live TV and remote-bypass streams do
+not start recognition. See [song identification](../FeaturePlayback/README.md#responsibility)
+for the shared matching lifecycle and Mac App ID service requirement.
+
 Repeated skips update the timeline immediately and combine pending requests
 behind one engine seek. The timeline and volume use the small native slider
 style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has

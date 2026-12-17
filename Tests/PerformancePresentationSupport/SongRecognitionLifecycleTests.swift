@@ -1,5 +1,5 @@
 import AVFoundation
-@testable import FeaturePlayback
+@testable import SongRecognitionKit
 import ShazamKit
 import XCTest
 

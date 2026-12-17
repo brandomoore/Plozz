@@ -354,14 +354,14 @@ let package = Package(
         .target(
             name: "EnginePlozzigenMac",
             dependencies: [
-                "CoreModels", "CoreNetworking", "MediaTransportCore", "EngineTransport",
+                "CoreModels", "CoreNetworking", "MediaTransportCore", "EngineTransport", "SharedRendering", "SongRecognitionKit",
                 .product(name: "AetherEngine", package: "AetherEngine")
             ]
         ),
         .target(
             name: "EngineTransport",
             dependencies: [
-                "CoreModels", "CoreNetworking", "MediaTransportCore",
+                "CoreModels", "CoreNetworking", "MediaTransportCore", "SongRecognitionKit",
                 .product(name: "AetherEngine", package: "AetherEngine")
             ]
         ),
@@ -544,8 +544,12 @@ let package = Package(
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
         ),
         .target(
+            name: "SongRecognitionKit",
+            dependencies: ["CoreModels"]
+        ),
+        .target(
             name: "FeaturePlayback",
-            dependencies: ["CoreModels", "CoreNetworking", "CoreUI", "TraktService", "MetadataKit", "OpenSubtitlesService"],
+            dependencies: ["CoreModels", "CoreNetworking", "CoreUI", "TraktService", "MetadataKit", "OpenSubtitlesService", "SongRecognitionKit"],
             resources: [.process("Resources")],
             linkerSettings: [
                 // Force-link AVKit on tvOS so its `UIWindow (AVAdditions)`
@@ -1250,7 +1254,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeaturePlaybackTests",
-            dependencies: ["FeaturePlayback", "CoreModels", "CoreUI", "CoreNetworking", "CoreSecureStore", "OpenSubtitlesService", "TestSupportPerformance", "TestSupportNetworking"]
+            dependencies: ["FeaturePlayback", "SongRecognitionKit", "CoreModels", "CoreUI", "CoreNetworking", "CoreSecureStore", "OpenSubtitlesService", "TestSupportPerformance", "TestSupportNetworking"]
         ),
         .testTarget(
             name: "ProviderPlaybackIntegrationTests",

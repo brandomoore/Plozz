@@ -1309,9 +1309,31 @@ public final class MacSession {
         else { closePlayer() }
     }
 
-    private func present(_ player: MacPlayer, selectedItem: MediaItem?) {
+    func switchVideo(to item: MediaItem, from current: MacPlayer) {
+        guard player === current, current.canChangeStream, !busy else { return }
+        guard let accountID = item.sourceAccountID, let owner = library?.source(accountID),
+              owner.authorized, owner.profileID == profileID, item.locallyValidatedPlayableSource,
+              !item.opensExternalSource, !item.isMetadataOnlyEpisode else {
+            failure = AppError.accessRestricted.userMessage
+            return
+        }
+        let sameSeries = episode?.seriesID != nil && episode?.seriesID == item.seriesID
+            && library?.source(episode?.sourceAccountID) === owner
+        let quality = sameSeries ? episodeQuality : .original
+        stopPlayer()
+        play(item, quality: quality)
+    }
+
+    private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
         if let item = selectedItem, item.kind == .episode, let model = viewer?.spoilers {
             player.episodeTitle = { model.settings.title(for: item) }
+        }
+        if !player.isMusic {
+            player.preferences = viewer?.playback
+            if let item = selectedItem, let viewer {
+                player.panelContent = MacPlaybackPanel(item: item, owner: owner, session: self, player: player,
+                                                       spoilers: viewer.spoilers)
+            }
         }
         player.volume = volume
         self.player = player
@@ -1352,7 +1374,7 @@ public final class MacSession {
                     else { throw AppError.accessRestricted }
                     let player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
                                                provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
-                    present(player, selectedItem: selectedItem)
+                    present(player, selectedItem: selectedItem, owner: library)
                     return
                 }
                 let url: URL
@@ -1382,7 +1404,7 @@ public final class MacSession {
                     player.onLivePresentation { [weak catalog] in catalog?.watched(liveRoute) }
                 }
                 if case .video(let video) = request { configureVideo?(player, library, video) }
-                present(player, selectedItem: selectedItem)
+                present(player, selectedItem: selectedItem, owner: library)
             } catch {
                 if let pending { await pending.release(on: library.provider) }
                 if !Task.isCancelled {
@@ -1888,6 +1910,7 @@ private struct MacPlayerSettings: View {
                     @Bindable var playback = viewer.playback
                     if session.library != nil {
                         Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
+                        Toggle("Identify songs", isOn: $playback.settings.identifySongs)
                     }
                     Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
                         ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -1923,6 +1946,14 @@ private struct MacPlayerSettings: View {
                     MacSettingsSection(title: PlaybackFormSection.versions.title, systemImage: "film.stack") {
                         PlaybackVersionPreferencePicker(model: playback)
                         Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
+                    }
+                }
+                MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {
+                    ForEach(PlayerOptionalTab.allCases.filter { $0 != .playlist && ($0 == .chapters || session.library != nil) },
+                            id: \.self) { tab in
+                        Toggle(isOn: $playback.settings[dynamicMember: tab.visibilityKeyPath]) {
+                            Text(tab.title)
+                        }
                     }
                 }
             }

@@ -3,6 +3,7 @@ import Foundation
 import OpenSubtitlesService
 import AVFoundation
 import Observation
+import SongRecognitionKit
 import CoreModels
 import CoreNetworking
 import CoreUI
@@ -2989,43 +2990,21 @@ public final class PlayerViewModel {
     /// the microphone) and keeps the song card on the song Shazam hears, so
     /// the Info card can show it. Restarts its tap when a reload ends the old one,
     /// and starts over on every seek (see `requestSeek`).
-    @ObservationIgnored private var songWatch: SongRecognitionController?
+    @ObservationIgnored private lazy var songWatch = SongRecognitionLifecycle(model: controls.songRecognition)
 
     private func startSongWatch() {
-        guard !OfflineMode.shared.isEnabled, playbackSettings.identifySongs, intendsPlayback, phase == .ready,
+        guard playbackSettings.identifySongs, intendsPlayback, phase == .ready,
               !didStop, !controls.isSeeking else { return }
-        guard songWatch == nil else { return }
-        controls.songRecognition.resumeExpiry()
         let engine = engine
-        let controls = controls
-        let watch = SongRecognitionController(
-            install: { [weak controls] in
-                let stream = engine.installSongTap()
-                let available = stream != nil
-                if controls?.songRecognition.isAvailable != available {
-                    controls?.songRecognition.isAvailable = available
-                }
-                return stream
-            },
+        songWatch.start(
+            install: { engine.installSongTap() },
             remove: { engine.removeSongTap() },
-            report: { [weak self] song in
-                self?.controls.songRecognition.heard(song)
-            },
             playbackTime: { engine.audioTapPresentationTime }
         )
-        songWatch = watch
-        watch.start()
     }
 
     private func stopSongWatch(clear: Bool = true, preserveAvailability: Bool = false) {
-        songWatch?.stop()
-        songWatch = nil
-        if clear {
-            controls.songRecognition.heard(nil)
-            if !preserveAvailability { controls.songRecognition.isAvailable = false }
-        } else {
-            controls.songRecognition.pauseExpiry()
-        }
+        songWatch.stop(clear: clear, preserveAvailability: preserveAvailability)
     }
 
     /// Requests a committed seek. Coalesces rapid presses and defers the engine

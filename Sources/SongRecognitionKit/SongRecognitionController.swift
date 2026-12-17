@@ -1,6 +1,50 @@
 import Foundation
 import CoreModels
 
+/// One owner per player, independent of the controls that display the match.
+@MainActor
+package final class SongRecognitionLifecycle {
+    package let model: SongRecognitionModel
+    private var watch: SongRecognitionController?
+
+    package init(model: SongRecognitionModel) {
+        self.model = model
+    }
+
+    package func start(
+        install: @escaping @MainActor () -> AsyncStream<SongTapChunk>?,
+        remove: @escaping @MainActor () -> Void,
+        playbackTime: @escaping @MainActor @Sendable () -> TimeInterval
+    ) {
+        guard watch == nil, !OfflineMode.shared.isEnabled else { return }
+        model.resumeExpiry()
+        let controller = SongRecognitionController(
+            install: { [weak model] in
+                let stream = install()
+                let available = stream != nil
+                if model?.isAvailable != available { model?.isAvailable = available }
+                return stream
+            },
+            remove: remove,
+            report: { [weak model] song in model?.heard(song) },
+            playbackTime: playbackTime
+        )
+        watch = controller
+        controller.start()
+    }
+
+    package func stop(clear: Bool = true, preserveAvailability: Bool = false) {
+        watch?.stop()
+        watch = nil
+        if clear {
+            model.heard(nil)
+            if !preserveAvailability { model.isAvailable = false }
+        } else {
+            model.pauseExpiry()
+        }
+    }
+}
+
 /// Owns the optional tap independently of recognition's background work.
 @MainActor
 final class SongRecognitionController {

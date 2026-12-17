@@ -72,9 +72,24 @@ package enum MacPlaybackRequest {
 package final class MacPlayer {
     let engine: AetherEngine
     let pip = MacPictureInPicture()
+    let songs = MacPlayerSongs()
     private let originalTitle: String
     package var episodeTitle: (@MainActor () -> String)?
     package var title: String { episodeTitle?() ?? originalTitle }
+    package var panelContent: (any MacPlayerPanelContent)?
+    package var preferences: PlaybackSettingsModel?
+    var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
+    enum Panel { case title, song, volume }
+    var panel: Panel? {
+        didSet { if oldValue != panel { reveal() } }
+    }
+
+    @discardableResult
+    func dismissPanel() -> Bool {
+        guard panel != nil else { return false }
+        panel = nil
+        return true
+    }
 
     package struct StreamMenu {
         package enum Change {
@@ -116,7 +131,7 @@ package final class MacPlayer {
         DecoderTracks.subtitles(engine.subtitleTracks.filter { !$0.isExternal }, route: engine.videoRoute)
     }
 
-    var canChangeStream: Bool {
+    package var canChangeStream: Bool {
         !stopped && streamContinuation == nil && !isLive && !isMusic && !pip.active && !pip.transitioning
             && (state == .playing || state == .paused || state == .seeking)
     }
@@ -472,7 +487,14 @@ package final class MacPlayer {
                 restoreTracks(previous)
             }
         }
+        updateSongs()
         if next != .seeking { reveal() }
+    }
+
+    func updateSongs() {
+        guard !stopped, pendingPosition == nil else { return }
+        if case .url(let url) = input, url.isFileURL { return }
+        songs.update(state, engine: engine, request: request, settings: panelSettings)
     }
 
     private func endActivity() {
@@ -519,6 +541,10 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        songs.stop()
+        panel = nil
+        panelContent = nil
+        preferences = nil
         editingQuality = nil
         streamMenu = nil
         streamContinuation = nil
@@ -587,7 +613,8 @@ package final class MacPlayer {
     }
 
     private var canHideControls: Bool {
-        !stopped && !isMusic && !scrubbing && !pointerOverControls &&
+        !stopped && !isMusic && !scrubbing && !pointerOverControls && panel == nil &&
+            !importingSubtitle && editingQuality == nil &&
             (state == .playing || state == .paused) && settings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
@@ -605,6 +632,7 @@ package final class MacPlayer {
     func seek(_ time: Double) -> Task<Void, Never>? {
         guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return nil }
         let target = min(max(time, 0), engine.duration)
+        songs.stop()
         pendingPosition = target
         reveal()
         if let seekTask { return seekTask }
@@ -615,6 +643,7 @@ package final class MacPlayer {
                 if self?.pendingPosition == next { self?.pendingPosition = nil }
             }
             self?.seekTask = nil
+            self?.updateSongs()
         }
         seekTask = operation
         return operation
@@ -679,6 +708,11 @@ package struct MacPlayerView: View {
         }
         .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
         .alert("Couldn’t start Picture in Picture.", isPresented: $pip.failed) { Button("OK") {} }
+        .onChange(of: player.importingSubtitle || player.editingQuality != nil) { player.reveal() }
+        .onChange(of: player.panelSettings.identifySongs) { player.updateSongs() }
+        .onReceive(player.engine.$videoRoute.removeDuplicates().receive(on: DispatchQueue.main)) { [weak player] _ in
+            player?.updateSongs()
+        }
         // AppKit may keep the last hover responder until the next pointer event.
         .onContinuousHover { [weak player, inside = $inside] phase in
             switch phase {
@@ -697,16 +731,20 @@ private enum MacVideoLayout {
     static let captionInset: CGFloat = 68
 }
 
-private struct MacPlayerGlass: ViewModifier {
+struct MacPlayerGlass<Surface: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    let shape: Surface
+
+    init(_ shape: Surface) { self.shape = shape }
+    init() where Surface == Capsule { shape = Capsule() }
 
     @ViewBuilder func body(content: Content) -> some View {
         if opaque {
-            content.background(Color(nsColor: .windowBackgroundColor), in: Capsule())
+            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
         } else if #available(macOS 26, *) {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular, in: shape)
         } else {
-            content.background(.regularMaterial, in: Capsule())
+            content.background(.regularMaterial, in: shape)
         }
     }
 }
@@ -723,7 +761,7 @@ struct MacVideoChrome: View {
     @FocusState private var focused: Bool
     @State private var hovered: Region?
 
-    private enum Region { case window, volume, transport }
+    private enum Region { case window, transport }
 
     var body: some View {
         ZStack {
@@ -747,27 +785,28 @@ struct MacVideoChrome: View {
                     .allowsHitTesting(false)
             }
             if visible {
-                VStack(spacing: 0) {
-                    HStack(spacing: 16) {
-                        MacVideoWindowControls(player: player, close: close)
-                            .onHover(perform: hover(.window))
-                        Spacer(minLength: 0)
-                        MacPlayerVolume(width: 100, player: player)
-                            .fixedSize()
-                            .padding(.horizontal, 12).padding(.vertical, 4)
-                            .modifier(MacPlayerGlass())
-                            .onHover(perform: hover(.volume))
+                if player.panel != nil {
+                    Button { player.dismissPanel() } label: {
+                        Color.clear.contentShape(.rect)
                     }
-                    .opacity(player.scrubbing ? 0 : 1)
-                    .allowsHitTesting(!player.scrubbing)
-                    .accessibilityHidden(player.scrubbing)
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityHidden(true)
+                }
+                VStack(spacing: 0) {
+                    MacPlayerHeader(player: player, close: close, hover: hover(.window))
+                        .padding(.top, 8)
+                        .opacity(player.scrubbing ? 0 : 1)
+                        .allowsHitTesting(!player.scrubbing)
+                        .accessibilityHidden(player.scrubbing)
+                        .zIndex(1)
                     Spacer(minLength: 0)
                     if !player.failed {
                         MacVideoTransport(player: player)
                             .onHover(perform: hover(.transport))
+                            .padding(MacVideoLayout.inset)
                     }
                 }
-                .padding(MacVideoLayout.inset)
                 .focused($focused)
                 .transition(.opacity)
             }
@@ -806,48 +845,9 @@ private struct MacVideoControlFace: ViewModifier {
     }
 }
 
-private struct MacVideoButtonStyle: ButtonStyle {
+struct MacVideoButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(MacVideoControlFace(pressed: configuration.isPressed))
-    }
-}
-
-private struct MacVideoWindowControls: View {
-    let player: MacPlayer
-    let close: () -> Void
-    @State private var fullScreen = false
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button("Close Player", systemImage: "xmark", action: close)
-                .help("Close Player")
-            Button(fullScreen ? "Exit Full Screen" : "Enter Full Screen",
-                   systemImage: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                   action: player.toggleFullscreen)
-                .help(fullScreen ? "Exit Full Screen" : "Enter Full Screen")
-            if player.pip.active || player.pip.possible {
-                Button(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture",
-                       systemImage: player.pip.active ? "pip.exit" : "pip.enter", action: player.pip.toggle)
-                    .disabled(player.pip.transitioning)
-                    .help(player.pip.active ? "Stop Picture in Picture" : "Picture in Picture")
-            }
-            Text(verbatim: player.title)
-                .lineLimit(1).help(player.title)
-                .padding(.leading, 6).padding(.trailing, 10)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .labelStyle(.iconOnly)
-        .font(.headline)
-        .buttonStyle(MacVideoButtonStyle())
-        .padding(.horizontal, 6).padding(.vertical, 4)
-        .modifier(MacPlayerGlass())
-        .padding(.leading, fullScreen ? 0 : 72)
-        .onAppear { fullScreen = player.window?.styleMask.contains(.fullScreen) == true }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)
-            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification))) { notification in
-                guard let window = notification.object as? NSWindow, window === player.window else { return }
-                fullScreen = window.styleMask.contains(.fullScreen)
-            }
     }
 }
 
@@ -1072,7 +1072,7 @@ private struct MacTimeline: NSViewRepresentable {
     }
 }
 
-private struct MacPlayerVolume: View {
+struct MacPlayerVolume: View {
     let width: CGFloat
     let player: MacPlayer
 
@@ -1154,7 +1154,7 @@ private struct MacTracks: View {
     }
 }
 
-private struct MacTrackButton<Content: View>: View {
+struct MacPlayerMenuButton<Content: View>: View {
     let title: LocalizedStringKey
     let symbol: String
     let identifier: String
@@ -1174,12 +1174,11 @@ private struct MacTrackButton<Content: View>: View {
 private struct MacPlaybackOptions: View {
     @Bindable var player: MacPlayer
     private var engine: AetherEngine { player.engine }
-    @State private var chapters: [ChapterInfo] = []
-    @State private var discChapters: [ChapterInfo] = []
+    @State private var chapters: [MediaChapter] = []
     @State private var titles: [TitleInfo] = []
 
     var body: some View {
-        MacTrackButton(title: "Playback Options", symbol: "ellipsis", identifier: "player-playback-options") {
+        MacPlayerMenuButton(title: "Playback Options", symbol: "ellipsis", identifier: "player-playback-options") {
             if let menu = player.streamMenu, menu.versions.count > 1 {
                 Section {
                     Picker("Version", selection: Binding(get: { menu.selectedID }, set: { id in
@@ -1213,31 +1212,14 @@ private struct MacPlaybackOptions: View {
                 }
             }
             .disabled(player.isLive)
-            if !chapters.isEmpty || !discChapters.isEmpty || !player.serverChapters.isEmpty {
-                Menu("Chapters") {
-                    if chapters.isEmpty && discChapters.isEmpty {
-                        ForEach(player.serverChapters) { chapter in
-                            Button(chapter.title ?? Duration.seconds(chapter.start).formatted(.time(pattern: .hourMinuteSecond))) {
-                                player.seek(chapter.start)
-                            }
-                        }
-                    }
-                    ForEach(chapters) { chapter in
-                        Button(chapter.name) { player.seek(chapter.startSeconds) }
-                    }
-                    ForEach(discChapters) { chapter in
-                        Button(chapter.name) { engine.selectChapter(id: chapter.id) }
-                    }
-                }
-            }
+            MacPlayerChapterMenu(player: player, chapters: chapters, hideSpoilers: player.panelContent?.hideSpoilers == true)
             if titles.count > 1 {
                 Menu("Titles") {
                     ForEach(titles) { title in Button(title.name) { engine.selectTitle(id: title.id) } }
                 }
             }
         }
-        .onReceive(engine.$mediaChapters) { chapters = $0 }
-        .onReceive(engine.$discChapters) { discChapters = $0 }
+        .onReceive(player.drawerChapterUpdates) { chapters = $0 }
         .onReceive(engine.$discTitles) { titles = $0 }
     }
 }
@@ -1260,12 +1242,12 @@ private struct MacTrackSelectionMenu: View {
                 if options.isEmpty {
                     Color.clear.frame(width: 0, height: 0)
                 } else {
-                    MacTrackButton(title: "Audio", symbol: "waveform", identifier: "player-audio") {
+                    MacPlayerMenuButton(title: "Audio", symbol: "waveform", identifier: "player-audio") {
                         picker(options).disabled(options.count == 1)
                     }
                 }
             } else {
-                MacTrackButton(title: "Subtitles", symbol: "captions.bubble", identifier: "player-subtitles") {
+                MacPlayerMenuButton(title: "Subtitles", symbol: "captions.bubble", identifier: "player-subtitles") {
                     if !options.isEmpty || selectedID != nil {
                         picker(options)
                         Divider()
@@ -1636,6 +1618,7 @@ struct PlayerWindow: NSViewRepresentable {
                     case " ": if !event.isARepeat { player.toggle() }
                     case "\u{1b}":
                         if !event.isARepeat {
+                            if player.dismissPanel() { return nil }
                             if window.styleMask.contains(.fullScreen) { player.toggleFullscreen() }
                             else { close() }
                         }

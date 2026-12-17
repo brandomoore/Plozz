@@ -26,6 +26,13 @@ public struct SongMatch: Equatable, Sendable {
     public let artist: String?
     public let artworkURL: URL?
     public let appleMusicURL: URL?
+
+    public init(title: String, artist: String?, artworkURL: URL?, appleMusicURL: URL?) {
+        self.title = title
+        self.artist = artist
+        self.artworkURL = artworkURL
+        self.appleMusicURL = appleMusicURL
+    }
 }
 
 public enum SongIDState: Equatable, Sendable {
@@ -45,7 +52,7 @@ public final class SongRecognitionModel {
     @ObservationIgnored private var startedAt: TimeInterval?
     @ObservationIgnored private var generation = 0
 
-    init(
+    package init(
         now: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
@@ -55,7 +62,7 @@ public final class SongRecognitionModel {
 
     deinit { expiry?.cancel() }
 
-    func heard(_ song: SongMatch?) {
+    public func heard(_ song: SongMatch?) {
         pauseExpiry()
         let next = song.map(SongIDState.found) ?? .idle
         if state != next { state = next }

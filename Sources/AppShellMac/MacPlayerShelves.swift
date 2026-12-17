@@ -1,0 +1,469 @@
+#if os(macOS)
+import CoreModels
+import CoreNetworking
+import EnginePlozzigenMac
+import SharedRendering
+import SwiftUI
+
+@MainActor @Observable
+final class MacPlayerShelves {
+    private let selected: MediaItem
+    private let library: MacLibrary
+    @ObservationIgnored fileprivate weak var session: MacSession?
+    @ObservationIgnored private weak var player: MacPlayer?
+    @ObservationIgnored private var request = UUID()
+    @ObservationIgnored private var loadedEpisodes = false
+    private var denied = false
+    private var detail: MediaItem?
+
+    private struct History {
+        let items: [MediaItem]
+        let owners: [String: MacLibrary]
+        let scope: LibraryMatchScope
+        let revision: UUID
+    }
+
+    private var history: History?
+    fileprivate private(set) var episodes: [MediaItem] = []
+    private var neighbors: (previous: MediaItem?, next: MediaItem?) = (nil, nil)
+
+    init(item: MediaItem, library: MacLibrary, session: MacSession, player: MacPlayer) {
+        selected = item
+        self.library = library
+        self.session = session
+        self.player = player
+    }
+
+    private var current: Bool {
+        guard !denied, let session, let player, session.player === player, !player.isMusic, !player.isLive,
+              session.profileID == library.profileID, session.library?.source(selected.sourceAccountID) === library,
+              selected.locallyValidatedPlayableSource, !selected.opensExternalSource else { return false }
+        return true
+    }
+
+    private func check(_ token: UUID) throws {
+        try Task.checkCancellation()
+        guard request == token, current else { throw CancellationError() }
+        guard library.authorized else { throw AppError.accessRestricted }
+    }
+
+    private func enabled(_ tab: PlayerOptionalTab) -> Bool {
+        library.playback.settings[keyPath: tab.visibilityKeyPath]
+    }
+
+    var item: MediaItem { current ? detail ?? selected : selected }
+    var previous: MediaItem? { current && enabled(.episodes) ? neighbors.previous : nil }
+    var next: MediaItem? { current && enabled(.episodes) ? neighbors.next : nil }
+
+    private var visibleHistory: History? {
+        guard let history, let root = session?.library, history.revision == root.revision,
+              history.scope == root.discoveryScope,
+              history.owners.allSatisfy({ root.source($0.key) === $0.value }) else { return nil }
+        return history
+    }
+
+    fileprivate var continuing: [MediaItem] { visibleHistory?.items ?? [] }
+    fileprivate var cast: [MediaPersonCredit] { MediaPersonCredit.ordered(item.cast) }
+    fileprivate var canPlay: Bool { player?.canChangeStream == true && session?.busy == false }
+
+    fileprivate func presentation(for episode: MediaItem, spoilers: SpoilerSettings) -> MediaItem {
+        guard episode.id == selected.id else { return episode }
+        // A season listing can disagree with the opening card about watch state.
+        for source in [selected, item] where spoilers.shouldHideThumbnail(for: source) { return source }
+        for source in [selected, item] where spoilers.shouldHideText(for: source) { return source }
+        return episode
+    }
+
+    func hasContent(_ tab: PlayerOptionalTab) -> Bool {
+        guard enabled(tab), current else { return false }
+        switch tab {
+        case .cast:
+            guard let spoilers = session?.spoilers, Self.belongs(item, to: library.account.id) else { return false }
+            return !spoilers.shouldHideText(for: selected) && !spoilers.shouldHideText(for: item) && !item.cast.isEmpty
+        case .episodes: return !episodes.isEmpty
+        case .continueWatching: return !continuing.isEmpty
+        case .chapters, .playlist: return false
+        }
+    }
+
+    func play(_ item: MediaItem) {
+        guard let session, let player, current, canPlay, library.authorized,
+              let account = item.sourceAccountID, let root = session.library,
+              item.id != selected.id || account != library.account.id else { return }
+        func matches(_ row: MediaItem) -> Bool {
+            row.id == item.id && row.sourceAccountID == account && row.kind == item.kind
+        }
+        if enabled(.episodes), account == library.account.id,
+           let target = episodes.first(where: matches) ?? [previous, next].compactMap({ $0 }).first(where: matches) {
+            session.switchVideo(to: target, from: player)
+        } else if enabled(.continueWatching), let history = visibleHistory,
+                  let owner = history.owners[account], root.source(account) === owner,
+                  owner.profileID == session.profileID, owner.authorized,
+                  let target = history.items.first(where: matches), !root.visibleSearchItems([target]).isEmpty {
+            session.switchVideo(to: target, from: player)
+        }
+    }
+
+    func load() async {
+        guard !Task.isCancelled, current else { return }
+        let token = UUID()
+        request = token
+        do {
+            try check(token)
+            if detail == nil {
+                // A merged opening card can carry parent IDs from a different server.
+                let full = try await library.provider.item(id: selected.id)
+                try check(token)
+                guard full.id == selected.id, full.kind == selected.kind,
+                      Self.belongs(full, to: library.account.id),
+                      full.locallyValidatedPlayableSource, !full.opensExternalSource else { throw AppError.invalidResponse }
+                var enriched = full.taggingSource(library.account.id)
+                if Self.belongs(selected, to: library.account.id) {
+                    enriched.fillingMissingPresentation(from: selected)
+                    enriched.parentTitle = enriched.parentTitle ?? selected.parentTitle
+                    enriched.seasonNumber = enriched.seasonNumber ?? selected.seasonNumber
+                    enriched.episodeNumber = enriched.episodeNumber ?? selected.episodeNumber
+                    enriched.seasonID = enriched.seasonID ?? selected.seasonID
+                    enriched.seriesID = enriched.seriesID ?? selected.seriesID
+                }
+                detail = enriched
+            }
+        } catch {
+            failed(error, token: token)
+            if (error as? AppError)?.interruptsAccountReads == true { return }
+        }
+        guard request == token, !Task.isCancelled, current else { return }
+        async let resume: Void = loadHistory(token)
+        if let detail, detail.kind == .episode, !selected.isTrailer, !selected.isExtra,
+           enabled(.episodes), !loadedEpisodes {
+            do {
+                try await loadEpisodes(detail, token: token)
+                if request == token, !Task.isCancelled, current, enabled(.episodes) { loadedEpisodes = true }
+            } catch {
+                failed(error, token: token)
+            }
+        }
+        await resume
+    }
+
+    private func failed(_ error: Error, token: UUID) {
+        guard request == token, !Task.isCancelled, current, !(error is CancellationError) else { return }
+        if (error as? AppError)?.deniesLibraryAccess == true || !library.authorized {
+            denied = true
+            detail = nil
+            history = nil
+            episodes = []
+            neighbors = (nil, nil)
+        }
+        PlozzLog.playback.error("Couldn’t load Mac player information.")
+    }
+
+    nonisolated private static func belongs(_ item: MediaItem, to account: String) -> Bool {
+        (item.sourceAccountID == nil || item.sourceAccountID == account)
+            && (item.selectedSourceAccountID == nil || item.selectedSourceAccountID == account)
+            && item.allSourceAccountIDs.allSatisfy { $0 == account }
+            && item.artworkSourceAccountIDsByURL.values.allSatisfy { $0 == account }
+            && item.versions.allSatisfy { $0.sourceAccountID == nil || $0.sourceAccountID == account }
+    }
+
+    private func loadHistory(_ token: UUID) async {
+        guard enabled(.continueWatching), visibleHistory == nil, let root = session?.library else { return }
+        do {
+            try check(token)
+            let revision = root.revision
+            let scope = root.discoveryScope
+            let rows: [MediaItem]
+            if root.homeRequest.history, root.failure == nil, root.loaded || !root.continuing.isEmpty {
+                rows = root.continuing
+            } else {
+                let visibility = root.home.visibility
+                let result = try await root.combined { provider, account in
+                    try await provider.homeContinueWatching(
+                        limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
+                            || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
+                    ).filter { Self.belongs($0, to: account) }
+                }
+                try check(token)
+                if let failure = result.failures[library.account.id], failure.deniesLibraryAccess { throw failure }
+                if !result.failures.isEmpty { PlozzLog.playback.error("Some Mac player history sources failed.") }
+                rows = result.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            }
+            guard enabled(.continueWatching), session?.library === root,
+                  root.revision == revision, root.discoveryScope == scope else { return }
+            let items = Self.resumeItems(root.visibleSearchItems(rows), excluding: item)
+            var owners: [String: MacLibrary] = [:]
+            var accounts = Set(items.compactMap(\.sourceAccountID))
+            for row in items {
+                accounts.formUnion(row.allSourceAccountIDs)
+                accounts.formUnion(row.additionalSourceAccountIDs)
+                accounts.formUnion(row.artworkSourceAccountIDsByURL.values)
+            }
+            for account in accounts {
+                guard let owner = root.source(account),
+                      owner.profileID == library.profileID else { return }
+                owners[account] = owner
+            }
+            history = History(items: items, owners: owners, scope: scope, revision: revision)
+        } catch {
+            failed(error, token: token)
+        }
+    }
+
+    static func resumeItems(_ rows: [MediaItem], excluding playing: MediaItem) -> [MediaItem] {
+        guard let account = playing.sourceAccountID else { return [] }
+        var seen = Set<String>()
+        return rows.filter { row in
+            guard let source = row.sourceAccountID, !row.id.isEmpty,
+                  row.selectedSourceAccountID == nil || row.selectedSourceAccountID == source,
+                  !row.sources.contains(where: { $0.accountID == account && $0.itemID == playing.id }),
+                  [.movie, .video, .episode].contains(row.kind), !row.isExtra, ContinueWatchingPolicy.admits(row),
+                  row.locallyValidatedPlayableSource, !row.opensExternalSource, row.scheduledAirDate == nil
+            else { return false }
+            if source == account && (row.id == playing.id || (row.seriesID != nil && row.seriesID == playing.seriesID)) {
+                return false
+            }
+            return seen.insert(row.stablePresentationID).inserted
+        }
+    }
+
+    private func loadEpisodes(_ playing: MediaItem, token: UUID) async throws {
+        let provider = library.provider
+        let series = playing.seriesID.flatMap { $0.isEmpty ? nil : $0 }
+        var season = playing.seasonID.flatMap { $0.isEmpty ? nil : $0 }
+        var seriesChildren: [MediaItem]?
+        if season == nil, let series {
+            let children = try await provider.children(of: series)
+            try check(token)
+            guard enabled(.episodes) else { return }
+            seriesChildren = MacSeriesEpisodes.children(children, of: playing, season: nil)
+            if let number = playing.seasonNumber {
+                season = seriesChildren?.first { $0.kind == .season && $0.seasonNumber == number }?.id
+            }
+        }
+        let rows: [MediaItem]
+        if let season {
+            rows = try await EpisodeChildListing.fetch(from: provider, containerID: season, seriesID: series).items
+        } else {
+            rows = seriesChildren ?? []
+        }
+        try check(token)
+        guard enabled(.episodes) else { return }
+        let pool = Self.episodeItems(rows, for: playing, seasonID: season, number: playing.seasonNumber)
+        guard pool.contains(where: { $0.id == playing.id }) else { return }
+        episodes = pool
+        neighbors = EpisodeSequence.neighbors(of: playing, in: pool)
+
+        // Only cross a season boundary when the adjacent control actually needs it.
+        guard let series, let season, let number = playing.seasonNumber, number > 0,
+              number > 1 || neighbors.next == nil,
+              neighbors.previous == nil || neighbors.next == nil else { return }
+        if seriesChildren == nil {
+            let children = try await provider.children(of: series)
+            try check(token)
+            seriesChildren = MacSeriesEpisodes.children(children, of: playing, season: nil)
+        }
+        for direction in [-1, 1] {
+            guard enabled(.episodes), direction < 0 ? neighbors.previous == nil : neighbors.next == nil,
+                  let adjacent = seriesChildren?.first(where: {
+                      $0.kind == .season && $0.id != season && ($0.seasonNumber ?? 0) > 0
+                          && $0.seasonNumber.map { $0 - number == direction } == true
+                  }) else { continue }
+            let rows = try await provider.episodes(inSeason: adjacent.id, ofSeries: series)
+            try check(token)
+            guard enabled(.episodes) else { return }
+            let candidates = Self.episodeItems(rows, for: playing, seasonID: adjacent.id, number: adjacent.seasonNumber)
+            guard let target = direction < 0 ? candidates.last : candidates.first,
+                  !pool.contains(where: { $0.id == target.id }) else { continue }
+            if direction < 0 { neighbors.previous = target } else { neighbors.next = target }
+        }
+    }
+
+    static func episodeItems(_ rows: [MediaItem], for playing: MediaItem, seasonID: String?, number: Int?) -> [MediaItem] {
+        guard let account = playing.sourceAccountID else { return [] }
+        let valid = rows.filter { row in
+            row.kind == .episode && row.id != seasonID && belongs(row, to: account)
+                && (seasonID == nil || row.seasonID == nil || row.seasonID == seasonID)
+                && (number == nil || row.seasonNumber == nil || row.seasonNumber == number)
+        }
+        let episodes = MacSeriesEpisodes.children(valid, of: playing, season: nil).map { row in
+            var scoped = row
+            scoped.seasonID = scoped.seasonID ?? seasonID
+            scoped.seasonNumber = scoped.seasonNumber ?? number
+            return scoped
+        }
+        return EpisodeSequence.sorted(episodes)
+    }
+}
+
+struct MacPlayerShelf: View {
+    let model: MacPlayerShelves
+    let tab: PlayerOptionalTab
+    @State private var fadesTrailing = false
+    @State private var leadingID: String?
+
+    private static let spacing: CGFloat = 10
+
+    var body: some View {
+        if let session = model.session, model.hasContent(tab) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: Self.spacing) {
+                    if tab == .cast {
+                        ForEach(model.cast) { credit in
+                            MacPlayerCredit(credit: credit)
+                                .containerRelativeFrame(.horizontal) { width, _ in
+                                    DesktopMediaRailLayout.width(in: width, maximum: DesktopMediaRailLayout.castMaximum,
+                                                                 leadingInset: 0, spacing: Self.spacing)
+                                }
+                        }
+                    } else {
+                        let episodes = tab == .episodes
+                        let rows = episodes ? model.episodes : model.continuing
+                        let currentID = model.item.id
+                        ForEach(rows, id: \.stablePresentationID) { row in
+                            let card = episodes ? model.presentation(for: row, spoilers: session.spoilers) : row
+                            MacPlayerVideoCard(item: card, episode: episodes,
+                                               playing: episodes && row.id == currentID, spoilers: session.spoilers) {
+                                model.play(row)
+                            }
+                            .disabled(!model.canPlay)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                MediaRailLayout.slotWidth(available: width, count: 3, spacing: Self.spacing)
+                            }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $leadingID, anchor: .leading)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.visibleRect.maxX < geometry.contentSize.width - 1
+            } action: { _, more in fadesTrailing = more }
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, fadesTrailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Self.spacing * 3)
+                }
+            }
+            .frame(height: tab == .cast ? 113 : 155, alignment: .top)
+            .onChange(of: tab, initial: true) { _, tab in
+                if tab == .episodes, let index = model.episodes.firstIndex(where: { $0.id == model.item.id }) {
+                    leadingID = model.episodes[max(0, index - 1)].stablePresentationID
+                } else {
+                    leadingID = nil
+                }
+            }
+            .id(tab)
+            .environment(session)
+        }
+    }
+}
+
+private struct MacPlayerCredit: View {
+    let credit: MediaPersonCredit
+
+    var body: some View {
+        let person = credit.person
+        VStack(spacing: 4) {
+            MacArtwork(url: person.imageURL, maxPixels: 192) { image in
+                if let image {
+                    image.resizable().scaledToFill()
+                } else {
+                    let initials = person.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                    Text(verbatim: String(initials).uppercased()).font(.title.bold())
+                }
+            }
+            .frame(width: 72, height: 72)
+            .background(.quaternary, in: Circle())
+            .clipShape(Circle())
+            .accessibilityHidden(true)
+            .padding(.bottom, 4)
+            Text(verbatim: person.name).font(.headline).help(person.name)
+            if !credit.characters.isEmpty {
+                let roles = credit.characters.joined(separator: ", ")
+                Text(verbatim: roles).font(.subheadline).foregroundStyle(.secondary).help(roles)
+            }
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct MacPlayerVideoCard: View {
+    let item: MediaItem
+    let episode: Bool
+    let playing: Bool
+    let spoilers: SpoilerSettings
+    let play: () -> Void
+
+    private var title: String {
+        let name = spoilers.title(for: item)
+        if !episode { return item.kind == .episode ? item.parentTitle ?? name : name }
+        guard let number = item.episodeNumber, !spoilers.shouldHideText(for: item) else { return name }
+        return "E\(number) · \(name)"
+    }
+
+    private var artwork: MacEpisodeArtwork {
+        let placements: [ArtworkPlacement] = item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
+        for placement in placements {
+            for case let .remote(url) in item.artworkReferences(for: placement) {
+                return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
+            }
+        }
+        return MacEpisodeArtwork(item, url: nil, spoilers: spoilers)
+    }
+
+    var body: some View {
+        if playing {
+            label.accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
+        } else {
+            Button(action: play) { label }
+                .buttonStyle(.plain)
+                .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
+        }
+    }
+
+    private var label: some View {
+        let art = artwork
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(.quaternary)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay {
+                    MacArtwork(url: art.url, maxPixels: 480, blurred: art.blurred) { image in
+                        if let image { image.resizable().scaledToFill() }
+                        else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if let progress = item.resumeProgressFraction {
+                        ResumeProgressCapsule(progress: progress, onLight: false, width: .infinity,
+                                              height: 3, flexesToFitRow: true)
+                            .shadow(radius: 2).padding(8)
+                    }
+                }
+                .clipShape(shape)
+                .overlay { if playing { shape.strokeBorder(.primary, lineWidth: 2) } }
+                .accessibilityHidden(true)
+            Text(verbatim: title).font(.headline)
+            HStack(spacing: 4) {
+                if !episode, let number = item.seasonEpisodeLabel { Text(verbatim: number) }
+                if item.isPlayed && !item.hasVisiblePlaybackProgress {
+                    Text("Watched")
+                } else if let runtime = item.cardRuntimeText {
+                    if item.cardRuntimeIsRemaining { Text("\(runtime) left") }
+                    else { Text(verbatim: runtime) }
+                }
+                if playing { Image(systemName: "waveform").accessibilityLabel("Now Playing") }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .contentShape(.rect)
+        .help(title)
+    }
+}
+#endif

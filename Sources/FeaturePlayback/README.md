@@ -186,7 +186,10 @@ bounded language-match/accessibility flags without track titles or URLs.
     of 24-point titles, 17-point body text, and 14-point metadata. Card geometry,
     weights, and controls retain their existing styling; TV keeps its separate
     across-the-room type scale.
-- **Song identification** (#351) — `SongRecognizer` feeds the engine's
+- **Song identification** (#351) — `SongRecognitionKit` shares matching,
+  expiry, tap lifecycle and service links with the native Mac player.
+  `EngineTransport.DecodedSongTap` supplies the same bounded stream on both
+  software and loopback video routes. `SongRecognizer` feeds the engine's
   decoded-audio tap (not the microphone) to ShazamKit's streaming matcher while
   a title plays, when the profile's **Identify songs** setting is on. A song is
   shown beside the Info card only after a second match whose offset advances
@@ -268,8 +271,9 @@ bounded language-match/accessibility flags without track titles or URLs.
   real local-catalog recognition separately. Fingerprinting is not free, and
   simulator measurements do not establish device energy or native-route cost.
   Matching Apple's music catalog also requires enabling ShazamKit under the
-  app identifier's **App Services** in the Apple Developer portal. Local custom
-  catalog tests do not verify that service authorization.
+  app identifier's **App Services** in the Apple Developer portal, separately
+  for each app ID including the Mac app. Local custom catalog tests and hosted
+  fixtures do not verify that service authorization.
 - **Subtitle rendering** — `SubtitleOverlayView` draws in-app captions from
   sidecars, Plozzigen decoders, and `NativeSubtitleCueOutput` for native legible
   tracks. `SubtitleStyleRules` remains the reduced AVPlayer styling adapter

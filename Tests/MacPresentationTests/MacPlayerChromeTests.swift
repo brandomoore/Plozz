@@ -1,5 +1,8 @@
 import AppKit
+@testable import AppShellMac
+import Combine
 import CoreModels
+import FeatureAuthCore
 import ScreenCaptureKit
 import SwiftUI
 import XCTest
@@ -7,6 +10,200 @@ import XCTest
 
 @MainActor
 final class MacPlayerChromeTests: XCTestCase {
+    func testTitleDrawersUseMatchingArtworkAndSwitchEpisodes() async throws {
+        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        func artwork(_ colors: [Color], size: CGSize) throws -> Data {
+            let art = LinearGradient(colors: colors, startPoint: .bottomLeading, endPoint: .topTrailing)
+                .frame(width: size.width, height: size.height)
+            let bitmap = try XCTUnwrap(ImageRenderer(content: art).cgImage)
+            return try XCTUnwrap(NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:]))
+        }
+        let still = try artwork([.cyan, .blue, .indigo], size: .init(width: 480, height: 270))
+        let cover = try artwork([.purple, .pink, .orange], size: .init(width: 180, height: 180))
+        let episodes = ["Night Crossing", "Daybreak", "First Light", "Blue Horizon"].enumerated().map { index, name in
+            """
+            {"Id":"e\(index)","Type":"Episode","Name":"\(name)","SeriesName":"Orbit","SeriesId":"show",
+             "SeasonId":"one","ParentIndexNumber":1,"IndexNumber":\(index + 1),"RunTimeTicks":350000000,
+             "Overview":"The crew follows a ribbon of light across the southern horizon.","ImageTags":{"Primary":"blue"},
+             "People":[{"Id":"actor","Type":"Actor","Name":"June Vale","Role":"Pilot"}],
+             "Chapters":[{"Name":"Departure","StartPositionTicks":0,"ImageTag":"a"},
+                         {"Name":"Dawn","StartPositionTicks":150000000,"ImageTag":"b"}]}
+            """
+        }
+        let server = try LoopbackHTTPServer { request in
+            let path = String(request.target.prefix { $0 != "?" })
+            if path.contains("/Images/") || path == "/cover.png" {
+                return .init(headers: ["Content-Type": "image/png"], body: path == "/cover.png" ? cover : still)
+            }
+            switch path {
+            case "/Users/u/Items/Latest": return .json("[]")
+            case "/Users/u/Items/Resume":
+                return .json("""
+                {"Items":[{"Id":"coast","Type":"Movie","Name":"The Coast","RunTimeTicks":36000000000,
+                 "BackdropImageTags":["blue"],"UserData":{"PlaybackPositionTicks":13000000000}}]}
+                """)
+            case "/Shows/show/Episodes": return .json(#"{"Items":[\#(episodes.joined(separator: ","))]}"#)
+            case "/Users/u/Items/e0": return .json(episodes[0])
+            case "/Users/u/Items/e1": return .json(episodes[1])
+            case "/Users/u/Items" where request.target.contains("Ids=e0"):
+                return .json(#"{"Items":[\#(episodes[0])]}"#)
+            case "/Users/u/Items" where request.target.contains("Ids=e1"):
+                return .json(#"{"Items":[\#(episodes[1])]}"#)
+            case "/Items/e0/PlaybackInfo", "/Items/e1/PlaybackInfo":
+                return .json("""
+                {"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}
+                """)
+            case "/Videos/e0/stream.mp4", "/Videos/e1/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "episode")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped":
+                return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let mediaServer = MediaServer(id: "orbit", name: "Cinema", baseURL: address, provider: .jellyfin)
+        try session.connect(UserSession(server: mediaServer, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.spoilers.settings.isEnabled = false
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        let season = try await library.provider.episodes(inSeason: "one", ofSeries: "show")
+        let item = try XCTUnwrap(season.first).taggingSource(library.account.id)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingView(rootView: MacRootView(session: session))
+        host.sizingOptions = []
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
+        try await waitFor("Episode did not start") {
+            session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
+        }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        player.toggle()
+        try await waitFor("Episode did not pause") { player.state == .paused && player.engine.duration > 30 }
+        let panel = try XCTUnwrap(player.panelContent)
+        XCTAssertEqual(panel.info.title, "Orbit")
+        XCTAssertEqual(panel.info.subtitle, "S1 E1 · Night Crossing")
+        XCTAssertEqual(player.drawerChapters.count, 2)
+        func tap(_ x: CGFloat, _ y: CGFloat) throws {
+            host.layoutSubtreeIfNeeded()
+            try click(window, at: CGPoint(x: x, y: host.bounds.height - y))
+        }
+        func snapshot(_ name: String) async throws {
+            guard ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" else { return }
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            try await captureCompositedPlayer(window, name: "Drawer-\(name)")
+        }
+        try tap(380, 30)
+        try await waitFor("Title did not open") { player.panel == .title }
+        try await waitFor("Title did not load the season") { panel.next != nil }
+        XCTAssertNotNil(panel.shelf(.cast))
+        XCTAssertNotNil(panel.shelf(.episodes))
+        try await waitFor("Missing Continue Watching") { panel.shelf(.continueWatching) != nil }
+        let stillURL = try XCTUnwrap(item.posterURL)
+        try await waitFor("Title and Info artwork never loaded") { library.artwork.cached(stillURL, maxPixels: 448) != nil }
+        let song = SongMatch(title: "Afterglow", artist: "June Vale", artworkURL: address.appending(path: "cover.png"),
+                             appleMusicURL: address.appending(path: "matched-track"))
+        player.songs.model.state = .found(song)
+        try await snapshot("Info")
+        try tap(395, 88)
+        try await snapshot("ContinueWatching")
+        try tap(500, 29)
+        try await waitFor("Music did not replace the title drawer") { player.panel == .song }
+        try await snapshot("Music")
+        try await inspectSongMenu { try tap(620, 150) }
+        XCTAssertEqual(player.panel, .song)
+        try tap(620, 84)
+        try await waitFor("Music drawer close button didn't dismiss") { player.panel == nil }
+        try tap(500, 29)
+        try await waitFor("Music did not reopen after close") { player.panel == .song }
+        try tap(380, 385)
+        try await waitFor("Click outside should dismiss, not resume") { player.panel == nil }
+        XCTAssertEqual(player.state, .paused)
+        try tap(500, 29)
+        try await waitFor("Music did not reopen") { player.panel == .song }
+        player.songs.model.state = .idle
+        try await waitFor("Expired song left an orphaned drawer") { player.panel == nil }
+        try tap(380, 29)
+        try await waitFor("Title did not reopen") { player.panel == .title }
+        try tap(130, 88)
+        try await snapshot("Chapters")
+        try tap(330, 150)
+        try await waitFor("Second chapter did not seek while paused") {
+            player.panel == nil && abs(player.engine.currentTime - 15) < 0.5 && player.state == .paused
+        }
+        viewer.spoilers.settings.isEnabled = true
+        XCTAssertFalse(panel.info.name.contains("Night Crossing"))
+        XCTAssertNil(panel.info.overview)
+        XCTAssertNil(panel.shelf(.cast))
+        viewer.spoilers.settings.isEnabled = false
+        try tap(380, 29)
+        try await waitFor("Title did not reopen after seeking") { player.panel == .title }
+        try tap(185, 88)
+        try await snapshot("Cast")
+        try tap(265, 88)
+        try await snapshot("Episodes")
+        try tap(330, 150)
+        try await waitFor("Episode card did not hand off to the selected video") {
+            session.player !== player && session.player?.title == "Daybreak" && session.player?.state == .playing
+        }
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        XCTAssertEqual(player.engine.state, .idle)
+        XCTAssertNil(player.panelContent)
+    }
+
+    private func inspectSongMenu(open: () throws -> Void) async throws {
+        let inspected = expectation(description: "Inspected music destinations without opening external apps")
+        let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+            .first().sink { notice in
+                guard let menu = notice.object as? NSMenu else { return }
+                RunLoop.main.perform(inModes: [.eventTracking, .default]) {
+                    MainActor.assumeIsolated {
+                        defer { menu.cancelTrackingWithoutAnimation(); inspected.fulfill() }
+                        let actions = menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title)
+                        XCTAssertEqual(actions, ["Search Spotify", "Open in Apple Music", "Search YouTube Music",
+                                                 "Search Amazon Music", "Search Deezer", "Search TIDAL"])
+                    }
+                }
+            }
+        defer { observer.cancel() }
+        try open()
+        await fulfillment(of: [inspected], timeout: 3)
+    }
+
+    func testPlayerArtworkUsesTheSameLandscapeCropInBothSizes() throws {
+        let image = AnyView(LinearGradient(colors: [.blue, .orange], startPoint: .leading, endPoint: .trailing))
+        for height in [CGFloat(30), 117] {
+            let view = PlayerArtwork(image: image, height: height, radius: 8)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let bitmap = try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(Double(bitmap.width) / Double(bitmap.height), 16.0 / 9, accuracy: 0.01)
+        }
+        let album = PlayerArtwork(image: image, square: true, height: 30, radius: 8)
+        let bitmap = try XCTUnwrap(ImageRenderer(content: album).cgImage)
+        XCTAssertEqual(bitmap.width, bitmap.height)
+    }
+
     func testMutedPlayerChromeOnBrightFrames() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         var settings = PlaybackSettings.default
