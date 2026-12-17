@@ -24,9 +24,11 @@ final class LiveCinemaPreviewTests: XCTestCase {
     func testPlozzFTPS() async throws { try await run("ftps") }
     func testPlozzSFTP() async throws { try await run("sftp") }
     func testMixed() async throws { try await run("jellyfin", previewSource: "sftp") }
+    func testAutomaticWebDAV() async throws { try await run("webdav", mode: .automatic) }
 
     private enum Failure: Error {
         case scene, feature, previewSource, missingPreview, incompleteQueue, playback, frames, naturalEnd, timeout
+        case settings, eligibility, inventory, scopedQueue, libraryOrder, exclusion, trailerHistory, replay, nativeCount
     }
 
     private struct Segment: Codable {
@@ -64,6 +66,7 @@ final class LiveCinemaPreviewTests: XCTestCase {
             let preview: LiveCinemaSources.Source
             if let previewSource { preview = try await sources.open(previewSource, broker: broker) }
             else { preview = feature }
+            if mode == .automatic { _ = try await sources.open("plex", broker: broker) }
             let segments = try await play(mode: mode, feature: feature, preview: preview, sources: sources)
             let data = try JSONEncoder().encode(Evidence(scenario: scenario, segments: segments))
             let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
@@ -76,6 +79,123 @@ final class LiveCinemaPreviewTests: XCTestCase {
             XCTFail("Cinema preview \(scenario): \(reason)")
         }
         await sources.close()
+    }
+
+    private func queue(
+        _ settings: CinemaPreviewSettings, before item: MediaItem, sources: LiveCinemaSources, start: TimeInterval = 0
+    ) async throws -> [CinemaPreview] {
+        try await CinemaPreviewDiscovery(
+            settings: settings, accounts: sources.sources.map(\.resolved), profileID: sources.profileID,
+            isKids: false, disabledLibraryKeys: []
+        ).previews(for: item, startPosition: start)
+    }
+
+    private func libraryKeys(for account: ResolvedAccount) async throws -> [String] {
+        let libraries = try await LibraryInventoryStore.shared.refresh(for: account) {
+            try await account.provider.libraries()
+        }
+        return libraries.filter { CinemaPreviewSettings.offersTrailers($0, on: account.provider.kind) }
+            .map { "\(account.account.id):\($0.id)" }
+    }
+
+    private func checkLibraryOrder(
+        _ initial: [CinemaPreview], settings: CinemaPreviewSettings, before item: MediaItem, sources: LiveCinemaSources
+    ) async throws -> LibraryContentLayout {
+        let owners = sources.sources.map(\.resolved.account.id)
+        // Reorder just the two contributing libraries, not every library
+        // on the Plex account (several can supply eligible trailers).
+        let pair = initial.compactMap { entry -> String? in
+            guard let movie = entry.advertised, let owner = movie.sourceAccountID,
+                  let library = movie.libraryID else { return nil }
+            return "\(owner):\(library)"
+        }
+        guard pair.count == 2, initial.compactMap(\.clip.sourceAccountID) == owners else {
+            throw Failure.scopedQueue
+        }
+        var reordered = settings
+        reordered.libraries = .init(order: Array(pair.reversed()), hidden: Set(settings.libraries.order).subtracting(pair))
+        let reversed = try await queue(reordered, before: item, sources: sources)
+        guard reversed.compactMap(\.clip.sourceAccountID) == Array(owners.reversed()) else {
+            throw Failure.libraryOrder
+        }
+        reordered.libraries.order = pair
+        reordered.libraries.hidden.insert(pair[0])
+        let excluded = try await queue(reordered, before: item, sources: sources)
+        guard !excluded.isEmpty, excluded.allSatisfy({ $0.clip.sourceAccountID == owners[1] }) else {
+            throw Failure.exclusion
+        }
+        reordered.libraries.hidden.remove(pair[0])
+        return reordered.libraries
+    }
+
+    private func checkedSettings(
+        mode: CinemaPreviewSettings.Source, before item: MediaItem,
+        preview: LiveCinemaSources.Source, sources: LiveCinemaSources
+    ) async throws -> PlaybackSettings {
+        let suite = "CinemaSettings.\(sources.profileID)"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure.settings }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults, namespace: sources.profileID)
+        let model = PlaybackSettingsModel(store: store)
+        var settings = model.settings.cinemaPreviews
+        guard !settings.isEnabled, settings.trailerCount == 2,
+              try await queue(settings, before: item, sources: sources).isEmpty else { throw Failure.settings }
+        settings.isEnabled = true
+        settings.source = mode
+        settings.playBefore = .episodes
+        guard try await queue(settings, before: item, sources: sources).isEmpty else { throw Failure.eligibility }
+        settings.playBefore = .both
+        guard try await queue(settings, before: item, sources: sources, start: 30).isEmpty else { throw Failure.eligibility }
+
+        if mode == .server {
+            if preview.resolved.provider.kind == .plex {
+                settings.trailerCount = 0
+                let preRolls = try await queue(settings, before: item, sources: sources)
+                guard !preRolls.contains(where: \.isTrailer) else { throw Failure.nativeCount }
+                settings.trailerCount = 2
+            }
+            let native = try await queue(settings, before: item, sources: sources)
+            guard !native.isEmpty, preview.name != "plex" || native.filter(\.isTrailer).count <= 2
+            else { throw Failure.nativeCount }
+            var automatic = settings
+            automatic.source = .automatic
+            // A managed fallback must not be mistaken for a native queue.
+            let keys = try await libraryKeys(for: preview.resolved)
+            guard !keys.isEmpty else { throw Failure.inventory }
+            automatic.libraries.hidden = Set(keys)
+            let preferred = try await queue(automatic, before: item, sources: sources)
+            guard !preferred.isEmpty, preferred.allSatisfy({
+                preview.configuration.previewItemIDs?.contains($0.clip.id) != false
+            }) else { throw Failure.previewSource }
+        } else {
+            var keys: [String] = []
+            for source in sources.sources {
+                let available = try await libraryKeys(for: source.resolved)
+                if source.name == preview.name || mode == .automatic {
+                    guard !available.isEmpty else { throw Failure.inventory }
+                    keys += available
+                } else {
+                    settings.libraries.hidden.formUnion(available)
+                }
+            }
+            settings.libraries.order = keys
+            let initial = try await queue(settings, before: item, sources: sources)
+            guard !initial.isEmpty, initial.count <= 2, initial.allSatisfy({ $0.isTrailer && $0.advertised != nil }),
+                  initial.first?.clip.sourceAccountID == preview.resolved.account.id else { throw Failure.scopedQueue }
+            if mode == .automatic {
+                settings.libraries = try await checkLibraryOrder(initial, settings: settings, before: item, sources: sources)
+            }
+            let hidden = settings.libraries.hidden
+            settings.libraries.hidden.formUnion(keys)
+            guard try await queue(settings, before: item, sources: sources).isEmpty else { throw Failure.exclusion }
+            settings.libraries.hidden = hidden
+        }
+        settings.playBefore = .movies
+        if mode != .automatic { settings.trailerCount = 1 }
+        model.settings.cinemaPreviews = settings
+        let saved = store.load()
+        guard saved.cinemaPreviews == settings else { throw Failure.settings }
+        return saved
     }
 
     private func play(
@@ -104,8 +224,7 @@ final class LiveCinemaPreviewTests: XCTestCase {
             prior?.makeKeyAndVisible()
         }
 
-        var settings = PlaybackSettings.default
-        settings.cinemaPreviews = .init(isEnabled: true, source: mode, trailerCount: 1)
+        let settings = try await checkedSettings(mode: mode, before: item, preview: preview, sources: sources)
         let preferences = PlaybackPreferencesStore(namespace: sources.profileID)
         var running = true
         let presentation = Task { @MainActor in
@@ -122,23 +241,29 @@ final class LiveCinemaPreviewTests: XCTestCase {
         }
         var segments: [Segment] = []
         var sessions: [UUID] = []
+        var completedTrailers: [String] = []
+        let expectedSources = mode == .automatic ? sources.sources : [preview]
         var expected = 0
         do {
             // Plex selects real trailers longer than 3:30. Leave time inside
             // the 360-second XCTest allowance for feature frames and teardown.
-            let deadline = ContinuousClock.now + .seconds(preview.name == "plex" ? 285 : 210)
+            let deadline = ContinuousClock.now + .seconds(expectedSources.contains { $0.name == "plex" } ? 285 : 210)
             while running {
                 guard ContinuousClock.now < deadline else { throw Failure.timeout }
                 if let player = session.player, let current = session.current, session.index == segments.count {
                     let clip = current.clip
-                    guard clip.sourceAccountID == preview.resolved.account.id,
+                    let index = mode == .server ? 0 : session.index
+                    guard expectedSources.indices.contains(index) else { throw Failure.previewSource }
+                    let source = expectedSources[index]
+                    guard clip.sourceAccountID == source.resolved.account.id,
                           clip.sourceAccountID != item.sourceAccountID || clip.id != item.id,
-                          preview.configuration.previewItemIDs?.contains(clip.id) != false,
+                          source.configuration.previewItemIDs?.contains(clip.id) != false,
                           mode == .server || (current.isTrailer && current.advertised != nil)
                     else { throw Failure.previewSource }
                     expected = session.count
+                    if current.isTrailer { completedTrailers.append(clip.stablePresentationID) }
                     sessions.append(player.diagnosticSession)
-                    segments.append(try await observe(player, item: clip, source: preview, preview: true))
+                    segments.append(try await observe(player, item: clip, source: source, preview: true))
                 }
                 try await Task.sleep(for: .milliseconds(35))
             }
@@ -162,7 +287,6 @@ final class LiveCinemaPreviewTests: XCTestCase {
             let terminal = entries.filter { $0.session == id && ($0.event == .ended || $0.event == .stopped) }
             guard terminal.map(\.event) == [.ended, .stopped] else { throw Failure.naturalEnd }
         }
-
         let movie = PlayerViewModel(
             provider: provider, itemID: item.id, mediaSourceID: item.selectedVersionID, offlineItem: item,
             playbackSettings: settings, streamingOptions: .init(quality: .original), startPosition: 0,
@@ -176,6 +300,17 @@ final class LiveCinemaPreviewTests: XCTestCase {
             throw error
         }
         await movie.stop()
+        if mode != .server {
+            guard completedTrailers.count == expectedSources.count else { throw Failure.incompleteQueue }
+            var repeatSettings = settings.cinemaPreviews
+            let filtered = try await queue(repeatSettings, before: item, sources: sources)
+            guard !filtered.contains(where: { completedTrailers.contains($0.clip.stablePresentationID) }) else {
+                throw Failure.trailerHistory
+            }
+            repeatSettings.hideWatchedTrailers = false
+            let replay = try await queue(repeatSettings, before: item, sources: sources)
+            guard replay.map(\.clip.stablePresentationID) == completedTrailers else { throw Failure.replay }
+        }
         return segments
     }
 

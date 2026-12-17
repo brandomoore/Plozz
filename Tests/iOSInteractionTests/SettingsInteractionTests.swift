@@ -3228,16 +3228,70 @@ final class SettingsInteractionTests: XCTestCase {
         libraries.tap()
         let editor = app.navigationBars["Plozz trailer libraries"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
-        let rows = app.descendants(matching: .any)
-        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS %@", "Festival Picks")).firstMatch
-            .waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Shows")).firstMatch.exists)
+        let festival = app.staticTexts["Festival Picks"]
+        let movies = app.staticTexts["Movies"]
+        XCTAssertTrue(festival.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Shows"].exists)
         capture("trailer-libraries")
+        festival.press(forDuration: 1)
+        app.buttons["Move Up"].tap()
+        XCTAssertLessThan(festival.frame.minY, movies.frame.minY)
+        movies.press(forDuration: 1)
+        app.buttons["Disable"].tap()
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        XCTAssertGreaterThan(movies.frame.minY, divider.frame.maxY)
         editor.buttons.firstMatch.tap()
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
         XCTAssertEqual(enabled.value as? String, "1")
         app.navigationBars["Trailers before playback"].buttons.firstMatch.tap()
         XCTAssertTrue(playback.waitForExistence(timeout: 5))
+        playback.tap()
+        libraries.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(movies.frame.minY, divider.frame.maxY)
+        movies.press(forDuration: 1)
+        app.buttons["Enable"].tap()
+        XCTAssertLessThan(movies.frame.maxY, divider.frame.minY)
+    }
+
+    func testTrailerSettingsRetainIndependentChoicesWhenChangingSource() {
+        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        app.buttons["cinema-previews"].tap()
+        let enabled = app.switches["cinema-previews-enabled"]
+        tapNativeSwitch(enabled)
+        let source = app.buttons["cinema-previews-source"]
+        let scope = app.buttons["cinema-previews-before"]
+        let count = app.buttons["cinema-previews-count"]
+        let libraries = app.buttons["cinema-previews-libraries"]
+        let movies = app.switches["Hide watched movies"]
+        let trailers = app.switches["Hide watched trailers"]
+        XCTAssertEqual(source.value as? String, "Automatic")
+        XCTAssertEqual(count.value as? String, "2")
+        XCTAssertEqual(scope.value as? String, "Movies")
+        tapNativeSwitch(movies)
+        XCTAssertEqual(trailers.value as? String, "1")
+        selectCustomization(scope, expecting: "Episodes")
+        selectCustomization(source, expecting: "Server only")
+        XCTAssertFalse(libraries.exists)
+        XCTAssertFalse(scope.exists)
+        selectCustomization(count, expecting: "Pre-roll only")
+        XCTAssertFalse(movies.exists)
+        XCTAssertFalse(trailers.exists)
+        selectCustomization(source, expecting: "Plozz")
+        XCTAssertEqual(count.value as? String, "1")
+        XCTAssertEqual(scope.value as? String, "Movies")
+        XCTAssertEqual(movies.value as? String, "0")
+        tapNativeSwitch(trailers)
+        selectCustomization(scope, expecting: "Both")
+        selectCustomization(count, expecting: "5")
+        tapNativeSwitch(enabled)
+        XCTAssertFalse(source.exists)
+        tapNativeSwitch(enabled)
+        XCTAssertEqual(source.value as? String, "Plozz")
+        XCTAssertEqual(count.value as? String, "5")
+        XCTAssertEqual(scope.value as? String, "Both")
+        XCTAssertEqual(trailers.value as? String, "0")
+        XCTAssertTrue(libraries.exists)
     }
 
     func testHeroSettingsNavigationKeepsProfileModelsAndEdits() {

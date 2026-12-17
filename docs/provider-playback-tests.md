@@ -211,10 +211,13 @@ of the following. An explicit subset only verifies that subset:
   deadline (285 seconds for Plex, 210 seconds for other sources).
   FTP and FTPS are separate requirements.
 - `mixed`: the active Jellyfin account supplies the feature and the active
-  SFTP account supplies the trailer. Use a Jellyfin library without another
-  eligible trailer for this case. If only one Jellyfin movie has a trailer,
-  set `mixedFeatureID` to that movie's ID so it cannot advertise itself. Use
-  a distinct movie on SFTP, not a second copy of the feature.
+  SFTP account supplies the trailer. The test excludes Jellyfin libraries
+  from Plozz picks. Use a distinct movie on SFTP, not a copy of the feature.
+- `automatic-webdav`: WebDAV supplies the feature. Give WebDAV and Plex
+  distinct unwatched movies with playable trailers at the front of their
+  respective library shelves. The test checks both priority orders, excludes
+  WebDAV from picks, then restores it and plays the default two trailers
+  (WebDAV, Plex) followed by the original WebDAV movie.
 
 Use short, distinct, moving H.264/AAC clips you own, e.g. a 10-second feature
 and a 4-second preview. Store shares as a dedicated movie library (not personal
@@ -263,6 +266,15 @@ caching; its owner must shut it down. The response fields are:
 ### What counts as a pass
 
 The tests run production discovery and playback, not a prebuilt clip queue.
+Each checks that disabled, episode-only and resume settings suppress the
+movie pre-show, then plays with preferences saved and reloaded for a fresh
+profile. Server cases also check Automatic discovery and Plex's zero-count
+option where applicable. Library cases require positive scoped discovery,
+exclusion, restoration and a stable catalog: after natural completion the
+finished trailers must disappear with **Hide watched trailers** on and
+return with it off. Outside `automatic-webdav`, playback requests one trailer;
+the initial discovery check uses the default maximum of two.
+
 They require the expected provider, account and media locator, ordinary watch
 reporting suppressed on previews, an attached player surface, rendered video
 and advancing playback (at least 0.5 seconds per preview and 1.5 seconds of the
@@ -275,6 +287,12 @@ Keep the entire `.build/cinema-preview-tests/<run>/` directory private; use
 `result.json` for the selected cases, source order and frame timings. The
 operator owns simulator shutdown. `python3 -m unittest
 tools.tests.test_cinema_preview_runner` checks only the offline verdict logic.
+
+`CinemaPreviewDiscoveryTests` uses controlled libraries for exact counts,
+movie and episode eligibility, all four watched-filter combinations and
+native fallback cases. `SettingsInteractionTests` exercises the actual iOS
+menus, switches and library editor with a seeded account. Neither is a
+substitute for a live journey.
 
 ## PublicMetaDB tracking acceptance: independent preflight
 

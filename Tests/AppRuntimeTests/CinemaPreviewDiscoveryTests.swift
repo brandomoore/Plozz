@@ -30,6 +30,77 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         CinemaPreview(clip: clip(id), advertised: movie, isTrailer: true)
     }
 
+    func testSavedPlaybackScopeAndCountSelectTheRightQueueForEachProvider() async throws {
+        let suite = "CinemaQueueMatrix.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults, namespace: "viewer")
+        let model = PlaybackSettingsModel(store: store)
+        let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "primary")
+        let starts: [(CinemaPreviewSettings.PlayBefore, MediaItem, Bool)] = [
+            (.movies, feature, true), (.movies, episode, false),
+            (.episodes, feature, false), (.episodes, episode, true),
+            (.both, feature, true), (.both, episode, true)
+        ]
+        let movies = (1...6).map { MediaItem(id: "m\($0)", title: "Movie \($0)", kind: .movie, libraryID: "movies") }
+        let clips = Dictionary(uniqueKeysWithValues: movies.map { ($0.id, [clip("pick-\($0.id)")]) })
+        let native = movies.map { trailer("native-\($0.id)", for: $0) }
+        for kind in [ProviderKind.plex, .jellyfin, .emby, .silo, .mediaShare] {
+            let provider = PreviewProvider(kind, native: native, latest: movies, clips: clips)
+            for source in CinemaPreviewSettings.Source.allCases {
+                for (scope, item, included) in starts {
+                    let hasNative = kind == .jellyfin || kind == .emby || (kind == .plex && item.kind == .movie)
+                    let usesNative = source != .plozz && hasNative
+                    let eligible = included && (source != .server || hasNative)
+                    for count in (source == .server ? 0 : 1)...5 {
+                        model.settings.cinemaPreviews = .init(
+                            isEnabled: true, source: source, playBefore: scope, trailerCount: count,
+                            libraries: .init(order: ["primary:movies"])
+                        )
+                        let service = discovery(store.load().cinemaPreviews, [provider.resolved])
+                        let queue = try await service.previews(for: item, startPosition: 0)
+                        let limit = usesNative && kind != .plex ? movies.count : count
+                        let prefix = usesNative ? "native-" : "pick-"
+                        let expected = eligible ? movies.prefix(limit).map { prefix + $0.id } : []
+                        XCTAssertEqual(queue.map(\.clip.id), expected, "\(kind) \(source) \(scope) \(item.kind) \(count)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testWatchedMovieAndTrailerFiltersAreIndependentAcrossNativeAndLibrarySources() async throws {
+        let movies = [
+            MediaItem(id: "seen", title: "Seen", kind: .movie, hasBeenPlayed: true, libraryID: "movies"),
+            MediaItem(id: "new", title: "New", kind: .movie, libraryID: "movies"),
+            MediaItem(id: "fresh", title: "Fresh", kind: .movie, libraryID: "movies")
+        ]
+        let clips = [
+            clip("unseen"), MediaItem(id: "seen-clip", title: "Old", kind: .video, isPlayed: true), clip("fresh-clip")
+        ]
+        let pairs = zip(movies, clips)
+        let native = pairs.map { CinemaPreview(clip: $1, advertised: $0, isTrailer: true) }
+        let extras = Dictionary(uniqueKeysWithValues: pairs.map { ($0.id, [$1]) })
+        for kind in [ProviderKind.plex, .jellyfin, .emby, .silo, .mediaShare] {
+            let provider = PreviewProvider(kind, native: native, latest: movies, clips: extras)
+            for source in CinemaPreviewSettings.Source.allCases {
+                if source == .server && (kind == .silo || kind == .mediaShare) { continue }
+                for (hideMovies, hideTrailers, expected) in [
+                    (true, true, ["fresh-clip"]), (true, false, ["seen-clip", "fresh-clip"]),
+                    (false, true, ["unseen", "fresh-clip"]), (false, false, ["unseen", "seen-clip", "fresh-clip"])
+                ] {
+                    let settings = CinemaPreviewSettings(
+                        isEnabled: true, source: source, trailerCount: 3,
+                        hideWatchedMovies: hideMovies, hideWatchedTrailers: hideTrailers,
+                        libraries: .init(order: ["primary:movies"])
+                    )
+                    let result = try await discovery(settings, [provider.resolved]).previews(for: feature, startPosition: 0)
+                    XCTAssertEqual(result.map(\.clip.id), expected, "\(kind) \(source) \(hideMovies) \(hideTrailers)")
+                }
+            }
+        }
+    }
+
     func testOnlyFreshAuthorizedFeatureStartsReadProviders() async throws {
         let server = PreviewProvider(.plex)
         let offline = PreviewProvider(.jellyfin, offline: true)
@@ -118,6 +189,28 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             let reordered = try await discovery(settings, accounts, hidden: ["other:private"])
                 .previews(for: feature, startPosition: 0)
             XCTAssertEqual(reordered.map(\.clip.id), ["a", "c"])
+        }
+    }
+
+    func testOnlyAutomaticReplacesMissingOrFullyFilteredNativeQueues() async throws {
+        let seen = MediaItem(id: "seen", title: "Seen", kind: .movie, isPlayed: true)
+        let fresh = MediaItem(id: "fresh", title: "Fresh", kind: .movie, libraryID: "movies")
+        let other = PreviewProvider(.silo, id: "other", latest: [fresh], clips: ["fresh": [clip("pick")]])
+        for kind in [ProviderKind.plex, .jellyfin, .emby] {
+            for origin in [
+                PreviewProvider(kind, nativeError: .notFound),
+                PreviewProvider(kind, native: [trailer("filtered", for: seen)])
+            ] {
+                let accounts = [origin.resolved, other.resolved]
+                let settings = CinemaPreviewSettings(isEnabled: true, libraries: .init(order: ["other:movies"]))
+                let picks = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
+                XCTAssertEqual(picks.map(\.clip.id), ["pick"])
+                let server = discovery(enabled, accounts)
+                do {
+                    let native = try await server.previews(for: feature, startPosition: 0)
+                    XCTAssertTrue(native.isEmpty)
+                } catch AppError.notFound {}
+            }
         }
     }
 

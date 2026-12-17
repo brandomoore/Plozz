@@ -20,6 +20,7 @@ class CinemaPreviewRunnerTests(unittest.TestCase):
             self.assertFalse(runner.valid_broker(url))
         self.assertEqual(runner.requested_sources(["mixed", "plozz-sftp", "plozz-ftps"]),
                          ("jellyfin", "sftp", "ftps"))
+        self.assertEqual(runner.requested_sources(["automatic-webdav", "server-plex"]), ("webdav", "plex"))
 
     def setUp(self):
         self.cases = ["server-plex", "mixed"]
@@ -74,6 +75,14 @@ class CinemaPreviewRunnerTests(unittest.TestCase):
         self.assertFalse(runner.valid_segments("plozz-ftps", segments))
         segments[1]["source"] = "ftps"
         self.assertTrue(runner.valid_segments("plozz-ftps", segments))
+
+    def test_automatic_requires_both_ordered_previews_and_the_original_feature(self):
+        preview, feature = self.reports[0]["segments"]
+        first = dict(preview, source="webdav")
+        last = dict(feature, source="webdav")
+        self.assertTrue(runner.valid_segments("automatic-webdav", [first, preview, last]))
+        for segments in ([first, last], [preview, first, last], [first, preview, feature]):
+            self.assertFalse(runner.valid_segments("automatic-webdav", segments))
 
     def test_missing_duplicate_wrong_source_and_no_frame_proof_fail_per_case(self):
         mixed = self.reports.pop()

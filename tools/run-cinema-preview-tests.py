@@ -36,6 +36,7 @@ CASES = {
     "plozz-ftps": "testPlozzFTPS",
     "plozz-sftp": "testPlozzSFTP",
     "mixed": "testMixed",
+    "automatic-webdav": "testAutomaticWebDAV",
 }
 
 
@@ -47,7 +48,12 @@ def valid_broker(value):
 def requested_sources(cases):
     names = []
     for case in cases:
-        names.extend(("jellyfin", "sftp") if case == "mixed" else (case.split("-")[1],))
+        if case == "mixed":
+            names.extend(("jellyfin", "sftp"))
+        elif case == "automatic-webdav":
+            names.extend(("webdav", "plex"))
+        else:
+            names.append(case.split("-")[1])
     return tuple(dict.fromkeys(names))
 
 
@@ -115,7 +121,15 @@ def private_broker(adapter, cases):
 def valid_segments(case, segments):
     if not isinstance(segments, list) or len(segments) < 2:
         return False
-    preview, feature = ("sftp", "jellyfin") if case == "mixed" else [case.split("-")[1]] * 2
+    feature = "jellyfin" if case == "mixed" else case.split("-")[1]
+    if case == "automatic-webdav":
+        previews = ["webdav", "plex"]
+    elif case.startswith("server-"):
+        previews = [feature] * (len(segments) - 1)
+    else:
+        previews = ["sftp" if case == "mixed" else feature]
+    if len(segments) != len(previews) + 1:
+        return False
     for index, segment in enumerate(segments):
         final = index == len(segments) - 1
         if not isinstance(segment, dict) or set(segment) != {
@@ -123,7 +137,7 @@ def valid_segments(case, segments):
         }:
             return False
         if (segment["role"] != ("feature" if final else "preview")
-                or segment["source"] != (feature if final else preview)
+                or segment["source"] != (feature if final else previews[index])
                 or segment["frameProof"] not in ("pixelBuffers", "softwareRender")):
             return False
         for key in ("progress", "firstFrameMilliseconds"):
