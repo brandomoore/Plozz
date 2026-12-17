@@ -135,27 +135,20 @@ struct TrackNavigationButtons: View {
     let surface: Surface
     let showsSubtitles: Bool
     static func canNavigate(_ track: Track, surface: Surface) -> Bool {
-        track.source.sourceAccountID != nil && (track.source.albumID != nil || track.source.artistID != nil)
+        track.source.sourceAccountID != nil && (track.source.linkedAlbum != nil || track.source.linkedArtist != nil)
     }
     var body: some View {
-        if let id = track.source.albumID {
+        if let album = track.source.linkedAlbum {
             Button {
-                env.navigate(to: .album(MusicAlbum(
-                    id: id, title: track.albumTitle ?? track.title,
-                    artistName: track.artistName, artistID: track.source.artistID,
-                    artworkURL: track.source.artworkURL,
-                    sourceAccountID: track.source.sourceAccountID
-                )), track: track)
+                env.navigate(to: .album(album), track: track)
             } label: {
                 Label("Go to Album", systemImage: "square.stack")
                 if showsSubtitles, let title = track.albumTitle { Text(title) }
             }
         }
-        if let id = track.source.artistID {
+        if let artist = track.source.linkedArtist {
             Button {
-                env.navigate(to: .artist(MusicArtist(
-                    id: id, name: track.artistName, sourceAccountID: track.source.sourceAccountID
-                )), track: track)
+                env.navigate(to: .artist(artist), track: track)
             } label: {
                 Label("Go to Artist", systemImage: "music.mic")
                 if showsSubtitles { Text(track.artistName) }

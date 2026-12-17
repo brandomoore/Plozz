@@ -121,6 +121,80 @@ struct MacSongLabel: View {
     }
 }
 
+struct MacMusicRoute: Hashable {
+    enum Target: Hashable {
+        case album(MusicAlbum)
+        case artist(MusicArtist)
+    }
+
+    let accountID: String
+    let sectionID: String
+    let target: Target
+
+    @MainActor func scope(in session: MacSession) -> MacMusicScope? {
+        guard let library = session.library, let owner = library.source(accountID),
+              let provider = owner.provider as? any MusicProvider,
+              let section = library.visibleLibraries(of: owner).first(where: { $0.id == sectionID && $0.isMusic })
+        else { return nil }
+        let scope = MacMusicScope(owner: owner, provider: provider, section: section)
+        return scope.isCurrent(in: session) ? scope : nil
+    }
+}
+
+struct MacLinkedMusicPage: View {
+    let route: MacMusicRoute
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        if let scope = route.scope(in: session) {
+            switch route.target {
+            case .album(let album):
+                MacAlbum(scope: scope, id: album.id, title: album.title, artworkURL: album.artworkURL,
+                         duration: album.totalDuration, artist: album.artistName, year: album.year)
+            case .artist(let artist):
+                MacMusicPage(scope: scope, artist: artist)
+            }
+        } else {
+            ContentUnavailableView("Library unavailable", systemImage: "externaldrive.badge.xmark")
+        }
+    }
+}
+
+struct MacSongMenu: View {
+    let player: MacPlayer
+    let track: MusicTrack?
+    var large = false
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        let label = MacSongLabel(title: player.title, subtitle: track?.subtitle, failed: player.failed, large: large)
+        if let track, let account = track.sourceAccountID, let section = session.playingMusicSectionID,
+           session.canQueueMusic(from: account), track.linkedAlbum != nil || track.linkedArtist != nil {
+            Menu {
+                if let album = track.linkedAlbum {
+                    Button("Go to Album") { open(.init(accountID: account, sectionID: section, target: .album(album))) }
+                }
+                if let artist = track.linkedArtist {
+                    Button("Go to Artist") { open(.init(accountID: account, sectionID: section, target: .artist(artist))) }
+                }
+            } label: {
+                label.contentShape(.rect)
+            }
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+            .pointerStyle(.link)
+        } else {
+            label.allowsHitTesting(large)
+        }
+    }
+
+    private func open(_ route: MacMusicRoute) {
+        guard session.player === player, session.playingMusicSectionID == route.sectionID,
+              session.canQueueMusic(from: route.accountID), route.scope(in: session) != nil else { return }
+        session.musicPanel = nil
+        session.musicNavigation = route
+    }
+}
+
 struct MacMusicLoadingBar: View {
     @Environment(MacSession.self) private var session
 
@@ -251,7 +325,7 @@ struct MacMiniPlayer: View {
         let track = queue.indices.contains(session.queueIndex) ? queue[session.queueIndex] : nil
         HStack(spacing: MusicLayout.rowInset) {
             MacMusicTransport(player: player, inlineModes: inlineModes).fixedSize()
-            MacNowPlaying(player: player, artwork: track?.artworkURL, subtitle: track?.subtitle)
+            MacNowPlaying(player: player, track: track)
             HStack(spacing: MusicLayout.captionSpacing) {
                 Menu("Playback Options", systemImage: "ellipsis") {
                     Button("Now Playing", systemImage: "arrow.up.left.and.arrow.down.right") {
@@ -299,19 +373,18 @@ struct MacMiniPlayer: View {
 
 private struct MacNowPlaying: View {
     let player: MacPlayer
-    let artwork: URL?
-    let subtitle: String?
+    let track: MusicTrack?
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overCover = false
 
     var body: some View {
         let expanded = player.musicTimelineExpanded
-        Button {
-            if session.player === player { session.musicPanel = .queue }
-        } label: {
-            HStack(spacing: MusicLayout.rowInset) {
-                MacMusicCover(url: artwork, kind: .track, compact: true)
+        HStack(spacing: MusicLayout.rowInset) {
+            Button {
+                if session.player === player { session.musicPanel = .queue }
+            } label: {
+                MacMusicCover(url: track?.artworkURL, kind: .track, compact: true)
                     .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)
                     .overlay {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -323,18 +396,17 @@ private struct MacNowPlaying: View {
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                     .onHover { overCover = $0 }
-                    .help("Now Playing")
-                MacSongLabel(title: player.title, subtitle: subtitle, failed: player.failed)
             }
-            .frame(minWidth: 0, maxWidth: .infinity, minHeight: MusicLayout.playerHeight, alignment: .leading)
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Now Playing").help("Now Playing")
+            MacSongMenu(player: player, track: track)
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Now Playing")
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: MusicLayout.playerHeight, alignment: .leading)
         .blur(radius: expanded ? MusicLayout.captionSpacing : 0)
         .opacity(expanded ? 0.1 : 1)
-        .overlay(alignment: .bottom) {
-            MacPlayerView(player: player, musicCoverSize: MusicLayout.thumbnail, close: session.closePlayer, ended: {
+        .allowsHitTesting(!expanded)
+        .background(alignment: .bottom) {
+            MacPlayerView(player: player, close: session.closePlayer, ended: {
                 if session.player === player { session.advance(by: 1) }
             })
         }

@@ -121,7 +121,7 @@ private struct MacExpandedTransport: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                MacSongLabel(title: track.title, subtitle: track.subtitle, failed: player.failed, large: true)
+                MacSongMenu(player: player, track: track, large: true)
                 Spacer(minLength: 0)
                 Menu("Playback Options", systemImage: "ellipsis") {
                     MacPlayerSkipActions(player: player)

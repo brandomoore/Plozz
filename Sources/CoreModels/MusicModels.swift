@@ -194,6 +194,17 @@ public struct MusicTrack: Codable, Hashable, Identifiable, Sendable {
             && playlistEntryID == other.playlistEntryID
     }
 
+    public var linkedAlbum: MusicAlbum? {
+        guard let albumID, !albumID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return MusicAlbum(id: albumID, title: albumTitle ?? title, artistName: artistName, artistID: artistID,
+                          artworkURL: artworkURL, sourceAccountID: sourceAccountID)
+    }
+
+    public var linkedArtist: MusicArtist? {
+        guard let artistID, !artistID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return MusicArtist(id: artistID, name: artistName ?? "", sourceAccountID: sourceAccountID)
+    }
+
     /// A human-friendly subtitle line, e.g. `Artist · Album`.
     public var subtitle: String? {  // l10n:content — composed from artist/album content, not copy
         switch (artistName, albumTitle) {

@@ -707,6 +707,12 @@ public final class MacSession {
     private var musicCursor = MusicCursor()
     enum MusicPanel { case queue, lyrics }
     var musicPanel: MusicPanel?
+    var musicNavigation: MacMusicRoute?
+    var playingMusicSectionID: String? {
+        guard queueOccurrences.indices.contains(queueIndex) else { return nil }
+        let occurrence = queueOccurrences[queueIndex]
+        return musicSections.first { $0.value.contains(occurrence) }?.key
+    }
     var allowsLyricsFallback: Bool {
         defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
     }
@@ -1408,6 +1414,7 @@ public final class MacSession {
 
     private func resetMusicQueue() {
         musicPanel = nil
+        musicNavigation = nil
         musicOrder = MusicQueueOrder()
         musicSections = [:]
         musicCursor = MusicCursor()

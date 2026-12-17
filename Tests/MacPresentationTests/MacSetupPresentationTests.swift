@@ -1339,7 +1339,7 @@ final class MacSetupPresentationTests: XCTestCase {
             .nsImage?.tiffRepresentation)
         let songs = ["North Shore", "Southern Sky", "Daybreak", "Night Swim", "First Light", "Golden Hour"]
             .enumerated().map { index, title in
-                #"{"Id":"song\#(index)","Type":"Audio","Name":"\#(title)","Artists":["June Vale"],"RunTimeTicks":200000000,"ImageTags":{"Primary":"art"},"Container":"wav"}"#
+                #"{"Id":"song\#(index)","Type":"Audio","Name":"\#(title)","Artists":["June Vale"],"ArtistItems":[{"Name":"June Vale","Id":"june"}],"Album":"Coast","AlbumId":"coast","RunTimeTicks":200000000,"ImageTags":{"Primary":"art"},"Container":"wav"}"#
             }
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
@@ -1353,6 +1353,12 @@ final class MacSetupPresentationTests: XCTestCase {
             if path.hasPrefix("/Users/u/Items/song"), let digit = path.last?.wholeNumberValue, songs.indices.contains(digit) {
                 if digit == 3 || digit == 0 { for await _ in gate.stream { break } }
                 return .json(songs[digit])
+            }
+            if path == "/Users/u/Items/coast" {
+                return .json(#"{"Id":"coast","Type":"MusicAlbum","Name":"Coast"}"#)
+            }
+            if request.target.contains("ArtistIds=june") {
+                return .json(#"{"Items":[{"Id":"coast","Type":"MusicAlbum","Name":"Coast"}],"TotalRecordCount":1}"#)
             }
             if request.target.contains("IncludeItemTypes=Audio") {
                 return .json(#"{"Items":[\#(songs.joined(separator: ","))],"TotalRecordCount":6}"#)
@@ -1452,6 +1458,26 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertTrue(session.player === winner)
         XCTAssertTrue(firstView(NSSlider.self, in: host) === timeline)
+        func navigate(_ action: String, query: String) async throws {
+            let bar = timeline.convert(timeline.bounds, to: nil)
+            try await choose(action, inspect: { menu in
+                XCTAssertEqual(menu.items.map(\.title), ["Go to Album", "Go to Artist"])
+            }) {
+                try queueClick(window, at: .init(x: bar.minX + 70, y: bar.minY + 36))
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !(await listener.requests.contains { $0.target.contains(query) }) {
+                guard ContinuousClock.now < deadline else { return XCTFail("\(action) didn't load the linked page") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(sidebar.selectedRow, sidebar.numberOfRows - 1)
+            XCTAssertTrue(session.player === winner)
+            XCTAssertNil(session.musicPanel)
+            XCTAssertEqual(session.queueIndex, 5)
+            XCTAssertEqual(winner.engine.volume, 0)
+        }
+        try await navigate("Go to Album", query: "ParentId=coast")
+        try await navigate("Go to Artist", query: "ArtistIds=june")
         session.closePlayer()
         await winner.stop()?.value
         let reports = await listener.requests.filter {

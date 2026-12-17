@@ -319,7 +319,9 @@ enlarge it and preview a position. Use Option-Command-Left or Right for the prev
 Repeat lets both wrap around the queue. Click the speaker for volume or
 **Playback Options** (the ellipsis) to skip by the configured intervals.
 In narrow windows, Shuffle, Repeat and Close Player move into that menu.
-Click the artwork or title to open **Now Playing** (Option-Command-N).
+Click the artwork to open **Now Playing** (Option-Command-N). Click the song
+title in either player for **Go to Album** or **Go to Artist** when the
+server provides those links. Browsing does not interrupt playback.
 Switch between Queue and Lyrics, press Space to play or pause, and use F to
 toggle full screen. The down chevron returns to browsing without stopping music.
 
