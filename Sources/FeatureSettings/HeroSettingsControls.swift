@@ -175,32 +175,57 @@ struct HeroRatingControls: View {
 public struct TrailersAndMusicSettingsView: View {
     @Bindable private var background: HeroBackgroundSettingsModel
     private let themeMusic: ThemeMusicSettingsModel
+    @Environment(PlaybackSettingsModel.self) private var playback: PlaybackSettingsModel?
+    @Environment(\.cinemaPreviewSupport) private var cinemaSupport
+    private let backIdentifier: String
 
-    public init(background: HeroBackgroundSettingsModel, themeMusic: ThemeMusicSettingsModel) {
+    public init(
+        background: HeroBackgroundSettingsModel, themeMusic: ThemeMusicSettingsModel,
+        backIdentifier: String = "view-customization-back"
+    ) {
         self.background = background
         self.themeMusic = themeMusic
+        self.backIdentifier = backIdentifier
     }
 
     public var body: some View {
+        let showsPlayback = playback != nil && cinemaSupport != nil
         ViewCustomizationList(
-            title: "Trailers & music", initialRowID: "trailer-sources",
+            title: "Trailers & music", initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
+            backIdentifier: backIdentifier,
             sectionSpacing: SettingsRowMetrics.formSectionSpacing, hasGroupedContent: true
         ) {
+            if let playback, let cinemaSupport {
+                HeroSettingsGroup(title: "Playback", searchTargets: ["cinema-previews"]) {
+                    SettingsPageLink {
+                        CinemaPreviewSettingsPage(model: playback)
+                    } label: {
+                        TrailerSettingsDisclosure(
+                            title: CinemaPreviewSettings.title,
+                            detail: "Play movie trailers before starting a movie or episode.",
+                            value: cinemaSupport.isEnabled(playback.settings.cinemaPreviews) ? Text("On") : Text("Off")
+                        )
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("cinema-previews")
+                    .modifier(ViewCustomizationRowFocus(id: "cinema-previews"))
+                    .settingsSearchAnchor("cinema-previews")
+                }
+            }
             HeroSettingsGroup(
-                detail: background.settings.trailerSources.allowsYouTube
-                    ? "YouTube trailers open externally and never autoplay." : nil,
-                searchTargets: ["trailer-sources"]
+                title: "Home & details",
+                searchTargets: ["trailer-sources", "hero-trailers", "hero-trailers-muted",
+                                "detail-background", "detail-trailer-muted", "theme-music-volume"]
             ) {
                 sourcePicker
-                .accessibilityIdentifier("trailer-sources")
-                .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
-                .settingsSearchAnchor(
-                    "trailer-sources",
-                    fallbackFor: background.settings.trailerSources.allowsServerTrailers ? [] : ["hero-trailers"]
-                )
-            }
-            HeroSettingsGroup(title: "Home", searchTargets: ["hero-trailers", "hero-trailers-muted"]) {
-                Toggle("Home autoplay", isOn: Binding(
+                    .accessibilityIdentifier("trailer-sources")
+                    .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
+                    .settingsSearchAnchor(
+                        "trailer-sources",
+                        fallbackFor: background.settings.trailerSources.allowsServerTrailers
+                            ? [] : ["hero-trailers", "hero-trailers-muted"]
+                    )
+                Toggle("Autoplay on Home", isOn: Binding(
                     get: { background.settings.homeTrailerPlaybackEnabled },
                     set: { background.settings.homeTrailerEnabled = $0 }
                 ))
@@ -208,26 +233,28 @@ public struct TrailersAndMusicSettingsView: View {
                 .accessibilityIdentifier("hero-trailers")
                 .modifier(ViewCustomizationRowFocus(id: "hero-trailers"))
                 .settingsSearchAnchor(
-                    "hero-trailers", fallbackFor: background.settings.homeTrailerPlaybackEnabled ? [] : ["hero-trailers-muted"]
+                    "hero-trailers", fallbackFor: background.settings.trailerSources.allowsServerTrailers
+                        && !background.settings.homeTrailerPlaybackEnabled ? ["hero-trailers-muted"] : []
                 )
                 if background.settings.homeTrailerPlaybackEnabled {
                     Toggle("Start muted", isOn: $background.settings.homeTrailerMuted)
+                        .accessibilityLabel("Start muted on Home")
                         .accessibilityIdentifier("hero-trailers-muted")
+                        .modifier(ViewCustomizationRowFocus(id: "hero-trailers-muted"))
                         .settingsSearchAnchor("hero-trailers-muted")
                 }
-            }
-            HeroSettingsGroup(
-                title: "Details", searchTargets: ["detail-background", "detail-trailer-muted", "theme-music-volume"]
-            ) {
                 detailPicker
-                .accessibilityIdentifier("detail-background")
-                .settingsSearchAnchor(
-                    "detail-background",
-                    fallbackFor: (background.settings.detailTrailerEnabled ? [] : ["detail-trailer-muted"])
-                        + (background.settings.themeMusicEnabled ? [] : ["theme-music-volume"])
-                )
+                    .accessibilityIdentifier("detail-background")
+                    .modifier(ViewCustomizationRowFocus(id: "detail-background"))
+                    .settingsSearchAnchor(
+                        "detail-background",
+                        fallbackFor: (background.settings.detailTrailerEnabled ? [] : ["detail-trailer-muted"])
+                            + (background.settings.themeMusicEnabled ? [] : ["theme-music-volume"])
+                    )
                 if background.settings.detailTrailerEnabled {
                     Toggle("Start muted", isOn: $background.settings.detailTrailerMuted)
+                        .accessibilityLabel("Start muted on detail pages")
+                        .modifier(ViewCustomizationRowFocus(id: "detail-trailer-muted"))
                         .settingsSearchAnchor("detail-trailer-muted")
                 }
                 if background.settings.themeMusicEnabled {
@@ -238,18 +265,17 @@ public struct TrailersAndMusicSettingsView: View {
     }
 
     private var sourcePicker: some View {
-        let picker = Picker("Trailers", selection: $background.settings.trailerSources) {
-            ForEach(TrailerSourcePolicy.allCases, id: \.self) {
-                Text($0.displayName).tag($0)
+        SettingsMenuRow(
+            title: "Trailer sources", value: Text(background.settings.trailerSources.displayName),
+            subtitle: background.settings.trailerSources.allowsYouTube
+                ? "YouTube trailers open externally and never autoplay." : nil
+        ) {
+            Picker("Trailer sources", selection: $background.settings.trailerSources) {
+                ForEach(TrailerSourcePolicy.allCases, id: \.self) {
+                    Text($0.displayName).tag($0)
+                }
             }
         }
-        #if os(tvOS)
-        return SettingsMenuRow(title: "Trailers", value: Text(background.settings.trailerSources.displayName)) {
-            picker.pickerStyle(.inline)
-        }
-        #else
-        return picker.settingsMenuPicker()
-        #endif
     }
 
     private var detailPicker: some View {
@@ -261,13 +287,9 @@ public struct TrailersAndMusicSettingsView: View {
                 Text($0.displayName).tag($0)
             }
         }
-        #if os(tvOS)
         return SettingsMenuRow(title: "Detail background", value: Text(background.settings.effectiveDetailMode.displayName)) {
-            picker.pickerStyle(.inline)
+            picker
         }
-        #else
-        return picker.settingsMenuPicker()
-        #endif
     }
 }
 

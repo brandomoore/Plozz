@@ -447,6 +447,38 @@ final class PlexConnectionResolverTests: XCTestCase {
         XCTAssertLessThan(elapsed, 1.0, "Resolution must not wait on the slow/dead probes")
     }
 
+    func testCellularSkipsStaleLANSeedAndBridgeUntilRemoteFails() async {
+        let home = url("https://192-168-1-42.test.plex.direct:32400")
+        let bridge = url("https://172.18.0.1:32400")
+        let remote = url("https://203-0-113-42.test.plex.direct:32400")
+        let probe = MutableProbe(reachable: [remote.host!])
+        let resolver = PlexConnectionResolver(
+            candidates: [home, bridge, remote], deviceProfile: profile, token: "fixture",
+            probe: probe, cellularOnlyPath: { true }, reachableSeed: home
+        )
+        let result = await resolver.resolved()
+        XCTAssertEqual(result, remote)
+        XCTAssertEqual(probe.probeCount, 1)
+
+        probe.setReachable([home.host!])
+        resolver.reportFailure(remote)
+        let fallback = await resolver.resolved()
+        XCTAssertEqual(fallback, home)
+    }
+
+    func testLANStillWinsOverPreviouslyReachableRemoteOnDefaultPath() async {
+        let home = url("https://192.168.1.42:32400")
+        let remote = url("https://203.0.113.42:32400")
+        let probe = MutableProbe(reachable: [home.host!, remote.host!])
+        let resolver = PlexConnectionResolver(
+            candidates: [remote, home], deviceProfile: profile, token: "fixture",
+            probe: probe, reachableSeed: remote
+        )
+        let result = await resolver.resolved()
+        XCTAssertEqual(result, home)
+        XCTAssertEqual(probe.probeCount, 1)
+    }
+
     func testPrivateLANProbedAndPreferredOverDockerBridge() async {
         // Both reachable; the resolver must prefer the 192.168 LAN address over
         // the 172.x Docker-bridge candidate listed first.

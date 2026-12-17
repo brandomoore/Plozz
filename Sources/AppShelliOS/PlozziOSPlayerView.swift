@@ -5,6 +5,7 @@ import CoreNetworking
 import AppRuntime
 import FeatureHomeCore
 import FeaturePlayback
+import FeatureSettings
 import SwiftUI
 
 extension PlozziOSAppModel {
@@ -120,6 +121,8 @@ struct PlozziOSPlayerView: View {
     /// Likewise for "See more" on a cast member, which opens their own page.
     @Environment(\.mediaPersonSourceNavigator) private var navigateToPerson
     @State private var viewModel: PlayerViewModel?
+    @State private var cinema = CinemaPreviewSession()
+    private var displayedPlayer: PlayerViewModel? { cinema.player ?? viewModel }
     @State private var keyboardActions = PlozziOSPlayerKeyboardActions()
     @State private var playbackSession: PlozziOSAppModel.PlaybackSession?
     @State private var playerIdentity = UUID()
@@ -170,15 +173,15 @@ struct PlozziOSPlayerView: View {
                 onPlayPause: { keyboardActions.playPause?() }
             )
 
-            if let viewModel {
+            if let viewModel = displayedPlayer {
                 PlayerView(
                     viewModel: viewModel,
                     showDiagnostics: appModel.settings.diagnostics.settings.isEnabled,
                     showsSharedControls: false,
                     showsLoadingOverlay: false,
-                    onDismiss: orientation.close
+                    onDismiss: dismiss
                 )
-                .id(playerIdentity)
+                .id(ObjectIdentifier(viewModel))
                 .disabled(versionChoice.prompt != nil)
                 .accessibilityHidden(versionChoice.prompt != nil)
                 if versionChoice.prompt == nil, viewModel.phase == .ready, !viewModel.showBringUpSpinner,
@@ -187,12 +190,12 @@ struct PlozziOSPlayerView: View {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: viewModel,
                         keyboardActions: keyboardActions,
-                        hasVersions: PlayerVersionSelection.versions(for: versionItem).count > 1,
+                        hasVersions: cinema.player == nil && PlayerVersionSelection.versions(for: versionItem).count > 1,
                         versionsPresented: presentsVersions,
                         onShowVersions: { presentsVersions = true },
                         onClose: { dismiss() }
                     )
-                    .id(playerIdentity)
+                    .id(ObjectIdentifier(viewModel))
                 } else if versionChoice.prompt == nil {
                     closeButton
                 }
@@ -207,8 +210,12 @@ struct PlozziOSPlayerView: View {
         // The portrait pre-play list fades to black before the player rotates.
         .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
+        .seerRequestDestination(appModel.seerService)
+        .adaptiveStatusOverlay(isPresented: cinema.player != nil && appModel.transientStatusPresenter.message != nil) {
+            TransientStatusView(presenter: appModel.transientStatusPresenter)
+        }
         .statusBarHidden()
-        .playerTouchLevelSession(isActive: viewModel?.externalPlaybackRouteName == nil)
+        .playerTouchLevelSession(isActive: displayedPlayer?.externalPlaybackRouteName == nil)
         .overlay(alignment: .top) {
             TransientStatusView(presenter: playbackStatus)
                 .padding(.top, 60)
@@ -219,6 +226,7 @@ struct PlozziOSPlayerView: View {
         }
         .onDisappear {
             isPresented = false
+            cinema.cancel()
             keyboardActions.clear()
             versionChoice.cancel()
             playbackStatus.dismiss()
@@ -275,9 +283,7 @@ struct PlozziOSPlayerView: View {
                 if viewModel == nil {
                     if await openExternalPlayer(item: item) { return }
                     guard !Task.isCancelled, isPresented, isCurrentPlaybackSession else { return }
-                    orientation.beginPlayback()
-                    viewModel = makeViewModel(item: item, startPosition: request.startPosition)
-                    PlozziOSScreenshotSeed.freezeIfRequested(viewModel)
+                    await beginPlayback(item)
                 }
                 return
             }
@@ -292,14 +298,16 @@ struct PlozziOSPlayerView: View {
                         streamingOptions: appModel.settings.playback.settings.streaming.options(for: connection)
                     ) { return }
                     guard !Task.isCancelled, isPresented, isCurrentPlaybackSession else { return }
-                    orientation.beginPlayback()
-                    viewModel = makeViewModel(item: item, startPosition: request.startPosition)
-                    PlozziOSScreenshotSeed.freezeIfRequested(viewModel)
+                    await beginPlayback(item)
+                    guard viewModel != nil else { return }
                 } else if streamingConnection != connection {
                     streamingConnection = connection
                     viewModel?.changeStreamingOptions(appModel.settings.playback.settings.streaming.options(for: connection))
                 }
             }
+        }
+        .onChange(of: cinemaScope) { old, _ in
+            if old != nil, viewModel == nil { dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
             handoffTask?.cancel()
@@ -491,7 +499,7 @@ struct PlozziOSPlayerView: View {
         keyboardActions.isEnabled && scenePhase == .active
             && !presentsStreamingQuality && !presentsVersions
             && versionChoice.prompt == nil && !versionChoiceFailed
-            && viewModel?.controls.diagnosticsEnabled != true
+            && displayedPlayer?.controls.diagnosticsEnabled != true
     }
 
     @ViewBuilder private var loadingOverlay: some View {
@@ -499,7 +507,7 @@ struct PlozziOSPlayerView: View {
             let item = activeItem ?? request.item
             let behavior = item.effectiveDiscPlayback(default: appModel.settings.playback.settings.discPlayback)
             PlayerLoadingOverlay(
-                viewModel: viewModel,
+                viewModel: displayedPlayer,
                 discMenuRequested: behavior == .openMenu
             )
         }
@@ -518,7 +526,59 @@ struct PlozziOSPlayerView: View {
         .modifier(PlayerTouchChromePadding(clearsCameraByRow: true))
     }
 
-    private func dismiss() { orientation.close() }
+    private func dismiss() {
+        cinema.cancel()
+        orientation.close()
+    }
+
+    private var cinemaScope: [String]? {
+        guard viewModel == nil, appModel.settings.playback.settings.cinemaPreviews.isEnabled else { return nil }
+        return [appModel.externalPlaybackContext().identity, String(appModel.profiles.activeProfile.isKids),
+                String(appModel.isOfflineMode)] + appModel.settings.homeVisibility.visibility.disabledKeys.sorted()
+    }
+
+    private func beginPlayback(_ item: MediaItem) async {
+        orientation.beginPlayback()
+        let app = appModel
+        let settings = app.settings
+        let playback = settings.playback.settings
+        if let scope = cinemaScope, !app.isOfflineMode {
+            let preferences = PlaybackPreferencesStore(namespace: app.profiles.activeNamespace)
+            let resolver = app.authenticatedHTTPResolver
+            do {
+                try await cinema.playIfNeeded(
+                    before: item, startPosition: request.startPosition,
+                    accounts: app.accountsProviders.resolvedActiveAccounts, profileID: app.profiles.activeProfileID,
+                    isKids: app.profiles.activeProfile.isKids, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys,
+                    settings: playback, offlineResolver: app.downloads.offlineResolver,
+                    behavior: settings.subtitleBehavior.settings, style: settings.subtitleStyle.style,
+                    subtitlePolicy: settings.subtitlePolicy.resolvedPolicy(behavior: settings.subtitleBehavior.settings),
+                    audioPolicy: settings.audioPolicy.resolvedPolicy(settings: playback), preferences: preferences,
+                    factory: PlozziOSPlaybackEngineComposition.engineFactory(
+                        networkFileResolver: app.mediaShareRuntime.networkFileResolver,
+                        authenticatedHTTPResolver: resolver, playbackPreferences: preferences
+                    ),
+                    resolver: resolver,
+                    streamingOptions: { source in
+                        playback.streaming.options(for: .resolve(
+                            network: streamingNetwork, locality: source.connectionLocality, previousConnection: nil
+                        ))
+                    },
+                    isCurrent: { isPresented && isCurrentPlaybackSession && app.isActiveProfileAuthorized && scope == cinemaScope },
+                    actions: app.cinemaActions
+                )
+            } catch is CancellationError {
+                if isPresented, !Task.isCancelled { dismiss() }
+                return
+            } catch {
+                PlozzLog.playback.error("Cinema previews unavailable; playing the feature.")
+            }
+            guard scope == cinemaScope, app.isActiveProfileAuthorized else { dismiss(); return }
+        }
+        guard !Task.isCancelled, isPresented, isCurrentPlaybackSession else { return }
+        viewModel = makeViewModel(item: item, startPosition: request.startPosition)
+        PlozziOSScreenshotSeed.freezeIfRequested(viewModel)
+    }
 
     private func openExternalPlayer(
         item: MediaItem, streamingOptions: StreamingPlaybackOptions? = nil

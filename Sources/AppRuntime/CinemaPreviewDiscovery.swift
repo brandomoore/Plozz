@@ -1,0 +1,282 @@
+import CoreModels
+import Foundation
+
+/// One fresh play intent. Supply only resolved active accounts and revalidate
+/// authorization through the playback session or its `isCurrent` callback.
+@MainActor
+public final class CinemaPreviewDiscovery {
+    private let settings: CinemaPreviewSettings
+    private let accounts: [ResolvedAccount]
+    private let isKids: Bool
+    private let scope: LibraryMatchScope
+    private let history: CinemaPreviewHistory
+    private let isCurrent: @MainActor () -> Bool
+
+    public init(
+        settings: CinemaPreviewSettings, accounts: [ResolvedAccount], profileID: String,
+        isKids: Bool, disabledLibraryKeys: Set<String>, defaults: UserDefaults = .standard,
+        isCurrent: @escaping @MainActor () -> Bool = { true }
+    ) {
+        self.settings = settings
+        self.accounts = accounts
+        self.isKids = isKids
+        scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: disabledLibraryKeys)
+        history = CinemaPreviewHistory(profileID: profileID, defaults: defaults)
+        self.isCurrent = isCurrent
+    }
+
+    public func previews(for item: MediaItem, startPosition: TimeInterval) async throws -> [CinemaPreview] {
+        guard settings.isEnabled, !isKids, !history.profileID.isEmpty, startPosition == 0, Self.isFeature(item),
+              item.kind == .movie ? settings.playBefore != .episodes : settings.playBefore != .movies,
+              let owner = item.sourceAccountID, item.selectedSourceAccountID.map({ $0 == owner }) != false,
+              scope.allows(accountID: owner, libraryID: item.libraryID),
+              let origin = accounts.first(where: { $0.account.id == owner }), Self.isOnlineVideo(origin)
+        else { return [] }
+        try checkCurrent()
+
+        let catalog = CinemaPreviewCatalog(
+            origin: origin, accounts: accounts.filter(Self.isOnlineVideo), scope: scope,
+            libraries: settings.libraries,
+            checkCurrent: { try self.checkCurrent() }
+        )
+        var result: [CinemaPreview] = []
+        let kind = origin.provider.kind
+        if settings.source != .plozz, kind.usesMediaBrowserAPI || (kind == .plex && item.kind == .movie) {
+            let native: [CinemaPreview]
+            do {
+                native = try await catalog.serverPreviews(for: item, trailerCount: settings.trailerCount)
+            } catch AppError.notFound where settings.source == .automatic {
+                // An optional queue endpoint may not be installed. Do not treat
+                // cancellation or denied access as permission to try another source.
+                native = []
+            }
+            let candidates = native.compactMap { validated($0, owner: owner, feature: item) }
+            let watched = try await watchedCopies(of: candidates, catalog: catalog)
+            // Only Plex exposes a client-side count. The other servers own
+            // their complete intro sequence, including any unclassified bumpers.
+            let limit = origin.provider.kind == .plex ? settings.trailerCount : Int.max
+            result = queue(candidates, excluding: watched, limit: limit)
+        }
+        // A pre-roll is a complete server selection, not an invitation to top it up.
+        if result.isEmpty, settings.source != .server {
+            try checkCurrent()
+            result = try await curated(for: item, catalog: catalog)
+        }
+        try checkCurrent()
+        return result
+    }
+
+    /// Completion only, never skip, failure or an ordinary server intro. This
+    /// must not mark the advertised movie watched or enqueue a server mutation.
+    public func markWatched(_ preview: CinemaPreview) {
+        guard settings.isEnabled, !isKids, !history.profileID.isEmpty, !Task.isCancelled, isCurrent(), preview.isTrailer,
+              let owner = preview.clip.sourceAccountID,
+              let account = accounts.first(where: { $0.account.id == owner }), Self.isOnlineVideo(account),
+              scope.allows(accountID: owner, libraryID: preview.clip.libraryID) else { return }
+        history.record(clipID: preview.clip.id, on: account)
+    }
+
+    private func checkCurrent() throws {
+        try Task.checkCancellation()
+        guard isCurrent() else { throw CancellationError() }
+    }
+
+    nonisolated private static func isOnlineVideo(_ account: ResolvedAccount) -> Bool {
+        let provider = account.provider
+        return !account.account.id.isEmpty && provider.kind != .subsonic
+            && provider.session.server.id == account.account.server.id && provider.session.userID == account.account.userID
+            && provider.kind == account.account.server.provider && provider.sharesLibraryInventoryAcrossProfiles
+    }
+
+    nonisolated private static func inApp(_ item: MediaItem) -> Bool {
+        !item.id.isEmpty && !item.isYouTubeTrailer && !item.opensExternalSource
+            && item.locallyValidatedPlayableSource && item.scheduledAirDate == nil
+            && (item.externalPlayerOverride == nil || item.externalPlayerOverride == .builtIn)
+    }
+
+    nonisolated private static func isFeature(_ item: MediaItem) -> Bool {
+        (item.kind == .movie || item.kind == .episode) && !item.isTrailer && !item.isExtra
+            && !item.isPersonalVideo && inApp(item)
+    }
+
+    private func validated(_ preview: CinemaPreview, owner: String, feature: MediaItem) -> CinemaPreview? {
+        let trailer = preview.isTrailer || preview.clip.isTrailer
+        let clip = preview.clip
+        guard clip.kind == .video, Self.inApp(clip), Self.belongs(clip, to: owner),
+              !(clip.id == feature.id && owner == feature.sourceAccountID),
+              let account = accounts.first(where: { $0.account.id == owner }) else { return nil }
+        var movie: MediaItem?
+        if trailer, let advertised = preview.advertised {
+            guard advertised.kind == .movie, !advertised.isExtra, !advertised.isTrailer,
+                  !advertised.isPersonalVideo, Self.belongs(advertised, to: owner),
+                  scope.allows(accountID: owner, libraryID: advertised.libraryID) else { return nil }
+            movie = advertised.locallyValidatedPlayableSource
+                ? Self.localCopy(advertised, account: account) : advertised.removingDiscoveryOwnership()
+            if let movie, Self.duplicate(movie, feature) { return nil }
+        }
+        // An attached extra can inherit its verified parent's library. An
+        // unrelated trailer cannot inherit the feature's access grant.
+        let library = clip.libraryID ?? (trailer ? preview.advertised?.libraryID : feature.libraryID)
+        guard scope.allows(accountID: owner, libraryID: library) else { return nil }
+        if trailer, settings.hideWatchedTrailers,
+           clip.hasBeenPlayed || clip.isPlayed || history.contains(clipID: clip.id, on: account) { return nil }
+        var playable = clip.taggingSource(owner).taggingLibrary(library)
+        playable.isExtra = true
+        playable.isTrailer = trailer
+        playable.resumePosition = nil
+        playable.sources = []
+        playable.additionalSourceAccountIDs = []
+        return CinemaPreview(clip: playable, advertised: movie, isTrailer: trailer)
+    }
+
+    nonisolated private static func belongs(_ item: MediaItem, to accountID: String) -> Bool {
+        item.sourceAccountID.map { $0 == accountID } != false && item.selectedSourceAccountID.map { $0 == accountID } != false
+    }
+
+    nonisolated static func movie(_ item: MediaItem, on account: ResolvedAccount, scope: LibraryMatchScope) -> MediaItem? {
+        guard item.kind == .movie, isFeature(item), belongs(item, to: account.account.id),
+              scope.allows(accountID: account.account.id, libraryID: item.libraryID) else { return nil }
+        return localCopy(item, account: account)
+    }
+
+    nonisolated private static func localCopy(_ item: MediaItem, account: ResolvedAccount) -> MediaItem {
+        // An aggregate's embedded refs are not fresh watch evidence for this viewer.
+        var copy = item.taggingSource(account.account.id)
+        copy.sources = []
+        copy.additionalSourceAccountIDs = []
+        return account.provider.projectingWatchHistory(copy)
+    }
+
+    nonisolated private static func sameTitle(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+        guard lhs.kind == rhs.kind else { return false }
+        if let owner = lhs.sourceAccountID {
+            if owner == rhs.sourceAccountID, lhs.id == rhs.id { return true }
+            if rhs.sources.contains(where: {
+                $0.kind == lhs.kind && $0.accountID == owner && $0.itemID == lhs.id
+            }) { return true }
+        }
+        return HeroDiscoveryIdentityVerification.matches(lhs, rhs)
+    }
+
+    /// A year-qualified movie fallback can suppress a duplicate, but never
+    /// transfer watched state or override conflicting external identities.
+    nonisolated private static func duplicate(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+        if sameTitle(lhs, rhs) { return true }
+        guard lhs.kind == .movie, rhs.kind == .movie, lhs.productionYear != nil,
+              lhs.productionYear == rhs.productionYear else { return false }
+        let ids = MediaItemIdentity.identities(for: lhs)
+        guard case .title? = ids.first else { return false }
+        return ids == MediaItemIdentity.identities(for: rhs)
+    }
+
+    private func queue(_ candidates: [CinemaPreview], excluding watched: [MediaItem], limit: Int) -> [CinemaPreview] {
+        var result: [CinemaPreview] = []
+        var advertised: [MediaItem] = []
+        var clips = Set<MediaItemSourceIdentity>()
+        var trailers = 0
+        for candidate in candidates {
+            guard let owner = candidate.clip.sourceAccountID else { continue }
+            let key = MediaItemSourceIdentity(accountID: owner, itemID: candidate.clip.id)
+            guard !clips.contains(key) else { continue }
+            if candidate.isTrailer {
+                guard trailers < limit else { continue }
+                if let movie = candidate.advertised {
+                    guard !watched.contains(where: { Self.sameTitle(movie, $0) }),
+                          !advertised.contains(where: { Self.duplicate(movie, $0) }) else { continue }
+                    advertised.append(movie)
+                }
+                trailers += 1
+            }
+            clips.insert(key)
+            result.append(candidate)
+        }
+        return result
+    }
+
+    private func watchedCopies(of previews: [CinemaPreview], catalog: CinemaPreviewCatalog) async throws -> [MediaItem] {
+        guard settings.hideWatchedMovies else { return [] }
+        let movies = previews.compactMap(\.advertised)
+        let copies = try await catalog.otherCopies(of: movies)
+        return (movies + copies).filter { $0.hasBeenPlayed || $0.isPlayed }
+    }
+
+    nonisolated private static func ranked(
+        _ items: [[MediaItem]], for feature: MediaItem, hideWatched: Bool
+    ) async -> [MediaItem] {
+        var watched: [MediaIdentity: [MediaItem]] = [:]
+        if hideWatched {
+            for movie in items.joined() where movie.hasBeenPlayed || movie.isPlayed {
+                for id in MediaItemIdentity.identities(for: movie) {
+                    guard case .external = id else { continue }
+                    watched[id, default: []].append(movie)
+                }
+            }
+        }
+        let genres = Set(feature.genres.map { $0.lowercased() })
+        func rank(_ movie: MediaItem) -> Int {
+            let saved = movie.isFavorite || movie.watchlistAddedAt != nil
+            return (saved ? 2 : 0) + (movie.genres.contains { genres.contains($0.lowercased()) } ? 1 : 0)
+        }
+        let shelves = items.map { movies in
+            movies.filter { movie in
+                guard !hideWatched || (!movie.hasBeenPlayed && !movie.isPlayed),
+                      !Self.duplicate(movie, feature) else { return false }
+                return watched.isEmpty || !MediaItemIdentity.identities(for: movie).contains { id in
+                    watched[id]?.contains { Self.sameTitle(movie, $0) } == true
+                }
+            }.sorted { rank($0) > rank($1) }
+        }
+        // Interleave providers before probing extras so one large catalog
+        // cannot spend the whole request budget. Preserve each shelf's order.
+        return (0..<CinemaPreviewCatalog.probeLimit).flatMap { index in
+            shelves.compactMap { $0.indices.contains(index) ? $0[index] : nil }
+        }
+    }
+
+    private func curated(for feature: MediaItem, catalog: CinemaPreviewCatalog) async throws -> [CinemaPreview] {
+        let recent = try await catalog.recentMovies()
+        var candidates = await Self.ranked(recent, for: feature, hideWatched: settings.hideWatchedMovies)
+        var askedForRecommendations = false
+        var attempted = Set<String>()
+        var watched: [MediaItem] = []
+        var result: [CinemaPreview] = []
+        while !catalog.expired, attempted.count < CinemaPreviewCatalog.probeLimit {
+            try checkCurrent()
+            if !askedForRecommendations && (candidates.isEmpty || attempted.count >= CinemaPreviewCatalog.probeLimit / 2) {
+                askedForRecommendations = true
+                let extra = try await catalog.recommendations(for: feature)
+                let combined = extra + recent
+                candidates = await Self.ranked(combined, for: feature, hideWatched: settings.hideWatchedMovies)
+                if settings.hideWatchedMovies, !result.isEmpty {
+                    watched += extra.flatMap { $0 }.filter { $0.isPlayed || $0.hasBeenPlayed }
+                    result = queue(result, excluding: watched, limit: settings.trailerCount)
+                }
+            }
+            let count = min(CinemaPreviewCatalog.width, CinemaPreviewCatalog.probeLimit - attempted.count)
+            var batch: [MediaItem] = []
+            while !candidates.isEmpty, batch.count < count {
+                let movie = candidates.removeFirst()
+                guard !result.contains(where: { $0.advertised.map { Self.duplicate(movie, $0) } == true }),
+                      attempted.insert(movie.stablePresentationID).inserted else { continue }
+                batch.append(movie)
+            }
+            if batch.isEmpty {
+                if askedForRecommendations { break }
+                continue
+            }
+            let probes = try await catalog.trailers(for: batch)
+            let usable = probes.compactMap { preview -> CinemaPreview? in
+                guard let owner = preview.advertised?.sourceAccountID else { return nil }
+                if let library = preview.clip.libraryID, settings.libraries.hidden.contains("\(owner):\(library)") {
+                    return nil
+                }
+                return validated(preview, owner: owner, feature: feature)
+            }
+            watched += try await watchedCopies(of: usable, catalog: catalog)
+            let authorized = await catalog.authorized(result + usable)
+            result = queue(authorized, excluding: watched, limit: settings.trailerCount)
+            if result.count >= settings.trailerCount { break }
+        }
+        return await catalog.authorized(result)
+    }
+}

@@ -278,6 +278,8 @@ struct PlozziOSHomeView: View {
     @State private var isRequestingHero = false
     @State private var heroRequestStatuses: [String: MediaAvailabilityStatus] = [:]
     @State private var heroStatusContext: String?
+    @State private var completedStatusKey: HeroStatusRefreshKey?
+    @State private var confirmedStatusIDs: Set<String> = []
     /// High-frequency overscroll state. The Home page passes this reference without
     /// reading it; only the hero backdrop leaf observes `distance`, so pulling no
     /// longer invalidates every Home row on every scroll tick.
@@ -507,6 +509,7 @@ struct PlozziOSHomeView: View {
                 accounts: appModel.accountsProviders.resolvedActiveAccounts,
                 spoilerSettings: appModel.settings.spoilers.settings
             )
+            .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .id(ObjectIdentifier(appModel.settings.homeVisibility))
         }
         // Capturing the whole Home view here loops navigation updates on iOS 18.
@@ -908,6 +911,7 @@ struct PlozziOSHomeView: View {
                         appModel.settings.hero.effectiveSettings.autoAdvanceSeconds,
                     onPlay: { play($0, resumeAnchorID: $0.id) },
                     isRequesting: isRequestingHero,
+                    requestReadiness: heroRequestReadiness,
                     requestStatus: { heroRequestStatuses[$0.id] },
                     onRequest: beginHeroRequest,
                     onOpenSeasonRequests: { item in
@@ -1113,6 +1117,18 @@ struct PlozziOSHomeView: View {
     /// Seerr with per-title TMDB lookups indefinitely.
     private static let featuredRefreshSlow: Duration = .seconds(20)
 
+    private func heroRequestReadiness(for item: MediaItem) -> PlozziOSHeroRequest.Readiness {
+        if appModel.isOfflineMode || viewModel.rowFailures[.libraries] != nil { return .unavailable }
+        guard viewModel.hasCompletedLiveLoad, heroCompletedLoadKey != nil else { return .checking }
+        guard heroHasCompletedLiveCuration else { return .unavailable }
+        // Launch snapshots clear Seerr status to .unknown. Only a live reply
+        // distinguishes an untracked movie from a failed or pending lookup.
+        guard item.kind == .movie, featuredStatusKey.isActive,
+              heroItems.contains(where: { $0.id == item.id && $0.availability != nil }) else { return .ready }
+        guard completedStatusKey == featuredStatusKey else { return .checking }
+        return confirmedStatusIDs.contains(item.id) ? .ready : .unavailable
+    }
+
     private var featuredStatusKey: HeroStatusRefreshKey {
         HeroStatusRefreshKey(
             requestableItems: heroItems.filter {
@@ -1169,7 +1185,10 @@ struct PlozziOSHomeView: View {
         let key = featuredStatusKey
         guard key.isActive, !Task.isCancelled else { return }
         let updates = await appModel.seerService.availabilityUpdates(for: heroItems)
-        guard !Task.isCancelled, key == featuredStatusKey, !updates.isEmpty else { return }
+        guard !Task.isCancelled, key == featuredStatusKey else { return }
+        completedStatusKey = key
+        confirmedStatusIDs = Set(updates.map(\.id))
+        guard !updates.isEmpty else { return }
         let statusByID = Dictionary(
             updates.map { ($0.id, $0) },
             uniquingKeysWith: { _, last in last }
@@ -1525,6 +1544,8 @@ struct PlozziOSHomeView: View {
 
     private func resetHeroScope() {
         heroStatusContext = nil
+        completedStatusKey = nil
+        confirmedStatusIDs = []
         heroRequestStatuses = [:]
         heroRequestStatusSetAt = [:]
         heroEligibility = .unrestricted
@@ -1932,6 +1953,7 @@ struct PlozziOSHomeHeroCarousel: View {
     let autoAdvanceSeconds: Int
     let onPlay: (MediaItem) -> Void
     var isRequesting: Bool = false
+    var requestReadiness: (MediaItem) -> PlozziOSHeroRequest.Readiness = { _ in .ready }
     var requestStatus: (MediaItem) -> MediaAvailabilityStatus? = { _ in nil }
     var onRequest: ((MediaItem) -> Void)?
     var onOpenSeasonRequests: ((MediaItem) -> Void)?
@@ -2415,7 +2437,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 identitySources: appModel.identityIndex.identitySourcesProvider(item)
               ),
               item.kind == .series,
-              item.providerIDs["Tmdb"] != nil,
+              appModel.seerService.hasRequestIdentity(for: item),
               appModel.seerService.isConfigured,
               scenePhase == .active,
               let onRefreshSeasonRequests else {
@@ -2501,6 +2523,10 @@ struct PlozziOSHomeHeroCarousel: View {
         let seasonState = supportsSeasonRequests
             ? seasonRequestState(item)
             : nil
+        if supportsSeasonRequests,
+           seasonRefreshFailed(item) || seasonState?.availability?.hasNothingLeftToRequest(verifiedSeasons: []) == true {
+            return nil
+        }
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
                 availability: availability,
@@ -2515,6 +2541,7 @@ struct PlozziOSHomeHeroCarousel: View {
             isRequesting: isRequesting,
             actingName: appModel.activeSeerrRequestActingName,
             onRequest: onRequest,
+            readiness: requestReadiness(item),
             seasonAvailability: seasonState?.availability,
             onOpenSeasonRequests: (supportsSeasonRequests ? onOpenSeasonRequests : nil)
                 .map { handler in { handler(item) } }

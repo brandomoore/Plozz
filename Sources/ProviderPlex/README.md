@@ -20,7 +20,9 @@ It participates alongside the other
   a Plozz profile map onto a Plex Home user (with optional PIN gate).
 - `PlexConnectionResolver` + `PlexConnectionSelector` — pick the best
   reachable server connection from `plex.tv` (LAN vs WAN vs relayed),
-  prioritising local & direct over relayed.
+  prioritising local & direct over relayed. On a confirmed cellular-only iOS
+  path, the resolver tries remote addresses, then unknown hosts, then LAN
+  addresses. Mixed, VPN, and unknown paths keep LAN-first ordering.
 - `PlexDeviceProfile` — the client identity sent to Plex.tv and media servers.
   Defaults report the runtime device family, friendly device name, OS version,
   and app bundle version on both platforms. The per-install client identifier
@@ -117,6 +119,29 @@ multi-rating-key metadata endpoint. Batches retain native titles, artwork, GUIDs
 and watch state, remain bounded to 50 distinct native numeric keys, and reject
 duplicate or unrequested responses. Global Discover IDs never enter this path;
 the shared loader retains individual/search recovery for unavailable copies.
+
+## Cinema Trailers
+
+`cinemaPreviews` creates an authenticated [PMS play queue](https://developer.plex.tv/pms/)
+for the exact library item. It sends `extrasPrefixCount` even at zero (pre-roll
+only) and never retries a possibly delivered POST on a different address. Only
+clips preceding the requested movie are eligible. The selected row
+can itself be a trailer; its queue ID is not a library rating key. A missing or
+different first feature yields no clips.
+
+Local trailers and custom clips need their own rating key and a playable
+`/library/parts/…` resource. Both modes also accept Plex Pass trailers with
+a canonical library key and verified IVA video parts. Those parts redirect
+outside PMS, so Plozz requests a server transcode by rating key instead. It
+never uses the IVA path for direct playback, scrubbing or download. If PMS
+cannot transcode the clip, playback moves on. For an attached trailer, Plozz
+prefers a local file and knows the movie from its extras endpoint.
+
+Preview playback rechecks clip identity and part eligibility against fresh
+metadata. In a server queue, an explicit `parentRatingKey` or
+library `parentKey` can identify an advertised movie if the current viewer can
+read it. Titles, artwork and the requested feature are never substitutes for
+a missing parent.
 
 ## Extra resume fallback
 

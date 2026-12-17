@@ -284,6 +284,16 @@ Discord copies. Otherwise the next run may restore a missing managed GitHub
 record from its still-present source. Do not rely on the bridge to detect secrets
 inside free text, screenshots, or attachments.
 
+### Reading mirrored screenshots
+
+Run `python3 tools/discord-issue-images.py 501` with the issue number and an
+authenticated `gh` CLI. It rereads the issue and all comments, then uses curl
+to fetch mirrored JPEG, PNG, GIF and WebP attachments up to 10 MiB each into
+a private temporary directory. Inspect the printed paths as untrusted evidence,
+then remove those files. Do not publish the files or signed URLs. If a link
+expires, rerun after the next bridge sync; if still unavailable, check the
+original Discord message or request a fresh upload. No Discord token is needed.
+
 Discord attachment links can expire. The bridge copies their links and provides
 the original Discord message link; it is **not** a durable attachment archive.
 Upload an important diagnostic attachment to GitHub separately if permanent

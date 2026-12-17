@@ -156,12 +156,20 @@ public final class ItemDetailViewModel {
     @ObservationIgnored public private(set) var isRestoringSnapshot = false
     @ObservationIgnored private var collectionLoadGeneration: UInt64 = 0
 
+    // Keep Seerr links scoped to this detail, independent of cached metadata misses.
+    private var discoveryTrailer: MediaItem?
+
     /// Playable trailers for this item, loaded alongside detail. Empty until
     /// resolved (and when the backend has none). Each is tagged with this
     /// detail's owning account so it routes back to the right provider.
     private var resolvedTrailers: [MediaItem] = []
     public private(set) var trailers: [MediaItem] {
-        get { resolvedTrailers.filter { trailerPolicy.allows($0) } }
+        get {
+            if resolvedTrailers.isEmpty, isDiscoveryItem, trailerPolicy.allowsYouTube, let discoveryTrailer {
+                return [discoveryTrailer]
+            }
+            return resolvedTrailers.filter { trailerPolicy.allows($0) }
+        }
         set { resolvedTrailers = newValue }
     }
 
@@ -1082,6 +1090,8 @@ public final class ItemDetailViewModel {
                 activeItemID = resolved.item.id
                 activeSourceAccountID = resolved.item.sourceAccountID
                 initialSources = resolved.sources
+                rejectedSourceIDs.formUnion(resolved.item.rejectedSourceIDs)
+                sources.removeAll { rejectedSourceIDs.contains($0.id) }
                 self.openingResolver = nil
                 openingItem = resolved.item
                 publish(Detail(
@@ -1488,9 +1498,14 @@ public final class ItemDetailViewModel {
         return await withTaskCancellationHandler {
             if await resolveDiscoveryLibrarySource() { return true }
             guard !Task.isCancelled, sourceGeneration == generation else { return false }
-            return await applyDiscoveryMetadata(
+            // Seerr seeds already have an exact identity. Don't wait for unrelated
+            // artwork and availability providers to reveal their trailer.
+            async let status: Void = seed.requestTMDbID != nil ? refreshDiscoveryStatus() : ()
+            let adopted = await applyDiscoveryMetadata(
                 await metadata.value, seed: seed, generation: generation
             )
+            if !adopted { await status }
+            return adopted
         } onCancel: {
             metadata.cancel()
         }
@@ -1527,7 +1542,7 @@ public final class ItemDetailViewModel {
         persistSnapshot()
 
         // Request status cannot establish artwork ownership or hold its first paint.
-        async let status: Void = refreshDiscoveryStatus()
+        async let status: Void = seed.requestTMDbID == nil ? refreshDiscoveryStatus() : ()
         let enriched = detail.item
         if enriched.kind == .series {
             loadUpcomingSchedule(for: enriched)
@@ -1617,7 +1632,7 @@ public final class ItemDetailViewModel {
         func isCurrent() -> Bool {
             isCurrentTrailerLoad(generation, policy: policy, item: item, sourceGeneration: sourceGeneration)
         }
-        guard policy.allowsYouTube, isCurrent() else { return }
+        guard policy.allowsYouTube, isCurrent(), discoveryTrailer == nil else { return }
         if let cached = trailerCache.outcome(for: item.id) {
             switch cached {
             case .working(let id): surfaceTrailer(videoID: id, for: item)
@@ -1630,7 +1645,7 @@ public final class ItemDetailViewModel {
                 nanoseconds: Self.trailerMetadataDwellNanos
             )
         }
-        guard isCurrent() else { return }
+        guard isCurrent(), discoveryTrailer == nil else { return }
         let candidates = orderedUnique(
             await onlineTrailerResolver(item)
                 .compactMap(\.youTubeTrailerVideoID)
@@ -1668,11 +1683,13 @@ public final class ItemDetailViewModel {
         // Re-read after the await. Rich metadata, cast, ratings and release facts
         // can land while Seerr is responding; rebuilding from the pre-await item
         // would erase all of them.
-        guard case var .loaded(latest) = state,
-              latest.item.id == requestedItem.id,
-              latest.item.availability != status.status
-                  || latest.item.downloadProgress != status.downloadProgress
-                  || latest.item.hasRequestDownloadActivity != status.hasDownloadActivity else {
+        guard case var .loaded(latest) = state, latest.item.id == requestedItem.id else { return }
+        if discoveryTrailer?.youTubeTrailerVideoID != status.youTubeTrailerVideoID {
+            discoveryTrailer = status.youTubeTrailerVideoID.map { externalTrailer(videoID: $0, for: latest.item) }
+        }
+        guard latest.item.availability != status.status
+                || latest.item.downloadProgress != status.downloadProgress
+                || latest.item.hasRequestDownloadActivity != status.hasDownloadActivity else {
             return
         }
         latest.item.availability = status.status
@@ -2385,13 +2402,17 @@ public final class ItemDetailViewModel {
 
     /// Builds an external YouTube trailer action with the title's presentation context.
     private func surfaceTrailer(videoID: String, for item: MediaItem) {
+        trailers = [externalTrailer(videoID: videoID, for: item)]
+    }
+
+    private func externalTrailer(videoID: String, for item: MediaItem) -> MediaItem {
         let trailer = MediaItem.youTubeTrailer(
             videoID: videoID,
             title: "\(item.title) — Trailer",
             parentTitle: item.title,
             posterURL: item.posterURL
         )
-        trailers = [stampTrailerContext(trailer, from: item)]
+        return stampTrailerContext(trailer, from: item)
     }
 
     /// De-duplicates `ids` preserving first-seen order and dropping empties.

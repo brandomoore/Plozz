@@ -180,8 +180,10 @@ for a covered page, another item's theme, or a settings preview.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
   detail heroes open the same **Requests** sheet with per-season status, Request All
-  Missing, refresh/retry and the active request identity. Unknown/loading status
-  still opens that sheet; failures never enable a whole-series request.
+  Missing, refresh/retry and the active request identity. A disabled placeholder
+  reserves the action while Home checks library ownership and request status.
+  Failed lookups do not offer Request. Detail keeps retry access to the sheet.
+  Only confirmed missing seasons warrant **Request Seasons**.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
   When a catalog season poster is absent or fails, the row can use the show's
@@ -299,7 +301,9 @@ for a covered page, another item's theme, or a settings preview.
 
 - **Trailers** — Server-owned trailer files retain in-app playback and take
   priority across the title's server copies. Server-supplied YouTube links and
-  TMDB's documented videos API supply external trailer actions. Hero trailer
+  TMDB's documented videos API supply external trailer actions. Discover also
+  uses YouTube trailers or teasers from Seerr's existing title response without
+  waiting for other metadata, even after a cached miss. Hero trailer
   buttons are always icon-only, using the shared cutout-arrow `TrailerActionIcon`
   for external links. "Watch on YouTube" is a VoiceOver label, not visible button
   text; overflow menus use "Trailer" with an external-opening symbol.

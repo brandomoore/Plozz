@@ -236,6 +236,12 @@ struct SeerStatus: Decodable {
 /// include the complete TMDB season list while `mediaInfo.seasons` carries the
 /// subset Seerr currently tracks.
 struct SeerMediaDetails: Decodable {
+    struct RelatedVideo: Decodable {
+        let site: String?
+        let type: String?
+        let key: String?
+    }
+
     struct LastAiredEpisode: Decodable {
         let seasonNumber: Int?
         let episodeNumber: Int?
@@ -245,13 +251,14 @@ struct SeerMediaDetails: Decodable {
     var seasons: [SeerSeasonSummary]
     var lastEpisodeToAir: LastAiredEpisode?
     var posterPath: String?
+    var relatedVideos: [RelatedVideo] = []
 
     init(mediaInfo: SeerMediaInfo? = nil, seasons: [SeerSeasonSummary] = []) {
         self.mediaInfo = mediaInfo
         self.seasons = seasons
     }
 
-    enum CodingKeys: String, CodingKey { case mediaInfo, seasons, lastEpisodeToAir, posterPath }
+    enum CodingKeys: String, CodingKey { case mediaInfo, seasons, lastEpisodeToAir, posterPath, relatedVideos }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -259,6 +266,13 @@ struct SeerMediaDetails: Decodable {
         seasons = try c.decodeIfPresent([SeerSeasonSummary].self, forKey: .seasons) ?? []
         lastEpisodeToAir = try c.decodeIfPresent(LastAiredEpisode.self, forKey: .lastEpisodeToAir)
         posterPath = try c.decodeIfPresent(String.self, forKey: .posterPath)
+        // Optional video metadata must never break request status or season coverage.
+        if var videos = try? c.nestedUnkeyedContainer(forKey: .relatedVideos) {
+            while !videos.isAtEnd {
+                let video = try videos.superDecoder()
+                if let link = try? RelatedVideo(from: video) { relatedVideos.append(link) }
+            }
+        }
     }
 }
 

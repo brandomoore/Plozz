@@ -63,7 +63,7 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     private var volumeBoost: PlayerVolumeBoost?
     private var needsSpatialChoice = false
     private let accessibilityIdentifier: String
-    private let makeMenu: @MainActor () -> UIMenu?
+    private let makeMenu: @MainActor (UIButton) -> UIMenu?
     private let onPresentationChange: @MainActor (UUID, Bool) -> Void
     @Environment(\.locale) private var locale
 
@@ -75,14 +75,14 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     ) {
         self.kind = kind
         self.accessibilityIdentifier = accessibilityIdentifier ?? kind.identifier
-        self.makeMenu = makeMenu
+        self.makeMenu = { _ in makeMenu() }
         self.onPresentationChange = { _, presented in onPresentationChange(presented) }
     }
 
     public init(
         kind: Kind = .playbackOptions,
         accessibilityIdentifier: String? = nil,
-        makeMenu: @escaping @MainActor () -> UIMenu?,
+        makeMenu: @escaping @MainActor (UIButton) -> UIMenu?,
         onPresentationChange: @escaping @MainActor (UUID, Bool) -> Void
     ) {
         self.kind = kind
@@ -123,7 +123,10 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     public func updateUIView(_ uiView: UIButton, context: Context) {
         guard let button = uiView as? PlayerOptionsMenuControl else { return }
         button.tintColor = context.environment.playerControlTint
-        button.menuProvider = makeMenu
+        button.menuProvider = { [weak button] in
+            guard let button else { return nil }
+            return makeMenu(button)
+        }
         if needsSpatialChoice, button.presentedMenu != nil {
             button.presentationInteraction?.dismissMenu()
         } else {

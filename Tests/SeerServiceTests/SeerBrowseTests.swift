@@ -51,7 +51,9 @@ final class SeerBrowseTests: XCTestCase {
             baseURL: URL(string: "https://requests.example")!, apiKey: "fixture"
         ), http: http)
         let cases: [(DiscoverFeed, String, String, String)] = [
-            (.trending, "trending", "en@rg=uszzzz", "en"),
+            (.trending, "trending", "en@rg=rozzzz", "en"),
+            (.upcomingMovies, "movies/upcoming", "en@rg=rozzzz", "en"),
+            (.upcomingSeries, "tv/upcoming", "en@rg=rozzzz", "en"),
             (.upcomingMovies, "movies/upcoming", "pt_BR@rg=uszzzz", "pt-BR"),
             (.upcomingSeries, "tv/upcoming", "zh_Hant_TW@rg=uszzzz", "zh-Hant-TW")
         ]
@@ -62,6 +64,27 @@ final class SeerBrowseTests: XCTestCase {
             _ = try await client.discover(.init(feed: feed), page: 1, language: locale)
             XCTAssertEqual(http.sent.last?.queryItems.first { $0.name == "language" }?.value, expected)
         }
+    }
+
+    func testTitleSearchAndSeasonQueriesExcludeFormattingOverrides() async throws {
+        let http = SeerRecordingHTTPClient()
+        let client = SeerClient(config: SeerConfig(
+            baseURL: URL(string: "https://requests.example")!, apiKey: "fixture"
+        ), http: http)
+        http.stub(pathSuffix: "/movie/42", json: #"{"id":42,"title":"Film"}"#)
+        http.stub(pathSuffix: "/tv/43", json: #"{"id":43,"name":"Show"}"#)
+        http.stub(pathSuffix: "/search", json: #"{"page":1,"totalPages":0,"totalResults":0,"results":[]}"#)
+        http.stub(pathSuffix: "/tv/43/season/1", json: #"{"seasonNumber":1,"episodes":[]}"#)
+
+        let language = "en@rg=rozzzz"
+        _ = try await client.requestedTitle(.init(mediaType: "movie", tmdbID: 42), language: language, previous: nil)
+        _ = try await client.requestedTitle(.init(mediaType: "tv", tmdbID: 43), language: language, previous: nil)
+        _ = try await client.search(query: "Show", language: "pt_BR@rg=rozzzz")
+        _ = try await client.tvSeason(tmdbID: 43, seasonNumber: 1, language: "zh-Hant-TW-u-rg-rozzzz")
+
+        XCTAssertEqual(http.sent.map { request in
+            request.queryItems.first { $0.name == "language" }?.value
+        }, ["en", "en", "pt-BR", "zh-Hant-TW"])
     }
 
     func testUpcomingStopsAtAnEntirePageOutsideTheReleaseWindow() async throws {

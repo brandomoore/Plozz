@@ -70,40 +70,7 @@ final class LiveProviderSmokeTests: XCTestCase {
         var prepared: PreparedMediaShareAccount?
         do {
             let library = MediaShareLibraryConfiguration(name: "Internal smoke", contentType: .personalVideos)
-            let value: PreparedMediaShareAccount
-            switch kind {
-            case "smb":
-                value = try service.prepareSMB(
-                    host: XCTUnwrap(config.host), port: config.port, share: XCTUnwrap(config.share),
-                    username: XCTUnwrap(config.username), password: XCTUnwrap(config.password),
-                    displayName: "Internal smoke", subpath: XCTUnwrap(config.path), libraryConfiguration: library
-                )
-            case "sftp":
-                value = try service.prepareSFTP(
-                    host: XCTUnwrap(config.host), port: config.port, path: XCTUnwrap(config.path),
-                    username: XCTUnwrap(config.username), password: XCTUnwrap(config.password),
-                    hostKeyPin: SHA256Fingerprint(bytes: XCTUnwrap(config.hostKeySHA256)),
-                    displayName: "Internal smoke", libraryConfiguration: library
-                )
-            case "nfs":
-                value = try service.prepareNFS(
-                    host: XCTUnwrap(config.host), port: config.port, exportPath: XCTUnwrap(config.exportPath),
-                    subpath: XCTUnwrap(config.path), displayName: "Internal smoke", libraryConfiguration: library
-                )
-            case "ftp":
-                value = try service.prepareFTP(
-                    baseURL: XCTUnwrap(config.baseURL),
-                    auth: .password(username: XCTUnwrap(config.username), password: XCTUnwrap(config.password)),
-                    displayName: "Internal smoke", libraryConfiguration: library
-                )
-            case "webdav":
-                value = try service.prepareWebDAV(
-                    baseURL: XCTUnwrap(config.baseURL),
-                    auth: .password(username: XCTUnwrap(config.username), password: XCTUnwrap(config.password)),
-                    trustPin: nil, displayName: "Internal smoke", libraryConfiguration: library
-                )
-            default: throw SmokeFailure.configuration
-            }
+            let value = try config.prepareShare(kind, service: service, library: library)
             prepared = value
             try service.persist(value)
             let account = try XCTUnwrap(store.loadAccounts().first)
@@ -132,6 +99,7 @@ final class LiveProviderSmokeTests: XCTestCase {
             let request = try await provider.playbackInfo(for: item.id)
             guard case .networkFile = request.playbackSource else { throw SmokeFailure.source }
             let engine = try PlozzigenVideoEngine(networkFileResolver: runtime.networkFileResolver)
+            engine.configureLiveOutput(.init(isAudible: false))
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = UIWindow(windowScene: scene)
             let controller = UIViewController()
@@ -172,19 +140,7 @@ final class LiveProviderSmokeTests: XCTestCase {
 
     private enum SmokeFailure: Error { case configuration, source, playback }
 
-    private struct Configuration: Decodable {
-        let baseURL: URL?
-        let host: String?
-        let port: Int?
-        let username: String?
-        let password: String?
-        let share: String?
-        let path: String?
-        let exportPath: String?
-        let hostKeySHA256: Data?
-    }
-
-    private func configuration(_ kind: String) async throws -> Configuration {
+    private func configuration(_ kind: String) async throws -> LivePlaybackConfiguration {
         guard let input = ProcessInfo.processInfo.environment["PLOZZ_PROVIDER_SMOKE_BROKER"] else {
             throw XCTSkip("Requires the private internal-provider smoke broker.")
         }
@@ -195,7 +151,7 @@ final class LiveProviderSmokeTests: XCTestCase {
             url: url.appendingPathComponent(kind), timeoutInterval: 15
         ))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw SmokeFailure.configuration }
-        return try JSONDecoder().decode(Configuration.self, from: data)
+        return try JSONDecoder().decode(LivePlaybackConfiguration.self, from: data)
     }
 }
 #endif

@@ -26,7 +26,7 @@ public enum LibraryContentMode: String, CaseIterable, Sendable {
 }
 
 /// Saved intent survives temporarily unavailable tabs and recommendation rows.
-public struct LibraryContentLayout: Codable, Equatable, Sendable {
+public struct LibraryContentLayout: Codable, Hashable, Sendable {
     public var order: [String]
     public var hidden: Set<String>
 

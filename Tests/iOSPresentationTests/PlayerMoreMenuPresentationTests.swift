@@ -323,6 +323,66 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(presentation.isPresented, "Late teardown from an old menu cannot close a new owner.")
     }
 
+    func testCinemaActionsUseOnlyTheConsolidatedMenuAndDeferRequestToItsAnchor() async throws {
+        let state = FixtureState(controls: PlayerControlsModel())
+        let cinema = CinemaActions()
+        state.cinema = cinema
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        try await waitUntil { self.button(in: host.view) != nil }
+        let more = try XCTUnwrap(button(in: host.view))
+        more.performPrimaryAction()
+        try await waitUntil { more.presentedMenu != nil && state.presentation.isPresented }
+        let rows = visible(try XCTUnwrap(more.presentedMenu)).compactMap { $0 as? UIAction }
+        XCTAssertEqual(rows.map(\.title), ["Add to Watchlist", "Request as Alex"])
+        XCTAssertTrue(rows.allSatisfy { $0.image != nil })
+        XCTAssertNil(state.anchor.view)
+        let watchlist = try XCTUnwrap(rows.first)
+        let request = try XCTUnwrap(rows.last)
+        perform(request)
+        XCTAssertTrue(state.anchor.view === more)
+        XCTAssertNil(state.presentation.destination)
+        XCTAssertEqual(cinema.requests, 0)
+        try XCTUnwrap(more.contextMenuInteraction).dismissMenu()
+        try await waitUntil { cinema.requests == 1 && more.presentedMenu == nil }
+        XCTAssertTrue(state.anchor.view?.window === window)
+
+        state.layout = .separate
+        try await waitUntil { self.buttons(in: host.view).isEmpty }
+        perform(watchlist)
+        perform(request)
+        XCTAssertNil(state.presentation.destination)
+        XCTAssertTrue(cinema.performed.isEmpty)
+        var actions = PlayerMoreMenuActions()
+        actions.cinema = cinema
+        let settings = PlayerMoreMenu.make(
+            model: controls(), availability: .init(maximumSpeed: 2), settingsOnly: true, actions: actions
+        )
+        XCTAssertTrue(Set(visible(settings).map(\.title)).isDisjoint(with: rows.map(\.title)))
+        cinema.canRequest = false
+        cinema.watchlistAction = .removeFromWatchlist
+        state.layout = .consolidated
+        try await waitUntil { self.button(in: host.view) != nil }
+        let updated = try XCTUnwrap(button(in: host.view)?.menuProvider?())
+        XCTAssertEqual(visible(updated).map(\.title), ["Remove from Watchlist"])
+        perform(try XCTUnwrap(visible(updated).first as? UIAction))
+        XCTAssertEqual(cinema.performed, [.removeFromWatchlist])
+        cinema.watchlistAction = nil
+        try await waitUntil { self.buttons(in: host.view).isEmpty }
+    }
+
     func testAdaptiveControlsReplacePortraitEllipsisWithDirectLandscapeMenusAndBalanceRemoval() async throws {
         let state = FixtureState(controls: controls())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -830,7 +890,21 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
     }
 
     @MainActor @Observable
+    final class CinemaActions: CinemaPreviewActions {
+        var watchlistAction: MediaItemAction? = .addToWatchlist
+        var canRequest = true
+        var requestTitle: LocalizedStringResource { "Request as Alex" }
+        var requests = 0
+        var performed: [MediaItemAction] = []
+        func controls(showButtons: Bool) -> AnyView { AnyView(EmptyView()) }
+        func performWatchlist(_ action: MediaItemAction) { performed.append(action) }
+        func beginRequest() { requests += 1 }
+    }
+
+    @MainActor @Observable
     final class FixtureState {
+        var cinema: CinemaActions?
+        let anchor = MediaRequestAnchor()
         let controls: PlayerControlsModel
         let presentation = PlayerMenuPresentation()
         var sheet: PlayerMenuDestination?
@@ -847,6 +921,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
 
         var body: some View {
             var actions = PlayerMoreMenuActions()
+            actions.cinema = state.cinema
             actions.selectAudio = { state.audioSelections.append($0) }
             actions.setQuality = { state.qualitySelections.append($0) }
             return PlayerMoreMenuButton(
@@ -857,8 +932,12 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
                 presentation: state.presentation, layout: state.layout, actions: actions
             )
             .environment(\.locale, .init(identifier: "en"))
+            .environment(\.mediaRequestAnchor, state.anchor)
             .task(id: state.presentation.destination) {
-                if let destination = state.presentation.takeDestination() { state.sheet = destination }
+                if let destination = state.presentation.takeDestination() {
+                    if destination == .cinemaRequest { state.cinema?.beginRequest() }
+                    else { state.sheet = destination }
+                }
             }
             .plozzSheet(item: $state.sheet) { destination in
                 Text(verbatim: destination.rawValue).accessibilityIdentifier("more-menu-sheet-fixture")

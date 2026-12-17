@@ -4,6 +4,100 @@ import UIKit
 import CoreUI
 import CoreModels
 
+public extension CinemaPreviewSession {
+    var transportCaption: LocalizedStringResource {
+        if current?.isTrailer == true {
+            return LocalizedStringResource(
+                "Trailer \(index + 1, format: .number) of \(count, format: .number)",
+                comment: "Player position: the current trailer number followed by the total number of clips."
+            )
+        }
+        return "\(index + 1) of \(count)"
+    }
+
+    var advertisedTitle: MediaItem? {
+        guard let current, current.isTrailer else { return nil }
+        return current.advertised
+    }
+
+    internal var cinemaActionTitle: LocalizedStringResource {
+        if let next { return next.isTrailer && current?.isTrailer == true ? "Next Trailer" : "Next" }
+        return current?.isTrailer == true ? "Skip Trailer" : "Skip"
+    }
+}
+
+struct PlayerCinemaButtons: View {
+    let session: CinemaPreviewSession
+    let focus: FocusState<PlayerControls.FocusSlot?>.Binding
+    var entryTarget: PlayerControls.FocusSlot?
+
+    var body: some View {
+        #if os(iOS)
+        PlayerGlassControlGroup {
+            ViewThatFits(in: .horizontal) {
+                buttons(compact: false).labelStyle(.titleAndIcon)
+                buttons(compact: true).labelStyle(.titleAndIcon)
+                buttons(compact: true).labelStyle(.titleOnly)
+                buttons(compact: false).labelStyle(.iconOnly)
+            }
+            .buttonStyle(CinemaTransportButtonStyle())
+        }
+        #else
+        buttons(compact: false)
+            .labelStyle(.titleAndIcon)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .playerGlassButton(prominent: false)
+        #endif
+    }
+
+    private func buttons(compact: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button(action: session.skip) {
+                Label {
+                    if compact && session.next != nil {
+                        Text("Next")
+                    } else {
+                        Text(session.cinemaActionTitle)
+                    }
+                } icon: {
+                    Image(systemName: "forward.end.fill")
+                }
+            }
+            .accessibilityLabel(Text(session.cinemaActionTitle))
+            .accessibilityIdentifier("player-cinema-skip")
+            .focused(focus, equals: .skipPreview)
+            .disabled(entryTarget != nil && entryTarget != .skipPreview)
+            if session.next != nil {
+                Button(action: session.playFeature) {
+                    Label("Skip All", systemImage: "forward.fill")
+                }
+                .accessibilityHint(session.isEpisode ? Text("Starts your episode.") : Text("Starts your movie."))
+                .accessibilityIdentifier("player-cinema-play-feature")
+                .focused(focus, equals: .playFeature)
+                .disabled(entryTarget != nil && entryTarget != .playFeature)
+            }
+        }
+    }
+}
+
+#if os(iOS)
+private struct CinemaTransportButtonStyle: ButtonStyle {
+    @Environment(\.playerControlForeground) private var foreground
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+#endif
+
 /// Lightweight value-type bag of options callbacks. Mirrors the tunable subset
 /// of `PlayerActions` so the controls stay presentation-only.
 @MainActor
@@ -125,7 +219,21 @@ struct PlayerControls: View {
         @MainActor static func visibleCardTabs(
             model: PlayerControlsModel, player: PlayerViewModel?
         ) -> [Self] {
-            [.info] + PlayerOptionalTab.allCases.filter { tab in
+            if let session = model.cinemaSession {
+                guard session.advertisedTitle != nil else { return [] }
+                let info = model.infoCard
+                var tabs: [Self] = []
+                if !info.overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !info.releaseLabel.isEmpty || !info.runtimeLabel.isEmpty || !info.artworkURLs.isEmpty {
+                    tabs.append(.info)
+                }
+                if !info.cast.isEmpty,
+                   player?.isTabEnabled(.cast) ?? PlaybackSettings.default[keyPath: PlayerOptionalTab.cast.visibilityKeyPath] {
+                    tabs.append(.cast)
+                }
+                return tabs
+            }
+            return [.info] + PlayerOptionalTab.allCases.filter { tab in
                 guard player?.isTabEnabled(tab)
                     ?? PlaybackSettings.default[keyPath: tab.visibilityKeyPath] else { return false }
                 switch tab {
@@ -162,6 +270,7 @@ struct PlayerControls: View {
 
     enum FocusSlot: Hashable {
         case button(Category)
+        case skipPreview, playFeature
         /// Invisible strip above the Info tab. Focusing it IS the "leave the card"
         /// gesture — see `infoExitGuide`.
         case infoExit
@@ -326,6 +435,7 @@ struct PlayerControls: View {
                     openPanel = nil
                 }
             }
+            .onChange(of: model.cinemaSession?.isInteracting) { model.controlBarActivity &+= 1 }
     }
 
     private var controlsSurface: some View {
@@ -420,7 +530,7 @@ struct PlayerControls: View {
         .environment(\.plozzArtworkProviders, model.artworkPolicy.providers)
         .environment(\.plozzArtworkArea, .playback)
         .playerPlatformAppearance()
-        .onChange(of: model.controlBarVisible) { _, focused in
+        .onChange(of: model.controlBarVisible, initial: model.cinemaSession != nil && model.controlBarVisible) { _, focused in
             titleVisible = true
             guard focused else {
                 // Includes the idle auto-hide firing with the card open: park the
@@ -446,12 +556,14 @@ struct PlayerControls: View {
                 // same one is simply using that value. It also means the card's
                 // content does not change at the moment the reveal starts, which
                 // it did when Down always forced Info.
-                let tab = Self.usesBottomCard(parkedCardTab) && isTabVisible(parkedCardTab)
-                    ? parkedCardTab
-                    : .info
-                panelReturnFocus = .button(tab)
-                revealInfoCard(tab)
-                focus = .button(tab)
+                if let tab = entryCardTab {
+                    panelReturnFocus = .button(tab)
+                    revealInfoCard(tab)
+                    focus = .button(tab)
+                } else {
+                    openPanel = nil
+                    focus = initialFocus
+                }
             case .trackControls:
                 openPanel = nil
                 focus = initialFocus
@@ -459,6 +571,15 @@ struct PlayerControls: View {
             model.controlBar.focusArmed = true
         }
         .onChange(of: focus) { _, slot in
+            #if os(tvOS)
+            if model.cinemaSession != nil {
+                switch slot {
+                case .skipPreview: model.controlBar.cinemaFocus = .primary
+                case .playFeature: model.controlBar.cinemaFocus = .skipAll
+                default: model.controlBar.cinemaFocus = nil
+                }
+            }
+            #endif
             // Any focus move between control-bar buttons is activity — bump so the
             // container restarts its idle countdown instead of hiding mid-navigation.
             model.controlBarActivity &+= 1
@@ -629,7 +750,9 @@ struct PlayerControls: View {
             // focus order, so the engine can't complete its own move onto the Info
             // tab — Info stays a deliberate Down-from-the-scrubber gesture.
             guard openPanel == nil else { return }
-            guard case .button(let category) = focus, category != .info else { return }
+            if model.cinemaSession == nil {
+                guard case .button(let category) = focus, category != .info else { return }
+            }
             onExitToSurface()
         case .left, .right:
             break
@@ -722,9 +845,11 @@ struct PlayerControls: View {
                     .allowsHitTesting(!infoMode)
                     .opacity(chromeHidden ? 0 : 1)
                     .animation(.easeInOut(duration: 0.3), value: chromeHidden)
-                tabRow
-                    .opacity(model.controlsVisible && !chromeHidden ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.3), value: chromeHidden)
+                if !visibleCardTabs.isEmpty {
+                    tabRow
+                        .opacity(model.controlsVisible && !chromeHidden ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.3), value: chromeHidden)
+                }
             }
             .reportSubtitleControlsFrame(
                 in: model.subtitleLayout, region: .transport,
@@ -835,7 +960,13 @@ struct PlayerControls: View {
     /// surface stays uncluttered (the times stay).
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if !model.subtitle.isEmpty {
+            if let session = model.cinemaSession {
+                Text(session.transportCaption)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("player-cinema-position")
+            } else if !model.subtitle.isEmpty {
                 Text(model.subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.85))
@@ -877,7 +1008,10 @@ struct PlayerControls: View {
     /// along their bottoms. (Stacked, whichever went on top sat a whole block higher
     /// than the timeline it belongs to.)
     private var titleAndControlsRow: some View {
-        HStack(alignment: .bottom, spacing: 32) {
+        let layout = model.cinemaSession == nil
+            ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 32))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        return layout {
             titleBlock
                 .reportSubtitleControlsFrame(
                     in: model.subtitleLayout, region: .title,
@@ -915,6 +1049,14 @@ struct PlayerControls: View {
     /// screen then), so hiding it never reflows the scrub bar.
     private var trackControlButtons: some View {
         HStack(spacing: 20) {
+            if let session = model.cinemaSession {
+                PlayerCinemaButtons(session: session, focus: $focus, entryTarget: entryFocusTarget)
+                if let actions = session.actions {
+                    actions.controls(showButtons: true)
+                        .disabled(entryFocusTarget != nil)
+                }
+                Spacer(minLength: 0)
+            }
             ForEach(model.trackControlCategories, id: \.self) { category in
                 PlayerControlButton(category.title, systemImage: category.icon, prominent: openPanel == category) {
                     toggle(category)
@@ -1090,22 +1232,7 @@ struct PlayerControls: View {
     /// Bottom tabs switch the shared card rather than opening a floating menu.
     private var tabRow: some View {
         HStack(spacing: 20) {
-            Button {
-                toggle(.info)
-            } label: {
-                Label("Info", systemImage: "info.circle")
-                    .labelStyle(.titleOnly)
-            }
-            .buttonStyle(PlayerTabButtonStyle(focused: focus == .button(.info), selected: openPanel == .info))
-            .reportSubtitleControlsFrame(
-                in: model.subtitleLayout, region: .tab("info"),
-                isVisible: model.controlsVisible && !model.isScrubbing && !chromeHidden
-            )
-            .focused($focus, equals: .button(.info))
-            .accessibilityIdentifier("player-tab-info")
-            .disabled(!tabFocusable(.info))
-
-            ForEach(visibleCardTabs.filter { $0 != .info }, id: \.self) { category in
+            ForEach(visibleCardTabs, id: \.self) { category in
                 Button { toggle(category) } label: {
                     Text(category.title)
                 }
@@ -1158,11 +1285,13 @@ struct PlayerControls: View {
     /// targets the first track control.
     private var entryFocusTarget: FocusSlot? {
         guard model.controlBarVisible, !model.controlBar.settled else { return nil }
-        guard model.controlBar.entry == .info else { return initialFocus }
-        let tab = Self.usesBottomCard(parkedCardTab) && isTabVisible(parkedCardTab)
-            ? parkedCardTab
-            : .info
+        guard model.controlBar.entry == .info, let tab = entryCardTab else { return initialFocus }
         return .button(tab)
+    }
+
+    private var entryCardTab: Category? {
+        let tabs = visibleCardTabs
+        return tabs.contains(parkedCardTab) ? parkedCardTab : tabs.first
     }
 
     /// Whether `slot` is held out of the focus order for the duration of an entry.
@@ -1578,6 +1707,12 @@ struct PlayerControls: View {
     /// the leading edge of the row. (It used to prefer Subtitles as "the most-used
     /// control", which read as arbitrarily skipping past Speed and Audio.)
     private var initialFocus: FocusSlot {
+        if model.cinemaSession != nil {
+            #if os(tvOS)
+            if model.controlBar.cinemaFocus == .skipAll { return .playFeature }
+            #endif
+            return .skipPreview
+        }
         guard let first = model.trackControlCategories.first else { return .button(.info) }
         return .button(first)
     }

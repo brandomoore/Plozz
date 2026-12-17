@@ -329,6 +329,74 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         XCTAssertFalse(builtIn.contains("WebDAV"), builtIn)
     }
 
+    func testCinemaPreviewsFocusOnlyApplicableControlsForTheSelectedSource() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = "CinemaPreviewsTV-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let plex = Account(
+            server: MediaServer(
+                id: "plex", name: "Server", baseURL: URL(string: "https://example.invalid")!, provider: .plex
+            ),
+            userID: "viewer", userName: "Viewer", deviceID: "test"
+        )
+        let playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        let libraries = ["Movies", "Classics"].map {
+            AggregatedLibrary(
+                accountID: plex.id, accountName: "Viewer", serverName: "Server", providerKind: .plex,
+                library: MediaLibrary(id: $0, title: $0, kind: .movie)
+            )
+        }
+        let support = try XCTUnwrap(CinemaPreviewSettingsSupport(
+            isKids: false, accounts: [plex], libraries: .loaded(libraries), disabledLibraryKeys: []
+        ))
+        let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
+            HeroBackgroundSettings(detailMode: .off, trailerSources: .off)
+        ))
+        let navigation = SettingsPageNavigation<SettingsRoute>()
+        let music = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults))
+        window.rootViewController = UIHostingController(rootView:
+            SettingsPageStack(navigation: navigation, pageWidth: SettingsFormMetrics.pageWidth, onRootBack: nil) {
+                TrailersAndMusicSettingsView(background: background, themeMusic: music)
+            } destination: { _ in
+                CinemaPreviewSettingsPage(model: playback)
+            }
+            .environment(playback)
+            .environment(\.cinemaPreviewSupport, support)
+            .environment(\.themePalette, .dark)
+        )
+        window.makeKeyAndVisible()
+        func checkFocusTargets(_ expected: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                window.layoutIfNeeded()
+                if nativeFocusItems(in: window).count == expected { return }
+                try await Task.sleep(for: .milliseconds(20))
+            } while ContinuousClock.now < deadline
+            XCTAssertEqual(nativeFocusItems(in: window).count, expected)
+        }
+        try await checkFocusTargets(4) // Back, playback disclosure, trailer sources and detail background.
+        let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+        let frame = try XCTUnwrap(nativeFocusFrame(focused, in: window))
+        XCTAssertEqual(frame.midY, try XCTUnwrap(profileFocusFrames(in: window).dropFirst().first).midY, accuracy: 1)
+        playback.settings.cinemaPreviews = .init(isEnabled: true)
+        try await checkFocusTargets(4)
+        navigation.push(.trailersAndMusic)
+        try await checkFocusTargets(7) // One library disclosure, not a target per library.
+        playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server, trailerCount: 0)
+        try await checkFocusTargets(3) // Enable, source and Plex trailer count.
+        playback.settings.cinemaPreviews.source = .plozz
+        try await checkFocusTargets(7)
+    }
+
     func testPlayerTabsShareOneSettingsGroupWithoutAnInfoToggle() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

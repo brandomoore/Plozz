@@ -994,6 +994,31 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(model.state.value?.item.sourceAccountID, "b")
     }
 
+    func testNewEmbyMovieOpensWhenAnOlderIndexedIDIsGone() async throws {
+        let movie = MediaItem(
+            id: "202", title: "Film", kind: .movie, providerIDs: ["Tmdb": "42"], sourceAccountID: "emby"
+        )
+        let index = IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: "emby", itemID: "101", providerKind: .emby, kind: .movie)
+            ]
+        ])
+        let provider = FakeMediaProvider(allItems: [movie], kind: .emby, accountID: "emby")
+        let environment = DetailOpenEnvironment(
+            resolveProvider: { _ in provider }, resolveOptionalProvider: { _ in provider },
+            identitySources: { index.sourceRefs(for: $0) }, crossServerSourceResolver: nil,
+            onlineTrailerResolver: { _ in [] }
+        )
+        let model = try environment.makeViewModel(for: movie, libraryOrigin: "emby")
+        defer { model.suspendEnrichment() }
+        await model.load()
+        XCTAssertEqual(model.state.value?.item.id, movie.id)
+        await model.reload()
+        XCTAssertEqual(model.state.value?.item.id, movie.id)
+        XCTAssertFalse(model.playbackSources.contains { $0.itemID == "101" })
+        XCTAssertEqual(provider.itemCallCount(for: "101"), 1)
+    }
+
     func testCanonicalOpeningRejectsConflictingFreshIndexedCopy() async throws {
         let native = MediaItem(
             id: "b-show", title: "Show", kind: .series,
@@ -4366,6 +4391,42 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.trailers.first?.youTubeTrailerVideoID, "youtubeID")
         XCTAssertTrue(settings.settings.themeMusicEnabled)
         XCTAssertFalse(settings.settings.homeTrailerPlaybackEnabled)
+    }
+
+    func testDiscoveryUsesSeerrTrailerDespiteUnchangedStatusAndCachedMetadataMiss() async {
+        let item = MediaItem(id: "seer:movie:438631", title: "Dune", kind: .movie,
+                             availability: .unknown, hasRequestDownloadActivity: false)
+        let cache = TrailerResolutionCache()
+        cache.record(.none, for: item.id)
+        let metadata = AsyncGate()
+        let settings = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
+            HeroBackgroundSettings(trailerSources: .serverAndYouTube)
+        ))
+        let vm = ItemDetailViewModel(
+            provider: nil, itemID: item.id, initialItem: item, isDiscoveryItem: true,
+            discoveryStatusRefresh: { _ in .init(status: .unknown, youTubeTrailerVideoID: "n9xhJrPXop4") },
+            externalMetadataResolver: { _, region in
+                await metadata.wait()
+                return ExternalTitleMetadata(
+                    enrichment: MetadataEnrichment(), availability: ExternalTitleAvailability(regionCode: region)
+                )
+            },
+            onlineTrailerResolver: { _ in XCTFail("Cached miss should avoid a second lookup"); return [] },
+            trailerCache: cache, trailerSettings: settings
+        )
+        let load = Task { await vm.load() }
+        await waitUntil { vm.trailers.first?.youTubeTrailerVideoID == "n9xhJrPXop4" }
+        metadata.open()
+        await load.value
+        XCTAssertEqual(vm.trailers.first?.youTubeTrailerWatchURL?.absoluteString, "https://www.youtube.com/watch?v=n9xhJrPXop4")
+        for policy in [TrailerSourcePolicy.off, .serverOnly] {
+            settings.settings.trailerSources = policy
+            await vm.refreshTrailerPolicy()
+            XCTAssertTrue(vm.trailers.isEmpty)
+        }
+        settings.settings.trailerSources = .serverAndYouTube
+        await vm.refreshTrailerPolicy()
+        XCTAssertEqual(vm.trailers.first?.youTubeTrailerVideoID, "n9xhJrPXop4")
     }
 
     func testDiscoveryTrailerPolicyOverridesCacheWithoutDisablingOrdinaryMetadata() async {

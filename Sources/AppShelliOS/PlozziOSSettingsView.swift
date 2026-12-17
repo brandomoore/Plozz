@@ -68,6 +68,8 @@ struct PlozziOSSettingsView: View {
         }
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
+        .environment(appModel.settings.playback)
+        .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
         .task(id: appModel.seerService.connectionRevision) {
             guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }
             await appModel.seerService.prepareRequestSettings()
@@ -355,6 +357,15 @@ struct PlozziOSSettingsLanguagePicker: View {
     }
 }
 
+extension PlozziOSAppModel {
+    var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
+        CinemaPreviewSettingsSupport(
+            isKids: profiles.activeProfile.isKids, accounts: accountsProviders.resolvedActiveAccounts.map(\.account),
+            libraries: settings.discoveredLibraries.state, disabledLibraryKeys: settings.homeVisibility.visibility.disabledKeys
+        )
+    }
+}
+
 private struct PlozziOSProfileSettingsPage: View {
     let category: ProfileSettingsCategory
     let appModel: PlozziOSAppModel
@@ -373,6 +384,10 @@ private struct PlozziOSProfileSettingsPage: View {
                     $0.provider is any StreamingQualityProviding
                 },
                 streamingSupport: appModel.streamingQualitySupport
+            )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(
+                background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
             )
         case .subtitles:
             PlozziOSSubtitleSettingsView(
@@ -1310,6 +1325,7 @@ private struct PlozziOSSettingsSearch: ViewModifier {
                         platform: UIDevice.current.userInterfaceIdiom == .phone ? .phone : .tablet,
                         isKids: appModel.profiles.activeProfile.isKids,
                         wetrakrConfigured: appModel.wetrakrService.isConfigured,
+                        supportsCinemaPreviews: appModel.cinemaPreviewSupport != nil,
                         featureFlags: appModel.runtimeFeatureFlags
                     ) { entry, _ in
                         isFocused = false
@@ -1479,10 +1495,7 @@ private struct PlozziOSSettingsSearchDestination: View {
             )
         case .navigation: PlozziOSNavigationSettingsView(appModel: appModel)
         case .searchScreen: SearchScreenSettingsView().environment(appModel.settings.navigation)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(
-                background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
-            )
+        case .heroTrailers: profilePage(.trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             PlozziOSHomeSettingsView(

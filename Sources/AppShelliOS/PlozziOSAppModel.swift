@@ -889,7 +889,8 @@ final class PlozziOSAppModel {
             )
         }
         let registry = ManagedProviderRegistry.make(
-            siloCredentials: accountStore as? any RotatingCredentialStoring, durableStore: durableLocalStateStore
+            siloCredentials: accountStore as? any RotatingCredentialStoring, durableStore: durableLocalStateStore,
+            cellularOnlyPath: offlineMode.cellularOnlyPath
         )
         mediaShareRuntime.registerProvider(
             into: registry,

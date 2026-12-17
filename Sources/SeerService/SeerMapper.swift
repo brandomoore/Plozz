@@ -141,6 +141,16 @@ enum SeerMapper {
         return Array(mapped.prefix(limit))
     }
 
+    private static func trailerVideoID(in details: SeerMediaDetails) -> String? {
+        var teaser: String?
+        for video in details.relatedVideos where video.site == "YouTube" {
+            guard let key = video.key, MediaItem.youTubeVideoID(fromURL: key) == key else { continue }
+            if video.type == "Trailer" { return key }
+            if video.type == "Teaser", teaser == nil { teaser = key }
+        }
+        return teaser
+    }
+
     /// Combines TMDB's complete numbered-season list with Seerr's tracked-season
     /// statuses. A numbered season absent from `mediaInfo.seasons` is untracked and
     /// therefore requestable (`unknown`). Specials (season 0) stay out of Plozz's
@@ -265,6 +275,7 @@ enum SeerMapper {
             downloadProgress: transfer.progress,
             hasDownloadActivity: transfer.hasActivity,
             seriesPosterURL: imageURL(path: details.posterPath, size: posterSize),
+            youTubeTrailerVideoID: trailerVideoID(in: details),
             seasons: seasons
         )
     }

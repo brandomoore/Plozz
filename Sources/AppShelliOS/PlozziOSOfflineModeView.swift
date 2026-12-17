@@ -35,6 +35,14 @@ final class PlozziOSOfflineModeModel {
     @ObservationIgnored private var announcedNotice: Notice?
     @ObservationIgnored private let networkMonitor: NWPathMonitor?
 
+    var cellularOnlyPath: @Sendable () -> Bool {
+        { [networkMonitor] in
+            guard let path = networkMonitor?.currentPath, path.status == .satisfied else { return false }
+            return path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
+                && !path.usesInterfaceType(.wiredEthernet) && !path.usesInterfaceType(.other)
+        }
+    }
+
     private var currentNotice: Notice? {
         isEnabled ? .offlineMode : (hasNetworkConnection == false ? .noNetwork : nil)
     }
