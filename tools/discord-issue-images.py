@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read mirrored Discord images and sample videos from a Plozz issue and its replies."""
+"""Download original mirrored Discord images and videos from a Plozz issue and its replies."""
 
 import argparse
 import json
@@ -99,7 +99,9 @@ def sample_video(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("issue", type=int)
-    number = parser.parse_args().issue
+    parser.add_argument("--preview", action="store_true", help="Also generate silent video contact sheets with FFmpeg")
+    args = parser.parse_args()
+    number = args.issue
     if number < 1:
         parser.error("Expected a positive issue number")
     path = f"repos/{BRIDGE['REPO']}/issues/{number}"
@@ -125,7 +127,7 @@ def main():
         destination = directory / f"{identifier}.{suffix}"
         destination.write_bytes(data)
         print(destination)
-        if destination.suffix in VIDEO_FORMATS:
+        if args.preview and destination.suffix in VIDEO_FORMATS:
             try:
                 sample_video(destination)
             except FileNotFoundError:

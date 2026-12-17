@@ -2,13 +2,14 @@
 
 from contextlib import redirect_stdout
 import io
+import json
 from pathlib import Path
 import runpy
 import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 READER = runpy.run_path(str(Path(__file__).resolve().parents[1] / "discord-issue-images.py"))
@@ -16,6 +17,28 @@ BRIDGE = READER["BRIDGE"]
 
 
 class DiscordImageTests(unittest.TestCase):
+    def test_original_video_is_unchanged_and_sampling_is_opt_in(self):
+        thread = "1556500000000000001"
+        url = f"https://cdn.discordapp.com/attachments/{thread}/456/recording.mp4"
+        body = BRIDGE["managed_body"](BRIDGE["marker"]("report", thread, thread), f"- [video](<{url}>)")
+        issue = json.dumps({"body": body, "user": {"login": BRIDGE["GITHUB_BOT"]}})
+        data = b"\x00\x00\x00\x14ftypisom"
+        for options in ([], ["--preview"]):
+            sample = Mock()
+            with tempfile.TemporaryDirectory() as folder, patch("tempfile.mkdtemp", return_value=folder), \
+                    patch("sys.argv", ["reader", "177", *options]), \
+                    patch("subprocess.check_output", side_effect=[issue, "[]"]), \
+                    patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)), \
+                    patch.dict(READER["main"].__globals__, sample_video=sample), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(READER["main"](), 0)
+                original = Path(folder) / "456.mp4"
+                self.assertEqual(original.read_bytes(), data)
+                if options:
+                    sample.assert_called_once_with(original)
+                else:
+                    sample.assert_not_called()
+
     def test_report_and_reply_preserve_signed_urls_and_exclude_other_links(self):
         thread = "1556500000000000001"
         url = f"https://cdn.discordapp.com/attachments/{thread}/123/photo.jpeg?ex=abcd&hm=123&"

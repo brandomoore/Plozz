@@ -14,7 +14,8 @@ configuration and credentials out of committed guidance.
   tree and preserve unrelated or uncommitted work.
 - For Discord screenshots and videos in issue reports or replies, use the
   [mirrored media reader](docs/discord-bridge.md#reading-mirrored-screenshots).
-  Inspect video previews and sample relevant moments before drawing conclusions.
+  Retrieve the original recording and choose the analysis method that best
+  fits the report and available tools. Preview frames are optional.
 - For Live TV changes, consult the [IPTV history](docs/iptv-history.md) for
   historical context, not a specification.
 - Keep changes focused on the requested behavior. Reuse existing helpers,

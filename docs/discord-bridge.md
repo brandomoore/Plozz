@@ -302,8 +302,15 @@ availability there is required.
 
 #### Analyzing video
 
-With FFmpeg and ffprobe on PATH, each video gets a silent 4-by-3
-`.preview.jpg` contact sheet. Read it left to right, top to bottom using the
+The default command downloads the original files unchanged, including any
+audio and timing information. It needs no video decoder. Use direct video
+inspection when supported, or choose a local analysis method suited to the
+symptom. Keep playback muted. For timing or sync issues, examine the original
+timestamps rather than inferring behavior from evenly spaced samples.
+
+Optionally add `--preview` to generate a silent 4-by-3
+contact sheet per video with FFmpeg and ffprobe on PATH. Read the
+`.preview.jpg` left to right, top to bottom using the
 printed sample times. These are overview samples, not precise transition times.
 Inspect the original around a suspected jump or missed frame. For example,
 to examine one second starting at 2.5 seconds, set `clip` to the printed local
