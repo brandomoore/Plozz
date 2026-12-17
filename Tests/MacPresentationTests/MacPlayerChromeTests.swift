@@ -296,11 +296,20 @@ final class MacPlayerChromeTests: XCTestCase {
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
-        let host = NSHostingView(rootView: MacRootView(session: session))
-        host.sizingOptions = []
-        window.contentView = host
+        window.toolbarStyle = .unifiedCompact
+        let controller = NSHostingController(rootView: MacRootView(session: session))
+        controller.sizingOptions = []
+        window.contentViewController = controller
+        let host = controller.view
+        window.setContentSize(.init(width: 760, height: 480))
+        session.choosingServer = false
+        viewer.step = nil
         window.makeKeyAndOrderFront(nil)
         defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        func browsingControlsVisible() -> Bool {
+            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
+        }
+        try await waitFor("Missing browsing toolbar", until: browsingControlsVisible)
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
         try await waitFor("Episode did not start") {
             session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
@@ -309,6 +318,25 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         player.toggle()
         try await waitFor("Episode did not pause") { player.state == .paused && player.engine.duration > 30 }
+        XCTAssertFalse(browsingControlsVisible())
+        for size in [CGSize(width: 1240, height: 800), CGSize(width: 760, height: 480)] {
+            window.setContentSize(size)
+            let frame = try XCTUnwrap(host.superview)
+            frame.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let image = try await compositedFixture(window)
+            try attach(image, name: "Windowed-\(Int(size.width))")
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                let button = try XCTUnwrap(window.standardWindowButton(kind))
+                let rect = button.convert(button.bounds, to: nil)
+                XCTAssertTrue(button.isEnabled && !button.isHiddenOrHasHiddenAncestor && button.alphaValue > 0.95,
+                              "Missing window button \(kind.rawValue) at \(rect)")
+                XCTAssertLessThan(rect.maxX, 80)
+                let target = frame.hitTest(frame.convert(.init(x: rect.midX, y: rect.midY), from: nil))
+                XCTAssertTrue(target === button || target?.isDescendant(of: button) == true,
+                              "Window button \(kind.rawValue) is covered by \(String(describing: target))")
+            }
+        }
         let panel = try XCTUnwrap(player.panelContent)
         XCTAssertEqual(panel.info.title, "Orbit")
         XCTAssertEqual(panel.info.subtitle, "S1 E1 · Night Crossing")
@@ -380,6 +408,8 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(session.player?.engine.volume, 0)
         XCTAssertEqual(player.engine.state, .idle)
         XCTAssertNil(player.panelContent)
+        session.closePlayer()
+        try await waitFor("Browser toolbar did not return", until: browsingControlsVisible)
     }
 
     func testPlaylistKeepsDuplicateSlotsAndAdvancesIndependentlyOfTabVisibility() async throws {
@@ -697,7 +727,7 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         let surface = try XCTUnwrap(window.contentView)
         let timeline = try XCTUnwrap(timeline(in: surface))
-        let play = CGPoint(x: surface.bounds.midX - 264, y: timeline.convert(timeline.bounds, to: nil).midY)
+        let play = CGPoint(x: surface.bounds.midX - 220, y: timeline.convert(timeline.bounds, to: nil).midY)
         try click(window, at: play)
         try await waitFor("Bottom Play did not resume playback") { player.state == .playing }
         try click(window, at: play)
@@ -735,8 +765,7 @@ final class MacPlayerChromeTests: XCTestCase {
                     return self.timeline(in: host)?.isEnabled == true
                 }
                 let slider = try XCTUnwrap(self.timeline(in: host))
-                XCTAssertGreaterThan(slider.bounds.width, 280)
-                XCTAssertLessThan(slider.bounds.width, 480)
+                XCTAssertEqual(slider.bounds.width, 260, accuracy: 8)
                 XCTAssertEqual(slider.doubleValue, 17, accuracy: 0.5)
                 XCTAssertEqual(slider.trackFillColor, .labelColor)
                 let fields = try XCTUnwrap((slider.superview as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSTextField })

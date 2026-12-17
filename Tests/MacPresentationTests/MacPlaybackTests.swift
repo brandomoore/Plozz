@@ -1306,6 +1306,11 @@ final class MacPlaybackTests: XCTestCase {
         try key("f", code: 3, in: window)
         await fulfillment(of: [exited], timeout: 6)
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let button = try XCTUnwrap(window.standardWindowButton(kind))
+            XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(button.isEnabled)
+        }
         try key(" ", code: 49, in: window)
         try await eventually("Space did not resume") { player.state == .playing }
         try key("\u{1b}", code: 53, in: window)

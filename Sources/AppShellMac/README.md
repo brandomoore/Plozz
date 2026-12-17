@@ -86,6 +86,13 @@ embedded tracks by language and role, not by file-local stream numbers.
 Imported sidecars do not transfer to the replacement stream. Local files,
 downloads and share playback keep their own routes.
 
+**Preferred audio language** in Settings > Playback uses the same title and
+profile rules as mobile and TV. Original uses known title metadata, then the
+shared original-language lookup; if unknown, the file default applies.
+Manual movie selections are remembered. With **Remember audio per series** on,
+the next episode matches the chosen language, role and mix instead of reusing
+a stream number. Only manual changes update the preference.
+
 | Area | Current scope |
 | --- | --- |
 | Sources | Multiple accounts, profile switching and local PIN management. Jellyfin, Emby, Plex, Silo, network shares, IPTV playlists and Xtream; Subsonic sign-in in Debug. |
@@ -237,8 +244,10 @@ Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
 On macOS 26 and later the video controls use native Liquid Glass. Earlier systems
 use material, with an opaque alternative for Reduce Transparency. Transport,
-audio, subtitles and playback options share a compact bar at the bottom;
+audio, subtitles and playback options share a centered bar up to 552 points wide;
 volume stays at the top, collapsing to a speaker button when space is tight.
+Windowed video keeps the standard close, minimize and zoom buttons next to
+Back without the browser toolbar. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9

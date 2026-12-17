@@ -471,14 +471,39 @@ public struct PlaybackRequest: Hashable, Sendable {
     public var rememberedSeriesAudio: RememberedSeriesAudio?
     /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
-    /// Silo identifies audio rows by audio-only ordinal, not the container stream index.
-    public var decoderIndexedAudioTracks: [MediaTrack] { sourceProvider == .silo ? [] : audioTracks }
+    /// A server and the local MPEG-TS probe can enumerate data streams in different
+    /// orders. Even a valid audio index can refer to a different soundtrack.
+    public var hasTransportAudioInventory: Bool {
+        guard !audioTracks.isEmpty, !isTranscoding, !isManifestStream,
+              deliveryMode == .directPlay || deliveryMode == .plozzigen,
+              let container = (localRemuxSource?.sourceMetadata ?? sourceMetadata)?.container else { return false }
+        return ["ts", "mpegts", "m2ts", "mts", "m2t", "bdav"].contains(container.lowercased())
+    }
+
+    public var decoderIndexedAudioTracks: [MediaTrack] {
+        sourceProvider == .silo || hasTransportAudioInventory ? [] : audioTracks
+    }
     public var serverRenditionAudioOptions: StreamingPlaybackOptions? {
         isTranscoding && !audioTracks.isEmpty ? streamingOptions : nil
     }
     public func independentAudioIDs(engine: PlaybackEngineKind) -> Bool {
-        sourceProvider == .silo && serverRenditionAudioOptions == nil && engine == .plozzigen
+        (sourceProvider == .silo || hasTransportAudioInventory) && serverRenditionAudioOptions == nil && engine == .plozzigen
     }
+
+    public func transportAudioPreference(in discovered: [MediaTrack]) -> MediaTrack? {
+        guard hasTransportAudioInventory, !discovered.isEmpty else { return nil }
+        for language in preferredAudioLanguages {
+            // The engine already resolves tagged mixes, including commentary and accessibility roles.
+            if AudioLanguagePolicy.matchingTrack(language, in: discovered) != nil { return nil }
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: audioTracks) {
+                return decoderAudioTrack(for: match, in: discovered)
+            }
+        }
+        guard !discovered.contains(where: \.isDefault),
+              let fallback = audioTracks.first(where: \.isDefault) else { return nil }
+        return decoderAudioTrack(for: fallback, in: discovered)
+    }
+
     public func providerAudioTrack(for track: MediaTrack, in playedTracks: [MediaTrack], engine: PlaybackEngineKind) -> MediaTrack? {
         guard independentAudioIDs(engine: engine) else { return audioTracks.first { $0.id == track.id } }
         guard let i = playedTracks.firstIndex(of: track),
@@ -504,6 +529,29 @@ public struct PlaybackRequest: Hashable, Sendable {
         rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
             ?? rememberedSeriesAudio?.match(in: tracks)
             ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+    }
+
+    package var needsDiscoveredAudio: Bool {
+        guard !usesUnidentifiedDiscTimeline, !isTranscoding || independentAudioIDs(engine: .plozzigen) else { return false }
+        if rememberedSeriesAudio?.hasMix == true || hasTransportAudioInventory { return true }
+        return preferredAudioTrack(in: decoderIndexedAudioTracks) == nil
+            && (rememberedMovieAudio != nil || preferredAudioLanguages.contains {
+                $0.contains("-") || $0 == "cmn" || $0 == "yue"
+            })
+    }
+
+    /// Only return a decoder row. A provisional inventory may not contain the saved dub yet.
+    package func discoveredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        if let choice = rememberedSeriesAudio, choice.hasMix {
+            let enriched = enrichedAudioTracks(tracks, engine: .plozzigen)
+            guard let match = choice.match(in: enriched) else { return nil }
+            return tracks.first { $0.id == match.id }
+        }
+        let independent = independentAudioIDs(engine: .plozzigen)
+        let mapped = independent ? preferredAudioTrack(in: audioTracks).flatMap { decoderAudioTrack(for: $0, in: tracks) } : nil
+        return rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID, decoderLocal: independent)
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+            ?? (rememberedMovieAudio == nil ? transportAudioPreference(in: tracks) : nil)
     }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.

@@ -1799,11 +1799,10 @@ public final class PlayerViewModel {
                 preferenceItem = nil
             }
             if let item = preferenceItem {
-                options.rememberedMovieAudio = seriesMemory.rememberedMovieAudio(for: item)
-                options.rememberedSeriesAudio = seriesMemory.rememberedSeriesAudio(for: item)
-                options.preferredAudioLanguages = preferredAudioLanguages(
+                let languages = preferredAudioLanguages(
                     for: item, originalLanguage: await resolvedOriginalAudioLanguage(for: item)
                 )
+                seriesMemory.configureAudio(in: &options, for: item, languages: languages)
                 let rule = effectiveSubtitleRule(for: item)
                 options.subtitleMode = rule.mode
                 options.subtitleLanguage = rule.preferredLanguage
@@ -2150,12 +2149,7 @@ public final class PlayerViewModel {
         for item: MediaItem,
         originalLanguage: String?
     ) -> [String] {
-        AudioLanguagePolicy.preferredAudioLanguages(
-            remembered: rememberedAudioLanguage(for: item),
-            preference: effectiveAudioPreference(for: item),
-            originalLanguage: originalLanguage,
-            deviceLanguage: LanguageMatch.deviceLanguageCode
-        )
+        seriesMemory.preferredAudioLanguages(for: item, policy: audioPolicy, originalLanguage: originalLanguage)
     }
 
     /// Resolves original language only when it can affect the decision.
@@ -2167,11 +2161,7 @@ public final class PlayerViewModel {
     private func resolvedOriginalAudioLanguage(
         for item: MediaItem
     ) async -> String? {
-        if rememberedAudioLanguage(for: item) != nil { return nil }
-        guard effectiveAudioPreference(for: item) == .original else {
-            return nil
-        }
-        return await ArtworkRouter.shared.originalAudioLanguage(for: item)
+        await seriesMemory.resolvedOriginalAudioLanguage(for: item, policy: audioPolicy)
     }
 
     /// TEMPORARY playback-language trace. One line per resolved load, never per
@@ -2240,39 +2230,22 @@ public final class PlayerViewModel {
 
     /// Downloads and shares may have no provider inventory until the decoder opens the file.
     @ObservationIgnored private var awaitsDiscoveredAudio = false
-    @ObservationIgnored private var lastSeriesAudioInventory: [MediaTrack]?
+    @ObservationIgnored private var lastDiscoveredAudioInventory: [MediaTrack]?
 
     private func restoreDiscoveredAudio() {
         guard awaitsDiscoveredAudio, phase == .ready, !didStop,
               !subtitleController.viewerChangedAudioThisSession,
               let request, let active = engine.currentAudioTrackID else { return }
         let tracks = engine.audioTracks
-        if let choice = request.rememberedSeriesAudio, choice.hasMix {
-            guard tracks != lastSeriesAudioInventory else { return }
-            lastSeriesAudioInventory = tracks
-            // Provisional tracks may arrive before the full decoder inventory. Match again
-            // only when it changes, and use the decoder's IDs, not provider ordinals.
-            let enriched = request.enrichedAudioTracks(tracks, engine: currentEngineKind)
-            if let track = choice.match(in: enriched), track.id != active,
-               let actual = tracks.first(where: { $0.id == track.id }) { engine.selectAudioTrack(actual) }
-            return
-        }
-        let independent = request.independentAudioIDs(engine: currentEngineKind)
-        let mapped = independent ? request.preferredAudioTrack(in: request.audioTracks)
-            .flatMap { request.decoderAudioTrack(for: $0, in: tracks) } : nil
-        guard let track = request.rememberedMovieAudio?.match(in: tracks, copyID: request.audioSourceID, decoderLocal: independent)
-            ?? mapped ?? AudioLanguagePolicy.regionalTrack(request.preferredAudioLanguages, in: tracks) else { return }
-        awaitsDiscoveredAudio = false
+        guard tracks != lastDiscoveredAudioInventory else { return }
+        lastDiscoveredAudioInventory = tracks
+        guard let track = request.discoveredAudioTrack(in: tracks) else { return }
+        awaitsDiscoveredAudio = request.rememberedSeriesAudio?.hasMix == true
         if track.id != active { engine.selectAudioTrack(track) }
     }
 
     private func resolveAudioTrack(in request: inout PlaybackRequest) {
-        request.rememberedMovieAudio = seriesMemory.rememberedMovieAudio(for: request.item)
-        request.rememberedSeriesAudio = seriesMemory.rememberedSeriesAudio(for: request.item)
-        let indexed = request.decoderIndexedAudioTracks
-        request.preferredAudioTrackID = request.preferredAudioTrack(in: indexed)?.id
-            ?? AudioLanguagePolicy.fallbackTrackID(preferredLanguages: request.preferredAudioLanguages,
-                                                   tracks: indexed)
+        seriesMemory.resolveAudioTrack(in: &request)
     }
 
     /// Remembered movie/series language; only series memory is gated by its toggle.
@@ -2403,7 +2376,7 @@ public final class PlayerViewModel {
         stopSongWatch()
         awaitsDiscoveredAudio = false
         var request = request
-        lastSeriesAudioInventory = nil
+        lastDiscoveredAudioInventory = nil
         request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
         cancelVideoUpscalingChange()
         request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)
@@ -2550,13 +2523,7 @@ public final class PlayerViewModel {
         awaitsDiscoveredAudio = actualEngineKind == .plozzigen
             // A cross-server import during load now owns track selection.
             && request.rememberedSeriesAudio == self.request?.rememberedSeriesAudio
-            && (!request.isTranscoding || request.independentAudioIDs(engine: actualEngineKind))
-            && !request.usesUnidentifiedDiscTimeline
-            && (request.rememberedSeriesAudio?.hasMix == true
-                || (request.preferredAudioTrack(in: request.decoderIndexedAudioTracks) == nil
-                    && (request.rememberedMovieAudio != nil || request.preferredAudioLanguages.contains {
-                        $0.contains("-") || $0 == "cmn" || $0 == "yue"
-                    })))
+            && request.needsDiscoveredAudio
         restoreDiscoveredAudio()
         startSongWatch()
         streamingQuality.preparation = .waitingForVideo

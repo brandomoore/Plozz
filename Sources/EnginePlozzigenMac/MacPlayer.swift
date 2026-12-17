@@ -78,6 +78,8 @@ package final class MacPlayer {
     package var title: String { episodeTitle?() ?? originalTitle }
     package var panelContent: (any MacPlayerPanelContent)?
     package var preferences: PlaybackSettingsModel?
+    @ObservationIgnored package var trackMemory: SeriesTrackMemory?
+    @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
     var panel: Panel? {
@@ -139,7 +141,7 @@ package final class MacPlayer {
     package func continuationForStreamChange() -> StreamContinuation? {
         let position = pendingPosition ?? engine.currentTime
         guard canChangeStream, position.isFinite else { return nil }
-        let audio = DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute)
+        let audio = menuTracks(engine.audioTracks, route: engine.videoRoute, audio: true)
         let subtitles = embeddedSubtitles
         return StreamContinuation(
             position: max(0, position), autoplay: playing, speed: speed, delay: subtitleDelay,
@@ -170,10 +172,6 @@ package final class MacPlayer {
     }
 
     private func restoreTracks(_ previous: StreamContinuation) {
-        let audio = DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute)
-        if let selected = previous.audio?.match(in: audio), selected.id != engine.activeAudioTrackIndex {
-            engine.selectAudioTrack(index: selected.id)
-        }
         let subtitles = embeddedSubtitles
         let primary = Self.matchingSubtitle(previous.primary, in: subtitles)
         if primary != engine.activeSubtitleTrackIndex { chooseSubtitle(primary) }
@@ -430,12 +428,25 @@ package final class MacPlayer {
             } else {
                 options = LoadOptions(audioOnly: isMusic)
             }
+            var audioIndex: Int32?
+            if case .video(let video) = request {
+                options.preferredAudioLanguages = video.preferredAudioLanguages
+                if !video.isTranscoding, !video.independentAudioIDs(engine: .plozzigen) {
+                    audioIndex = video.preferredAudioTrackID.flatMap { Int32(exactly: $0) }
+                }
+                if video.needsDiscoveredAudio { observeAudioInventory(for: video) }
+            } else if request == nil {
+                options.preferredAudioLanguages = AudioLanguagePolicy.preferredAudioLanguages(
+                    remembered: nil, preference: settings.audioLanguagePreference, originalLanguage: nil,
+                    deviceLanguage: LanguageMatch.deviceLanguageCode)
+            }
             if let streamContinuation { options.autoplay = streamContinuation.autoplay }
             options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
             switch input {
             case .url(let url):
-                try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition, options: options)
+                try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition,
+                                      options: options, audioSourceStreamIndex: audioIndex)
             case .networkFile(let locator, let resolver):
                 let resolved = try await resolver.resolve(locator)
                 guard !stopped, !Task.isCancelled else {
@@ -444,12 +455,6 @@ package final class MacPlayer {
                 }
                 let (reader, source) = TransportIOReader.playbackSource(for: locator, resolvedSource: resolved)
                 transportReader = reader
-                let audioIndex: Int32?
-                if case .video(let video) = request, !video.isTranscoding {
-                    audioIndex = video.preferredAudioTrackID.flatMap { Int32(exactly: $0) }
-                } else {
-                    audioIndex = nil
-                }
                 let position = request?.startPosition ?? 0
                 try await engine.load(source: source, startPosition: position > 0 ? position : nil,
                                       options: options, audioSourceStreamIndex: audioIndex)
@@ -460,6 +465,23 @@ package final class MacPlayer {
             stop()
             PlozzLog.playback.error("Mac playback load failed.")
         }
+    }
+
+    private func observeAudioInventory(for video: PlaybackRequest) {
+        audioDiscovery = engine.$audioTracks.combineLatest(engine.$activeAudioTrackIndex, engine.$state, engine.$videoRoute)
+            .compactMap { tracks, active, state, route -> [MediaTrack]? in
+                guard active != nil, state == .playing || state == .paused else { return nil }
+                return DecoderTracks.audio(tracks, route: route)
+            }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] tracks in
+                guard let self, !stopped, audioDiscovery != nil,
+                      tracks == DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute),
+                      let match = video.discoveredAudioTrack(in: tracks) else { return }
+                if video.rememberedSeriesAudio?.hasMix != true { audioDiscovery = nil }
+                if match.id != engine.activeAudioTrackIndex { engine.selectAudioTrack(index: match.id) }
+            }
     }
 
     func update(_ next: PlaybackState) {
@@ -561,6 +583,8 @@ package final class MacPlayer {
         editingQuality = nil
         streamMenu = nil
         streamContinuation = nil
+        audioDiscovery = nil
+        trackMemory = nil
         livePresentation = nil
         pip.detach()
         endActivity()
@@ -733,7 +757,7 @@ package struct MacPlayerView: View {
 
 private enum MacVideoLayout {
     static let inset: CGFloat = 16
-    static let barWidth: CGFloat = 640
+    static let barWidth: CGFloat = 552
     static let button: CGFloat = 28
     static let sliderTarget: CGFloat = 28
     static let captionInset: CGFloat = 68
@@ -1383,7 +1407,7 @@ private extension MacPlayer {
         let video: PlaybackRequest? = if case .video(let video) = request { video } else { nil }
         if audio {
             let decoded = DecoderTracks.audio(tracks, route: route)
-            let enriched = video?.enrichedAudioTracks(decoded, engine: .plozzigen) ?? decoded
+            let enriched = video?.isTranscoding == false ? video?.enrichedAudioTracks(decoded, engine: .plozzigen) ?? decoded : decoded
             return enriched.sortedByPreferredLanguage((video?.preferredAudioLanguages ?? []).map(Optional.some))
         }
 
@@ -1413,6 +1437,15 @@ private extension MacPlayer {
         guard current.contains(option.track) else { return }
         if audio {
             if current.count > 1 && option.track.id != engine.activeAudioTrackIndex {
+                audioDiscovery = nil
+                if case .video(let video) = request, !video.usesUnidentifiedDiscTimeline {
+                    let tracks = DecoderTracks.audio(engine.audioTracks, route: engine.videoRoute)
+                    if let track = tracks.first(where: { $0.id == option.track.id }) {
+                        let source = video.isTranscoding ? nil : video.providerAudioTrack(for: track, in: tracks, engine: .plozzigen)
+                        trackMemory?.recordAudioSelection(track, for: video, providerTrack: source,
+                            decoderLocal: source == nil && (video.isTranscoding || video.independentAudioIDs(engine: .plozzigen)))
+                    }
+                }
                 engine.selectAudioTrack(index: option.track.id)
             }
             return

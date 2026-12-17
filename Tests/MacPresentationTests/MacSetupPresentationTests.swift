@@ -426,10 +426,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 return true
             }
             try attach(XCTUnwrap(snapshot), name: "Player-dark-\(width)")
-            XCTAssertGreaterThan(slider.bounds.width, 280)
+            XCTAssertGreaterThan(slider.bounds.width, 240)
         }
         let timeline = slider.convert(slider.bounds, to: nil)
-        let captionsButton = CGPoint(x: host.bounds.midX + 264, y: timeline.midY)
+        let captionsButton = CGPoint(x: host.bounds.midX + 220, y: timeline.midY)
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
         try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
@@ -465,7 +465,7 @@ final class MacSetupPresentationTests: XCTestCase {
         player.reveal()
         host.layoutSubtreeIfNeeded()
         let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
-        let point = CGPoint(x: host.bounds.midX + 232, y: timeline.convert(timeline.bounds, to: nil).midY)
+        let point = CGPoint(x: host.bounds.midX + 188, y: timeline.convert(timeline.bounds, to: nil).midY)
         try await choose(label, inspect: { menu in
             XCTAssertEqual(menu.items.filter { $0.state == .on }.count, 1)
             XCTAssertEqual(menu.item(withTitle: label)?.state, .off)
@@ -474,6 +474,105 @@ final class MacSetupPresentationTests: XCTestCase {
         let position = player.engine.currentTime
         try await waitFor("Selected mix did not advance") { player.engine.currentTime > position + 0.25 }
         XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    func testEpisodeStartsInOriginalLanguageAndManualDubFollowsSeriesNotFileIndex() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4"))
+        let movie = try Data(contentsOf: fixture)
+        // Change only the ISO-639 tags in the fixture's version-zero MP4 media headers.
+        func episode(_ first: UInt16, _ second: UInt16) throws -> Data {
+            var result = movie
+            var offset = 0
+            for (expected, tag) in [(0x55c4, UInt16(0x55c4)), (0x15c7, first), (0x10b5, second)] {
+                let header = try XCTUnwrap(movie.range(of: Data("mdhd".utf8), in: offset..<movie.count))
+                let language = header.upperBound + 20
+                let range = language..<(language + 2)
+                XCTAssertEqual(Array(movie[range]), [UInt8(expected >> 8), UInt8(expected & 255)])
+                result.replaceSubrange(range, with: [UInt8(tag >> 8), UInt8(tag & 255)])
+                offset = range.upperBound
+            }
+            return result
+        }
+        let english: UInt16 = 0x15c7, portuguese: UInt16 = 0x41f2
+        let one = try episode(portuguese, english)
+        let two = try episode(english, portuguese)
+        let listener = try LoopbackHTTPServer { request in
+            let path = String(request.target.prefix { $0 != "?" })
+            let first = path.contains("/one")
+            let id = first ? "one" : "two"
+            switch path {
+            case "/Users/u/Items/one", "/Users/u/Items/two":
+                return .json("""
+                {"Id":"\(id)","Name":"Pilot","Type":"Episode","SeriesId":"show","SeriesName":"Orbit"}
+                """)
+            case "/Items/one/PlaybackInfo", "/Items/two/PlaybackInfo":
+                return .json("""
+                {"MediaSources":[{"Id":"cut","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[
+                {"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720},
+                {"Index":1,"Type":"Audio","Codec":"eac3","Language":"\(first ? "por" : "eng")","Channels":6,"IsDefault":true},
+                {"Index":2,"Type":"Audio","Codec":"eac3","Language":"\(first ? "eng" : "por")","Channels":6}]}]}
+                """)
+            case "/Videos/one/stream.mp4", "/Videos/two/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: first ? one : two, type: "video/mp4", etag: id)
+            case "/Users/u/Items/Latest": return .json("[]")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        let host = NSHostingView(rootView: MacRootView(session: session).environment(\.locale, Locale(identifier: "en")))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        var item = MediaItem(id: "one", title: "Pilot", originalLanguage: "en", kind: .episode, seriesID: "show")
+        func start(_ language: String) async throws -> MacPlayer {
+            session.play(item, version: MediaVersion(id: "cut"))
+            try await waitFor("Negotiation did not settle") { !session.busy }
+            let player = try XCTUnwrap(session.player)
+            try await waitFor("No first frame with two audio tracks") {
+                player.engine.hasFirstFrameReadyForDisplay && player.state == .playing && player.engine.audioTracks.count == 2
+            }
+            XCTAssertEqual(player.engine.volume, 0)
+            let active = try XCTUnwrap(player.engine.audioTracks.first { $0.id == player.engine.activeAudioTrackIndex })
+            XCTAssertTrue(LanguageMatch.matches(active.language, language), "Selected \(active.language ?? "-") instead of \(language)")
+            guard case .video(let video) = player.request else { throw AppError.invalidResponse }
+            XCTAssertEqual(video.streamingOptions?.audioTrack?.id, active.id)
+            return player
+        }
+        let first = try await start("en")
+        let memory = viewer.trackMemory(accountID: library.account.id)
+        XCTAssertNil(memory.rememberedSeriesAudio(for: item))
+        let alternate = try XCTUnwrap(first.engine.audioTracks.first { LanguageMatch.matches($0.language, "pt") })
+        first.reveal()
+        host.layoutSubtreeIfNeeded()
+        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let point = CGPoint(x: host.bounds.midX + 188, y: timeline.convert(timeline.bounds, to: nil).midY)
+        try await choose("Portuguese (Dolby Digital+ Atmos)") { try queueClick(window, at: point) }
+        try await waitFor("Manual dub did not become active") { first.engine.activeAudioTrackIndex == alternate.id }
+        XCTAssertEqual(memory.rememberedAudioLanguage(for: item), "pt")
+        XCTAssertNil(viewer.trackMemory(accountID: "other").rememberedSeriesAudio(for: item))
+        XCTAssertNil(MacViewer(profileID: "other", defaults: defaults).trackMemory(accountID: library.account.id)
+            .rememberedSeriesAudio(for: item))
+        session.closePlayer()
+        item.id = "two"
+        let next = try await start("pt")
+        XCTAssertNotEqual(next.engine.activeAudioTrackIndex, alternate.id)
+        session.closePlayer()
+        viewer.playback.settings.rememberAudioTrackPerSeries = false
+        _ = try await start("en")
     }
 
     private func silentWave() throws -> Data {
@@ -3133,7 +3232,7 @@ final class MacSetupPresentationTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             let bounds = host.convert(host.bounds, to: nil)
-            try queueClick(window, at: CGPoint(x: bounds.midX + 296 + dx, y: bounds.minY + 34 + dy))
+            try queueClick(window, at: CGPoint(x: bounds.midX + 252 + dx, y: bounds.minY + 34 + dy))
         }
         var menuCapture: NSBitmapImageRep?
         try await choose("Version 1 · 720p", inspect: { menu in

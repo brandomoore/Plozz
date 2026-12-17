@@ -333,6 +333,8 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     let appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
+    let audioPolicy: AudioPolicyModel
+    let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
     let home: HomeLibraryVisibilityModel
@@ -353,6 +355,8 @@ final class MacViewer {
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
+        trackStore = SeriesTrackPreferenceStore(defaults: defaults, namespace: namespace)
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
         home = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults, namespace: namespace))
@@ -378,6 +382,12 @@ final class MacViewer {
                 ?? LiveTVSourceStorage.store(namespace: namespace),
             approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID)
         )
+    }
+
+    func trackMemory(accountID: String?) -> SeriesTrackMemory {
+        SeriesTrackMemory(store: trackStore, accountFallbackID: accountID,
+                          rememberAudio: playback.settings.rememberAudioTrackPerSeries,
+                          rememberSubtitle: playback.settings.rememberSubtitleTrackPerSeries)
     }
 
     func hiddenLiveTVAccounts() throws -> Set<String> {

@@ -394,6 +394,7 @@ struct MediaSourceInfo: Decodable {
     let Bitrate: Int?
     /// Per-source runtime in 100-nanosecond ticks.
     let RunTimeTicks: Int64?
+    let DefaultAudioStreamIndex: Int?
     let MediaStreams: [MediaStreamDto]?
     /// Why the server chose to transcode this source rather than direct-play it
     /// (e.g. `["SubtitleCodecNotSupported"]`, `["VideoRangeTypeNotSupported"]`,

@@ -16,6 +16,8 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
+        XCTAssertTrue(ids().contains("audio-language"))
+        XCTAssertFalse(ids().contains("remember-audio"))
         XCTAssertTrue(ids().isDisjoint(with: ["resume-rewind", "home-row-arrangement", "top-shelf", "version-selection"]))
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
@@ -23,6 +25,12 @@ final class MacSettingsPolishTests: XCTestCase {
         try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.library?.deactivate() }
         let viewer = try XCTUnwrap(session.viewer)
+        XCTAssertTrue(ids().contains("remember-audio"))
+        viewer.playback.settings.audioLanguagePreference = .language("pt-BR")
+        viewer.playback.settings.rememberAudioTrackPerSeries = false
+        let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
+        XCTAssertEqual(restored.playback.settings.audioLanguagePreference, .language("pt-BR"))
+        XCTAssertFalse(restored.playback.settings.rememberAudioTrackPerSeries)
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
         XCTAssertFalse(ids().contains("live-buffer"))
         viewer.hero.settings.isEnabled = true
@@ -38,6 +46,8 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings", "hero-rating-count", "hero-logo-size"]))
         session.addProfile(named: "Other")
         XCTAssertFalse(session.viewer === viewer)
+        XCTAssertEqual(session.viewer?.playback.settings.audioLanguagePreference, .original)
+        XCTAssertEqual(session.viewer?.playback.settings.rememberAudioTrackPerSeries, true)
         XCTAssertTrue(ids().contains("auto-hide-delay"))
     }
 

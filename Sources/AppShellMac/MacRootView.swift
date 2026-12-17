@@ -11,6 +11,7 @@ import HeroKit
 import HomeBrowseKit
 import IPTVGuideRuntime
 import MediaTransportCore
+import MetadataKit
 import PlaybackSelectionKit
 import ProviderIPTV
 import ProviderJellyfin
@@ -1303,20 +1304,44 @@ public final class MacSession {
                 id = item.id
                 source = nil
             }
+            let memory = viewer.trackMemory(accountID: library.account.id)
+            let policy = viewer.audioPolicy.resolvedPolicy(settings: viewer.playback.settings)
+            let continuing = continuation?.audio
+            let original = continuing == nil && library.provider.kind != .mediaShare
+                ? await memory.resolvedOriginalAudioLanguage(for: versionItem, policy: policy)
+                : ContentClassifier.originalAudioLanguage(for: versionItem)
+            try Task.checkCancellation()
+            guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
+                  self.unlockRequest == nil else { throw AppError.accessRestricted }
+            let languages = continuing?.language.map { [$0] }
+                ?? memory.preferredAudioLanguages(for: versionItem, policy: policy, originalLanguage: original)
             var request: PlaybackRequest
-            if quality != .original {
-                guard let provider = library.provider as? any StreamingQualityProviding else { throw AppError.invalidResponse }
+            if let provider = library.provider as? any StreamingQualityProviding {
                 // Emby's HEVC conversions can need the iOS/tvOS AVAsset initialization
                 // repair. The Mac URL player cannot attach that loader.
                 var options = StreamingPlaybackOptions(quality: quality, codec: library.provider.kind == .emby ? .preferH264 : .automatic)
-                options.rememberedSeriesAudio = continuation?.audio
+                memory.configureAudio(in: &options, for: versionItem, languages: languages, continuing: continuing)
                 options.startPosition = restart ? 0 : continuation?.position
                     ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
             } else {
+                guard quality == .original else { throw AppError.invalidResponse }
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
+            }
+            if quality == .original {
                 request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
             }
+            if request.item.id == versionItem.id, request.item.kind == versionItem.kind {
+                request.item.seriesID = request.item.seriesID ?? versionItem.seriesID
+                request.item.providerIDs.merge(versionItem.providerIDs) { existing, _ in existing }
+                request.item.originalLanguage = request.item.originalLanguage ?? versionItem.originalLanguage
+                if request.item.genres.isEmpty { request.item.genres = versionItem.genres }
+                if request.item.tags.isEmpty { request.item.tags = versionItem.tags }
+            }
+            request.preferredAudioLanguages = continuing?.language.map { [$0] }
+                ?? memory.preferredAudioLanguages(for: request.item, policy: policy,
+                                                  originalLanguage: ContentClassifier.originalAudioLanguage(for: request.item) ?? original)
+            memory.resolveAudioTrack(in: &request, continuing: continuing)
             if let continuation { request.startPosition = continuation.position }
             if restart || item.isTrailer || item.isExtra { request.startPosition = 0 }
             if item.isTrailer || item.isExtra { request.suppressOrdinaryWatchReporting = true }
@@ -1677,6 +1702,7 @@ public final class MacSession {
         if !player.isMusic {
             player.deviceDefaults = defaults
             player.preferences = viewer?.playback
+            player.trackMemory = viewer?.trackMemory(accountID: owner?.account.id ?? selectedItem?.sourceAccountID)
             if let item = selectedItem, let viewer {
                 player.panelContent = MacPlaybackPanel(item: item, owner: owner, session: self, player: player,
                                                        spoilers: viewer.spoilers)
@@ -1794,8 +1820,17 @@ public final class MacSession {
         guard url.isFileURL, !busy || musicCursor.preparing != nil, player == nil || player?.isMusic == true else { return }
         suspendMusic()
         do {
+            var video = offline?.0
+            if var request = video, let viewer {
+                let memory = viewer.trackMemory(accountID: request.item.sourceAccountID)
+                request.preferredAudioLanguages = memory.preferredAudioLanguages(
+                    for: request.item, policy: viewer.audioPolicy.resolvedPolicy(settings: viewer.playback.settings),
+                    originalLanguage: ContentClassifier.originalAudioLanguage(for: request.item))
+                memory.resolveAudioTrack(in: &request)
+                video = request
+            }
             let player = try MacPlayer(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
-                                       request: offline.map { .video($0.0) }, provider: offline?.1,
+                                       request: video.map(MacPlaybackRequest.video), provider: offline?.1,
                                        settings: viewer?.playback.settings ?? .default, subtitles: viewer?.subtitles)
             present(player, selectedItem: offline?.0.item)
         }
@@ -1866,7 +1901,6 @@ public struct MacRootView: View {
                     .id(ObjectIdentifier(library))
                     .disabled(session.player?.isMusic == false || (session.busy && !session.preparingMusic))
                     .accessibilityHidden(session.player?.isMusic == false)
-                    .toolbar(session.player?.isMusic == false ? .hidden : .automatic, for: .windowToolbar)
                     .safeAreaInset(edge: .bottom) {
                         if let player = session.player, player.isMusic {
                             MacMiniPlayer(player: player).id(ObjectIdentifier(player))
@@ -1949,7 +1983,61 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
+        .toolbar(session.player?.isMusic == false ? .hidden : .automatic, for: .windowToolbar)
+        .background(MacPlaybackWindow(playingVideo: session.player?.isMusic == false))
         .windowToolbarFullScreenVisibility(.onHover)
+    }
+}
+
+private struct MacPlaybackWindow: NSViewRepresentable {
+    let playingVideo: Bool
+
+    func makeNSView(context: Context) -> WindowObserver { WindowObserver() }
+
+    func updateNSView(_ view: WindowObserver, context: Context) {
+        view.playingVideo = playingVideo
+    }
+
+    final class WindowObserver: NSView {
+        private weak var hiddenToolbar: NSToolbar?
+        var playingVideo = false {
+            didSet {
+                // SwiftUI reconciles the split view's toolbar at the end of its view update.
+                if oldValue != playingVideo { Task { @MainActor [weak self] in self?.updateChrome() } }
+            }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            restoreToolbar()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didExitFullScreenNotification, object: window)
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(updateChrome),
+                                                   name: NSWindow.didExitFullScreenNotification, object: window)
+            updateChrome()
+        }
+
+        @objc private func updateChrome() {
+            guard playingVideo, let window else { restoreToolbar(); return }
+            // Hide the browser items, not the titlebar that owns the standard window buttons.
+            if let toolbar = window.toolbar, toolbar.isVisible {
+                hiddenToolbar = toolbar
+                toolbar.isVisible = false
+            }
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                if let button = window.standardWindowButton(kind), button.isHidden { button.isHidden = false }
+            }
+        }
+
+        private func restoreToolbar() {
+            hiddenToolbar?.isVisible = true
+            hiddenToolbar = nil
+        }
     }
 }
 
@@ -2366,6 +2454,7 @@ private struct MacLibrarySettings: View {
 }
 
 private struct MacPlayerSettings: View {
+    @Environment(\.locale) private var locale
     let session: MacSession
 
     var body: some View {
@@ -2422,6 +2511,23 @@ private struct MacPlayerSettings: View {
                         PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
                         Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
                             .macSetting("remember-series-version")
+                    }
+                }
+                MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
+                    Picker("Preferred audio language", selection: $playback.settings.audioLanguagePreference) {
+                        ForEach(AudioLanguagePreference.pickerOptions, id: \.self) { preference in
+                            switch preference {
+                            case .original: Text("Original language").tag(preference)
+                            case .device: Text("Device language").tag(preference)
+                            case .language(let code):
+                                Text(verbatim: TrackLabeling.trackLanguageName(forCode: code, in: locale) ?? code).tag(preference)
+                            }
+                        }
+                    }
+                    .macSetting("audio-language")
+                    if session.library != nil {
+                        Toggle("Remember audio per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
+                            .macSetting("remember-audio")
                     }
                 }
                 MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {

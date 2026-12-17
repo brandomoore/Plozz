@@ -1994,9 +1994,11 @@ releases only its owned tap.
 Manual movie audio selections remember the track for the same profile, account,
 movie and file, independently of the per-series audio-memory toggle. Playback checks
 current track metadata before reusing a stream index. Only the language preference
-travels across servers and versions. Silo's server audio ordinals are not
-container stream IDs: unless a managed rendition exposes provider rows, advanced
-playback matches the decoder inventory. Rendition changes map back to a provider
+travels across servers and versions. The Mac and mobile/TV players share
+`SeriesTrackMemory`, initial track selection and decoder inventory matching.
+Silo's audio ordinals and original MPEG-TS provider indexes can differ from
+the decoder's stream IDs. Match those inventories by unambiguous metadata,
+not overlapping numbers. Rendition changes map back to a provider
 row only when the metadata identifies it.
 Regional preferences match the supplied tag
 first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged

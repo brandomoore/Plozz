@@ -1,5 +1,4 @@
 import Foundation
-import CoreModels
 
 /// Owns movie audio, series tracks and movie/series zoom memory for a playback session:
 /// key derivation (cross-server identity first, per-server fallback), gated
@@ -15,10 +14,10 @@ import CoreModels
 ///
 /// Provider-agnostic by design: the whole point is that a choice made on Plex
 /// follows the show to Jellyfin (and back) via the shared external-id keys.
-struct SeriesTrackMemory {
+public struct SeriesTrackMemory: Sendable {
     /// The backing preference store, or `nil` for standalone/test players that
     /// don't persist title memory.
-    let store: (any SeriesTrackPreferenceStoring)?
+    package let store: (any SeriesTrackPreferenceStoring)?
     /// Account id used for the per-server fallback key when the item itself has no
     /// `sourceAccountID` (e.g. a lightweight episode row).
     let accountFallbackID: String?
@@ -29,24 +28,33 @@ struct SeriesTrackMemory {
 
     /// The side effects the caller should apply to live playback after a
     /// cross-server reconcile. Fields default to "nothing to do".
-    struct ReconcileOutcome: Equatable {
+    public struct ReconcileOutcome: Equatable {
+        public init() {}
         /// A remembered soundtrack imported from another server that should be
         /// applied to the engine once its audio tracks are known. `nil` = no import.
-        var importedAudio: RememberedSeriesAudio?
+        public fileprivate(set) var importedAudio: RememberedSeriesAudio?
         /// `true` when the load-time subtitle selection should be re-applied
         /// because a remembered subtitle decision was imported from another server.
-        var shouldReapplyInitialSubtitle: Bool = false
-        var importedVideoZoom: VideoZoomPreference?
+        public fileprivate(set) var shouldReapplyInitialSubtitle: Bool = false
+        public fileprivate(set) var importedVideoZoom: VideoZoomPreference?
+    }
+
+    public init(store: (any SeriesTrackPreferenceStoring)?, accountFallbackID: String?,
+                rememberAudio: Bool, rememberSubtitle: Bool) {
+        self.store = store
+        self.accountFallbackID = accountFallbackID
+        self.rememberAudio = rememberAudio
+        self.rememberSubtitle = rememberSubtitle
     }
 
     // MARK: Key derivation
 
-    func supportsTitlePreferences(for item: MediaItem) -> Bool {
+    public func supportsTitlePreferences(for item: MediaItem) -> Bool {
         !item.isExtra && !item.isTrailer && (item.kind == .movie || item.kind == .episode)
     }
 
     /// Movie keys are kind-qualified; series keys preserve existing stored choices.
-    func localKey(for item: MediaItem) -> String? {
+    public func localKey(for item: MediaItem) -> String? {
         guard supportsTitlePreferences(for: item) else { return nil }
         if item.kind == .movie {
             let parts = [item.sourceAccountID ?? accountFallbackID ?? "_", item.id]
@@ -60,7 +68,7 @@ struct SeriesTrackMemory {
     }
 
     /// Strong movie identities or series-level episode identities. Never title matching.
-    func crossServerKeys(for item: MediaItem) -> [String] {
+    public func crossServerKeys(for item: MediaItem) -> [String] {
         guard supportsTitlePreferences(for: item) else { return [] }
         if item.kind == .movie {
             return MediaItemIdentity.identities(for: item).compactMap {
@@ -74,31 +82,46 @@ struct SeriesTrackMemory {
 
     /// Ordered keys to read/write remembered preferences: cross-server identity
     /// first (so a choice transfers between servers) then the per-server fallback.
-    func preferenceKeys(for item: MediaItem) -> [String] {
+    public func preferenceKeys(for item: MediaItem) -> [String] {
         crossServerKeys(for: item) + [localKey(for: item)].compactMap { $0 }
     }
 
     // MARK: Reads (gated on the toggles)
 
     /// Movie audio is always remembered; the audio toggle applies only to series.
-    func rememberedAudioLanguage(for item: MediaItem) -> String? {
+    public func rememberedAudioLanguage(for item: MediaItem) -> String? {
         guard item.kind == .movie || rememberAudio else { return nil }
         return firstAudio(preferenceKeys(for: item))?.language
     }
 
-    func rememberedSeriesAudio(for item: MediaItem) -> RememberedSeriesAudio? {
+    public func rememberedSeriesAudio(for item: MediaItem) -> RememberedSeriesAudio? {
         guard item.kind == .episode, rememberAudio else { return nil }
         return firstAudio(preferenceKeys(for: item))
     }
 
-    func rememberedMovieAudio(for item: MediaItem) -> RememberedMovieAudio? {
+    public func rememberedMovieAudio(for item: MediaItem) -> RememberedMovieAudio? {
         guard item.kind == .movie, let key = localKey(for: item) else { return nil }
         return store?.preference(forKey: key)?.movieAudio
     }
 
+    package func resolveAudioTrack(in request: inout PlaybackRequest, continuing audio: RememberedSeriesAudio? = nil) {
+        request.rememberedMovieAudio = audio == nil ? rememberedMovieAudio(for: request.item) : nil
+        request.rememberedSeriesAudio = audio ?? rememberedSeriesAudio(for: request.item)
+        let indexed = request.decoderIndexedAudioTracks
+        request.preferredAudioTrackID = request.preferredAudioTrack(in: indexed)?.id
+            ?? AudioLanguagePolicy.fallbackTrackID(preferredLanguages: request.preferredAudioLanguages, tracks: indexed)
+    }
+
+    package func configureAudio(in options: inout StreamingPlaybackOptions, for item: MediaItem,
+                                languages: [String], continuing audio: RememberedSeriesAudio? = nil) {
+        options.preferredAudioLanguages = languages
+        options.rememberedMovieAudio = audio == nil ? rememberedMovieAudio(for: item) : nil
+        options.rememberedSeriesAudio = audio ?? rememberedSeriesAudio(for: item)
+    }
+
     /// The remembered subtitle decision for this item's series, or `nil` when the
     /// toggle is off or nothing is remembered.
-    func rememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? {
+    public func rememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? {
         guard item.kind == .episode, rememberSubtitle else { return nil }
         return firstSubtitle(preferenceKeys(for: item))
     }
@@ -109,7 +132,7 @@ struct SeriesTrackMemory {
     /// fanned out to every key so it follows the title to any server. Only a
     /// language-tagged, non-empty track is remembered; the language is normalized
     /// (`eng` → `en`) so a code that differs in form between servers still matches.
-    func recordAudioSelection(language: String?, for item: MediaItem) {
+    public func recordAudioSelection(language: String?, for item: MediaItem) {
         guard item.kind == .movie || rememberAudio, let store,
               let language, !language.isEmpty else { return }
         let normalized = AudioLanguagePolicy.tag(language) ?? language
@@ -118,7 +141,7 @@ struct SeriesTrackMemory {
         }
     }
 
-    func recordAudioSelection(_ track: MediaTrack, for request: PlaybackRequest, providerTrack: MediaTrack?, decoderLocal: Bool) {
+    public func recordAudioSelection(_ track: MediaTrack, for request: PlaybackRequest, providerTrack: MediaTrack?, decoderLocal: Bool) {
         var source = providerTrack
         source?.id = track.id
         let enriched = track.enriched(withProvider: source)
@@ -137,7 +160,7 @@ struct SeriesTrackMemory {
     /// Records the viewer's manual subtitle pick (a language, or Off) for the
     /// item's series, fanned out to every key. A concrete language is normalized so
     /// it matches cross-server; Off is always remembered as-is.
-    func recordSubtitleSelection(_ selection: RememberedSubtitleSelection?, for item: MediaItem) {
+    public func recordSubtitleSelection(_ selection: RememberedSubtitleSelection?, for item: MediaItem) {
         guard item.kind == .episode, rememberSubtitle, let store, let selection else { return }
         let normalized: RememberedSubtitleSelection
         switch selection {
@@ -153,11 +176,11 @@ struct SeriesTrackMemory {
 
     // MARK: Title zoom
 
-    func rememberedVideoZoom(for item: MediaItem) -> VideoZoomPreference? {
+    public func rememberedVideoZoom(for item: MediaItem) -> VideoZoomPreference? {
         firstVideoZoom(preferenceKeys(for: item))
     }
 
-    func recordVideoZoom(_ zoom: VideoZoomPreference, for item: MediaItem) {
+    public func recordVideoZoom(_ zoom: VideoZoomPreference, for item: MediaItem) {
         for key in preferenceKeys(for: item) {
             store?.setVideoZoom(zoom, forKey: key)
         }
@@ -175,7 +198,7 @@ struct SeriesTrackMemory {
     /// - Otherwise → if a cross-server key carries a value that differs from the
     ///   per-server key, import it: backfill the per-server key and report the
     ///   import so the caller applies it to live playback.
-    func reconcile(
+    public func reconcile(
         item: MediaItem,
         viewerChangedAudio: Bool,
         viewerChangedSubtitle: Bool,

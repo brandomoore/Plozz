@@ -54,7 +54,7 @@ struct MacSettingsCatalog {
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.appearance, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.appearance, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
-        add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", PlayerOptionalTab.chapters.macSearchID])
+        add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", PlayerOptionalTab.chapters.macSearchID])
         if viewer.playback.settings.controlsAutoHide != .never { add(.playback, ["auto-hide-delay"]) }
         add(.subtitles, ["subtitle-size", "subtitle-font", "subtitle-color", "style-weight", "style-text-opacity",
                          "window-enabled", "dual-placement", "dual-gap", "dual-distinct"])
@@ -69,7 +69,7 @@ struct MacSettingsCatalog {
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
                                        keywords: "recommendations similar movies shows anime TMDB AniList",
                                        preferredQueries: ["related titles"]))
-            add(.playback, ["resume-rewind", "autoplay-next-episode", "autoplay-next-playlist", "identify-songs"])
+            add(.playback, ["resume-rewind", "autoplay-next-episode", "autoplay-next-playlist", "identify-songs", "remember-audio"])
             add(.playback, PlayerOptionalTab.allCases.map(\.macSearchID))
             if library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                 add(.playback, ["version-selection", "remember-series-version"])
