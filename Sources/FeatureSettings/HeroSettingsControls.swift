@@ -15,7 +15,7 @@ public enum HeroSettingsPage: String, CaseIterable {
             "Hero content sources"
             #endif
         case .ratings: "Ratings"
-        case .trailers: "Trailers & music"
+        case .trailers: SettingsCopy.trailersAndThemeMusic
         case .discovery: "Discovery"
         case .libraries: "Random libraries"
         case .collections: "Collections"
@@ -191,7 +191,8 @@ public struct TrailersAndMusicSettingsView: View {
     public var body: some View {
         let showsPlayback = playback != nil && cinemaSupport != nil
         ViewCustomizationList(
-            title: "Trailers & music", initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
+            title: SettingsCopy.trailersAndThemeMusic,
+            initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
             backIdentifier: backIdentifier,
             sectionSpacing: SettingsRowMetrics.formSectionSpacing, hasGroupedContent: true
         ) {

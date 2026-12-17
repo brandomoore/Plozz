@@ -69,7 +69,7 @@ final class TrailerActionPresentationTests: XCTestCase {
                 try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                 let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 let text = lines.joined(separator: " ")
-                XCTAssertTrue(text.contains("Trailers & music"), text)
+                XCTAssertTrue(text.contains("Trailers & theme music"), text)
                 XCTAssertTrue(text.contains("Trailers before playback"), text)
                 XCTAssertTrue(text.contains("Trailer sources"), text)
                 XCTAssertTrue(text.contains("Autoplay in Home hero"), text)

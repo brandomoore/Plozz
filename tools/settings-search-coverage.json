@@ -1618,7 +1618,7 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSDetailPageSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Trailers & music\") }": {
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSDetailPageSettingsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }": {
       "count": 1,
       "reason": "Navigation to the indexed trailer sources and detail background controls.",
       "covered_by": [
@@ -3007,28 +3007,28 @@
         "hero-choose-libraries"
       ]
     },
-    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|sourcePicker.picker|Picker|\"Trailers\"": {
+    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|sourcePicker|Picker|\"Trailer sources\"": {
       "count": 1,
       "reason": "The sourcePicker use in body owns the trailer-sources anchor and disabled-autoplay fallback.",
       "covered_by": [
         "trailer-sources"
       ]
     },
-    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|sourcePicker|SettingsMenuRow|\"Trailers\"": {
+    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|sourcePicker|SettingsMenuRow|\"Trailer sources\"": {
       "count": 1,
       "reason": "The sourcePicker use in body owns the trailer-sources anchor and disabled-autoplay fallback.",
       "covered_by": [
         "trailer-sources"
       ]
     },
-    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|detailPicker.picker|Picker|\"Detail background\"": {
+    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|detailPicker.picker|Picker|\"Autoplay on detail pages\"": {
       "count": 1,
       "reason": "The detailPicker use in body owns the detail-background anchor and unavailable muted/volume fallbacks.",
       "covered_by": [
         "detail-background"
       ]
     },
-    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|detailPicker|SettingsMenuRow|\"Detail background\"": {
+    "Sources/FeatureSettings/HeroSettingsControls.swift|TrailersAndMusicSettingsView|detailPicker|SettingsMenuRow|\"Autoplay on detail pages\"": {
       "count": 1,
       "reason": "The detailPicker use in body owns the detail-background anchor and unavailable muted/volume fallbacks.",
       "covered_by": [
@@ -3525,7 +3525,7 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/PreferenceDetailViews.swift|DetailPageDetailView|heroRows.rows|SettingsPageLink|SettingsDisclosureLabel { Text(\"Trailers & music\") }": {
+    "Sources/FeatureSettings/PreferenceDetailViews.swift|DetailPageDetailView|heroRows.rows|SettingsPageLink|SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }": {
       "count": 1,
       "reason": "Navigation to the indexed trailer sources and detail background controls.",
       "covered_by": [

@@ -920,7 +920,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         try focus(app.buttons["settings-group-detail-page-hero-mode"], in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Trailers & music"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Trailers & theme music"].waitForExistence(timeout: 5))
         func select(_ value: String, in pickerID: String) throws {
             try focus(app.buttons[pickerID], in: app)
             XCUIRemote.shared.press(.select)
@@ -981,7 +981,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         press(.down, expecting: text)
         XCUIRemote.shared.press(.down)
         let trailers = app.buttons["settings-group-detail-page-hero-mode"]
-        XCTAssertTrue(hasFocus(trailers), "Down from Text size must reach Trailers & music.")
+        XCTAssertTrue(hasFocus(trailers), "Down from Text size must reach Trailers & theme music.")
         do {
             try focus(trailers, in: app)
             press(.up, expecting: text)
@@ -2971,7 +2971,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             capture("hero-stepper-\(label)", in: app)
         }
         for (page, content) in [
-            ("titles", "Content sources"), ("ratings", "Ratings"), ("trailers", "Trailers & music")
+            ("titles", "Content sources"), ("ratings", "Ratings"), ("trailers", "Trailers & theme music")
         ] {
             let link = app.buttons["hero-settings-\(page)"]
             try focus(link, in: app)

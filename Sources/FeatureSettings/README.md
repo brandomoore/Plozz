@@ -244,7 +244,7 @@ Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
 The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
 
-**Settings → Trailers & music → Trailers before playback** shows On or Off
+**Settings → Trailers & theme music → Trailers before playback** shows On or Off
 and opens a separate page independent of Home and detail trailers.
 **Play trailers & pre-rolls** defaults to **Server** before movies on supported
 servers. Saved choices, including Off, are preserved. Server never adds library
@@ -405,7 +405,7 @@ Only Automatic needs a hint: it enhances 720p and below, using Animation for
 titles identified as anime or tagged as animation. Keep other format limits in the
 [playback reference](../../docs/playback-engines.md), not in the row.
 
-Movie & show details and Home → Hero both link to **Trailers & music**.
+Movie & show details and Home → Hero both link to **Trailers & theme music**.
 Under **Home & details**, **Autoplay in Home hero** controls the carousel's
 background trailers. **Autoplay on detail pages** independently selects
 Trailer, Theme music or Off. Each autoplay control shares a connected card
@@ -1367,7 +1367,7 @@ watch history and planning-list behavior are documented in
   changes apply to subsequent work, not seamless migration of an active stream.
   Network-share aliases are a separate feature.
 - `ProfileSettingsCategory` in CoreUI owns the cross-platform profile category
-  order, names, icons, and summaries: Playback, Subtitles, Trailers & music, Live TV, Libraries,
+  order, names, icons, and summaries: Playback, Subtitles, Trailers & theme music, Live TV, Libraries,
   Appearance, Screens & Navigation, Trackers, Language. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
@@ -1575,7 +1575,7 @@ watch history and planning-list behavior are documented in
   by server like the detail page. It shows up to three, then a "+N more" count.
   These are configured source names, not discovered sections such as Movies or
   Music, so they remain visible before discovery or while a server is offline.
-  Profile categories start with Playback, Subtitles, Trailers & music,
+  Profile categories start with Playback, Subtitles, Trailers & theme music,
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.

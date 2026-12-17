@@ -454,7 +454,7 @@ final class SettingsInteractionTests: XCTestCase {
                 ))
         }
         background.tap()
-        XCTAssertTrue(app.navigationBars["Trailers & music"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Trailers & theme music"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["detail-background"].label, "Autoplay on detail pages")
         XCTAssertEqual(app.switches["hero-trailers"].label, "Autoplay in Home hero")
         if UIDevice.current.userInterfaceIdiom == .phone { app.buttons["BackButton"].tap() }
@@ -1472,7 +1472,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Trailers & music", "Live TV", "Sources", "Downloads", "Appearance",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Sources", "Downloads", "Appearance",
             "Screens & Navigation", "Trackers", "Seerr", "Language"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
@@ -2540,7 +2540,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testSettingsSectionsOpenTheirOwnDestinations() {
         for title in [
-            "Playback", "Subtitles", "Trailers & music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
             "Trackers", "Customize Home", "App navigation", "Detail Page", "Theme", "Spoiler Protection", "Circadian Mode",
             "Profiles", "Sources", "Downloads", "Seerr", "Metadata Providers", "Help & Diagnostics", "Attributions"
         ] {
@@ -3236,7 +3236,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
-        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
         let sources = app.buttons["trailer-sources"]
         let home = app.switches["hero-trailers"]
         let homeMute = app.switches["hero-trailers-muted"]
@@ -3261,7 +3261,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {
-        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
         let playback = app.buttons["cinema-previews"]
         XCTAssertTrue(playback.waitForExistence(timeout: 5), app.debugDescription)
         capture("trailers-and-music")
@@ -3308,7 +3308,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailerSettingsRetainIndependentChoicesWhenChangingSource() {
-        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
         app.buttons["cinema-previews"].tap()
         let enabled = app.switches["cinema-previews-enabled"]
         let source = app.buttons["cinema-previews-source"]
@@ -3355,7 +3355,7 @@ final class SettingsInteractionTests: XCTestCase {
         app.buttons["home-section-hero"].tap()
         for (page, title, setting) in [
             ("ratings", "Ratings", "hero-ratings"),
-            ("trailers", "Trailers & music", "hero-trailers")
+            ("trailers", "Trailers & theme music", "hero-trailers")
         ] {
             let link = app.buttons["hero-settings-\(page)"]
             reveal(link)
@@ -3865,7 +3865,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     private func categoryButton(_ title: String) -> XCUIElement {
         let identifiers = [
-            "Playback": "playback", "Subtitles": "subtitles", "Trailers & music": "trailersAndMusic", "Live TV": "liveTV",
+            "Playback": "playback", "Subtitles": "subtitles", "Trailers & theme music": "trailersAndMusic", "Live TV": "liveTV",
             "Libraries": "libraries", "Appearance": "appearance",
             "Screens & Navigation": "screensNavigation", "Trackers": "trackers", "Language": "language"
         ]

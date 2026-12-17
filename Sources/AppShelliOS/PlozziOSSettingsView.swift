@@ -2388,7 +2388,7 @@ private struct PlozziOSDetailPageSettingsView: View {
                 SettingsPageLink {
                     TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
                 } label: {
-                    SettingsDisclosureLabel { Text("Trailers & music") }
+                    SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }
                 }
                 .settingsActionRow()
                 .accessibilityIdentifier("detail-trailers-music")

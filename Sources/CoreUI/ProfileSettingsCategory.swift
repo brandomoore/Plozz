@@ -25,7 +25,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         switch self {
         case .playback: "Playback"
         case .subtitles: "Subtitles"
-        case .trailersAndMusic: "Trailers & music"
+        case .trailersAndMusic: SettingsCopy.trailersAndThemeMusic
         case .liveTV: "Live TV"
         case .libraries: SettingsCopy.sources
         #if os(iOS)
