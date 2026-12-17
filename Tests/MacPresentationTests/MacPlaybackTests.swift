@@ -733,14 +733,44 @@ final class MacPlaybackTests: XCTestCase {
                 XCTAssertEqual(session.queue[2], songs[1])
                 XCTAssertEqual(last.state, .paused)
                 XCTAssertEqual(last.engine.currentTime, position, accuracy: 0.05)
-                session.editQueue(.clearHistory, for: last)
-                session.editQueue(.clearUpNext, for: last)
-                XCTAssertEqual(session.queueOccurrences, [occurrence])
-                last.toggle()
-                try await eventually("Edited queue failed to resume") { last.engine.currentTime > position + 0.5 }
-                XCTAssertEqual(last.engine.volume, 0)
+                let edited = session.queueOccurrences
+                let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+                session.open(file)
+                let video = try XCTUnwrap(session.player)
+                XCTAssertEqual(video.engine.volume, 0)
+                try await eventually("Local takeover did not render") { video.engine.hasFirstFrameReadyForDisplay }
+                XCTAssertEqual(last.engine.state, .idle)
                 session.closePlayer()
-                await last.stop()?.value
+                let suspended = try XCTUnwrap(session.musicReturn)
+                XCTAssertNil(session.player)
+                XCTAssertEqual(suspended.position, position, accuracy: 0.05)
+                let start = ContinuousClock.now
+                session.resumeMusic(suspended.id)
+                try await eventually("Secondary music did not return after video") {
+                    session.player?.isMusic == true && (session.player?.engine.currentTime ?? 0) > position + 0.1
+                }
+                let returned = try XCTUnwrap(session.player)
+                XCTAssertEqual(returned.engine.volume, 0)
+                guard case .authenticatedHTTP(let locator) = returned.request?.playbackSource else {
+                    return XCTFail("No authenticated return source")
+                }
+                XCTAssertEqual(locator.accountID, secondary.account.id)
+                XCTAssertEqual(try XCTUnwrap(returned.request).startPosition, position, accuracy: 0.05)
+                XCTAssertEqual(session.queueOccurrences, edited)
+                XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+                print("MAC_LIVE secondary music return advancing=\(start.duration(to: .now))")
+                returned.toggle()
+                try await eventually("Returned music did not pause") { returned.state == .paused }
+                let paused = returned.engine.currentTime
+                session.editQueue(.clearHistory, for: returned)
+                session.editQueue(.clearUpNext, for: returned)
+                XCTAssertEqual(session.queueOccurrences, [occurrence])
+                returned.toggle()
+                try await eventually("Edited queue failed to resume") { returned.engine.currentTime > paused + 0.5 }
+                XCTAssertEqual(returned.engine.volume, 0)
+                session.closePlayer()
+                await returned.stop()?.value
+                XCTAssertTrue(session.queue.isEmpty)
                 print("MAC_LIVE combined secondary music queue=passed")
             }
         }

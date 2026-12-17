@@ -281,6 +281,10 @@ to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape
 closes the popover. Turning off Shuffle restores the original order, including
 insertions but excluding cleared songs. Moving a song while shuffled only
 changes that shuffle. Edits keep the current song, position and pause state.
+Starting video or Live TV stops music but keeps the edited queue and position
+in memory. Choose **Resume Music** after leaving video to continue the same
+song. Music never restarts automatically. Closing the music bar, switching
+profiles or losing access to a queued library discards the queue.
 Video playback prevents display sleep until paused or stopped. Original-file
 downloads show progress when the server supplies a length. Downloaded episodes
 follow spoiler changes during playback. Finishing a download offline clears

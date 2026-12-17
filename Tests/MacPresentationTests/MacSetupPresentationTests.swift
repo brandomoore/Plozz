@@ -429,20 +429,22 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
     }
 
-    func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".wav")
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: file)
-        }
+    private func silentWave() throws -> Data {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: file) }
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 320000))
         buffer.frameLength = buffer.frameCapacity
         try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
-        let media = try Data(contentsOf: file)
+        return try Data(contentsOf: file)
+    }
+
+    func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let media = try silentWave()
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path.hasPrefix("/Audio/") {
@@ -746,6 +748,275 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(session.queue, album)
         XCTAssertEqual(session.queueIndex, wrappedID)
         XCTAssertTrue(session.player === wrapped)
+    }
+
+    func testMutedVideoAndLiveReturnToTheEditedQueueOnlyOnExplicitResume() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let audio = try silentWave()
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let movie = try Data(contentsOf: file)
+        let live = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let title = #"{"Id":"film","Name":"Beyond the Horizon","Type":"Movie","RunTimeTicks":350000000}"#
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/Users/u/Views":
+                return .json(#"{"Items":[{"Id":"records","Name":"Records","CollectionType":"music"}]}"#)
+            case "/Users/u/Items/Latest": return .json("[]")
+            case "/Users/u/Items/1":
+                return .json(#"{"Id":"1","Name":"Midnight Sky","Type":"Audio","Container":"wav"}"#)
+            case "/Audio/1/universal":
+                return MacPlaybackTests.mediaResponse(request, media: audio, type: "audio/wav", etag: "\"audio\"")
+            case "/Users/u/Items/film": return .json(title)
+            case "/Users/u/Items" where request.target.contains("Ids=film"): return .json(#"{"Items":[\#(title)]}"#)
+            case "/Items/film/PlaybackInfo":
+                return .json(#"{"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}"#)
+            case "/Videos/film/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "\"movie\"")
+            case "/LiveTv/Info": return .json(#"{"IsEnabled":true}"#)
+            case "/LiveTv/Channels": return .json(#"{"Items":[{"Id":"123","Name":"Nature"}]}"#)
+            case "/Items/123/PlaybackInfo":
+                return .json(#"{"PlaySessionId":"watch","MediaSources":[{"Id":"station","LiveStreamId":"channel","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/Videos/123/stream.ts":
+                return .init(headers: ["Content-Type": "video/mp2t"], body: live, liveDuration: .seconds(12))
+            case "/Items/held/PlaybackInfo":
+                for await _ in gate.stream { break }
+                return .init(status: 404)
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                 "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await listener.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        session.restore { store }
+        let source = MediaServer(id: "music", name: "Concerts", baseURL: try await listener.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        try root.showLiveTV(true, on: root)
+        await root.discoverLiveTV()
+        await root.liveCatalog.loadHome()
+        let route = try XCTUnwrap(root.liveCatalog.snapshot.channels.first?.route)
+        let host = NSHostingView(rootView: MacRootView(session: session).macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 500),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(.init(width: 760, height: 500))
+        window.makeKeyAndOrderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); root.deactivate() }
+        try await waitFor("Missing music library") { root.loaded && root.libraries.contains(where: \.isMusic) }
+        let section = try XCTUnwrap(root.libraries.first(where: \.isMusic))
+        let scope = MacMusicScope(owner: root, provider: try XCTUnwrap(root.provider as? any MusicProvider), section: section)
+        let song = MusicTrack(id: "1", title: "Midnight Sky", artistName: "June Vale", duration: 20,
+                              sourceAccountID: root.account.id)
+        let other = MusicTrack(id: "2", title: "Northern Lights", sourceAccountID: root.account.id)
+        scope.play([song, other, song], startingAt: 2, in: session)
+        try await waitFor("Music did not start") { session.player?.isMusic == true && (session.player?.engine.currentTime ?? 0) > 0.1 }
+        let music = try XCTUnwrap(session.player)
+        XCTAssertEqual(music.engine.volume, 0)
+        let occurrence = session.queueOccurrences[2]
+        session.editQueue(.shuffle, for: music)
+        session.enqueue([other, song], at: .next, from: scope, for: music)
+        session.editQueue(.move(session.queueOccurrences[1], by: 1), for: music)
+        session.repeatQueue = true
+        let edited = session.queueOccurrences
+        let seek = try XCTUnwrap(music.seek(7))
+        await seek.value
+        try await waitFor("Music seek didn't settle") { music.state == .playing && abs(music.engine.currentTime - 7) < 0.5 }
+        let video = MediaItem(id: "film", title: "Beyond the Horizon", kind: .movie, sourceAccountID: root.account.id)
+        let version = MediaVersion(id: "hd", height: 720, container: "mp4")
+        session.play(video, version: version)
+        try await waitFor("Video didn't take over") {
+            session.player?.isMusic == false && session.player?.engine.hasFirstFrameReadyForDisplay == true
+        }
+        let playingVideo = try XCTUnwrap(session.player)
+        XCTAssertEqual(playingVideo.engine.volume, 0)
+        XCTAssertEqual(music.engine.state, .idle)
+        XCTAssertNil(session.musicReturn)
+        XCTAssertEqual(session.queueOccurrences, edited)
+        session.finished(music)
+        session.advance(by: 1)
+        XCTAssertTrue(session.player === playingVideo)
+        session.closePlayer()
+        let saved = try XCTUnwrap(session.musicReturn)
+        XCTAssertEqual(saved.position, 7, accuracy: 0.6)
+        XCTAssertNil(session.player)
+        await playingVideo.stop()?.value
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let rect = CGRect(x: 0, y: host.isFlipped ? host.bounds.height - 68 : 0, width: host.bounds.width, height: 68)
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+        host.cacheDisplay(in: rect, to: bitmap)
+        try attach(bitmap, name: "Music-Return")
+        let prior = await listener.requests.filter { $0.target.hasPrefix("/Users/u/Items/1?") }
+        XCTAssertEqual(prior.count, 1)
+        let start = ContinuousClock.now
+        try click(window, at: CGPoint(x: host.bounds.width - 142, y: 30))
+        try await waitFor("Resume Music didn't return to the saved position") {
+            session.player?.isMusic == true && session.player?.state == .playing &&
+                (session.player?.engine.currentTime ?? 0) > saved.position + 0.1
+        }
+        let resumed = try XCTUnwrap(session.player)
+        print("MAC_MUSIC_RETURN advancing=\(start.duration(to: .now)) position=\(resumed.engine.currentTime)")
+        XCTAssertEqual(resumed.engine.currentTime, saved.position, accuracy: 0.7)
+        XCTAssertEqual(resumed.engine.volume, 0)
+        XCTAssertTrue(session.queueShuffled && session.repeatQueue)
+        XCTAssertEqual(session.queueOccurrences, edited)
+        XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+        session.discardMusic(saved.id)
+        XCTAssertTrue(session.player === resumed)
+        resumed.toggle()
+        try await waitFor("Music didn't pause") { resumed.state == .paused }
+        let paused = resumed.engine.currentTime
+        session.tune(route)
+        try await waitFor("Live TV didn't take over") {
+            session.player?.isLive == true && session.player?.engine.hasFirstFrameReadyForDisplay == true
+        }
+        let channel = try XCTUnwrap(session.player)
+        XCTAssertEqual(channel.engine.volume, 0)
+        XCTAssertEqual(resumed.engine.state, .idle)
+        session.closePlayer()
+        let afterLive = try XCTUnwrap(session.musicReturn)
+        XCTAssertEqual(afterLive.position, paused, accuracy: 0.1)
+        XCTAssertNil(session.player)
+        session.resumeMusic(saved.id)
+        XCTAssertFalse(session.busy)
+        session.resumeMusic(afterLive.id)
+        try await waitFor("Music didn't resume after Live TV") {
+            session.player?.isMusic == true && (session.player?.engine.currentTime ?? 0) > paused + 0.1
+        }
+        let returned = try XCTUnwrap(session.player)
+        XCTAssertEqual(returned.engine.volume, 0)
+        XCTAssertEqual(session.queueOccurrences, edited)
+        session.editQueue(.shuffle, for: returned)
+        XCTAssertEqual(session.queueIndex, 2)
+        XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+        session.play(MediaItem(id: "held", title: "Held", kind: .movie, sourceAccountID: root.account.id), version: version)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await listener.requests.contains { $0.target.contains("/Items/held/PlaybackInfo") }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("No pending takeover") }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        session.cancelPreparation()
+        gate.continuation.finish()
+        XCTAssertNil(session.player)
+        let cancelled = try XCTUnwrap(session.musicReturn)
+        session.resumeMusic(cancelled.id)
+        try await waitFor("Unable to resume after cancelling video") { session.player?.isMusic == true && session.player?.state == .playing }
+        session.open(file)
+        try await waitFor("Local video didn't take over") { session.player?.engine.hasFirstFrameReadyForDisplay == true }
+        let local = try XCTUnwrap(session.player)
+        XCTAssertEqual(local.engine.volume, 0)
+        root.home.setEnabled(false, for: "\(root.account.id):records")
+        try await waitFor("Hidden library left a suspended queue") { session.queue.isEmpty }
+        XCTAssertTrue(session.player === local)
+        session.closePlayer()
+        XCTAssertNil(session.musicReturn)
+        session.resumeMusic(cancelled.id)
+        XCTAssertFalse(session.busy)
+        XCTAssertNil(session.player)
+    }
+
+    func testPendingMusicCannotReclaimVideoOrResumeAcrossAuthorizationChanges() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let revoked = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish(); revoked.continuation.finish() }
+        let first = expectation(description: "Music metadata requested")
+        let late = expectation(description: "Resume metadata requested")
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/Users/u/Items/pending" {
+                first.fulfill()
+                for await _ in gate.stream { break }
+            } else if path == "/Users/u/Items/revoked" {
+                late.fulfill()
+                for await _ in revoked.stream { break }
+            }
+            return .json(#"{"Id":"\#(path.split(separator: "/").last ?? "")","Name":"Song","Type":"Audio","Container":"wav"}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        let source = MediaServer(id: "test", name: "Music", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        session.playTracks([.init(id: "pending", title: "Pending")], startingAt: 0)
+        await fulfillment(of: [first], timeout: 5)
+        session.open(file)
+        let video = try XCTUnwrap(session.player)
+        XCTAssertFalse(video.isMusic)
+        XCTAssertEqual(video.engine.volume, 0)
+        gate.continuation.finish()
+        video.startPlayback()
+        try await waitFor("Pending music displaced video") { video.engine.hasFirstFrameReadyForDisplay }
+        XCTAssertTrue(session.player === video)
+        session.closePlayer()
+        let suspended = try XCTUnwrap(session.musicReturn)
+        XCTAssertEqual(suspended.position, 0)
+        let before = session.profileID
+        session.addProfile(named: "Other")
+        XCTAssertNotEqual(session.profileID, before)
+        XCTAssertTrue(session.queue.isEmpty)
+        session.resumeMusic(suspended.id)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+        session.select(profile: before)
+        let owner = try XCTUnwrap(session.library)
+        session.playTracks([.init(id: "close", title: "Close")], startingAt: 0)
+        try await waitFor("No music player") { session.player?.isMusic == true && !session.busy }
+        session.open(file)
+        session.closePlayer()
+        let closed = try XCTUnwrap(session.musicReturn)
+        let host = NSHostingView(rootView: MacMusicReturnBar(suspended: closed).environment(session)
+            .frame(width: 760, height: 60))
+        let window = previewWindow
+        window.contentView = host
+        window.setContentSize(.init(width: 760, height: 60))
+        window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: CGPoint(x: 722, y: 30))
+        try await waitFor("Close kept the parked queue") { session.musicReturn == nil && session.queue.isEmpty }
+        session.resumeMusic(closed.id)
+        XCTAssertFalse(session.busy)
+
+        // Interrupt the first request before it reaches the provider; hold
+        // the explicit resume in flight until that same account is revoked.
+        session.playTracks([.init(id: "revoked", title: "Revoked")], startingAt: 0)
+        session.open(file)
+        session.closePlayer()
+        let pending = try XCTUnwrap(session.musicReturn)
+        session.resumeMusic(pending.id)
+        await fulfillment(of: [late], timeout: 5)
+        try store.remove(id: owner.account.id)
+        revoked.continuation.finish()
+        try await waitFor("Retired resume was not released") { !session.busy }
+        XCTAssertNil(session.player)
+        XCTAssertNil(session.musicReturn)
+        XCTAssertTrue(session.queue.isEmpty)
+        XCTAssertNotNil(session.failure)
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.hasPrefix("/Audio/") })
     }
 
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {

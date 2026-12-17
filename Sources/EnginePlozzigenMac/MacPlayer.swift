@@ -229,6 +229,11 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
+    package var musicResumePosition: TimeInterval? {
+        guard isMusic, !stopped, state != .ended else { return nil }
+        let time = pendingPosition ?? (started ? engine.currentTime : request?.startPosition ?? 0)
+        return time.isFinite ? max(0, time) : nil
+    }
     private let provider: (any MediaProvider)?
     private let scopedURL: URL?
     @ObservationIgnored weak var window: NSWindow?

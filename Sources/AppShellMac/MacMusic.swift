@@ -64,6 +64,44 @@ private struct MacMusicSource: View {
     }
 }
 
+struct MacMusicReturnBar: View {
+    let suspended: MacSession.MusicReturn
+    @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        if session.musicReturn?.id == suspended.id {
+            let track = session.queue[session.queueIndex]
+            HStack(spacing: 14) {
+                MacMusicCover(url: track.artworkURL, kind: .track, compact: true)
+                    .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: track.title).font(.headline)
+                    if let subtitle = track.subtitle {
+                        Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                if session.queueShuffled {
+                    Image(systemName: "shuffle").accessibilityLabel("Shuffle on").help("Shuffle on")
+                }
+                Text("\(session.queueIndex + 1) / \(session.queue.count)")
+                    .accessibilityLabel("Song \(session.queueIndex + 1) of \(session.queue.count)")
+                    .foregroundStyle(.secondary)
+                Text(Duration.seconds(suspended.position), format: .time(pattern: .minuteSecond))
+                    .monospacedDigit()
+                Button("Resume Music", systemImage: "play.fill") { session.resumeMusic(suspended.id) }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+                    .fixedSize()
+                MacMiniPlayerButton(title: "Close Player", symbol: "xmark") { session.discardMusic(suspended.id) }
+            }
+            .tint(palette.accent)
+            .padding(.horizontal, 20).padding(.vertical, 10).background(.bar)
+        }
+    }
+}
+
 struct MacMiniPlayer: View {
     let player: MacPlayer
     @Environment(MacSession.self) private var session
@@ -97,10 +135,14 @@ struct MacMiniPlayer: View {
                     }
                 }
                 HStack(spacing: MusicLayout.rowSpacing) {
-                    MacMiniPlayerButton(title: "Previous", symbol: "backward.end.fill") { session.advance(by: -1) }
+                    MacMiniPlayerButton(title: "Previous", symbol: "backward.end.fill") {
+                        if session.player === player { session.advance(by: -1) }
+                    }
                         .disabled(session.queueIndex == 0 && !session.repeatQueue)
                         .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
-                    MacMiniPlayerButton(title: "Next", symbol: "forward.end.fill") { session.advance(by: 1) }
+                    MacMiniPlayerButton(title: "Next", symbol: "forward.end.fill") {
+                        if session.player === player { session.advance(by: 1) }
+                    }
                         .disabled(session.queueIndex == queue.count - 1 && !session.repeatQueue)
                         .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
                     Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
@@ -120,7 +162,9 @@ struct MacMiniPlayer: View {
             MacPlayerView(player: player, close: session.closePlayer, ended: {
                 if session.player === player { session.advance(by: 1) }
             })
-            MacMiniPlayerButton(title: "Close Player", symbol: "xmark", action: session.closePlayer)
+            MacMiniPlayerButton(title: "Close Player", symbol: "xmark") {
+                if session.player === player { session.closePlayer() }
+            }
         }
         .tint(palette.accent)
         .padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
