@@ -3,6 +3,55 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        app.launchArguments = ["--player-layout-fixture", "--live-player", "--populated-player", "--boost-menu",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCTAssertTrue(app.buttons["live-channel-close"].waitForExistence(timeout: 10))
+            func openBoost() {
+                let separate = app.frame.width > app.frame.height
+                let opener = app.buttons[separate ? "live-channel-audio" : "live-channel-playback-options"]
+                XCTAssertTrue(opener.waitForExistence(timeout: 5))
+                opener.tap()
+                if !separate { app.buttons["Audio"].tap() }
+                app.buttons["Volume Boost"].tap()
+            }
+            openBoost()
+            let off = app.buttons["Off"]
+            XCTAssertTrue(off.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            app.buttons["25%"].tap()
+            XCTAssertTrue(off.isSelected)
+            XCTAssertFalse(app.buttons["25%"].isSelected)
+            for (choice, previous) in [("50%", "Off"), ("300%", "50%"), ("Off", "300%")] {
+                app.buttons[choice].tap()
+                XCTAssertTrue(app.buttons[choice].wait(for: \.isSelected, toEqual: true, timeout: 5))
+                XCTAssertFalse(app.buttons[previous].isSelected)
+            }
+            if orientation.isLandscape {
+                app.buttons["100%"].tap()
+                let alert = app.alerts.firstMatch
+                XCTAssertTrue(alert.waitForExistence(timeout: 5))
+                alert.buttons["Use Volume Boost"].tap()
+                XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(off.waitForNonExistence(timeout: 5))
+                openBoost()
+                XCTAssertTrue(app.buttons["100%"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+                XCTAssertTrue(off.waitForNonExistence(timeout: 5))
+            }
+            app.terminate()
+        }
+    }
+
     func testCircadianPictureChangesWhileWarmthAndDimnessChoicesStayOpen() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")

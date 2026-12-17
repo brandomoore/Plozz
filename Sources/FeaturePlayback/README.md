@@ -705,7 +705,10 @@ non-seekable sources. Audio-only channels use the same setting without reopening
 progressive native playback amplifies the selected audio track, and software playback
 amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
-picture. The selected soundtrack determines eligibility; alternate tracks need
+picture. For on-demand local remuxes, Boost reads converted, multichannel
+and approved spatial soundtracks from the cached fragments even on OS 27.
+Progressive playback can use each complete
+fragment without waiting for the entire segment. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the
 playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
 On older systems, on-demand and live remuxes decode their cached fragments;
@@ -745,7 +748,12 @@ modes apply immediately; Custom Speed, Advanced Quality, Version and supported s
 open their existing editors. Live multiview is another menu action; Go Live
 remains a transport action. A sole audio track stays visible as disabled metadata.
 Opening a menu pins transport controls; playback-clock updates do not rebuild
-its snapshot. `PlayerMenuPresentation` releases editor requests only after native
+its snapshot. In landscape, late changes to More do not dismiss an open
+Audio or Subtitles menu while its control remains available.
+Volume Boost stays open for repeated changes and follows the level the
+player actually applies, even if playback resumes after the menu opens.
+The menu gives way to the spatial audio prompt when consent is required.
+`PlayerMenuPresentation` releases editor requests only after native
 menu dismissal completes. Context changes invalidate pending requests and old
 audio/subtitle/speed/quality/zoom actions, and programme transitions release live controls.
 Each native popup has its own presentation owner, so overlapping dismissal and
@@ -2029,8 +2037,10 @@ Manual movie audio selections remember the track for the same profile, account,
 movie and file, independently of the per-series audio-memory toggle. Playback checks
 current track metadata before reusing a stream index. Only the language preference
 travels across servers and versions. Silo's server audio ordinals are not
-container stream IDs: unless a managed rendition exposes provider rows, advanced
-playback matches the decoder inventory. Rendition changes map back to a provider
+container stream IDs. Original MPEG-TS files can also have different provider
+and decoder indices. Match their audio inventories by unambiguous metadata,
+not overlapping numbers. Without a language tag or declared default, transport
+movies start on the first usable program mix. Rendition changes map back to a provider
 row only when the metadata identifies it.
 Regional preferences match the supplied tag
 first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged

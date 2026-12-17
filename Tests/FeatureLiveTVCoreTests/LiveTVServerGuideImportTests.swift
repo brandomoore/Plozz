@@ -414,6 +414,25 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         XCTAssertEqual(imports.serverGuideState(channelID: two, from: start, to: end), .noListings)
     }
 
+    func testXtreamWarmupCoversTheGridWhenOpeningBetweenHalfHours() async throws {
+        let provider = WindowGuideProvider(channels: channels, programs: [program("current")], usesPerChannelLiveTVGuide: true)
+        let (imports, model) = makeImport(provider, kind: .iptv)
+        model.synchronizeClock(to: now.addingTimeInterval(137))
+        let started = expectation(description: "Warmup in progress")
+        await provider.suspendNextGuide(started)
+        let warmup = Task { await imports.reload(into: model, forceServerRefresh: false) }
+        await fulfillment(of: [started], timeout: 2)
+        let ids = model.channels.map(\.id)
+        let end = now.addingTimeInterval(21_600)
+        await imports.reloadServerGuides(channelIDs: ids, from: now, to: end, into: model)
+        await provider.resume()
+        await warmup.value
+        await imports.reloadServerGuides(channelIDs: ids, from: now, to: end, into: model)
+        let calls = await provider.guideCalls
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(model.currentProgram(for: try globalID("one", in: imports))?.title, "current")
+    }
+
     func testViewportReusesIdenticalAndContainedInFlightInitialWarmup() async throws {
         let provider = WindowGuideProvider(channels: channels, programs: [program("current")])
         let (imports, model) = makeImport(provider)

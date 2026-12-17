@@ -73,6 +73,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         let audio = PlayerMoreMenu.make(model: model, availability: .init(video: false),
                                        locale: .init(identifier: "en"), section: .audio, actions: actions)
         let menu = try submenu("Volume Boost", in: audio)
+        XCTAssertFalse(menu.options.contains(.singleSelection))
         let native = try XCTUnwrap(menu.children.first as? UIAction)
         XCTAssertEqual(native.title, "Off")
         XCTAssertEqual(native.state, .on)
@@ -80,9 +81,49 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual(selection, .quarter)
         perform(native)
         XCTAssertEqual(selection, .off)
+        model.engineCapabilities.remove(.volumeBoost)
+        perform(try XCTUnwrap(menu.children.last as? UIAction))
+        XCTAssertEqual(selection, .off)
+        model.engineCapabilities.insert(.volumeBoost)
         current = false
         perform(try XCTUnwrap(menu.children.last as? UIAction))
         XCTAssertEqual(selection, .off)
+    }
+
+    func testOpenAudioMenuReflectsRendererHandoffWithoutAnotherTap() async throws {
+        let state = FixtureState(controls: controls())
+        state.layout = .separate
+        state.controls.engineCapabilities.insert(.volumeBoost)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Fixture(state: state))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            state.presentation.reset()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        try await waitUntil { self.buttons(in: host.view).contains { $0.accessibilityIdentifier == "player-audio" } }
+        let audio = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-audio" })
+        audio.performPrimaryAction()
+        try await waitUntil { audio.presentedMenu != nil }
+        func checked() -> [String] {
+            guard let boost = audio.presentedMenu?.children.compactMap({ $0 as? UIMenu })
+                .first(where: { $0.title == "Volume Boost" }) else { return [] }
+            return boost.children.compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title)
+        }
+        XCTAssertEqual(checked(), ["Off"])
+        state.controls.volumeBoost = .extra300
+        try await waitUntil { checked() == ["300%"] }
+        state.controls.volumeBoost = .off
+        try await waitUntil { checked() == ["Off"] }
+        XCTAssertTrue(state.presentation.isPresented)
+        audio.presentationInteraction?.dismissMenu()
+        try await waitUntil { !state.presentation.isPresented }
     }
 
     func testFELOverrideAppearsOnlyWhenAvailableAndHonorsStaleMenuGuard() throws {
@@ -389,8 +430,17 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(menu.children.first as? UIMenu).title.isEmpty)
         XCTAssertEqual(visible(menu).map(\.title), ["English (Opus 5.1)", "French (AAC Stereo)"])
         let stale = try XCTUnwrap(visible(menu).first as? UIAction)
+        // The first audio tap can overlap capability discovery for the separate More button.
+        state.qualityAvailable = true
+        state.controls.upscaling.isAvailable = true
+        state.controls.currentSeconds += 1
+        state.controls.subtitleOptions = []
+        state.controls.subtitleDownload.canSearch = false
+        try await waitUntil { self.buttons(in: host.view).count == 2 }
+        XCTAssertTrue(audio.presentedMenu === menu)
+        XCTAssertTrue(state.presentation.isPresented)
         state.controls.audioOptions = []
-        try await waitUntil { self.buttons(in: host.view).count == 2 && !state.presentation.isBusy }
+        try await waitUntil { self.buttons(in: host.view).count == 1 && !state.presentation.isBusy }
         perform(stale)
         XCTAssertTrue(state.audioSelections.isEmpty)
         state.layout = .consolidated

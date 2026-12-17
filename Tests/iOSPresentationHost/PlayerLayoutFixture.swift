@@ -361,6 +361,7 @@ struct PlayerLayoutFixture: View {
                 }
             }
             .task { if PlayerLayoutFixture.populated { await tracks.start() } }
+            .modifier(SpatialBoostAlert(prompt: tracks.audioEffects.spatialBoostPrompt, resolve: tracks.resolveSpatialBoost))
             .onDisappear { tracks.stop() }
         }
     }
@@ -372,7 +373,26 @@ struct PlayerLayoutFixture: View {
         static let captions: [MediaTrack] = [.init(id: 2, kind: .subtitle, displayTitle: "English", language: "en", codec: "srt")]
         var status = VideoEngineStatus.ready
         var isPaused = false
-        let capabilities: PlayerEngineCapabilities = [.videoZoom]
+        let capabilities: PlayerEngineCapabilities = ProcessInfo.processInfo.arguments.contains("--boost-menu")
+            ? [.videoZoom, .volumeBoost, .surroundVolumeBoost] : [.videoZoom]
+        var volumeBoost = PlayerVolumeBoost.off
+        var spatialBoostPrompt: SpatialBoostPrompt?
+        func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
+            if boost == .double, replacingSpatialAudio {
+                spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: boost)
+                return
+            }
+            // Leave one request unapplied to exercise the native menu during preroll.
+            guard boost != .quarter else { return }
+            Task { @MainActor [weak self] in
+                self?.volumeBoost = boost
+                self?.onTracksChanged?()
+            }
+        }
+        func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+            spatialBoostPrompt = nil
+            volumeBoost = keepOn ? prompt.level : .off
+        }
         let currentTime: TimeInterval = 10
         let duration: TimeInterval = 0
         let furthestObservedPosition: TimeInterval = 10

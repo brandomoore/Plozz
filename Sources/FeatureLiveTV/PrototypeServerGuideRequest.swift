@@ -5,6 +5,8 @@ struct PrototypeServerGuideRequest: Equatable {
     struct Channel: Equatable {
         let id: String
         let reference: LiveTVServerChannelReference
+        // A lineup reload can retire a pending guide even when every channel ID survives.
+        let catalogRefresh: Date?
     }
 
     static let rowLimit = 12
@@ -29,12 +31,13 @@ struct PrototypeServerGuideRequest: Equatable {
         references: [String: LiveTVServerChannelReference],
         enabledSourceIDs: Set<String>,
         from: Date,
-        to: Date
+        to: Date,
+        catalogRefreshes: [String: Date] = [:]
     ) {
         let channels = Self.nearbyChannelIDs(rows: rows, anchorIndex: anchorIndex, limit: Self.rowLimit)
             .compactMap { id -> Channel? in
                 guard let reference = references[id], enabledSourceIDs.contains(reference.sourceID) else { return nil }
-                return Channel(id: id, reference: reference)
+                return Channel(id: id, reference: reference, catalogRefresh: catalogRefreshes[reference.sourceID])
             }
 
         guard !channels.isEmpty else { return nil }

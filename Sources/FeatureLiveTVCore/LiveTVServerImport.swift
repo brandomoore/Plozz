@@ -316,10 +316,12 @@ extension LiveTVPrototypeImportModel {
                 guard warmGuides, let catalog = cachedServerCatalogs[source.id] else { continue }
                 let warmup = context.kind == .plex || context.provider.usesPerChannelLiveTVGuide
                     ? Array(catalog.channels.prefix(Self.serverGuideWarmupChannelLimit)) : catalog.channels
+                // Match the grid's first block so either request can reuse the other's coverage.
+                let start = context.provider.usesPerChannelLiveTVGuide ? Self.guideStart(at: model.now) : model.now
                 // An explicit per-channel refresh already invalidated its windows at admission.
                 // Reuse coverage the viewport obtained while another guide was pending.
                 result = result.merging(await reloadServerGuidesResult(
-                    channelIDs: warmup.map(\.id), from: model.now, to: model.now.addingTimeInterval(21_600),
+                    channelIDs: warmup.map(\.id), from: start, to: start.addingTimeInterval(21_600),
                     into: model, force: !context.provider.usesPerChannelLiveTVGuide
                 ))
             } catch {
