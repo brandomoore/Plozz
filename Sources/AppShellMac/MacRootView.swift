@@ -1760,6 +1760,33 @@ public struct MacPlaybackSettings: View {
     }
 }
 
+struct MacSettingsSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        LabeledContent {
+            Toggle(configuration)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(nil)
+                .fixedSize()
+                .background {
+                    // AppKit desaturates even explicitly tinted switches in inactive windows.
+                    if enabled && configuration.isOn {
+                        Capsule().fill(Color(nsColor: .controlAccentColor))
+                    }
+                }
+        } label: {
+            configuration.label
+                .accessibilityHidden(true)
+                .contentShape(.rect)
+                .onTapGesture {
+                    if enabled { configuration.isOn.toggle() }
+                }
+        }
+    }
+}
+
 struct MacSettingsSection<Content: View>: View {
     let title: LocalizedStringResource
     let systemImage: String
@@ -1767,7 +1794,7 @@ struct MacSettingsSection<Content: View>: View {
 
     var body: some View {
         Section {
-            content
+            content.toggleStyle(MacSettingsSwitchStyle())
         } header: {
             Label {
                 Text(title)

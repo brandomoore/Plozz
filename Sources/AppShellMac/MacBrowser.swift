@@ -45,6 +45,7 @@ struct MacBrowser: View {
     @State private var selection: Destination? = .home
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var paths: [Destination: [MacTitleRoute]] = [:]
+    @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var editingProfile: Profile?
     private enum PINAction: Int, Identifiable {
@@ -218,7 +219,11 @@ struct MacBrowser: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
             let current = selection ?? .home
-            NavigationStack(path: Binding(get: { paths[current] ?? [] }, set: { paths[current] = $0 })) {
+            NavigationStack(path: Binding(get: { paths[current] ?? [] }, set: { path in
+                // Dismantling a stack can publish an empty path after another tab takes over.
+                guard (selection ?? .home) == current else { return }
+                paths[current] = path
+            })) {
                 Group {
                     switch current {
                     case .home:
@@ -228,7 +233,7 @@ struct MacBrowser: View {
                         }) { entry in
                             selection = .library(entry.accountID, entry.library.id)
                         }
-                    case .search: MacSearch(library: library)
+                    case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
                         if let downloads = library.downloads { MacDownloadsView(downloads: downloads) }
@@ -276,6 +281,7 @@ struct MacBrowser: View {
         }
         .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
             paths[.search] = nil
+            search.invalidate()
             if case .library(let account, let id) = selection, disabled.contains("\(account):\(id)") {
                 paths[.library(account, id)] = nil
                 selection = .home
@@ -859,7 +865,7 @@ struct MacHome: View {
                                                     .font(.subheadline).foregroundStyle(.secondary)
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }.toggleStyle(.switch)
+                                    }.toggleStyle(MacSettingsSwitchStyle())
                                     Button("Edit", systemImage: "pencil") { editing = choice }
                                         .labelStyle(.iconOnly).help("Edit").accessibilityHint(choice.macTitle)
                                     Button("Move Up", systemImage: "chevron.up") { move(id, .moveUp) }
@@ -879,7 +885,7 @@ struct MacHome: View {
                                 get: { home.visibility.hideWatchedRecentlyAdded }, set: home.setHideWatchedRecentlyAdded
                             )) {
                                 Text("Hide watched in Recently Added").frame(maxWidth: .infinity, alignment: .leading)
-                            }.toggleStyle(.switch)
+                            }.toggleStyle(MacSettingsSwitchStyle())
                         }
                     }.padding(.horizontal, 24).padding(.vertical, 8)
                 }
@@ -946,7 +952,7 @@ struct MacHomeRowEditor: View {
                             Text("Logo")
                             Toggle("Logo", isOn: Binding(get: { appearance.titleLogo == .on },
                                                          set: { appearance.titleLogo = $0 ? .on : .off }))
-                                .labelsHidden().toggleStyle(.switch)
+                                .labelsHidden().toggleStyle(MacSettingsSwitchStyle())
                         }
                     }
                 }
@@ -2054,33 +2060,37 @@ private struct MacSectionPage: View {
 
 private struct MacSearch: View {
     let library: MacLibrary
-    @State private var query = ""
+    @Bindable var search: MacSearchState
     @FocusState private var focused: Bool
 
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = search.request(in: library)
         Group {
-            if term.isEmpty {
+            if request.term.isEmpty {
                 MacSearchLanding(library: library)
             } else {
-                MacSearchResults(library: library, term: term)
-                    .id(term)
-                    .id(library.home.visibility.disabledKeys)
+                MacSearchResults(library: library, search: search, request: request)
+                    .id(request.term)
             }
         }
-        .searchable(text: $query, placement: .toolbar, prompt: "Search titles")
+        .searchable(text: $search.query, placement: .toolbar, prompt: "Search titles")
         .searchFocused($focused)
-        .onAppear { if query.isEmpty { focused = true } }
+        .onAppear { if search.query.isEmpty { focused = true } }
     }
 }
 
 extension MacLibrary {
     var searchSuggestions: [MediaItem] {
-        guard active, home.isGlobalRowEnabled(.recentlyAdded), !recent.isEmpty else { return [] }
+        guard home.isGlobalRowEnabled(.recentlyAdded) else { return [] }
+        return HomeRecentlyAddedPolicy.items(visibleSearchItems(recent), hideWatched: home.visibility.hideWatchedRecentlyAdded)
+    }
+
+    func visibleSearchItems(_ items: [MediaItem]) -> [MediaItem] {
+        guard active, !items.isEmpty else { return [] }
         let scope = discoveryScope
         let accounts = Set(([self] + additional).filter(\.authorized).map(\.account.id))
         // A cached merged title can still carry artwork or routes from a now-hidden copy.
-        let visible = recent.filter { item in
+        return items.filter { item in
             guard let id = item.sourceAccountID, accounts.contains(id),
                   scope.allows(accountID: id, libraryID: item.libraryID),
                   item.additionalSourceAccountIDs.allSatisfy(accounts.contains),
@@ -2089,7 +2099,6 @@ extension MacLibrary {
                 accounts.contains($0.accountID) && scope.allows(accountID: $0.accountID, libraryID: $0.libraryID)
             }
         }
-        return HomeRecentlyAddedPolicy.items(visible, hideWatched: home.visibility.hideWatchedRecentlyAdded)
     }
 }
 
@@ -2114,46 +2123,25 @@ private struct MacSearchLanding: View {
 
 private struct MacSearchResults: View {
     let library: MacLibrary
-    let term: String
-    @State private var items: [MediaItem] = []
-    @State private var loading = true
-    @State private var failure: LocalizedStringResource?
-    @State private var retry = 0
+    let search: MacSearchState
+    let request: MacSearchState.Request
 
     var body: some View {
+        let results = search.results(for: request, in: library)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: Text("Results for “\(term)”"), count: loading ? nil : items.count)
-                if !items.isEmpty { MacGrid(items: items, library: library) }
-                if let failure {
-                    MacBrowseFailure(message: failure) { retry += 1 }
-                } else if loading {
+                MacBrowseHeading(title: Text("Results for “\(request.term)”"), count: results.loading ? nil : results.items.count)
+                if !results.items.isEmpty { MacGrid(items: results.items, library: library) }
+                if let failure = results.failure {
+                    MacBrowseFailure(message: failure) { search.invalidate() }
+                } else if results.loading {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                } else if items.isEmpty {
-                    ContentUnavailableView.search(text: term)
+                } else if results.items.isEmpty {
+                    ContentUnavailableView.search(text: request.term)
                 }
             }.padding(.vertical, 18)
         }
-        .task(id: retry) {
-            loading = true
-            failure = nil
-            do {
-                try await Task.sleep(for: .milliseconds(120))
-                let scope = library.discoveryScope
-                let results = try await library.combined(onResults: { matches in
-                    items = matches
-                }) { provider, id in
-                    try await provider.search(query: term, limit: 100, excludingLibraries: scope.disabledLibraryIDs(for: id))
-                }
-                try Task.checkCancellation()
-                if !results.failures.isEmpty { failure = "Some servers couldn’t be searched." }
-            } catch {
-                guard !Task.isCancelled else { return }
-                items = []
-                failure = (error as? AppError)?.userMessage ?? "Search failed."
-            }
-            loading = false
-        }
+        .task(id: request) { await search.load(request, in: library) }
     }
 }
 
@@ -2311,17 +2299,27 @@ private struct MacDetailCredits: View {
 }
 
 private struct MacDetailChildren: View {
+    let library: MacLibrary
+    let subject: MediaItem
     let items: [MediaItem]
 
     var body: some View {
-        let episodes = items.allSatisfy { $0.kind == .episode }
-        VStack(alignment: .leading, spacing: 12) {
-            if episodes {
-                Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
-            } else if items.allSatisfy({ $0.kind == .season }) {
-                Text("Seasons").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
+        if subject.kind == .series || subject.kind == .season {
+            if subject.locallyValidatedPlayableSource, !subject.opensExternalSource {
+                MacSeriesBrowser(library: library, subject: subject) { MacTitleRoute(item: $0) }
+                    .id(subject.stablePresentationID)
+                    .padding(.horizontal, 28)
             }
-            MacGrid(items: items, landscape: episodes || LibrarySection.Style.poster.forMediaGroup(items) == .landscape)
+        } else if !items.isEmpty {
+            let episodes = items.allSatisfy { $0.kind == .episode }
+            VStack(alignment: .leading, spacing: 12) {
+                if episodes {
+                    Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
+                } else if items.allSatisfy({ $0.kind == .season }) {
+                    Text("Seasons").font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal, 28)
+                }
+                MacGrid(items: items, landscape: episodes || LibrarySection.Style.poster.forMediaGroup(items) == .landscape)
+            }
         }
     }
 }
@@ -2354,7 +2352,7 @@ private struct MacDetailExtras: View {
     }
 }
 
-private struct MacDetail: View {
+struct MacDetail: View {
     let library: MacLibrary
     private var provider: any MediaProvider { library.provider }
     let item: MediaItem
@@ -2443,7 +2441,7 @@ private struct MacDetail: View {
                         }
                         if versionError { Text("Couldn’t load versions.").padding(.horizontal, 28) }
                     }
-                    if !children.isEmpty { MacDetailChildren(items: children) }
+                    MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(credits: resolved.detailCredits)
                         if !extras.isEmpty { MacDetailExtras(extras: extras) }
@@ -2462,7 +2460,7 @@ private struct MacDetail: View {
                 resolved = full
                 async let membership: Void = refreshMembership(full)
                 guard full.locallyValidatedPlayableSource else { await membership; return }
-                if [.series, .season, .folder, .collection, .playlist].contains(full.kind) {
+                if [.folder, .collection, .playlist].contains(full.kind) {
                     let results = try await provider.children(of: full.id)
                     try Task.checkCancellation()
                     children = results.map { $0.taggingSource(library.account.id) }

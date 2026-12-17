@@ -335,6 +335,7 @@ struct MacThemeControls: View {
         .environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
         .accessibilityLabel("Theme")
         Toggle("Gradient backgrounds", isOn: $model.gradientEnabled)
+            .toggleStyle(MacSettingsSwitchStyle())
     }
 }
 
@@ -467,7 +468,7 @@ struct MacFirstRun: View {
                     if let library = session.library {
                         if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
                             VStack(alignment: .leading) { MacLibraryChoices(library: library, onboarding: true) }
-                                .toggleStyle(.switch).padding(20).frame(maxWidth: 420)
+                                .toggleStyle(MacSettingsSwitchStyle()).padding(20).frame(maxWidth: 420)
                                 .background(.regularMaterial, in: .rect(cornerRadius: 20))
                         }
                         if let failure = library.failure {

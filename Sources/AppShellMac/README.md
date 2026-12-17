@@ -39,7 +39,7 @@ advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
-episodes. **Playback Options** (the ellipsis next to volume) can switch files or change the server’s quality
+episodes. **Playback Options** (the ellipsis on the bottom bar) can switch files or change the server’s quality
 limit at the current position, including while paused. **Quality > Custom**
 sets maximum resolution and total bitrate independently on Details or during
 playback. Changing quality keeps the same file without asking again. A limit
@@ -142,8 +142,13 @@ smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
 Use the arrows beside a row heading to page by whole cards. Search can show
-Recently Added from visible libraries before typing. The Watchlist has its own
+Recently Added from visible libraries before typing. Search keeps the query,
+results and open detail when changing sidebar destinations, and rechecks access
+when a library is hidden. A series opens on the season from Continue Watching
+when available. Choose a season in place, open episode details, or click the
+thumbnail to play. The Watchlist has its own
 sort and filter menu. Control-Tab and Control-Shift-Tab move between Settings pages.
+Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, sidebar and hero actions share one request per account
 until refresh. When both Watchlist sources are off, non-Plex heroes use
 the individual title instead of downloading all favorites.
@@ -151,6 +156,10 @@ Hosted tests supply their own windows and accounts instead of
 opening the signed-in app behind the test.
 Subtitle settings preview the same primary and secondary lanes as video;
 Live TV inherits the library style unless a separate style is enabled.
+On macOS 26 and later the video controls use native Liquid Glass. Earlier systems
+use material, with an opaque alternative for Reduce Transparency. Transport,
+audio, subtitles and playback options share a compact bar at the bottom;
+volume stays at the top. Showing controls leaves the center of the video clear.
 Repeated skips update the timeline immediately and combine pending requests
 behind one engine seek. The timeline and volume use the small native slider
 style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
@@ -180,6 +189,8 @@ of each rail style and checks the hero fade, pointer pause and automatic paging.
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.
+For composited Liquid Glass captures, set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in
+the `MacPlayerChromeTests` host. Only its own synthetic test window is captured.
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,

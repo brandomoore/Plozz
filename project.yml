@@ -112,6 +112,8 @@ targets:
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4
         buildPhase: resources
+      - path: Tests/EnginePlozzigenTests/Fixtures/multilingual-boost.mp4
+        buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/iptv.ts
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/iptv-init.mp4

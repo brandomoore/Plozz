@@ -30,7 +30,7 @@ struct MacSubtitleSettings: View {
                     Spacer()
                     if editingLive {
                         Toggle("Use separate style", isOn: $model.usesSeparateLiveTVStyle)
-                            .toggleStyle(.switch)
+                            .toggleStyle(MacSettingsSwitchStyle())
                     }
                 }
                 .padding(.horizontal, 20)
@@ -91,6 +91,7 @@ struct MacSubtitleSettings: View {
 
     @ViewBuilder private func backgroundControls(_ box: Binding<SubtitleStyle.Background>) -> some View {
         Toggle("Show background", isOn: box.isEnabled)
+            .toggleStyle(MacSettingsSwitchStyle())
         if box.wrappedValue.isEnabled {
             color("Background color", box.color)
             percentage("Background opacity", box.color.alpha)
@@ -107,6 +108,7 @@ struct MacSubtitleSettings: View {
         }
         points("Gap", second.gap, maximum: 24)
         Toggle("Use a different size and color", isOn: second.differentiate)
+            .toggleStyle(MacSettingsSwitchStyle())
         if second.wrappedValue.differentiate {
             percentage("Relative size", second.relativeScale, range: 0.5...1)
             color("Text color", second.textColor)

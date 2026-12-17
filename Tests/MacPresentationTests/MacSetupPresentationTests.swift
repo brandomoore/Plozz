@@ -358,7 +358,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let middle = bitmap.pixelsWide / 2
                 var yellow: Int?
                 var cyan: Int?
-                for y in stride(from: bitmap.pixelsHigh - 230 * scale, to: bitmap.pixelsHigh - 112 * scale, by: 2) {
+                for y in stride(from: bitmap.pixelsHigh - 230 * scale, to: bitmap.pixelsHigh - 64 * scale, by: 2) {
                     for x in stride(from: middle - 80 * scale, to: middle + 80 * scale, by: 3) {
                         guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                         guard c.brightnessComponent > 0.8, c.saturationComponent > 0.4 else { continue }
@@ -370,10 +370,54 @@ final class MacSetupPresentationTests: XCTestCase {
                 return true
             }
             try attach(XCTUnwrap(snapshot), name: "Player-dark-\(width)")
-            XCTAssertGreaterThan(slider.bounds.width, CGFloat(width) * 0.6)
+            XCTAssertGreaterThan(slider.bounds.width, 280)
         }
+        let timeline = slider.convert(slider.bounds, to: nil)
+        let captionsButton = CGPoint(x: host.bounds.midX + 264, y: timeline.midY)
+        try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
+        try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
+        try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
+        try await waitFor("Secondary Off did not preserve the primary") {
+            player.engine.activeSubtitleTrackIndex != nil && player.engine.activeSecondarySubtitleTrackIndex == nil
+        }
+        try await choose("Off") { try queueClick(window, at: captionsButton) }
+        try await waitFor("Primary Off did not clear the selection") { player.engine.activeSubtitleTrackIndex == nil }
+        XCTAssertEqual(player.engine.volume, 0)
         XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).subtitles.style.secondary?.placement, .below)
         XCTAssertNil(MacViewer(profileID: "another", defaults: defaults).subtitles.style.secondary)
+    }
+
+    func testBottomAudioMenuChangesThePlayingMix() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4"))
+        let player = try MacPlayer(url: file, title: "Two soundtracks")
+        player.volume = 0
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}).environment(\.locale, Locale(identifier: "en")))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Missing embedded audio choices") {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing &&
+                player.engine.audioTracks.count == 2 && player.engine.currentTime > 0
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        let alternate = try XCTUnwrap(player.engine.audioTracks.first { $0.id != player.engine.activeAudioTrackIndex })
+        let label = LanguageMatch.matches(alternate.language, "de") ? "German (Dolby Digital+ 5.1)" : "English (Dolby Digital+ Atmos)"
+        player.reveal()
+        host.layoutSubtreeIfNeeded()
+        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let point = CGPoint(x: host.bounds.midX + 232, y: timeline.convert(timeline.bounds, to: nil).midY)
+        try await choose(label, inspect: { menu in
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.count, 1)
+            XCTAssertEqual(menu.item(withTitle: label)?.state, .off)
+        }) { try queueClick(window, at: point) }
+        try await waitFor("Audio choice did not reach the decoder") { player.engine.activeAudioTrackIndex == alternate.id }
+        let position = player.engine.currentTime
+        try await waitFor("Selected mix did not advance") { player.engine.currentTime > position + 0.25 }
+        XCTAssertEqual(player.engine.volume, 0)
     }
 
     func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {
@@ -1050,13 +1094,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 return nil
             }
             func clickChannelControl(_ table: NSTableView, inset: CGFloat) throws {
+                host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
                 let row = try XCTUnwrap(table.rowView(atRow: 1, makeIfNecessary: false))
-                let bounds = row.convert(row.bounds, to: nil)
-                let point = CGPoint(x: bounds.maxX - inset, y: bounds.midY)
-                let target = try XCTUnwrap(host.hitTest(point))
-                XCTAssertTrue(target.isDescendant(of: row))
-                try click(window, at: point)
+                let point = CGPoint(x: row.bounds.maxX - inset, y: row.bounds.midY)
+                let location = row.convert(point, to: table)
+                XCTAssertEqual(table.row(at: location), 1)
+                XCTAssertTrue(table.visibleRect.contains(location))
+                try queueClick(window, at: row.convert(point, to: nil))
             }
             func search(_ value: String, in table: NSTableView, empty: Bool = false) async throws {
                 let frame = try XCTUnwrap(host.superview)
@@ -2181,7 +2226,7 @@ final class MacSetupPresentationTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             let bounds = host.convert(host.bounds, to: nil)
-            try queueClick(window, at: CGPoint(x: bounds.maxX - 42 + dx, y: bounds.minY + 72 + dy))
+            try queueClick(window, at: CGPoint(x: bounds.midX + 296 + dx, y: bounds.minY + 34 + dy))
         }
         var menuCapture: NSBitmapImageRep?
         try await choose("Version 1 · 720p", inspect: { menu in
