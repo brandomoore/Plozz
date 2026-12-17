@@ -35,7 +35,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         works = Set(credits.compactMap(MediaSearchPage.creditWorkID))
     }
 
-    static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
+    package static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
         guard !page.people.isEmpty else { return [] }
         if accountID == nil {
             let titles = Dictionary(page.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -55,7 +55,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         }
     }
 
-    static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
+    package static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
         guard query.canSearchCredits else { return [] }
         let hits = candidates.filter { !$0.person.id.isEmpty && query.matchesPerson($0.person.name) }
         // Resolve native/global aliases before asking whether credits corroborate two sources.
@@ -222,7 +222,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         sections.first { $0.kind == (scope ?? .topResults) }?.items ?? []
     }
 
-    static func rankedSections(library: [MediaItem], discovery: [MediaItem],
+    package static func rankedSections(library: [MediaItem], discovery: [MediaItem],
                                query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
                                people: [SearchPerson] = [], knownForIDs: Set<String> = []) -> [SearchSection] {
         let names = Set(people.map(\.person.name).filter(query.matchesFullPersonName))

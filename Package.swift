@@ -348,7 +348,8 @@ let package = Package(
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
-                "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "HeroKit", "MetadataKit", "PlaybackSelectionKit"
+                "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
+                "PlaybackSelectionKit"
             ]
         ),
         .target(

@@ -4,6 +4,7 @@ import CoreModels
 import CoreNetworking
 import EnginePlozzigenMac
 import FeatureLiveTVCore
+import FeatureSearchCore
 import HeroKit
 import MetadataKit
 import PlaybackSelectionKit
@@ -57,7 +58,7 @@ struct MacBrowser: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Destination? = .home
     @State private var columns = NavigationSplitViewVisibility.automatic
-    @State private var paths: [Destination: [MacTitleRoute]] = [:]
+    @State private var paths: [Destination: NavigationPath] = [:]
     @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var editingProfile: Profile?
@@ -233,17 +234,18 @@ struct MacBrowser: View {
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
             let current = selection ?? .home
-            NavigationStack(path: Binding(get: { paths[current] ?? [] }, set: { path in
+            let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // Dismantling a stack can publish an empty path after another tab takes over.
                 guard (selection ?? .home) == current else { return }
                 paths[current] = path
-            })) {
+            })
+            NavigationStack(path: path) {
                 Group {
                     switch current {
                     case .home:
                         MacHome(library: library, obscured: paths[current]?.isEmpty == false || editingProfile != nil
                                 || addingProfile || signingOut || pinAction != nil, openDetails: { item in
-                            paths[.home, default: []].append(MacTitleRoute(item: item))
+                            paths[.home, default: NavigationPath()].append(MacTitleRoute(item: item))
                         }) { entry in
                             page.wrappedValue = .library(entry.accountID, entry.library.id)
                         }
@@ -284,7 +286,12 @@ struct MacBrowser: View {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
                     }
                 }
+                .navigationDestination(for: MacPersonRoute.self) { route in
+                    MacPersonDetail(library: library, route: route)
+                        .background { MacPageBackground() }
+                }
             }
+            .environment(\.macPersonPath, path)
             .id(current)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1931,6 +1938,7 @@ struct MacCardRail<Cards: View>: View {
     let customTitle: String?
     var preferredWidth: CGFloat = 170
     var browse: MacCustomRowDestination?
+    var itemCount: Int?
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1980,6 +1988,8 @@ struct MacCardRail<Cards: View>: View {
                     cards(cardWidth)
                 }
                 .scrollTargetLayout()
+                // A lazy stack can revise its width mid-page as the last cast cards appear.
+                .frame(width: itemCount.map { max(0, CGFloat($0) * (cardWidth + spacing) - spacing) }, alignment: .leading)
                 .background { MacRailViewport(reference: viewport).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .contentMargins(.leading, inset, for: .scrollContent)
@@ -2030,7 +2040,7 @@ struct MacCardRail<Cards: View>: View {
     }
 }
 
-private struct MacBrowseCardInteraction: ViewModifier {
+struct MacBrowseCardInteraction: ViewModifier {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -2400,7 +2410,7 @@ private struct MacSearch: View {
                     .id(request.term)
             }
         }
-        .searchable(text: $search.query, placement: .toolbar, prompt: "Search titles")
+        .searchable(text: $search.query, placement: .toolbar, prompt: "Search titles and people")
         .searchFocused($focused)
         .onAppear { if search.query.isEmpty { focused = true } }
     }
@@ -2435,7 +2445,7 @@ private struct MacSearchLanding: View {
     var body: some View {
         let suggestions = library.searchSuggestions
         if suggestions.isEmpty {
-            ContentUnavailableView("Search by title", systemImage: "magnifyingglass",
+            ContentUnavailableView("Search titles and people", systemImage: "magnifyingglass",
                                    description: Text("Results come from your selected libraries."))
         } else {
             ScrollView {
@@ -2450,20 +2460,34 @@ private struct MacSearchLanding: View {
 
 private struct MacSearchResults: View {
     let library: MacLibrary
-    let search: MacSearchState
+    @Bindable var search: MacSearchState
     let request: MacSearchState.Request
 
     var body: some View {
         let results = search.results(for: request, in: library)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: Text("Results for “\(request.term)”"), count: results.loading ? nil : results.items.count)
-                if !results.items.isEmpty { MacGrid(items: results.items, library: library, captionView: .search) }
+                let peopleOnly = !results.people.isEmpty && search.peopleOnly
+                let count = results.people.count + (peopleOnly ? 0 : results.items.count)
+                MacBrowseHeading(title: Text("Results for “\(request.term)”"), count: results.loading ? nil : count)
+                if !results.people.isEmpty {
+                    Picker("Search results", selection: $search.peopleOnly) {
+                        Text(SearchSection.Kind.topResults.title).tag(false)
+                        Text(SearchSection.Kind.castAndCrew.title).tag(true)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize().padding(.horizontal, 28)
+                }
+                if !peopleOnly, !results.items.isEmpty {
+                    MacGrid(items: results.items, library: library, captionView: .search)
+                }
+                if !results.people.isEmpty {
+                    MacSearchPeople(library: library, people: results.people)
+                }
                 if let failure = results.failure {
                     MacBrowseFailure(message: failure) { search.invalidate() }
                 } else if results.loading {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                } else if results.items.isEmpty {
+                } else if results.items.isEmpty && results.people.isEmpty {
                     ContentUnavailableView.search(text: request.term)
                 }
             }.padding(.vertical, 18)
@@ -2672,29 +2696,33 @@ struct MacDetailActions: View {
     }
 }
 
-private struct MacDetailCredits: View {
+struct MacDetailCredits: View {
+    let owner: MacLibrary
     let credits: [MediaPersonCredit]
     @Environment(\.locale) private var locale
 
     var body: some View {
         if !credits.isEmpty {
-            MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128) { width in
-                ForEach(credits) { credit in
-                    let person = credit.person
-                    VStack(spacing: 4) {
-                        MacArtwork(url: person.imageURL, maxPixels: 224) { image in
-                            if let image { image.resizable().scaledToFill() }
-                            else { Image(systemName: "person.fill").font(.largeTitle).foregroundStyle(.secondary) }
-                        }
-                        .frame(width: 96, height: 96).background(.quaternary).clipShape(Circle())
-                        .accessibilityHidden(true).padding(.bottom, 4)
-                        Text(verbatim: person.name).font(.headline).help(person.name)
-                        if let caption = credit.caption(locale: locale) {
-                            Text(verbatim: caption).font(.subheadline).foregroundStyle(.secondary).help(caption)
+            MacPersonLinks { focus, open in
+                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128, itemCount: credits.count) { width in
+                    ForEach(credits) { credit in
+                        let person = credit.person
+                        MacPersonLink(route: MacPersonRoute(person: person, owner: owner), focus: focus, open: open) {
+                            VStack(spacing: 4) {
+                                MacPersonPortrait(person: person, size: 96).padding(.bottom, 4)
+                                Text(verbatim: person.name).font(.headline).lineLimit(2).help(person.name)
+                                let caption = credit.caption(locale: locale)
+                                Text(verbatim: caption ?? " ").font(.subheadline).foregroundStyle(.secondary)
+                                    .lineLimit(2, reservesSpace: true).help(caption ?? person.name)
+                                    .accessibilityHidden(caption == nil)
+                            }
+                            .frame(width: width)
+                            .padding(.vertical, 5)
+                            .multilineTextAlignment(.center)
+                            .contentShape(.rect)
+                            .accessibilityElement(children: .combine)
                         }
                     }
-                    .frame(width: width).lineLimit(2).multilineTextAlignment(.center)
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -2814,7 +2842,7 @@ struct MacDetail: View {
                 if let resolved {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
-                        MacDetailCredits(credits: resolved.detailCredits)
+                        MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !extras.isEmpty { MacDetailExtras(extras: extras) }
                     }
                 }

@@ -1,12 +1,294 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
 
 @MainActor
 final class MacBrowsePolishTests: XCTestCase {
+    func testPeopleKeepNamesakesSeparateAndDropLateCreditsOnProfileSwitch() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            let first = path.contains("/first/")
+            let title = first ? "North Shore" : "Skyline"
+            if path == "/Persons" {
+                return .json(#"{"Items":[{"Id":"p","Name":"Alex Rivera","Type":"Person"}]}"#)
+            }
+            if request.target.contains("PersonIds=slow") {
+                for await _ in gate.stream { break }
+                return .json(#"{"Items":[{"Id":"late","Name":"Private","Type":"Movie"}]}"#)
+            }
+            if request.target.contains("PersonIds=p") {
+                return .json(#"{"Items":[{"Id":"work","Name":"\#(title)","Type":"Movie","People":[{"Id":"p","Name":"Alex Rivera","Type":"Actor"}]}]}"#)
+            }
+            if request.target.contains("searchTerm=") {
+                return .json(#"{"Items":[{"Id":"mention","Name":"Alex Rivera revisited","Type":"Movie"}]}"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let address = try await server.start()
+        for id in ["first", "second"] {
+            let media = MediaServer(id: id, name: id, baseURL: address, provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        defer { session.library?.deactivate() }
+        let library = try XCTUnwrap(session.library)
+        let search = MacSearchState()
+        search.query = "Alex Rivera"
+        let request = search.request(in: library)
+        await search.load(request, in: library)
+        let results = search.results(for: request, in: library)
+        XCTAssertEqual(results.people.count, 2)
+        XCTAssertEqual(Set(results.people.compactMap(\.distinguishingCredit)), ["North Shore", "Skyline"])
+        XCTAssertEqual(Set(results.items.prefix(2).map(\.title)), ["North Shore", "Skyline"])
+        for hit in results.people {
+            let owner = try XCTUnwrap(library.source(hit.accountID))
+            let route = MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources)
+            let page = try await route.credits(in: library)
+            XCTAssertEqual(page.value.map(\.title), [try XCTUnwrap(hit.distinguishingCredit)])
+            XCTAssertEqual(page.value.compactMap(\.sourceAccountID), [owner.account.id])
+        }
+        let slow = MacPersonRoute(person: .init(id: "slow", name: "Alex Rivera"), owner: library)
+        let pending = Task { try await slow.credits(in: library) }
+        defer { pending.cancel() }
+        try await waitFor("No pending person request") {
+            await server.requests.contains { $0.target.contains("PersonIds=slow") }
+        }
+        session.addProfile(named: "Another viewer")
+        gate.continuation.finish()
+        XCTAssertFalse(library.active)
+        XCTAssertTrue(search.results(for: request, in: library).people.isEmpty)
+        do {
+            _ = try await pending.value
+            XCTFail("An old person's credits survived the viewer change")
+        } catch AppError.accessRestricted {}
+    }
+
+    func testSearchAndDetailOpenScopedPersonAndRestoreSearchOnBack() async throws {
+        let poster = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.orange, .red], startPoint: .top, endPoint: .bottom)
+                .frame(width: 260, height: 390).overlay {
+                    Image(systemName: "water.waves").font(.system(size: 72)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let portrait = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.teal, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 250, height: 250).overlay {
+                    Image(systemName: "person.fill").font(.system(size: 130)).foregroundStyle(.white)
+                }).nsImage?.tiffRepresentation)
+        let person = #"{"Id":"person","Name":"Alex Rivera","Type":"Person","ImageTags":{"Primary":"portrait"},"Overview":"A filmmaker based on the coast."}"#
+        let work = #"{"Id":"coast","Type":"Movie","Name":"The Coast","ImageTags":{"Primary":"one"},"ProductionYear":2025,"People":[{"Id":"person","Name":"Alex Rivera","Type":"Director"}]}"#
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.contains("/Images/Primary") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: path.contains("/person/") ? portrait : poster)
+            }
+            if path == "/Users/u/Views" {
+                return .json(#"{"Items":[{"Id":"hidden","Name":"Private"},{"Id":"allowed","Name":"Movies"}]}"#)
+            }
+            if path == "/Persons" || request.target.contains("?Ids=person") || request.target.contains("&Ids=person") {
+                return .json(#"{"Items":[\#(person)]}"#)
+            }
+            if request.target.contains("PersonIds=person") {
+                if request.target.contains("ParentId=allowed") { return .json(#"{"Items":[\#(work)]}"#) }
+                return .json(#"{"Items":[{"Id":"hidden","Name":"Hidden credit","Type":"Movie"}]}"#)
+            }
+            if request.target.contains("Ids=coast") { return .json(#"{"Items":[\#(work)]}"#) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let media = MediaServer(id: "s", name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: media, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.hero.settings.isEnabled = false
+        root.loaded = true
+        root.home.setEnabled(false, for: "\(root.account.id):hidden")
+        let search = MacSearchState()
+        search.query = "Alex Rivera"
+        let request = search.request(in: root)
+        await search.load(request, in: root)
+        let results = search.results(for: request, in: root)
+        XCTAssertEqual(results.items.map(\.id), ["coast"])
+        let workItem = try XCTUnwrap(results.items.first)
+        let hit = try XCTUnwrap(results.people.first)
+        let route = MacPersonRoute(person: hit.person, owner: root, sources: hit.sources)
+        let credits = try await route.credits(in: root)
+        XCTAssertEqual(credits.value.map(\.id), ["coast"])
+        let url = try XCTUnwrap(workItem.posterURL)
+        _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+        let others = (1...18).map { MediaPerson(id: "other\($0)", name: "Performer \($0)", kind: "Actor") }
+        var actor = hit.person
+        actor.role = "Morgan"
+        actor.kind = "Actor"
+        let cast = MediaPersonCredit.ordered(others + [actor])
+        for width in [760, 1240] {
+            session.viewer?.appearance.theme = width == 760 ? .dark : .light
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: width == 760 ? 480 : 800),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            let host = NSHostingView(rootView: Group {
+                if width == 760 { MacBrowser(library: root) }
+                else { CastHost(library: root, credits: cast) }
+            }.environment(session).defaultAppStorage(defaults).macAppearance(session.appearance))
+            host.sizingOptions = []
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            func capture(_ name: String) throws {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                         uniformTypeIdentifier: "public.png")
+                shot.name = "People-\(name)-\(width)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            await Task.yield()
+            var previousOffset: CGFloat?
+            var leading: CGFloat = 28
+            let frame = try XCTUnwrap(host.superview)
+            func field() -> NSSearchField? { firstView(NSSearchField.self, in: frame) }
+            func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
+                host.layoutSubtreeIfNeeded()
+                let rect = CGRect(x: x - 2, y: (host.isFlipped ? y : host.bounds.height - y) - 2, width: 4, height: 4)
+                guard let image = host.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+                host.cacheDisplay(in: rect, to: image)
+                return image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+            }
+            func hasPoster() -> Bool {
+                guard let pixel = pixel(leading + 27, 253) else { return false }
+                return pixel.redComponent > pixel.blueComponent + 0.4
+            }
+            func castRail() -> NSScrollView? {
+                guard let scroll = firstView(NSScrollView.self, in: host), let view = scroll.documentView else { return nil }
+                return firstView(NSScrollView.self, in: view)
+            }
+            if width == 760 {
+                try await waitFor("Missing sidebar") { self.firstView(NSTableView.self, in: host)?.selectedRow == 0 }
+                let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
+                sidebar.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                try await waitFor("Missing search field") { field() != nil }
+                let input = try XCTUnwrap(field())
+                XCTAssertTrue(window.makeFirstResponder(input))
+                let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
+                editor.insertText("Alex Rivera", replacementRange: editor.selectedRange())
+                try await waitFor("Cannot filter to people") { self.firstView(NSSegmentedControl.self, in: host) != nil }
+                let filter = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
+                leading = filter.convert(filter.bounds, to: nil).minX
+                filter.selectedSegment = 1
+                XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+            } else {
+                try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2600 }
+                let rail = try XCTUnwrap(castRail())
+                let document = try XCTUnwrap(rail.documentView)
+                let rect = rail.convert(rail.bounds, to: nil)
+                let next = CGPoint(x: rect.maxX - 42, y: rect.maxY + 24)
+                let available = rect.width - rail.contentInsets.left
+                let count = MediaRailLayout.wholeCards(available: available, preferredSlot: 128, spacing: 16)
+                let pitch = MediaRailLayout.slotWidth(available: available, count: count, spacing: 16) + 16
+                let firstPage = rail.contentView.bounds.minX + CGFloat(count) * pitch
+                try click(window, at: next)
+                try await waitFor("First cast page didn't settle") { abs(rail.contentView.bounds.minX - firstPage) < 1 }
+                try click(window, at: next)
+                try await waitFor("Final cast card didn't scroll into view") {
+                    abs(rail.contentView.bounds.maxX - document.bounds.maxX) < 1
+                }
+                previousOffset = rail.contentView.bounds.minX
+            }
+            let portraitX: CGFloat = width == 760 ? leading + 27 : 1174
+            let portraitY: CGFloat = width == 760 ? 132 : 104
+            func portraitVisible() -> Bool {
+                guard let color = pixel(portraitX - (width == 760 ? 19 : 34), portraitY) else { return false }
+                return color.blueComponent > color.redComponent + 0.43
+            }
+            try await waitFor("Selected portrait not visible at \(width)") { portraitVisible() }
+            try capture("Origin")
+            let before = await server.requests.count
+            try click(window, at: .init(x: portraitX, y: host.bounds.height - portraitY))
+            try await waitFor("Portrait didn't open the person") {
+                await server.requests.dropFirst(before).contains { $0.target.contains("PersonIds=person") }
+            }
+            try await waitFor("Known for artwork didn't appear") { hasPoster() }
+            try capture("Detail")
+            if width == 760 {
+                let opened = await server.requests.count
+                try click(window, at: .init(x: leading + 40, y: host.bounds.height - 253))
+                try await waitFor("Known for didn't open The Coast") {
+                    let fetched = await server.requests.dropFirst(opened).contains { $0.target.contains("Ids=coast") }
+                    return fetched && !hasPoster()
+                }
+                try goBack(window)
+                try await waitFor("Back from The Coast didn't restore the person") { hasPoster() }
+            }
+            try goBack(window)
+            if width == 760 {
+                try await waitFor("Search scope didn't survive Back") {
+                    self.firstView(NSSegmentedControl.self, in: host)?.selectedSegment == 1 && field()?.stringValue == "Alex Rivera"
+                }
+            } else if let previousOffset {
+                try await waitFor("Back lost the scrolled cast position") {
+                    guard let rail = castRail() else { return false }
+                    return abs(rail.contentView.bounds.minX - previousOffset) < 1
+                }
+            }
+            let returned = await server.requests.count
+            try await waitFor("No restored portrait and responder at \(width)") {
+                portraitVisible() && window.firstResponder != nil && window.firstResponder !== window
+            }
+            try capture("Returned")
+            let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+            window.sendEvent(space)
+            try await waitFor("Keyboard focus did not return to the selected portrait at \(width)") {
+                let selected = await server.requests.dropFirst(returned).contains {
+                    $0.target.contains("?Ids=person") || $0.target.contains("&Ids=person")
+                }
+                return selected && hasPoster()
+            }
+        }
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("PersonIds=") && !$0.target.contains("ParentId=allowed") })
+    }
+
+    private struct CastHost: View {
+        let library: MacLibrary
+        let credits: [MediaPersonCredit]
+        @State private var path = NavigationPath()
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                ScrollView { MacDetailCredits(owner: library, credits: credits).padding(.vertical, 20) }
+                .navigationDestination(for: MacPersonRoute.self) { route in
+                    MacPersonDetail(library: library, route: route)
+                }
+            }
+            .environment(\.macPersonPath, $path)
+            .background { MacPageBackground() }
+        }
+    }
+
     func testKeyboardSearchKeepsResultsAcrossDetailAndSidebarAndRechecksHiddenLibraries() async throws {
         func artwork(_ color: Color) throws -> Data {
             try XCTUnwrap(ImageRenderer(content: color.frame(width: 480, height: 360)).nsImage?.tiffRepresentation)
@@ -130,21 +412,7 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Home after detail", at: hero) { !blue($0) }
         try await selectSearch(true)
         try await rendered("Restored search detail", at: hero, matches: blue)
-        let back = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
-        if !window.performKeyEquivalent(with: back) {
-            let items = try XCTUnwrap(window.toolbar?.visibleItems)
-            let item = try XCTUnwrap(items.first { $0.label.contains("Back") || $0.toolTip?.contains("Back") == true },
-                                     "Visible toolbar: \(items.map(\.label))")
-            if let action = item.action {
-                XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
-            } else {
-                let view = try XCTUnwrap(item.view)
-                let rect = view.convert(view.bounds, to: nil)
-                try click(window, at: .init(x: rect.midX, y: rect.midY))
-            }
-        }
+        try goBack(window)
         try await rendered("Search after Back", at: card, matches: orange)
         try await waitFor("Back did not restore search input") { field()?.stringValue == "Midnight" }
         XCTAssertEqual(field()?.accessibilityValue() as? String, "Midnight")
@@ -234,6 +502,23 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.target.contains("searchTerm=New") }.count, 2)
         try store.remove(id: account.id)
         XCTAssertTrue(search.results(for: current, in: library).items.isEmpty)
+    }
+
+    private func goBack(_ window: NSWindow) throws {
+        let back = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33))
+        if window.performKeyEquivalent(with: back) { return }
+        let items = try XCTUnwrap(window.toolbar?.visibleItems)
+        let item = try XCTUnwrap(items.first { $0.label.contains("Back") || $0.toolTip?.contains("Back") == true },
+                                 "Visible toolbar: \(items.map(\.label))")
+        if let action = item.action {
+            XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        } else {
+            let view = try XCTUnwrap(item.view)
+            let rect = view.convert(view.bounds, to: nil)
+            try click(window, at: .init(x: rect.midX, y: rect.midY))
+        }
     }
 
     private func waitFor(_ message: String, until ready: () async -> Bool) async throws {

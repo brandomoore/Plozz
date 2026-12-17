@@ -1,0 +1,284 @@
+#if os(macOS)
+import CoreModels
+import CoreNetworking
+import FeatureSearchCore
+import SharedRendering
+import SwiftUI
+
+struct MacPersonRoute: Hashable {
+    let person: MediaPerson
+    let accountID: String
+    let nativeIDs: [String: [String]]
+    private let activation: ObjectIdentifier
+    private let disabled: Set<String>
+    fileprivate var linkID: String { "\(accountID):\(person.id)" }
+
+    @MainActor init(person: MediaPerson, owner: MacLibrary, sources: SearchPersonSources? = nil) {
+        self.person = person
+        accountID = owner.account.id
+        nativeIDs = sources?.nativeIDs ?? [accountID: [person.id]]
+        activation = ObjectIdentifier(owner)
+        disabled = owner.home.visibility.disabledKeys
+    }
+
+    @MainActor func isCurrent(in library: MacLibrary) -> Bool {
+        guard let owner = library.source(accountID), ObjectIdentifier(owner) == activation,
+              library.home.visibility.disabledKeys == disabled, !person.id.isEmpty,
+              nativeIDs[accountID]?.contains(person.id) == true else { return false }
+        return nativeIDs.keys.allSatisfy { library.source($0)?.authorized == true }
+    }
+
+    @MainActor func credits(in library: MacLibrary) async throws -> FanoutResult<[MediaItem]> {
+        guard isCurrent(in: library) else { throw AppError.accessRestricted }
+        let sources = ([library] + library.additional).filter { nativeIDs[$0.account.id] != nil }
+        let providers = Dictionary(uniqueKeysWithValues: sources.map { ($0.account.id, $0.provider) })
+        let scope = library.discoveryScope
+        let serverInfo = sources.map { ResolvedAccount(account: $0.account, provider: $0.provider) }.sourceServerInfo()
+        let result = await Fanout.run(sources: sources.map(\.account.id), publication: .completeOnly,
+            fetch: { id -> Result<[MediaItem], AppError> in
+                guard let provider = providers[id], let handles = nativeIDs[id] else { return .failure(.accessRestricted) }
+                do {
+                    var credits: [MediaItem] = []
+                    for handle in handles {
+                        try Task.checkCancellation()
+                        var alias = person
+                        alias.id = handle
+                        let matches = try await provider.libraryCredits(for: alias, own: true, limit: 100,
+                                                                       excludingLibraries: scope.disabledLibraryIDs(for: id))
+                        credits += matches.filter {
+                            [.movie, .series, .episode, .video].contains($0.kind) && !$0.id.isEmpty
+                                && $0.locallyValidatedPlayableSource && !$0.opensExternalSource && !$0.isMetadataOnlyEpisode
+                                && !$0.isUpcomingUnaired && MacPlayerShelves.belongs($0, to: id)
+                                && scope.allows(accountID: id, libraryID: $0.libraryID)
+                        }.map { $0.taggingSource(id) }
+                    }
+                    return .success(credits)
+                } catch {
+                    return .failure(error is CancellationError ? .cancelled : (error as? AppError) ?? .invalidResponse)
+                }
+            }, merge: { groups in
+                SearchDeduplicator.deduplicate(groups.flatMap { $0 }, serverInfo: { serverInfo[$0] })
+            }, onProgress: { _ in })
+        try Task.checkCancellation()
+        guard isCurrent(in: library) else { throw AppError.accessRestricted }
+        return result
+    }
+}
+
+struct MacPersonPortrait: View {
+    let person: MediaPerson
+    let size: CGFloat
+
+    var body: some View {
+        MacArtwork(url: person.imageURL, maxPixels: 320, fadeIn: true) { image in
+            if let image {
+                image.resizable().scaledToFill()
+            } else {
+                let initials = person.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
+                Text(verbatim: String(initials).uppercased()).font(.system(size: size * 0.34, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size).background(.quaternary).clipShape(Circle()).accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var macPersonPath: Binding<NavigationPath>? = nil
+}
+
+struct MacPersonLinks<Content: View>: View {
+    @ViewBuilder let content: (FocusState<String?>.Binding, @escaping (MacPersonRoute) -> Void) -> Content
+    @Environment(\.macPersonPath) private var path
+    @State private var origin: (id: String, depth: Int)?
+    @FocusState private var focused: String?
+
+    private func open(_ route: MacPersonRoute) {
+        guard let path, origin == nil || origin?.depth == path.wrappedValue.count else { return }
+        origin = (route.linkID, path.wrappedValue.count)
+        path.wrappedValue.append(route)
+    }
+
+    var body: some View {
+        content($focused, open)
+            .defaultFocus($focused, origin?.id, priority: .userInitiated)
+            .onChange(of: path?.wrappedValue.count) { _, depth in
+                guard let origin, depth == origin.depth else { return }
+                focused = origin.id
+            }
+            .onChange(of: focused) { previous, id in
+                // The native stack can give the first visible card focus after the pop.
+                guard let origin, path?.wrappedValue.count == origin.depth, id != nil else { return }
+                self.origin = nil
+                if previous == nil { focused = origin.id }
+            }
+    }
+}
+
+struct MacPersonLink<Label: View>: View {
+    let route: MacPersonRoute
+    let focus: FocusState<String?>.Binding
+    let open: (MacPersonRoute) -> Void
+    @ViewBuilder let label: () -> Label
+    @Environment(\.macPersonPath) private var path
+
+    var body: some View {
+        Button(action: { open(route) }, label: label)
+            .modifier(MacBrowseCardInteraction())
+            .focusable(true, interactions: .edit)
+            .focused(focus, equals: route.linkID)
+            .focusEffectDisabled()
+            .overlay {
+                if focus.wrappedValue == route.linkID {
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(.primary, lineWidth: 2)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .disabled(path == nil || route.person.id.isEmpty)
+            .onKeyPress(keys: [.space, .return]) { _ in
+                open(route)
+                return .handled
+            }
+    }
+}
+
+struct MacSearchPeople: View {
+    let library: MacLibrary
+    let people: [SearchPerson]
+
+    var body: some View {
+        MacPersonLinks { focus, open in
+            ForEach(people) { hit in
+                if let id = hit.accountID, let owner = library.source(id) {
+                    MacPersonLink(route: MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources),
+                                  focus: focus, open: open) {
+                        HStack(spacing: 14) {
+                            MacPersonPortrait(person: hit.person, size: 54)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: hit.person.name).font(.headline)
+                                if let title = hit.distinguishingCredit {
+                                    Text(verbatim: title).foregroundStyle(.secondary)
+                                }
+                                if !library.additional.isEmpty {
+                                    Text(verbatim: owner.account.server.name).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        .padding(6)
+                        .contentShape(.rect)
+                        .accessibilityElement(children: .combine)
+                    }
+                    .padding(.horizontal, 22)
+                    .accessibilityIdentifier("search-person-\(hit.id)")
+                }
+            }
+        }
+    }
+}
+
+struct MacPersonDetail: View {
+    let library: MacLibrary
+    let route: MacPersonRoute
+    @State private var record: MediaPerson?
+    @State private var items: [MediaItem]?
+    @State private var failure: LocalizedStringResource?
+    @State private var retry = 0
+    @Environment(MacSession.self) private var session
+
+    private var current: Bool {
+        session.library === library && session.profileID == library.profileID
+            && session.unlockRequest == nil && route.isCurrent(in: library)
+    }
+
+    var body: some View {
+        if current {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    let person = record ?? route.person
+                    HStack(alignment: .center, spacing: 20) {
+                        MacPersonPortrait(person: person, size: 120)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: route.person.name).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
+                            if let bio = person.biography, !bio.isEmpty {
+                                MacPersonBiography(text: bio.overviewPlainText)
+                            }
+                        }
+                    }.padding(.horizontal, 28)
+                    if let items, !items.isEmpty {
+                        MacBrowseHeading(title: Text("Known for"), count: items.count)
+                        MacGrid(items: items, library: library)
+                    }
+                    if let failure {
+                        MacBrowseFailure(message: failure) { retry += 1 }
+                    } else if items == nil {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else if items?.isEmpty == true {
+                        ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
+                    }
+                }.padding(.vertical, 24)
+            }
+            .task(id: retry) {
+                guard items == nil || failure != nil else { return }
+                if items?.isEmpty == true { items = nil }
+                failure = nil
+                do {
+                    let result = try await route.credits(in: library)
+                    guard current, !Task.isCancelled else { return }
+                    items = library.visibleSearchItems(result.value)
+                    if !result.failures.isEmpty {
+                        failure = result.value.isEmpty ? "Couldn’t load credits." : "Some credits couldn’t load."
+                    }
+                } catch {
+                    guard current, !Task.isCancelled else { return }
+                    failure = (error as? AppError)?.userMessage ?? "Couldn’t load credits."
+                }
+            }
+            .task {
+                guard record == nil, let owner = library.source(route.accountID), current else { return }
+                do {
+                    var information = try await owner.provider.person(id: route.person.id)
+                    try Task.checkCancellation()
+                    if information == nil, current, let externalID = route.person.externalID {
+                        information = await owner.provider.person(externalID: externalID, name: route.person.name)
+                    }
+                    guard var match = information, !Task.isCancelled, current,
+                          match.id == route.person.id || (match.externalID != nil && match.externalID == route.person.externalID)
+                    else { return }
+                    match.imageURL = route.person.imageURL ?? match.imageURL
+                    record = match
+                } catch {
+                    if !Task.isCancelled { PlozzLog.networking.error("Person information unavailable.") }
+                }
+            }
+        } else {
+            ContentUnavailableView("Person unavailable", systemImage: "person.crop.circle")
+        }
+    }
+}
+
+private struct MacPersonBiography: View {
+    let text: String
+    @State private var expanded = false
+    @State private var visibleHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    var body: some View {
+        let biography = Text(verbatim: text)
+        biography
+            .lineLimit(expanded ? nil : 4)
+            .textSelection(.enabled)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            .background {
+                biography.fixedSize(horizontal: false, vertical: true).hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+            }
+        if expanded || fullHeight > visibleHeight {
+            Button(expanded ? "Less" : "More") { expanded.toggle() }
+                .buttonStyle(.link)
+        }
+    }
+}
+#endif

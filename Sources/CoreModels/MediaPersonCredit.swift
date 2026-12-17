@@ -1,5 +1,20 @@
 import Foundation
 
+public extension MediaProvider {
+    /// An unscoped person endpoint can't prove membership when a library is hidden.
+    func libraryCredits(for person: MediaPerson, own: Bool, limit: Int,
+                        excludingLibraries disabled: [String]) async throws -> [MediaItem] {
+        if disabled.isEmpty {
+            if own { return try await items(withPerson: person.id, limit: limit) }
+            return try await items(withPersonNamed: person.name, limit: limit)
+        }
+        let page = try await searchIncludingCredits(query: person.name, limit: limit, excludingLibraries: disabled)
+        return page.items.filter { item in
+            item.people.contains { own ? $0.id == person.id : $0.name.localizedCaseInsensitiveCompare(person.name) == .orderedSame }
+        }
+    }
+}
+
 public enum MediaCrewRole: Int, CaseIterable, Sendable {
     case director, creator, writer, producer, executiveProducer, composer, music
 

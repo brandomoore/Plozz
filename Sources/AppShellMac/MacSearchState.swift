@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import FeatureSearchCore
 import Foundation
 import Observation
 
@@ -16,9 +17,12 @@ final class MacSearchState {
 
     struct Results {
         var items: [MediaItem] = []
+        var people: [SearchPerson] = []
         var loading = true
         var failure: LocalizedStringResource?
     }
+
+    var peopleOnly = false
 
     var query = "" {
         didSet {
@@ -35,6 +39,7 @@ final class MacSearchState {
     func invalidate() {
         attempt = UUID()
         snapshot = nil
+        peopleOnly = false
     }
 
     func request(in library: MacLibrary) -> Request {
@@ -52,6 +57,10 @@ final class MacSearchState {
             results.items = visible
             results.failure = "Some servers couldn’t be searched."
         }
+        if !results.people.isEmpty {
+            let ids = Set(([library] + library.additional).filter(\.authorized).map(\.account.id))
+            results.people.removeAll { !$0.sources.nativeIDs.keys.allSatisfy(ids.contains) }
+        }
         return results
     }
 
@@ -66,19 +75,50 @@ final class MacSearchState {
         do {
             try await Task.sleep(for: .milliseconds(120))
             guard isCurrent() else { return }
+            let people = PersonMatches()
             let response = try await library.combined(onResults: { matches in
                 guard isCurrent() else { return }
                 self.snapshot = (request, Results(items: matches))
             }) { provider, id in
-                try await provider.search(query: request.term, limit: 100,
-                                          excludingLibraries: request.scope.disabledLibraryIDs(for: id))
+                let page = try await provider.searchIncludingCredits(query: request.term, limit: 100,
+                                                                    excludingLibraries: request.scope.disabledLibraryIDs(for: id))
+                try Task.checkCancellation()
+                await people.add(page, account: id, scope: request.scope)
+                return page.items
             }
             guard isCurrent() else { return }
-            snapshot = (request, Results(items: response.value, loading: false,
+            let owners = ([library] + library.additional).filter(\.authorized).map(\.account.id)
+            let titles = library.visibleSearchItems(response.value)
+            let ranked = await people.ranked(term: request.term, owners: owners, titles: titles)
+            guard isCurrent() else { return }
+            snapshot = (request, Results(items: ranked?.items ?? titles, people: ranked?.people ?? [], loading: false,
                                          failure: response.failures.isEmpty ? nil : "Some servers couldn’t be searched."))
         } catch {
             guard isCurrent() else { return }
             snapshot = (request, Results(loading: false, failure: (error as? AppError)?.userMessage ?? "Search failed."))
+        }
+    }
+
+    private actor PersonMatches {
+        private var candidates: [String: [SearchPerson]] = [:]
+
+        func add(_ page: MediaSearchPage, account: String, scope: LibraryMatchScope) {
+            guard !page.people.isEmpty else { return }
+            var admitted = page
+            admitted.items = page.items.filter {
+                scope.allows(accountID: account, libraryID: $0.libraryID)
+                    && MacPlayerShelves.belongs($0, to: account)
+            }
+            let visible = Set(admitted.items.flatMap(\.people).map(\.id))
+            admitted.people.removeAll { !visible.contains($0.id) && page.omittedCreditWorkIDs[$0.id]?.isEmpty != false }
+            candidates[account] = SearchPerson.candidates(in: admitted, accountID: account)
+        }
+
+        func ranked(term: String, owners: [String], titles: [MediaItem]) -> SearchSection? {
+            let query = LibrarySearchQuery(term)
+            let people = SearchPerson.matches(owners.flatMap { candidates[$0] ?? [] }, query: query, limit: 100)
+            guard !people.isEmpty else { return nil }
+            return SearchSection.rankedSections(library: titles, discovery: [], query: query, limit: 100, people: people).first
         }
     }
 }

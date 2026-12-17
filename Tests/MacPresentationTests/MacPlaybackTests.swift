@@ -612,7 +612,22 @@ final class MacPlaybackTests: XCTestCase {
             }
             guard login.userName == config.username else { throw AppError.unauthorized }
             return login
-        } catch { throw AppError.unauthorized }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as AppError {
+            // Keep live test failures diagnostic without exposing account or server details.
+            switch error {
+            case .unknown: throw AppError.invalidResponse
+            case .profilePINRequired: throw AppError.accessRestricted
+            default: throw error
+            }
+        } catch is URLError {
+            throw AppError.serverUnreachable
+        } catch is DecodingError {
+            throw AppError.decoding
+        } catch {
+            throw AppError.invalidResponse
+        }
     }
 
     func testLiveCombinedHomeSearchAndSecondaryPlayback() async throws {
@@ -665,9 +680,14 @@ final class MacPlaybackTests: XCTestCase {
         let section = try XCTUnwrap(secondary.libraries.first { $0.kind == .movie })
         let page = try await secondary.provider.items(in: section.id, kind: .movie, page: .init(limit: 12))
         let item = try XCTUnwrap(page.items.first { $0.kind == .movie && ($0.runtime ?? 0) > 120 })
-        let hits = try await root.combined { provider, _ in try await provider.search(query: item.title, limit: 20) }
-        XCTAssertTrue(hits.failures.isEmpty)
-        let hit = try XCTUnwrap(hits.value.first {
+        let search = MacSearchState()
+        search.query = item.title
+        let request = search.request(in: root)
+        await search.load(request, in: root)
+        let hits = search.results(for: request, in: root)
+        XCTAssertFalse(hits.loading)
+        XCTAssertNil(hits.failure)
+        let hit = try XCTUnwrap(hits.items.first {
             ($0.id == item.id && $0.sourceAccountID == secondary.account.id) ||
             $0.sources.contains { $0.accountID == secondary.account.id && $0.itemID == item.id }
         })
