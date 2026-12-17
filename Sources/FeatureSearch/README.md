@@ -26,8 +26,11 @@ ranks them with a shared policy.
   lead partial title matches; equally strong movie or series matches win the tie.
   A trailing year also searches the
   title stem without discarding the literal query (such as *Blade Runner 2049*).
-  Playable items precede discovery-only items at equal match strength. Library
-  ties keep provider order. Seerr can use the popularity already returned with
+  For a single word like `Avatar`, library movies and shows matching the whole
+  title or the complete first word precede request-only namesakes. A partial
+  word or later mention gets no such preference. Multiword and year-specific
+  queries keep exact matches first. Library ties keep provider order.
+  Seerr can use the popularity already returned with
   a result to break a tie between two equally matching movies or two equally
   matching series. It cannot move a weaker match ahead of a stronger match,
   displace an unscored slot, or turn a trending title into a search hit.

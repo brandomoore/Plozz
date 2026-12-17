@@ -120,6 +120,38 @@ final class SearchPolicyTests: XCTestCase {
                        ["film", "partial", outside.id])
     }
 
+    func testBroadTitleSearchPutsPlayableFranchiseMatchesBeforeRequestOnlyNamesakes() {
+        let show = MediaItem(id: "havens", title: "Avatar: Seven Havens", kind: .series)
+        let sequel = MediaItem(id: "sequel", title: "Avatar: The Way of Water", kind: .movie)
+        let film = MediaItem(id: "film", title: "Avatar", kind: .movie, productionYear: 2009)
+        let mention = MediaItem(id: "mention", title: "The King's Avatar", kind: .series)
+        let partial = MediaItem(id: "partial", title: "Avatars", kind: .movie)
+        let episode = MediaItem(id: "episode", title: "Avatar", kind: .episode)
+        let namesakes = (1...5).map { discoveryItem($0, "Avatar", .movie) }
+        let sections = SearchSection.rankedSections(
+            library: [mention, partial, episode, show, sequel, film], discovery: namesakes,
+            query: .init("Avatar"), limit: 40
+        )
+        XCTAssertEqual(sections.first?.items.map(\.id),
+                       [film.id, show.id, sequel.id] + namesakes.map(\.id) + [partial.id, mention.id, episode.id])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .movies).map(\.id),
+                       [film.id, sequel.id] + namesakes.map(\.id) + [partial.id])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .notInLibrary), namesakes)
+    }
+
+    func testSpecificCatalogTitleOrYearStillBeatsLibraryPrefix() {
+        var original = discoveryItem(1, "Avatar", .movie)
+        original.productionYear = 2011
+        let sequel = MediaItem(id: "sequel", title: "Avatar 2011 Special", kind: .movie)
+        let title = discoveryItem(2, "Avatar: Seven Havens", .series)
+        let extra = MediaItem(id: "extra", title: "Avatar: Seven Havens Behind the Scenes", kind: .movie)
+        for (term, match) in [("Avatar 2011", original), ("Avatar Seven Havens", title)] {
+            let sections = SearchSection.rankedSections(library: [sequel, extra], discovery: [original, title],
+                                                        query: .init(term), limit: 40)
+            XCTAssertEqual(sections.first?.items.first?.id, match.id)
+        }
+    }
+
     func testCompactFranchiseSearchPrefersOwnedFilmsButKeepsAnExplicitDiscoveryMatch() {
         let owned = ["The Amazing Spider-Man", "The Amazing Spider-Man 2", "Spider-Man", "Spider-Man 2", "Spider-Man 3"]
             .map { MediaItem(id: $0, title: $0, kind: .movie) }
