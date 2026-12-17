@@ -26,8 +26,11 @@ ranks them with a shared policy.
   lead partial title matches; equally strong movie or series matches win the tie.
   A trailing year also searches the
   title stem without discarding the literal query (such as *Blade Runner 2049*).
-  Playable items precede discovery-only items at equal match strength. Library
-  ties keep provider order. Seerr can use the popularity already returned with
+  For a single word like `Avatar`, library movies and shows matching the whole
+  title or the complete first word precede request-only namesakes. A partial
+  word or later mention gets no such preference. Multiword and year-specific
+  queries keep exact matches first. Library ties keep provider order.
+  Seerr can use the popularity already returned with
   a result to break a tie between two equally matching movies or two equally
   matching series. It cannot move a weaker match ahead of a stronger match,
   displace an unscored slot, or turn a trending title into a search hit.
@@ -345,7 +348,10 @@ heading, Clear button, and rows travel with the field and fade in as Discover
 finishes fading out. If the field is already pinned, they appear without sliding.
 Reduce Motion shows the new layout immediately. Only opening a result records it:
 the last 20 title and person selections stay on this device, newest first, with
-namesakes kept distinct. History is private to the profile and shown only for
+namesakes kept distinct. When a requested movie or show appears in the library,
+opening it keeps one recent row with the playable destination. Previously saved
+duplicates also collapse on read when their catalog IDs agree.
+History is private to the profile and shown only for
 the matching server users and library/discovery permissions. Clear removes the
 profile's history and leaves the field focused. Cancel clears the query and dismisses the
 keyboard without resetting Discover's vertical position or its horizontal

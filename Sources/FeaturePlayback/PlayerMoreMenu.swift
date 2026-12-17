@@ -61,21 +61,33 @@ public final class PlayerMenuPresentation {
     public private(set) var destination: PlayerMenuDestination?
     public private(set) var generation: UInt64 = 0
     private var pending: PlayerMenuDestination?
-    @ObservationIgnored private var owners = Set<UUID>()
+    @ObservationIgnored private var owners: [UUID: PlayerOptionsMenuButton.Kind] = [:]
     private let defaultOwner = UUID()
     public var isBusy: Bool { isPresented || pending != nil || destination != nil }
 
     public init() {}
 
-    public func setPresented(_ presented: Bool, owner: UUID? = nil) {
+    public func setPresented(_ presented: Bool, owner: UUID? = nil, kind: PlayerOptionsMenuButton.Kind = .playbackOptions) {
         let owner = owner ?? defaultOwner
-        if presented { owners.insert(owner) }
-        else if owners.remove(owner) == nil { return }
+        if presented { owners[owner] = kind }
+        else if owners.removeValue(forKey: owner) == nil { return }
         isPresented = !owners.isEmpty
         if !isPresented, let pending {
             self.pending = nil
             destination = pending
         }
+    }
+
+    fileprivate func optionsChanged(_ sections: [PlayerMenuSection]) {
+        // A late option in More must not tear down an independent, still-valid track menu.
+        if !owners.isEmpty, owners.values.allSatisfy({ kind in
+            switch kind {
+            case .audio: sections.contains(.audio)
+            case .subtitles: sections.contains(.subtitles)
+            default: false
+            }
+        }) { return }
+        reset()
     }
 
     public func request(_ destination: PlayerMenuDestination, generation: UInt64) {
@@ -237,21 +249,23 @@ public enum PlayerMoreMenu {
                 let choices = PlayerVolumeBoost.allCases.map { boost in
                     let title = boost == .off ? localized("Off")
                         : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
-                    return UIAction(title: title, state: model.volumeBoost == boost ? .on : .off) { _ in
+                    return UIAction(title: title, identifier: .init("player.boost.\(boost.rawValue)"),
+                                    attributes: .keepsMenuPresented, state: model.volumeBoost == boost ? .on : .off) { _ in
                         guard actions.isCurrent(), model.audioOptions.first(where: \.isSelected)?.id == track,
+                              model.engineCapabilities.contains(.volumeBoost),
                               model.engineCapabilities.contains(.surroundVolumeBoost) == surround else { return }
                         actions.setVolumeBoost(boost, surround)
                     }
                 }
-                audio.append(UIMenu(title: localized("Volume Boost"),
-                                    options: .singleSelection, children: choices))
+                // UIKit's singleSelection would check a requested level before audio takes over.
+                audio.append(UIMenu(title: localized("Volume Boost"), identifier: .init("player.boost"), children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {
                 audio.append(UIMenu(options: .displayInline, children: [
                     destination("Audio Sync…", .audioSync)
                 ]))
             }
-            entries[.audio] = UIMenu(title: menu.title, children: audio)
+            entries[.audio] = UIMenu(title: menu.title, identifier: .init("player.audio"), children: audio)
         }
         if let maximum = availability.maximumSpeed, model.engineCapabilities.contains(.playbackSpeed) {
             let speeds = speedPresets.filter { $0 <= maximum }.map { speed in
@@ -503,10 +517,10 @@ public struct PlayerMoreMenuButton: View {
             }
         }
         .onChange(of: layout) { presentation.reset() }
-        .onChange(of: sections) { presentation.reset() }
-        .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.reset() }
-        .onChange(of: availability.quality) { presentation.reset() }
-        .onChange(of: availability.qualitySupport) { presentation.reset() }
+        .onChange(of: sections) { presentation.optionsChanged(sections) }
+        .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.optionsChanged(sections) }
+        .onChange(of: availability.quality) { presentation.optionsChanged(sections) }
+        .onChange(of: availability.qualitySupport) { presentation.optionsChanged(sections) }
     }
 
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
@@ -557,8 +571,9 @@ private struct PlayerNativeSectionMenu: View {
     @Environment(\.mediaRequestAnchor) private var requestAnchor
 
     var body: some View {
+        let kind = section?.kind ?? (settingsOnly ? .settings : .playbackOptions)
         PlayerOptionsMenuButton(
-            kind: section?.kind ?? (settingsOnly ? .settings : .playbackOptions),
+            kind: kind,
             accessibilityIdentifier: identifier,
             makeMenu: { button in
                 let generation = presentation.generation
@@ -585,10 +600,13 @@ private struct PlayerNativeSectionMenu: View {
                     settingsOnly: settingsOnly, actions: guarded
                 )
             },
-            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner) }
+            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner, kind: kind) }
         )
         .anchorOverflow(at: overflowOrigin)
-        .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)
+        .refreshingOptions(
+            circadian: section == nil ? model.circadian?.settings : nil,
+            audio: kind == .audio || kind == .playbackOptions ? model.audioEffects : nil
+        )
         .frame(width: 44, height: 44)
         .id(presentation.generation)
     }

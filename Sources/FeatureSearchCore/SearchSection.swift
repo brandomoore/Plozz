@@ -268,7 +268,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
             all = capped(ranked.map(\.0))
             top = all
         } else {
-            all = capped(query.ranked(library + requestable))
+            all = capped(query.ranked(library, includingDiscovery: requestable))
             top = all
         }
         guard !all.isEmpty || !people.isEmpty else { return [] }

@@ -2070,6 +2070,10 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 ?? PlaybackRequest.sourceFileName(from: originalSource.Name)
         )
         request.audioSourceID = originalSource.Id
+        if request.hasTransportAudioInventory, !request.audioTracks.contains(where: \.isDefault),
+           let index = source.DefaultAudioStreamIndex, let row = request.audioTracks.firstIndex(where: { $0.id == index }) {
+            request.audioTracks[row].isDefault = true
+        }
         request.burnedInSubtitleTrackID = source.burnedInSubtitleTrackID
         request.serverDecision = source.playbackServerDecision(clientMaxBitrate: streaming?.quality.maximumBitrate)
         request.chapters = MediaChapter.normalized((detail.Chapters ?? []).enumerated().compactMap { index, chapter -> MediaChapter? in
