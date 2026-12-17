@@ -49,6 +49,11 @@ public final class SeerService {
     public private(set) var profileConnections = SeerProfileConnections()
     public private(set) var activeProfileID: String?
     public private(set) var pendingDestination: UUID?
+    /// Stable across the permission and profile lookups between picker steps.
+    public private(set) var requestPickerID: UUID?
+    public private(set) var pendingIntroduction: SeerRequestIntroduction?
+    public private(set) var choosingRequestDefault = false
+    public private(set) var pendingQualities: [SeerRequestQuality] = []
     public private(set) var storageFailure: LocalizedStringResource?
     @ObservationIgnored private var destinationContinuation: CheckedContinuation<UUID?, Never>?
     @ObservationIgnored private var profileSource: (() -> Profile)?
@@ -308,7 +313,6 @@ public final class SeerService {
     public func synchronizeProfile() {
         guard let profile = profileSource?(), profile.id != activeProfileID else { return }
         setupDiscovery.reset()
-        chooseDestination(nil)
         _ = beginConnectionIntent()
         activeProfileID = profile.id
         do {
@@ -388,15 +392,18 @@ public final class SeerService {
         if case .apiKey = credential, let existing {
             saved.requiresRelink = existing.requiresRelink
         }
-        if replacing == nil, let duplicate = state.connections.first(where: {
-            SeerServerIdentity(baseURL: $0.baseURL) == SeerServerIdentity(baseURL: saved.baseURL)
-                && $0.config.session?.userID == saved.config.session?.userID
-                && $0.config.userId == saved.config.userId
-                && ($0.config.session != nil) == (saved.config.session != nil)
-        }) {
+        if replacing == nil, let duplicate = state.connections.first(where: { $0.hasSameIdentity(as: saved) }) {
             saved.id = duplicate.id
             saved.name = duplicate.name
             saved.requiresRelink = duplicate.requiresRelink
+        }
+        if let prior = state.connections.first(where: { $0.id == saved.id }) {
+            if prior.hasSameIdentity(as: saved) {
+                saved.movieRequests = prior.movieRequests
+                saved.tvRequests = prior.tvRequests
+            } else if state.defaultID == saved.id {
+                state.useDefaultForRequests = nil
+            }
         }
         state.connections.removeAll { $0.id == saved.id }
         state.connections.append(saved)
@@ -406,14 +413,135 @@ public final class SeerService {
         try persist(state)
     }
 
-    public func updateSelection(defaultID: UUID?, rememberLastUsed: Bool, askEachTime: Bool) throws {
+    public func setRequestAccount(_ id: UUID?, expectedRevision: UUID) throws {
         synchronizeProfile()
-        guard let defaultID, profileConnections.connections.contains(where: { $0.id == defaultID }) else { throw AppError.notFound }
+        guard connectionRevision == expectedRevision else { throw CancellationError() }
         var state = profileConnections
-        state.defaultID = defaultID
-        state.rememberLastUsed = rememberLastUsed
-        state.askEachTime = askEachTime
+        if let id {
+            guard state.connections.contains(where: { $0.id == id }) else { throw AppError.notFound }
+            state.defaultID = id
+        }
+        state.rememberLastUsed = false
+        state.useDefaultForRequests = id == nil ? nil : true
         try persist(state)
+    }
+
+    public func setRequestDefaults(_ defaults: SeerRequestDefaults, connectionID: UUID,
+                                   isTV: Bool, expectedRevision: UUID) throws {
+        synchronizeProfile()
+        guard connectionRevision == expectedRevision else { throw CancellationError() }
+        var state = profileConnections
+        guard let index = state.connections.firstIndex(where: { $0.id == connectionID }) else { throw AppError.notFound }
+        if isTV { state.connections[index].tvRequests = defaults }
+        else { state.connections[index].movieRequests = defaults }
+        try persist(state)
+    }
+
+    public typealias RequestOptions = (movies: SeerRequestOptions, tv: SeerRequestOptions)
+
+    @ObservationIgnored private var optionLoads: [UUID: Task<RequestOptions, Error>] = [:]
+    @ObservationIgnored private var preparedOptions: [UUID: (value: RequestOptions, date: ContinuousClock.Instant)] = [:]
+
+    /// Display only. Submission always resolves the current user, servers and profiles again.
+    public func preparedRequestOptions(for connectionID: UUID) -> RequestOptions? {
+        guard profileSource?().id == activeProfileID, !refusesAdminRequests(),
+              let entry = preparedOptions[connectionID], entry.date.duration(to: .now) < .seconds(60)
+        else { return nil }
+        return entry.value
+    }
+
+    public func prepareRequestSettings() async {
+        synchronizeProfile()
+        guard !Task.isCancelled, !refusesAdminRequests(), !profileConnections.offersChoice,
+              let connection = profileConnections.selected, !connection.requiresRelink else { return }
+        do {
+            _ = try await requestOptions(for: connection.id)
+        } catch is CancellationError {
+            return
+        } catch {
+            PlozzLog.networking.error("Seerr request settings could not be prepared. Opening the page will retry.")
+        }
+    }
+
+    public func requestOptions(for connectionID: UUID) async throws -> RequestOptions {
+        synchronizeProfile()
+        try Task.checkCancellation()
+        if let ready = preparedRequestOptions(for: connectionID) { return ready }
+        let revision = connectionRevision
+        let load: Task<RequestOptions, Error>
+        if let existing = optionLoads[connectionID] {
+            load = existing
+        } else {
+            load = Task { @MainActor in
+                defer {
+                    if self.connectionRevision == revision { self.optionLoads[connectionID] = nil }
+                }
+                try Task.checkCancellation()
+                let result = try await self.fetchRequestOptions(for: connectionID)
+                guard self.connectionRevision == revision else { throw CancellationError() }
+                if !result.movies.failed, !result.tv.failed, !self.refusesAdminRequests() {
+                    self.preparedOptions[connectionID] = (result, .now)
+                }
+                return result
+            }
+            optionLoads[connectionID] = load
+        }
+        let result = try await load.value
+        synchronizeProfile()
+        guard !Task.isCancelled, revision == connectionRevision else { throw CancellationError() }
+        return result
+    }
+
+    private func fetchRequestOptions(for connectionID: UUID) async throws -> RequestOptions {
+        synchronizeProfile()
+        let revision = connectionRevision
+        guard let connection = profileConnections.connections.first(where: { $0.id == connectionID }),
+              !connection.requiresRelink else { throw AppError.unauthorized }
+        let movieDefaults = profileConnections.requestDefaults(for: connection, isTV: false)
+        let tvDefaults = profileConnections.requestDefaults(for: connection, isTV: true)
+        let config = connection.config
+        let client = SeerClient(config: config, http: http)
+        let me = try await client.currentUser()
+        let verify: @MainActor @Sendable () throws -> Void = {
+            self.synchronizeProfile()
+            guard !Task.isCancelled, revision == self.connectionRevision else { throw CancellationError() }
+            guard me.id == (config.session?.userID ?? config.userId ?? 1),
+                  !self.refusesAdminRequests() || me.permissions.map({ $0 & 2 == 0 }) == true
+            else { throw AppError.unauthorized }
+        }
+        try verify()
+        @MainActor @Sendable func load(isTV: Bool) async throws -> SeerRequestOptions {
+            try verify()
+            let preferences = isTV ? tvDefaults : movieDefaults
+            let permissions = SeerRequestPermissions(me.permissions, isTV: isTV)
+            var options = SeerRequestOptions()
+            do {
+                options.servers = try await client.requestServers(isTV: isTV, permissions: permissions)
+                try verify()
+                if let server = preferences.resolvedServer(in: options.servers)?.server {
+                    let details = try await client.serviceDetails(isTV: isTV, server: server)
+                    options.profiles = SeerRequestQuality.profiles(in: details)
+                } else if preferences.server == .ask && permissions.advanced && options.servers.count > 1 {
+                    options.canAskForProfile = true
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                options.failed = true
+            }
+            try verify()
+            return options
+        }
+        async let movies = load(isTV: false)
+        async let tv = load(isTV: true)
+        let result = try await (movies, tv)
+        try verify()
+        // First-use preferences can change without replacing the authenticated connection.
+        guard let current = profileConnections.connections.first(where: { $0.id == connectionID }),
+              movieDefaults == profileConnections.requestDefaults(for: current, isTV: false),
+              tvDefaults == profileConnections.requestDefaults(for: current, isTV: true)
+        else { throw CancellationError() }
+        return result
     }
 
     public func removeConnection(_ id: UUID) throws {
@@ -444,13 +572,22 @@ public final class SeerService {
             guard user.serverIdentity == SeerServerIdentity(baseURL: state.connections[index].baseURL),
                   user.id > 0 else { throw AppError.unauthorized }
         } else if refusesAdminRequests() { throw AppError.unauthorized }
+        if state.connections[index].config.userId != user?.id {
+            state.connections[index].movieRequests = nil
+            state.connections[index].tvRequests = nil
+            if state.defaultID == connectionID { state.useDefaultForRequests = nil }
+        }
         state.connections[index].credential = .apiKey(key: key, userID: user?.id, userName: user?.name)
         state.connections[index].requiresRelink = false
         try persist(state)
     }
 
     public func chooseDestination(_ id: UUID?) {
+        if id == nil { requestPickerID = nil }
         pendingDestination = nil
+        pendingIntroduction = nil
+        choosingRequestDefault = false
+        pendingQualities = []
         let continuation = destinationContinuation
         destinationContinuation = nil
         continuation?.resume(returning: id)
@@ -459,7 +596,6 @@ public final class SeerService {
     private func persist(_ state: SeerProfileConnections) throws {
         guard let activeProfileID else { throw AppError.unauthorized }
         try accountConnectionStore.save(state, profileID: activeProfileID)
-        chooseDestination(nil)
         storageFailure = nil
         profileConnections = state
         _ = beginConnectionIntent()
@@ -635,6 +771,10 @@ public final class SeerService {
     }
 
     private func replaceConfig(with newConfig: SeerConfig) {
+        chooseDestination(nil)
+        optionLoads.values.forEach { $0.cancel() }
+        optionLoads.removeAll()
+        preparedOptions.removeAll()
         storedConfig = newConfig
         cachedRadarr = nil
         cachedSonarr = nil
@@ -1022,9 +1162,55 @@ public final class SeerService {
     @ObservationIgnored
     public var refusesAdminRequests: () -> Bool = { false }
 
-    /// One-tap request for a not-in-library title, made as the supplied identity.
+    private func introductionScope(
+        for servers: [SeerRequestQuality], client: SeerClient, isTV: Bool,
+        verify: () throws -> Void
+    ) async throws -> SeerRequestIntroduction.Scope {
+        // Standard and 4K alone are presented as quality, not named servers.
+        guard servers.contains(where: { $0.serverName != nil }) else { return .quality }
+        if Set(servers.map(\.is4k)).count > 1 { return .serverAndQuality }
+        // A same-tier server list doesn't say whether the next step will offer profiles.
+        // Probe only on first use; the chosen server is still validated after selection.
+        for server in servers.compactMap(\.server) {
+            try verify()
+            do {
+                let details = try await client.serviceDetails(isTV: isTV, server: server)
+                if details.profiles.count > 1 { return .serverAndQuality }
+            } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+                PlozzLog.networking.error("Could not check quality choices for a Seerr server before selection.")
+            }
+        }
+        return .server
+    }
+
+    private func chooseRequestOption(pickerID: UUID, qualities: [SeerRequestQuality],
+                                     introduction: SeerRequestIntroduction?, choosingDefault: Bool) async -> UUID? {
+        let selectionID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled, destinationContinuation == nil,
+                      requestPickerID == nil || requestPickerID == pickerID else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                destinationContinuation = continuation
+                requestPickerID = pickerID
+                pendingIntroduction = introduction
+                choosingRequestDefault = choosingDefault
+                pendingQualities = qualities
+                pendingDestination = selectionID
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard self?.pendingDestination == selectionID else { return }
+                self?.chooseDestination(nil)
+            }
+        }
+    }
+
+    /// Requests a title, asking for server and profile only when enabled and needed.
     ///
-    /// - **Mapped user:** omits `serverId`/`profileId`/`rootFolder` so Overseerr
+    /// - **Mapped user:** without an explicit choice, omits overrides so Seerr
     ///   applies *that user's* defaults (never silently seeds the admin default —
     ///   that would file under the user with the admin's server/profile).
     /// - **Admin (unmapped):** seeds the default Radarr/Sonarr server itself, since
@@ -1045,27 +1231,29 @@ public final class SeerService {
         synchronizeProfile()
         let requestProfileID = activeProfileID
         let selectionGeneration = connectionAttemptGeneration
+        let pickerID = UUID()
+        var openedPicker = false
+        func pick(_ qualities: [SeerRequestQuality] = [], introduction: SeerRequestIntroduction? = nil,
+                  choosingDefault: Bool = false) async -> UUID? {
+            guard !openedPicker || requestPickerID == pickerID else { return nil }
+            openedPicker = true
+            return await chooseRequestOption(pickerID: pickerID, qualities: qualities,
+                                             introduction: introduction, choosingDefault: choosingDefault)
+        }
+        func closePicker() {
+            if requestPickerID == pickerID { requestPickerID = nil }
+        }
+        defer { closePicker() }
         var selected = profileConnections.selected
         if profileSource != nil, profileConnections.offersChoice {
-            guard destinationContinuation == nil else { return .failure(.unknown("Choose a Seerr connection first.")) }
-            let selectionID = UUID()
-            let choice: UUID? = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
-                    if Task.isCancelled { continuation.resume(returning: nil); return }
-                    destinationContinuation = continuation
-                    pendingDestination = selectionID
-                }
-            } onCancel: {
-                Task { @MainActor [weak self] in
-                    guard self?.pendingDestination == selectionID else { return }
-                    self?.chooseDestination(nil)
-                }
-            }
+            guard requestPickerID == nil else { return .failure(.unknown("Choose a Seerr connection first.")) }
+            let choice = await pick()
             synchronizeProfile()
-            guard !Task.isCancelled, requestProfileID == activeProfileID,
+            guard !Task.isCancelled, requestPickerID == pickerID, requestProfileID == activeProfileID,
                   selectionGeneration == connectionAttemptGeneration,
-                  let choice else { return .failure(.cancelled) }
-            selected = profileConnections.connections.first { $0.id == choice }
+                  let choice, let connection = profileConnections.connections.first(where: { $0.id == choice })
+            else { return .failure(.cancelled) }
+            selected = connection
         }
         let activeConfig = profileSource == nil ? config : selected?.config ?? .init()
         if selected?.requiresRelink == true { return .failure(.mappingNeedsRelink) }
@@ -1099,56 +1287,193 @@ public final class SeerService {
         let activeClient = SeerClient(config: activeConfig, http: http)
         let actingUserID = identity.userID
 
-        // Only the admin path seeds a server; a mapped user lets
-        // Overseerr resolve their own defaults from the omitted body.
-        let server: SeerServiceServer? = identity == .admin
-            && activeConfig.session == nil
-            ? (isTV ? await defaultSonarr(using: activeClient, revision: activeRevision, useCache: !isOtherDestination)
-                    : await defaultRadarr(using: activeClient, revision: activeRevision, useCache: !isOtherDestination))
-            : nil
-
-        let body = SeerRequestBody(
-            mediaType: mediaType,
-            mediaId: tmdbID,
-            seasons: isTV ? requestedSeasons.map(SeerSeasons.list) ?? .all : nil,
-            is4k: false,
-            serverId: server?.id,
-            profileId: server?.activeProfileId,
-            rootFolder: server?.activeDirectory,
-            languageProfileId: isTV ? server?.activeLanguageProfileId : nil
-        )
+        let seedDefaults = identity == .admin && activeConfig.session == nil
+        func defaultServer() async -> SeerServiceServer? {
+            isTV ? await defaultSonarr(using: activeClient, revision: activeRevision, useCache: !isOtherDestination)
+                : await defaultRadarr(using: activeClient, revision: activeRevision, useCache: !isOtherDestination)
+        }
+        func verify(_ user: SeerUserDTO) throws {
+            synchronizeProfile()
+            guard !Task.isCancelled, !openedPicker || requestPickerID == pickerID,
+                  requestProfileID == activeProfileID, activeRevision == connectionRevision,
+                  selectionGeneration == connectionAttemptGeneration else { throw CancellationError() }
+            guard user.id == (activeConfig.session?.userID ?? activeConfig.userId ?? 1) else {
+                throw SeerRequestFailure.signInRequired
+            }
+            if refusesAdminRequests(), user.permissions.map({ $0 & 2 != 0 }) ?? true {
+                throw SeerRequestFailure.noPermission
+            }
+        }
 
         do {
-            var verifiedPermissions: Int?
+            var quality = SeerRequestQuality(is4k: false)
+            var server: SeerServiceServer?
+            var profileID: Int?
             if profileSource != nil, let baseURL = activeConfig.baseURL {
                 let me = try await activeClient.currentUser()
-                verifiedPermissions = me.permissions
-                guard me.id == (activeConfig.session?.userID ?? activeConfig.userId ?? 1) else {
-                    return .failure(.signInRequired)
-                }
-                if refusesAdminRequests(), me.permissions.map({ $0 & 2 != 0 }) ?? true {
-                    return .failure(.noPermission)
-                }
+                try verify(me)
+                var otherMedia: SeerMediaInfo?
                 if isOtherDestination {
-                    let availability = SeerMapper.requestAvailability(
-                        from: try await activeClient.mediaDetails(mediaType: mediaType, tmdbID: tmdbID)
-                    )
-                    synchronizeProfile()
-                    guard requestProfileID == activeProfileID, connectionRevision == activeRevision,
-                          !Task.isCancelled else { return .failure(.cancelled) }
-                    if availability.status == .available {
-                        return .successElsewhere("Already available on \(selected?.label ?? baseURL.host ?? "Seerr").")
+                    otherMedia = try await activeClient.mediaDetails(mediaType: mediaType, tmdbID: tmdbID).mediaInfo
+                    try verify(me)
+                }
+                let permissions = SeerRequestPermissions(me.permissions, isTV: isTV)
+                func recheckPermissions() async throws {
+                    try verify(me)
+                    let current = try await activeClient.currentUser()
+                    try verify(current)
+                    guard SeerRequestPermissions(current.permissions, isTV: isTV) == permissions else {
+                        throw SeerRequestFailure.noPermission
                     }
                 }
+                let saved = isTV ? selected?.tvRequests : selected?.movieRequests
+                let priorMode = profileConnections.requestMode(isTV: isTV)
+                var mode = priorMode
+                var discoveredServers: [SeerRequestQuality]?
+                var discoveredDetails: SeerServiceDetails?
+                var fixedDefaults: SeerRequestDefaults?
+                if saved == nil, mode == nil, selected != nil,
+                   permissions.fourK || (permissions.standard && permissions.advanced) {
+                    let scope: SeerRequestIntroduction.Scope?
+                    do {
+                        let servers = try await activeClient.requestServers(isTV: isTV, permissions: permissions)
+                        try verify(me)
+                        discoveredServers = servers
+                        if servers.count > 1 {
+                            scope = try await introductionScope(for: servers, client: activeClient, isTV: isTV) {
+                                try verify(me)
+                            }
+                        } else if let server = servers.first?.server {
+                            let details = try await activeClient.serviceDetails(isTV: isTV, server: server)
+                            discoveredDetails = details
+                            scope = details.profiles.count > 1 ? .quality : nil
+                        } else {
+                            scope = nil
+                        }
+                    } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+                        PlozzLog.networking.error("Seerr request options unavailable; offering a one-time default request.")
+                        scope = .unavailable
+                    }
+                    try verify(me)
+                    if let scope {
+                        guard profileConnections.requestMode(isTV: isTV) == nil else { throw CancellationError() }
+                        let introduction = SeerRequestIntroduction(isTV: isTV, scope: scope)
+                        guard let answer = await pick(introduction: introduction),
+                              let choice = introduction.mode(for: answer) else { throw CancellationError() }
+                        try await recheckPermissions()
+                        if scope == .unavailable {
+                            guard choice == .seerr else { throw CancellationError() }
+                        } else {
+                            mode = choice
+                        }
+                    }
+                }
+                let defaults = saved ?? mode?.defaults ?? .init()
+                let choosingDefault = saved == nil && mode == .chooseDefault
+                if defaults != .init() {
+                    guard permissions.standard || permissions.fourK else { return .failure(.noPermission) }
+                    func choose(_ options: [SeerRequestQuality]) async throws -> SeerRequestQuality {
+                        try verify(me)
+                        guard let first = options.first else { throw SeerRequestFailure.noDefaults }
+                        guard options.count > 1 else { return first }
+                        guard let choice = await pick(options, choosingDefault: choosingDefault),
+                              let option = options.first(where: { $0.id == choice }) else { throw CancellationError() }
+                        try await recheckPermissions()
+                        return option
+                    }
+
+                    let servers: [SeerRequestQuality]
+                    if let discoveredServers { servers = discoveredServers }
+                    else { servers = try await activeClient.requestServers(isTV: isTV, permissions: permissions) }
+                    try verify(me)
+                    if defaults.server == .ask {
+                        quality = try await choose(servers)
+                    } else if let match = defaults.resolvedServer(in: servers) {
+                        quality = match
+                    } else {
+                        return .failure(defaults.server == .seerr ? .noDefaults : .unavailableSelection)
+                    }
+                    let serverSelection = quality.selection
+                    if choosingDefault, servers.count > 1 {
+                        fixedDefaults = .init(server: serverSelection)
+                    }
+                    if let selectedServer = quality.server {
+                        var details: SeerServiceDetails
+                        if let discoveredDetails { details = discoveredDetails }
+                        else { details = try await activeClient.serviceDetails(isTV: isTV, server: selectedServer) }
+                        try verify(me)
+                        let profiles = SeerRequestQuality.profiles(in: details)
+                        switch defaults.quality {
+                        case .seerr:
+                            break
+                        case .fixed:
+                            guard let match = profiles.first(where: { $0.selection == defaults.quality }) else {
+                                return .failure(.unavailableSelection)
+                            }
+                            quality = match
+                        case .ask:
+                            quality = try await choose(profiles)
+                            if profiles.count > 1 {
+                                // Recheck after the picker: Seerr may fall back if a server disappears.
+                                details = try await activeClient.serviceDetails(isTV: isTV, server: selectedServer)
+                                try verify(me)
+                                guard details.profiles.contains(where: { $0.id == quality.profileID }) else {
+                                    return .failure(.noDefaults)
+                                }
+                                if choosingDefault {
+                                    fixedDefaults = .init(server: serverSelection, quality: quality.selection)
+                                }
+                            }
+                        }
+                        let overrideQuality = defaults.quality.overridesDefault(choiceCount: profiles.count)
+                        if seedDefaults || defaults.server.overridesDefault(choiceCount: servers.count) || overrideQuality {
+                            server = details.server
+                        }
+                        if seedDefaults || overrideQuality { profileID = quality.profileID }
+                    } else if case .fixed = defaults.quality {
+                        return .failure(.unavailableSelection)
+                    }
+                } else {
+                    if seedDefaults {
+                        if let discoveredServers { server = Self.pickDefault(discoveredServers.compactMap(\.server)) }
+                        else { server = await defaultServer() }
+                        try verify(me)
+                    }
+                    quality = SeerRequestQuality(is4k: server?.is4k == true || (permissions.fourK && !permissions.standard))
+                }
+                let status = quality.is4k ? otherMedia?.status4k : otherMedia?.status
+                if status == MediaAvailabilityStatus.available.rawValue {
+                    return .successElsewhere("Already available on \(selected?.label ?? baseURL.host ?? "Seerr").")
+                }
+                if let mode, let selected, let requestProfileID, priorMode == nil || fixedDefaults != nil {
+                    try verify(me)
+                    var state = profileConnections
+                    try state.remember(mode, isTV: isTV, for: selected.id, fixed: fixedDefaults)
+                    // Saving a completed first-use choice doesn't change the active login.
+                    do {
+                        try accountConnectionStore.save(state, profileID: requestProfileID)
+                    } catch {
+                        PlozzLog.sync.error("Could not save the Seerr request preference")
+                        return .failure(.preferenceSaveFailed)
+                    }
+                    profileConnections = state
+                    preparedOptions.removeAll()
+                }
+            } else if seedDefaults {
+                server = await defaultServer()
+                if refusesAdminRequests() { return .failure(.noPermission) }
             }
-            synchronizeProfile()
-            guard !Task.isCancelled, profileSource == nil
-                    || (requestProfileID == activeProfileID && activeRevision == connectionRevision)
-            else { return .failure(.cancelled) }
-            if refusesAdminRequests(),
-               profileSource != nil ? (verifiedPermissions.map { $0 & 2 != 0 } ?? true) : identity == .admin {
-                return .failure(.noPermission)
-            }
+            try Task.checkCancellation()
+            guard !openedPicker || requestPickerID == pickerID else { throw CancellationError() }
+            closePicker()
+            let body = SeerRequestBody(
+                mediaType: mediaType, mediaId: tmdbID,
+                seasons: isTV ? requestedSeasons.map(SeerSeasons.list) ?? .all : nil,
+                is4k: quality.is4k, serverId: server?.id,
+                profileId: profileID ?? (seedDefaults ? server?.activeProfileId : nil),
+                rootFolder: seedDefaults ? server?.activeDirectory : nil,
+                languageProfileId: seedDefaults && isTV ? server?.activeLanguageProfileId : nil
+            )
             // A transport or server failure after the POST can conceal a committed request.
             var mayHaveChanged = true
             defer {
@@ -1176,6 +1501,8 @@ public final class SeerService {
                     }
                     catch { PlozzLog.sync.error("Seerr request succeeded but its destination could not be remembered") }
                     if isOtherDestination { return .successElsewhere("Request sent as \(selected.label).") }
+                    // The browsing surfaces track standard availability, not the separate 4K copy.
+                    if quality.is4k { return .successElsewhere("4K request sent.") }
                 }
                 return outcome
             case let .failed(status, message):
@@ -1196,8 +1523,11 @@ public final class SeerService {
                 if status == 409, isOtherDestination {
                     return .successElsewhere("Already requested on \(selected?.label ?? "Seerr").")
                 }
+                if status == 409, quality.is4k { return .successElsewhere("Already requested in 4K.") }
                 return .failure(.classify(status: status, message: message, actingUserSent: actingUserID != nil))
             }
+        } catch let failure as SeerRequestFailure {
+            return .failure(failure)
         } catch is CancellationError {
             return .failure(.cancelled)
         } catch AppError.unauthorized {
@@ -1244,7 +1574,7 @@ public final class SeerService {
         willMutate: () -> Void
     ) async -> SeerRequestOutcome {
         // MediaRequestStatus: pending=1, approved=2, declined=3, failed=4,
-        // completed=5. Non-4k only — Plozz never requests 4k.
+        // completed=5. Only the legacy standard request path retries conflicts.
         guard let details = try? await client.mediaDetails(mediaType: mediaType, tmdbID: tmdbID) else {
             return .failure(.alreadyRequested)
         }
@@ -1302,7 +1632,7 @@ public final class SeerService {
         }
     }
 
-    private func defaultRadarr(using client: SeerClient, revision: UUID, useCache: Bool = true) async -> SeerServiceServer? {
+    private func defaultRadarr(using client: SeerClient, revision: UUID, useCache: Bool) async -> SeerServiceServer? {
         if useCache, let cachedRadarr, cachedRadarr.revision == revision {
             return cachedRadarr.server
         }
@@ -1318,7 +1648,7 @@ public final class SeerService {
         return chosen
     }
 
-    private func defaultSonarr(using client: SeerClient, revision: UUID, useCache: Bool = true) async -> SeerServiceServer? {
+    private func defaultSonarr(using client: SeerClient, revision: UUID, useCache: Bool) async -> SeerServiceServer? {
         if useCache, let cachedSonarr, cachedSonarr.revision == revision {
             return cachedSonarr.server
         }

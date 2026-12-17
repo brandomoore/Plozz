@@ -76,7 +76,7 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
                        "a short load still holds the full 4s after the last input")
     }
 
-    func testTransportAndResumeUseDeviceDelayWithoutShorteningReadingTime() {
+    func testResumeUsesDeviceDelayWithoutShorteningReadingTime() {
         let press = Date(timeIntervalSince1970: 100)
         func delay(_ seconds: TimeInterval, load: TimeInterval? = nil, info: Bool = false, episodes: Bool = false) -> TimeInterval {
             ControlsAutoHidePolicy.hideDate(

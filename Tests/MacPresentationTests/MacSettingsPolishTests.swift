@@ -150,7 +150,8 @@ final class MacSettingsPolishTests: XCTestCase {
                 }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            XCTAssertEqual(PlaybackControlsDelay.seconds(in: defaults), 3.75)
+            XCTAssertEqual(PlaybackControlsDelay.seconds(after: .playPause, in: defaults), 3.75)
+            XCTAssertEqual(PlaybackControlsDelay.seconds(after: .interaction, in: defaults), 4)
         }
     }
 }

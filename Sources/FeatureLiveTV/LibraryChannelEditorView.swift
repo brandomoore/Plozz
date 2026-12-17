@@ -90,30 +90,22 @@ private struct LibraryChannelRecipeFields: View {
             TextField("Channel name", text: $recipe.name)
                 .settingsFormRowLayout()
                 .accessibilityIdentifier("library-channel-name")
-            Menu {
+            channelMenu("Icon", value: iconTitle) {
                 Picker("Icon", selection: $recipe.symbol) {
                     Label("TV", systemImage: "tv").tag("tv")
                     Label("Movies", systemImage: "film").tag("film")
                     Label("Comedy", systemImage: "theatermasks").tag("theatermasks")
                     Label("Favorites", systemImage: "star").tag("star")
                 }
-            } label: {
-                SettingsMenuLabel("Icon", value: iconTitle)
             }
-            .menuStyle(.button)
-            .buttonStyle(SettingsFormButtonStyle())
             .accessibilityIdentifier("library-channel-icon")
-            Menu {
+            channelMenu("Order", value: recipe.ordering.title) {
                 Picker("Order", selection: $recipe.ordering) {
                     ForEach(LibraryChannelOrdering.allCases, id: \.self) { order in
                         Text(order.title).tag(order)
                     }
                 }
-            } label: {
-                SettingsMenuLabel("Order", value: recipe.ordering.title)
             }
-            .menuStyle(.button)
-            .buttonStyle(SettingsFormButtonStyle())
             .accessibilityIdentifier("library-channel-order")
             Toggle("Movies", isOn: $recipe.includesMovies)
                 .accessibilityIdentifier("library-channel-movies")
@@ -121,6 +113,18 @@ private struct LibraryChannelRecipeFields: View {
                 .disabled(recipe.ordering == .movies)
                 .accessibilityIdentifier("library-channel-episodes")
         }
+    }
+
+    private func channelMenu(
+        _ title: LocalizedStringResource, value: LocalizedStringResource, @ViewBuilder options: () -> some View
+    ) -> some View {
+        #if os(iOS)
+        SettingsControlMenu(title, value: Text(value)) { options().pickerStyle(.inline) }
+        #else
+        Menu { options() } label: { SettingsMenuLabel(title, value: value) }
+            .menuStyle(.button)
+            .buttonStyle(SettingsFormButtonStyle())
+        #endif
     }
 
     private var iconTitle: LocalizedStringResource {

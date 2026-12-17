@@ -48,7 +48,6 @@ public enum PlayerMenuSection: String, CaseIterable, Identifiable {
         switch self {
         case .subtitles: .subtitles
         case .audio: .audio
-        case .speed: .speed
         default: nil
         }
     }
@@ -259,10 +258,12 @@ public enum PlayerMoreMenu {
                     actions.setSpeed(speed)
                 }
             }
-            entries[.speed] = UIMenu(title: localized(PlayerMenuSection.speed.title), children: [
+            let menu = UIMenu(title: localized(PlayerMenuSection.speed.title), children: [
                 UIMenu(options: [.displayInline, .singleSelection], children: speeds),
                 UIMenu(options: .displayInline, children: [destination("Custom…", .speed)])
             ])
+            if settingsOnly { menu.subtitle = rateTitle(model.playbackSpeed, locale: locale) }
+            entries[.speed] = menu
         }
         if model.upscaling.isAvailable {
             entries[.upscaling] = UIMenu(
@@ -462,9 +463,10 @@ public struct PlayerMoreMenuButton: View {
 
     public var body: some View {
         let sections = PlayerMoreMenu.sections(model, availability: availability)
-        PlayerGlassControlGroup { controls(sections) }
+        let separateTracks = layout == .separate && sections.contains { $0.kind != nil }
+        PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
             .background(alignment: .topTrailing) {
-                if layout == .separate, sections.contains(where: { $0.kind == nil }) {
+                if separateTracks, sections.contains(where: { $0.kind == nil }) {
                     // Keep the native menu's origin outside the glass capsule so
                     // UIKit doesn't expand the menu over the whole control row.
                     PlayerOverflowSurface(origin: overflowOrigin)
@@ -481,7 +483,7 @@ public struct PlayerMoreMenuButton: View {
             .onChange(of: availability.qualitySupport) { presentation.reset() }
     }
 
-    private func controls(_ sections: [PlayerMenuSection]) -> some View {
+    private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
         HStack(spacing: 0) {
             if !sections.isEmpty {
                 if layout == .consolidated {
@@ -490,7 +492,7 @@ public struct PlayerMoreMenuButton: View {
                         identifier: accessibilityIdentifier, actions: actions
                     )
                 } else {
-                    ForEach([PlayerMenuSection.audio, .subtitles, .speed].filter(sections.contains)) { section in
+                    ForEach([PlayerMenuSection.audio, .subtitles].filter(sections.contains)) { section in
                         PlayerNativeSectionMenu(
                             model: model, availability: availability, presentation: presentation, section: section,
                             identifier: identifier(section.rawValue), actions: actions
@@ -499,7 +501,7 @@ public struct PlayerMoreMenuButton: View {
                     if sections.contains(where: { $0.kind == nil }) {
                         PlayerNativeSectionMenu(
                             model: model, availability: availability, presentation: presentation, section: nil,
-                            settingsOnly: true, overflowOrigin: overflowOrigin,
+                            settingsOnly: true, overflowOrigin: separateTracks ? overflowOrigin : nil,
                             identifier: identifier("settings"), actions: actions
                         )
                     }
@@ -532,7 +534,6 @@ private struct PlayerNativeSectionMenu: View {
     var body: some View {
         PlayerOptionsMenuButton(
             kind: section?.kind ?? (settingsOnly ? .settings : .playbackOptions),
-            valueTitle: section == .speed ? PlayerMoreMenu.rateTitle(model.playbackSpeed, locale: locale) : nil,
             accessibilityIdentifier: identifier,
             makeMenu: {
                 let generation = presentation.generation
@@ -558,9 +559,7 @@ private struct PlayerNativeSectionMenu: View {
         )
         .anchorOverflow(at: overflowOrigin)
         .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)
-        .fixedSize(horizontal: section == .speed, vertical: false)
-        .frame(minWidth: 44, maxWidth: section == .speed ? nil : 44)
-        .frame(height: 44)
+        .frame(width: 44, height: 44)
         .id(presentation.generation)
     }
 }

@@ -510,26 +510,8 @@ struct PlozziOSHomeView: View {
             .id(ObjectIdentifier(appModel.settings.homeVisibility))
         }
         // Capturing the whole Home view here loops navigation updates on iOS 18.
-        .navigationDestination(item: $rowBrowser) { [appModel, horizontalSizeClass, dynamicTypeSize, isRunningOnMac] browser in
-            HomeRowBrowseView(
-                model: browser,
-                columns: browser.style == .landscape
-                    ? appModel.settings.density.density.iOSLandscapeGridColumns(
-                        horizontalSizeClass: horizontalSizeClass, isRunningOnMac: isRunningOnMac
-                    )
-                    : appModel.settings.density.density.iOSPosterGridColumns(
-                        horizontalSizeClass: horizontalSizeClass, isRunningOnMac: isRunningOnMac
-                    )
-            ) { item in
-                PlozziOSHomeMediaCard(
-                    item: item, isLandscape: browser.style == .landscape,
-                    provider: item.sourceAccountID.flatMap { appModel.accountsProviders.provider(forAccountID: $0) }
-                )
-            }
-            .environment(\.plozzMetrics, PlozziOSMediaLayout.metrics(
-                density: appModel.settings.density.density, dynamicTypeSize: dynamicTypeSize,
-                isRunningOnMac: isRunningOnMac
-            ))
+        .navigationDestination(item: $rowBrowser) { [appModel] browser in
+            PlozziOSRowBrowser(browser: browser, appModel: appModel)
         }
         .onChange(of: ObjectIdentifier(viewModel)) { _, _ in
             rowBrowser?.invalidate()
@@ -3960,6 +3942,32 @@ private struct PlozziOSHomePlayButton<Label: View, Fallback: View>: View {
         } else {
             fallback()
         }
+    }
+}
+
+struct PlozziOSRowBrowser: View {
+    let browser: HomeRowBrowseModel
+    let appModel: PlozziOSAppModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
+
+    var body: some View {
+        let density = appModel.settings.density.density
+        HomeRowBrowseView(
+            model: browser,
+            columns: browser.style == .landscape
+                ? density.iOSLandscapeGridColumns(horizontalSizeClass: horizontalSizeClass, isRunningOnMac: isRunningOnMac)
+                : density.iOSPosterGridColumns(horizontalSizeClass: horizontalSizeClass, isRunningOnMac: isRunningOnMac)
+        ) { item in
+            PlozziOSHomeMediaCard(
+                item: item, isLandscape: browser.style == .landscape,
+                provider: item.sourceAccountID.flatMap { appModel.accountsProviders.provider(forAccountID: $0) }
+            )
+        }
+        .environment(\.plozzMetrics, PlozziOSMediaLayout.metrics(
+            density: density, dynamicTypeSize: dynamicTypeSize, isRunningOnMac: isRunningOnMac
+        ))
     }
 }
 

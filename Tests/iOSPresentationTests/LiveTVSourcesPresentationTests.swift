@@ -224,6 +224,56 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         }
     }
 
+    func testBottomNoticeRisesOnFirstMeasurementUnlessMotionIsReduced() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        for reduced in [false, true] {
+            func fixture(visible: Bool) -> some View {
+                Color.white.adaptiveStatusOverlay(isPresented: visible) {
+                    if visible {
+                        PlozziOSOfflineStatusNotice(notice: .noNetwork, palette: .dark, onTurnOff: {}, onDismiss: {})
+                    }
+                }
+                .environment(\._accessibilityReduceMotion, reduced)
+                .environment(\.plozzReduceTransparency, true)
+            }
+            let host = UIHostingController(rootView: fixture(visible: false))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            try await settle(window)
+            host.rootView = fixture(visible: true)
+            let deadline = ContinuousClock.now + .seconds(2)
+            var firstVisible: CGFloat?
+            while firstVisible == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(16))
+                let frame = snapshot(window)
+                let x = frame.size.width / 2 - 40
+                let bottom = Int(frame.size.height - window.safeAreaInsets.bottom)
+                for y in stride(from: bottom - 1, through: bottom - 48, by: -1) {
+                    if try pixel(frame, at: CGPoint(x: x, y: CGFloat(y))).allSatisfy({ $0 < 225 }) {
+                        firstVisible = CGFloat(y + 1)
+                        break
+                    }
+                }
+            }
+            try await settle(window)
+            let end = try toastSurfaceBottom(in: snapshot(window), x: window.bounds.midX - 40)
+            let current = try XCTUnwrap(firstVisible)
+            if reduced {
+                XCTAssertEqual(current, end, accuracy: 1)
+            } else {
+                XCTAssertGreaterThan(current, end + 1)
+            }
+        }
+    }
+
     func testToastTracksNativeBottomNavigationAndAnimatesWithoutReduceMotion() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)

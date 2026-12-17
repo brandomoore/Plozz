@@ -72,6 +72,7 @@ struct MacPlayerHeader: View {
     let close: () -> Void
     let hover: (Bool) -> Void
     @State private var fullScreen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: MacPlayer.Panel?
 
     var body: some View {
@@ -82,7 +83,7 @@ struct MacPlayerHeader: View {
                     Image(systemName: "chevron.left").font(.headline)
                         .frame(width: 36, height: 36).contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MacVideoButtonStyle(.pill))
                 .modifier(MacPlayerGlass())
                 .accessibilityLabel("Close Player").help("Close Player")
                 .onHover(perform: hover)
@@ -121,14 +122,17 @@ struct MacPlayerHeader: View {
                         let left = max(12, min(center - 155, proxy.size.width - 322))
                         PlayerSongDrawer(player: player, song: song).fixedSize()
                             .offset(x: left, y: 50)
+                            .transition(.opacity)
                     }
                 }
             }
             if player.panel == .title {
                 MacTitleDrawer(player: player, info: info)
                     .padding(.horizontal, 16)
+                    .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: player.panel)
         .onAppear { fullScreen = player.window?.styleMask.contains(.fullScreen) == true }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)
             .merge(with: NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification))) { notification in
@@ -158,7 +162,6 @@ private struct PlayerPill: View {
     let square: Bool
     let selected: Bool
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         let label = [title, subtitle].compactMap { $0 }.joined(separator: " · ")
@@ -180,11 +183,10 @@ private struct PlayerPill: View {
             .padding(.leading, art == nil ? 14 : 11).padding(.trailing, 12)
             .frame(height: 42)
             .contentShape(Capsule())
-            .background(.primary.opacity(selected ? 0.13 : hovered ? 0.08 : 0), in: Capsule())
+            .background(.primary.opacity(selected ? 0.13 : 0), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacVideoButtonStyle(.pill))
         .modifier(MacPlayerGlass())
-        .onHover { [hovered = $hovered] inside in hovered.wrappedValue = inside }
         .accessibilityLabel(Text(verbatim: label))
         .help(Text(verbatim: label))
     }

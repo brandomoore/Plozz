@@ -35,6 +35,7 @@ struct PlayerLayoutFixture: View {
         let model = PlayerViewModel(
             provider: provider, itemID: episode.id, episodeItem: episode,
             streamingOptions: Self.populated ? .init(quality: .hd1080) : nil,
+            preferencesStore: PlaybackPreferencesStore(namespace: "player-layout-fixture"),
             playlistContext: isContinueWatching ? nil : playlist
         )
         if isContinueWatching {

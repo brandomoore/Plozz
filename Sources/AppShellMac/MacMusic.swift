@@ -15,6 +15,7 @@ import SwiftUI
     static let rowSpacing: CGFloat = 12
     static let captionSpacing: CGFloat = 4
     static let thumbnail: CGFloat = 36
+    static let playerControl: CGFloat = 36
     static let columns = [GridItem(.adaptive(minimum: 145, maximum: DesktopMediaRailLayout.posterMaximum),
                                    spacing: gridSpacing)]
 }
@@ -66,6 +67,7 @@ private struct MacMusicSource: View {
 struct MacMiniPlayer: View {
     let player: MacPlayer
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         @Bindable var session = session
@@ -93,17 +95,16 @@ struct MacMiniPlayer: View {
                             .accessibilityLabel("Song \(session.queueIndex + 1) of \(queue.count)")
                     }
                 }
-                HStack {
-                    Button("Previous", systemImage: "backward.end.fill") { session.advance(by: -1) }
+                HStack(spacing: MusicLayout.rowSpacing) {
+                    MacMiniPlayerButton(title: "Previous", symbol: "backward.end.fill") { session.advance(by: -1) }
                         .disabled(session.queueIndex == 0 && !session.repeatQueue)
                         .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
-                        .help("Previous")
-                    Button("Next", systemImage: "forward.end.fill") { session.advance(by: 1) }
+                    MacMiniPlayerButton(title: "Next", symbol: "forward.end.fill") { session.advance(by: 1) }
                         .disabled(session.queueIndex == queue.count - 1 && !session.repeatQueue)
                         .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
-                        .help("Next")
                     Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
-                        .toggleStyle(.button).help("Repeat")
+                        .toggleStyle(.button).buttonBorderShape(.circle).controlSize(.large)
+                        .frame(width: MusicLayout.playerControl).help("Repeat")
                     Menu("Queue", systemImage: "list.bullet") {
                         ForEach(queue.indices, id: \.self) { index in
                             let entry = queue[index]
@@ -112,7 +113,7 @@ struct MacMiniPlayer: View {
                                 session.playTracks(queue, startingAt: index)
                             } label: {
                                 let title = entry.playlistEntryID == nil ? entry.title : "\(index + 1). \(entry.title)"
-                                let name = [title, entry.artistName].compactMap { $0 }.joined(separator: " · ")
+                                let name = [title, entry.subtitle].compactMap { $0 }.joined(separator: " · ")
                                 if index == session.queueIndex {
                                     Label(name, systemImage: "waveform").labelStyle(.titleAndIcon)
                                 } else {
@@ -121,13 +122,33 @@ struct MacMiniPlayer: View {
                             }
                             .accessibilityAddTraits(index == session.queueIndex ? .isSelected : [])
                         }
-                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Queue")
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).controlSize(.large)
+                    .fixedSize().help("Queue")
+                    .accessibilityValue(Text("Song \(session.queueIndex + 1) of \(queue.count)"), isEnabled: track != nil)
                 }.labelStyle(.iconOnly)
             }.frame(minWidth: 205, idealWidth: 248, maxWidth: 304, alignment: .leading)
             MacPlayerView(player: player, close: session.closePlayer, ended: { session.advance(by: 1) })
-            Button("Close Player", systemImage: "xmark", action: session.closePlayer).labelStyle(.iconOnly).help("Close Player")
+            MacMiniPlayerButton(title: "Close Player", symbol: "xmark", action: session.closePlayer)
         }
+        .tint(palette.accent)
         .padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
+    }
+}
+
+private struct MacMiniPlayerButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly).font(.headline)
+                .frame(width: MusicLayout.playerControl, height: MusicLayout.playerControl)
+        }
+        .buttonStyle(MacVideoButtonStyle(.pill))
+        .help(Text(title))
     }
 }
 
@@ -349,6 +370,7 @@ private struct MacAlbum: View {
                             }.buttonStyle(.bordered)
                         }
                         .controlSize(.large)
+                        .buttonBorderShape(.capsule)
                         .disabled(tracks?.isEmpty != false)
                         .padding(.top, MusicLayout.rowInset)
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -405,6 +427,7 @@ private struct MacMusicTracks: View {
                                  isCurrent: current?.isSameQueueEntry(as: track) == true) {
                     session.playTracks(tracks, startingAt: index)
                 }
+                .accessibilityValue(Text("Song \(index + 1) of \(tracks.count)"), isEnabled: track.playlistEntryID != nil)
             }
         }
     }
@@ -417,6 +440,7 @@ private struct MacMusicTrackRow: View {
     let subtitle: String?
     let isCurrent: Bool
     let play: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     var body: some View {
@@ -429,7 +453,10 @@ private struct MacMusicTrackRow: View {
                         Text((showArtwork ? nil : track.trackNumber) ?? index + 1, format: .number)
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
-                }.frame(width: MusicLayout.pageInset).accessibilityHidden(true)
+                }
+                .frame(width: MusicLayout.pageInset)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+                .accessibilityHidden(true)
                 if showArtwork {
                     MacMusicCover(url: track.artworkURL, kind: .track, compact: true)
                         .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)

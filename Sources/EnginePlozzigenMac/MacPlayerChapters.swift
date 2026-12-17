@@ -184,7 +184,7 @@ private struct MacChapterCard: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacVideoButtonStyle(.artwork))
         .accessibilityLabel(title)
         .accessibilityValue(time)
         .accessibilityAddTraits(current ? .isSelected : [])

@@ -11,9 +11,9 @@ public enum ActionButtonProminence {
 
 public extension View {
     /// Regular secondary actions, independent of the surrounding row or header typography.
-    func plozzInlineActionButton(iconOnly: Bool = false) -> some View {
+    func plozzInlineActionButton(iconOnly: Bool = false, borderShape: ButtonBorderShape? = nil) -> some View {
         labelStyle(InlineActionLabelStyle(iconOnly: iconOnly))
-            .buttonBorderShape(iconOnly ? .circle : .capsule)
+            .buttonBorderShape(borderShape ?? (iconOnly ? .circle : .capsule))
             .plozzActionButton(role: .secondary)
             .controlSize(.regular)
             .font(.body)

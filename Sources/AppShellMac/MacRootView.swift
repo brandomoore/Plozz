@@ -1329,6 +1329,7 @@ public final class MacSession {
             player.episodeTitle = { model.settings.title(for: item) }
         }
         if !player.isMusic {
+            player.deviceDefaults = defaults
             player.preferences = viewer?.playback
             if let item = selectedItem, let viewer {
                 player.panelContent = MacPlaybackPanel(item: item, owner: owner, session: self, player: player,
@@ -1557,6 +1558,7 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
+        .windowToolbarFullScreenVisibility(.onHover)
     }
 }
 
@@ -1917,7 +1919,7 @@ private struct MacPlayerSettings: View {
                     }
                 }
                 if session.viewer?.playback.settings.controlsAutoHide != .never {
-                    MacControlsDelay()
+                    MacControlsDelay(mode: session.viewer?.playback.settings.controlsAutoHide ?? .whilePlaying)
                 }
                 if session.library?.liveTVAccounts.isEmpty == false {
                     @Bindable var session = session
@@ -1962,19 +1964,34 @@ private struct MacPlayerSettings: View {
 }
 
 private struct MacControlsDelay: View {
+    let mode: PlaybackControlsAutoHide
     @AppStorage(PlaybackControlsDelay.storageKey) private var seconds = PlaybackControlsInactivity.defaultGrace
 
     var body: some View {
-        let duration = Text(Measurement(value: seconds, unit: UnitDuration.seconds), format: .measurement(
-            width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2))
-        ))
-        LabeledContent("Auto-hide controls after") {
-            Slider(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.step)
-                .accessibilityLabel("Auto-hide controls after")
-                .accessibilityValue(duration)
-                .accessibilityIdentifier("auto-hide-delay")
-            duration.monospacedDigit().frame(minWidth: 60, alignment: .trailing).accessibilityHidden(true)
+        let manualDelay = duration(PlaybackControlsDelay.interactionDelay(for: seconds))
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Auto-hide delay") {
+                Slider(value: $seconds, in: PlaybackControlsDelay.range, step: PlaybackControlsDelay.sliderStep)
+                    .accessibilityLabel("Auto-hide delay")
+                    .accessibilityValue(duration(seconds))
+                    .accessibilityIdentifier("auto-hide-delay")
+                duration(seconds).monospacedDigit().frame(minWidth: 84, alignment: .trailing).accessibilityHidden(true)
+            }
+            Group {
+                if mode == .whilePlayingOrPaused {
+                    Text("Applies when playback starts, resumes or pauses. Controls you reopen stay visible for \(manualDelay).")
+                } else {
+                    Text("Applies when playback starts or resumes. Controls you reopen stay visible for \(manualDelay).")
+                }
+            }
+            .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func duration(_ value: Double) -> Text {
+        Text(Measurement(value: value, unit: UnitDuration.seconds), format: .measurement(
+            width: .wide, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2))
+        ))
     }
 }
 #endif

@@ -34,6 +34,12 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
 
     init() {
+        if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
+            || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
+            || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
+            let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init)
+            UserDefaults.standard.set(delay, forKey: PlaybackControlsDelay.storageKey)
+        }
         guard ProcessInfo.processInfo.arguments.contains("--appearance-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture")
@@ -149,12 +155,15 @@ struct PresentationHostApp: App {
                 ] + (ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture")
                      ? [NavigationLibraryLayout.allLibrariesKey] : [libraryKey])
             } else if ProcessInfo.processInfo.arguments.contains("--content-in-more") {
-                enabled = [
+                let order = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.liveTVKey,
                     NavigationLibraryLayout.settingsKey, NavigationLibraryLayout.watchlistKey,
                     NavigationLibraryLayout.searchKey, NavigationLibraryLayout.downloadsKey,
                     NavigationLibraryLayout.upcomingKey
                 ]
+                enabled = ProcessInfo.processInfo.arguments.contains("--live-tv-in-more")
+                    ? order.filter { $0 != NavigationLibraryLayout.liveTVKey } + [NavigationLibraryLayout.liveTVKey]
+                    : order
             } else if ProcessInfo.processInfo.arguments.contains("--profile-rail-fixture") {
                 enabled = [
                     NavigationLibraryLayout.homeKey, NavigationLibraryLayout.watchlistKey,

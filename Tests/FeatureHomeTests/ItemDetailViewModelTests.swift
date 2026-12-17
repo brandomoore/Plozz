@@ -4368,6 +4368,42 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertFalse(settings.settings.homeTrailerPlaybackEnabled)
     }
 
+    func testDiscoveryUsesSeerrTrailerDespiteUnchangedStatusAndCachedMetadataMiss() async {
+        let item = MediaItem(id: "seer:movie:438631", title: "Dune", kind: .movie,
+                             availability: .unknown, hasRequestDownloadActivity: false)
+        let cache = TrailerResolutionCache()
+        cache.record(.none, for: item.id)
+        let metadata = AsyncGate()
+        let settings = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
+            HeroBackgroundSettings(trailerSources: .serverAndYouTube)
+        ))
+        let vm = ItemDetailViewModel(
+            provider: nil, itemID: item.id, initialItem: item, isDiscoveryItem: true,
+            discoveryStatusRefresh: { _ in .init(status: .unknown, youTubeTrailerVideoID: "n9xhJrPXop4") },
+            externalMetadataResolver: { _, region in
+                await metadata.wait()
+                return ExternalTitleMetadata(
+                    enrichment: MetadataEnrichment(), availability: ExternalTitleAvailability(regionCode: region)
+                )
+            },
+            onlineTrailerResolver: { _ in XCTFail("Cached miss should avoid a second lookup"); return [] },
+            trailerCache: cache, trailerSettings: settings
+        )
+        let load = Task { await vm.load() }
+        await waitUntil { vm.trailers.first?.youTubeTrailerVideoID == "n9xhJrPXop4" }
+        metadata.open()
+        await load.value
+        XCTAssertEqual(vm.trailers.first?.youTubeTrailerWatchURL?.absoluteString, "https://www.youtube.com/watch?v=n9xhJrPXop4")
+        for policy in [TrailerSourcePolicy.off, .serverOnly] {
+            settings.settings.trailerSources = policy
+            await vm.refreshTrailerPolicy()
+            XCTAssertTrue(vm.trailers.isEmpty)
+        }
+        settings.settings.trailerSources = .serverAndYouTube
+        await vm.refreshTrailerPolicy()
+        XCTAssertEqual(vm.trailers.first?.youTubeTrailerVideoID, "n9xhJrPXop4")
+    }
+
     func testDiscoveryTrailerPolicyOverridesCacheWithoutDisablingOrdinaryMetadata() async {
         for policy in [TrailerSourcePolicy.off, .serverOnly] {
             let item = MediaItem(id: "discovery", title: "Discovery", kind: .movie)

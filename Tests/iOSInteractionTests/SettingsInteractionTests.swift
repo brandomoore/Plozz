@@ -882,6 +882,27 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
+    func testLiveTVCatalogLoadsFromMore() throws {
+        launchNavigation(arguments: ["--content-in-more", "--live-tv-in-more"])
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Regular-width iPad has direct tabs.")
+        let more = app.tabBars.buttons["More"]
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        more.tap()
+        let row = app.tables.cells.containing(.staticText, identifier: "Live TV").firstMatch
+        let back = app.buttons["more-navigation-back"]
+        let setup = app.buttons["live-tv-setup-playlist"]
+        for _ in 0..<2 {
+            XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            row.tap()
+            XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            XCTAssertTrue(setup.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                          "The visible Live TV page must finish loading and show setup with no configured sources.")
+            back.tap()
+            XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(setup.isHittable)
+        }
+    }
+
     func testMoreBackgroundMatchesNormalPageWithGradient() throws {
         try verifyMoreBackground(gradient: true)
     }
@@ -1226,15 +1247,23 @@ final class SettingsInteractionTests: XCTestCase {
         let style = app.buttons["episode-count-style"]
         reveal(style, fullyVisible: true)
         XCTAssertEqual(style.label, "Episode count style")
-        let indicator = app.buttons["watch-indicator-picker"]
-        let originalValue = indicator.value as? String
+        func selectedIndicator() throws -> String {
+            let picker = app.buttons["watch-indicator-picker"]
+            if picker.exists { return try XCTUnwrap(picker.value as? String) }
+            let selected = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH 'watch-indicator-preview-' AND selected == true"
+            ))
+            XCTAssertEqual(selected.count, 1)
+            return selected.element.label
+        }
+        let originalValue = try selectedIndicator()
         for choice in ["Attached", "Floating"] {
             style.tap()
             let option = app.buttons["episode-count-style-\(choice.lowercased())"]
             XCTAssertTrue(option.waitForExistence(timeout: 3), app.debugDescription)
             option.tap()
             XCTAssertEqual(style.value as? String, choice, "The native picker must expose its selected value.")
-            XCTAssertEqual(indicator.value as? String, originalValue)
+            XCTAssertEqual(try selectedIndicator(), originalValue)
         }
         let toggle = app.switches["unwatched-episode-count-toggle"]
         tapNativeSwitch(toggle)
@@ -1326,6 +1355,7 @@ final class SettingsInteractionTests: XCTestCase {
         launch()
         XCTAssertFalse(app.buttons["appearance-display-size"].exists)
         app.buttons["appearance-cards"].tap()
+        XCTAssertTrue(app.buttons["appearance-cards"].waitForNonExistence(timeout: 5))
         let size = app.buttons["appearance-display-size"]
         reveal(size, fullyVisible: true)
         let style = app.staticTexts["STYLE"].firstMatch
@@ -1440,8 +1470,8 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Live TV", "Libraries", "Appearance",
-            "Screens & Navigation", "Trackers", "Language"
+            "Playback", "Subtitles", "Live TV", "Sources", "Downloads", "Appearance",
+            "Screens & Navigation", "Trackers", "Seerr", "Language"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
             launch(settingsRoot: true, arguments: arguments)
@@ -1451,18 +1481,27 @@ final class SettingsInteractionTests: XCTestCase {
                 reveal(row, settingsMenu: true)
                 XCTAssertTrue(row.isHittable, title)
             }
-            XCTAssertTrue(categoryButton("Language").staticTexts["Language"].exists,
+            let language = categoryButton("Language")
+            // The floating search field can cover the center of a partially hittable row.
+            let search = app.searchFields.firstMatch
+            if search.exists, search.frame.intersects(language.frame) {
+                let page = app.scrollViews.firstMatch
+                page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+                    .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertTrue(language.staticTexts["Language"].exists,
                           "The native menu must include the setting's label, not only its current language.")
             capture("settings-language-\(arguments.joined())")
             XCTAssertFalse(button("Customize Home").exists)
             XCTAssertFalse(button("Detail Page").exists)
             XCTAssertFalse(button("Circadian Mode").exists)
             XCTAssertFalse(button("Spoiler Protection").exists)
-            categoryButton("Language").tap()
+            language.staticTexts["Language"].tap()
             XCTAssertTrue(app.buttons["English"].waitForExistence(timeout: 3), app.debugDescription)
             app.buttons["English"].tap()
             XCTAssertTrue(categoryButton("Language").isHittable)
-            for title in ["Sources", "Profiles", "Parental PIN", "Seerr", "iCloud Sync", "Metadata Providers", "Downloads"] {
+            for title in ["Profiles", "Parental PIN", "iCloud Sync", "Metadata Providers"] {
                 let row = button(title)
                 reveal(row, settingsMenu: true)
                 XCTAssertTrue(row.isHittable)
@@ -2418,8 +2457,9 @@ final class SettingsInteractionTests: XCTestCase {
         customization.tap()
         let home = app.buttons["card-label-view-home"]
         XCTAssertTrue(home.waitForExistence(timeout: 3))
-        let titleFrame = app.staticTexts["card-label-view-home-title"].frame
-        home.tap()
+        let title = app.staticTexts["card-label-view-home-title"]
+        let titleFrame = title.frame
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Mixed"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertTrue(app.buttons["Mixed"].isSelected)
         XCTAssertTrue(app.buttons["On"].exists)
@@ -2524,14 +2564,14 @@ final class SettingsInteractionTests: XCTestCase {
         let rewindBefore = rewind.label
         reveal(backward, fullyVisible: true)
         let forwardBefore = forward.label
-        backward.tap()
+        backward.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         let five = seconds(5)
         XCTAssertTrue(app.buttons[five].waitForExistence(timeout: 3))
         app.buttons[five].tap()
         XCTAssertTrue(backward.staticTexts[five].exists)
         XCTAssertEqual(forward.label, forwardBefore)
         reveal(forward, fullyVisible: true)
-        forward.tap()
+        forward.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let sixty = seconds(60)
         app.buttons[sixty].tap()
         XCTAssertTrue(forward.staticTexts[sixty].exists)
@@ -2547,7 +2587,8 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(forward.staticTexts[sixty].exists)
     }
 
-    func testPlaybackGroupsPlayerSeekingAndAudioControlsByTopic() {
+    func testPlaybackGroupsPlayerSeekingAndAudioControlsByTopic() throws {
+        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "0.25"
         launchPlayback("--custom-zoom-fixture")
         XCTAssertTrue(app.switches["Autoplay next episode"].isHittable)
         capturePlaybackScreen("Playback-first-screen")
@@ -2562,14 +2603,28 @@ final class SettingsInteractionTests: XCTestCase {
         let player = app.cells.containing(.button, identifier: "default-video-zoom").firstMatch
         XCTAssertTrue(player.sliders["custom-video-zoom"].waitForExistence(timeout: 5))
         XCTAssertTrue(player.staticTexts["Auto-hide controls"].exists)
-        let delay = player.steppers["auto-hide-delay"]
+        let delay = player.sliders["auto-hide-delay"]
         XCTAssertTrue(delay.exists)
-        let increment = delay.buttons["auto-hide-delay-Increment"]
-        XCTAssertTrue(increment.label.contains("4 seconds"))
-        increment.tap()
-        XCTAssertTrue(increment.label.contains("4.25 seconds"))
-        delay.buttons["auto-hide-delay-Decrement"].tap()
-        XCTAssertTrue(increment.label.contains("4 seconds"))
+        XCTAssertEqual(delay.label, "Auto-hide delay")
+        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 4 seconds."].exists)
+        let initialHeight = player.frame.height
+        XCTAssertEqual(delay.value as? String, "0.25 seconds")
+        capturePlaybackScreen("Playback-short-delay")
+        let thumb = delay.coordinate(withNormalizedOffset: .init(dx: 0.08, dy: 0.5))
+        thumb.press(forDuration: 0.1, thenDragTo: delay.coordinate(withNormalizedOffset: .init(dx: 0.46, dy: 0.5)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+        let value = try XCTUnwrap(delay.value as? String)
+        let seconds = try XCTUnwrap(Double(value.prefix { $0 != " " }))
+        XCTAssertEqual(seconds, 4.5, accuracy: 0.35)
+        XCTAssertEqual(seconds * 20, (seconds * 20).rounded(), accuracy: 0.000001)
+        capturePlaybackScreen("Playback-fractional-delay")
+        delay.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertEqual(delay.value as? String, "10 seconds")
+        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 10 seconds."].exists)
+        XCTAssertEqual(player.frame.height, initialHeight, accuracy: 1)
+        XCTAssertTrue(player.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "device’s Settings app", "Start PiP Automatically"
+        )).firstMatch.exists)
         XCTAssertTrue(player.switches["playback-volume-brightness-gestures"].exists)
         XCTAssertEqual(player.buttons["playback-orientation"].exists, UIDevice.current.userInterfaceIdiom == .phone)
 
@@ -2588,6 +2643,10 @@ final class SettingsInteractionTests: XCTestCase {
 
         reveal(app.switches["lossless-surround-toggle"].firstMatch, fullyVisible: true)
         let audio = app.cells.containing(.switch, identifier: "Background Audio").firstMatch
+        let language = audio.staticTexts["Preferred audio language"]
+        XCTAssertTrue(language.exists)
+        XCTAssertGreaterThanOrEqual(language.frame.minY - audio.frame.minY, 11)
+        capturePlaybackScreen("Playback-audio-language")
         XCTAssertTrue(audio.switches["Remember audio per series"].exists)
         XCTAssertTrue(audio.switches["lossless-surround-toggle"].exists)
         XCTAssertTrue(audio.switches["Identify songs"].exists)
@@ -2717,7 +2776,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["streaming-advanced"].exists)
         capture("playback-quality-unavailable")
         let buffer = app.buttons["playback-read-ahead"]
-        reveal(buffer, towardTop: true, fullyVisible: true)
+        reveal(buffer, fullyVisible: true)
         XCTAssertTrue(buffer.isEnabled)
     }
 
@@ -2759,7 +2818,7 @@ final class SettingsInteractionTests: XCTestCase {
             reveal(row, fullyVisible: true)
             XCTAssertGreaterThanOrEqual(row.frame.height, 44)
             capture("playback-editable-\(title)")
-            row.tap()
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
             XCTAssertTrue(app.buttons["1080p · 8 Mbps"].waitForExistence(timeout: 3))
             app.buttons["1080p · 8 Mbps"].tap()
             XCTAssertEqual(row.value as? String, "1080p · 8 Mbps")

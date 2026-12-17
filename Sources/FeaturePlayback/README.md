@@ -693,8 +693,9 @@ assets, shared-audio previews, and routes without an eligible audio output
 keep their original audio.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
-controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
-current speed (on demand), and an ellipsis, omitting unavailable controls.
+controls. Portrait uses one ellipsis. Landscape keeps Audio and Subtitles
+beside the ellipsis, omitting unavailable controls. In either layout, open
+**… → Playback Speed** to change the rate during supported on-demand playback.
 Quality lists the server-supported presets and marks the current limit. Selecting
 a preset keeps the codec and other stream settings; Advanced opens the full editor
 for custom limits, transcoding and stream details. Version (on demand) or Multiview (live) also lives
@@ -2901,9 +2902,11 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-The normal transport uses the device's **Auto-hide controls after** delay,
-including on resume and in single-channel Live TV. Zero hides immediately
-when eligible. On Apple TV, a nonzero delay allows up to one second of grace
+The normal transport uses the device's **Auto-hide delay**
+on initial playback and Play/Pause, including in single-channel Live TV.
+Zero hides immediately when eligible. Opening or using the controls gives
+the viewer at least four seconds after the last interaction, or the configured
+delay if longer. On Apple TV, a nonzero delay allows up to one second of grace
 after a load starts presenting. Info and Episodes keep their reading time.
 Multiview uses its own timer.
 

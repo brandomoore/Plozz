@@ -24,7 +24,7 @@ public struct CollectionCoverLayoutPicker: View {
         } label: {
             Text(title)
         }
-        .pickerStyle(.menu)
+        .settingsMenuPicker()
         .accessibilityIdentifier("collection-cover-layout")
     }
 }

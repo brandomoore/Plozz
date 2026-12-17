@@ -23,7 +23,7 @@ public enum MobileSettingsMetrics {
     public static let rowVerticalInset: CGFloat = 10
     public static let descriptionBottomInset: CGFloat = 12
     public static let controlVerticalInset: CGFloat = 4
-    static let switchContentInset = descriptionBottomInset - controlVerticalInset
+    static let controlContentInset = descriptionBottomInset - controlVerticalInset
     public static let rowMinHeight: CGFloat = 52
     public static let previewGridInset: CGFloat = 8
     public static let previewCardInset: CGFloat = 8
@@ -138,26 +138,154 @@ public extension View {
 }
 
 #if os(iOS)
-/// Keeps the minimum target inside the native menu trigger, including its empty space.
-public struct SettingsControlMenu<Content: View, Label: View>: View {
-    private let content: Content
-    private let label: Label
+/// Only the value participates in the system menu transition. Forward taps
+/// elsewhere in this row to the same native control, not to the List cell.
+private struct SettingsMenuActivation: UIViewRepresentable {
+    let valueFrame: CGRect
 
-    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+    final class Target: UIView {
+        var valueFrame = CGRect.zero
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            !valueFrame.isEmpty && bounds.contains(point) && !valueFrame.contains(point)
+        }
+
+        @objc func activateMenu() {
+            let center = CGPoint(x: valueFrame.midX, y: valueFrame.midY)
+            guard let window, bounds.contains(center),
+                  let control = window.hitTest(convert(center, to: window), with: nil) as? UIControl,
+                  control.showsMenuAsPrimaryAction, control.isEnabled,
+                  bounds.insetBy(dx: -1, dy: -1).contains(convert(control.bounds, from: control)) else { return }
+            control.performPrimaryAction()
+        }
+    }
+
+    func makeUIView(context: Context) -> Target {
+        let target = Target()
+        target.addGestureRecognizer(UITapGestureRecognizer(target: target, action: #selector(Target.activateMenu)))
+        return target
+    }
+
+    func updateUIView(_ target: Target, context: Context) {
+        target.valueFrame = valueFrame
+        target.isUserInteractionEnabled = context.environment.isEnabled
+    }
+}
+
+private struct MenuValueBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct SettingsMenuContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        LabeledContent {
+            configuration.content.anchorPreference(key: MenuValueBounds.self, value: .bounds) { $0 }
+        } label: {
+            configuration.label
+                .padding(.vertical, MobileSettingsMetrics.controlContentInset)
+        }
+    }
+}
+
+private extension View {
+    func settingsMenuTarget() -> some View {
+        labeledContentStyle(SettingsMenuContentStyle())
+            // Stacked accessibility layouts otherwise shrink to the wider of the two texts.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlayPreferenceValue(MenuValueBounds.self) { anchor in
+                if let anchor {
+                    GeometryReader { geometry in
+                        SettingsMenuActivation(valueFrame: geometry[anchor])
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .transformPreference(MenuValueBounds.self) { $0 = nil }
+    }
+}
+
+public struct SettingsControlMenu<Content: View>: View {
+    private let title: LocalizedStringResource
+    private let value: Text
+    private let icon: String?
+    private let subtitle: LocalizedStringResource?
+    private let inset: Bool
+    private let titleIdentifier: String?
+    private let content: Content
+
+    public init(
+        _ title: LocalizedStringResource, value: Text, icon: String? = nil,
+        subtitle: LocalizedStringResource? = nil, inset: Bool = true, titleIdentifier: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.value = value
+        self.icon = icon
+        self.subtitle = subtitle
+        self.inset = inset
+        self.titleIdentifier = titleIdentifier
         self.content = content()
-        self.label = label()
     }
 
     public var body: some View {
-        Menu { content } label: {
-            label
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .settingsControlTarget()
+        let margin = inset ? MobileSettingsMetrics.rowInset : 0
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent {
+                Menu { content } label: {
+                    SettingsMenuValue(value)
+                        .padding(.trailing, margin)
+                        .settingsControlTarget()
+                        .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+            } label: {
+                Group {
+                    if let icon {
+                        Label { Text(title) } icon: { Image(systemName: icon) }
+                    } else if let titleIdentifier {
+                        Text(title).accessibilityIdentifier(titleIdentifier)
+                    } else {
+                        Text(title)
+                    }
+                }
+            }
+            .padding(.leading, margin)
+            if let subtitle {
+                Text(subtitle)
+                    .font(SettingsRowMetrics.descriptionFont)
+                    .plozzForeground(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, margin)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, inset ? MobileSettingsMetrics.controlVerticalInset : 0)
+        .settingsMenuTarget()
+        .containerValue(\.settingsContentOwnsInsets, inset)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(value)
     }
 }
 #endif
+
+public extension View {
+    /// Use `inset: false` inside composite rows that already supply their own margins.
+    @ViewBuilder func settingsMenuPicker(inset: Bool = true) -> some View {
+        #if os(iOS)
+        pickerStyle(.menu)
+            .frame(minHeight: 44)
+            .padding(.horizontal, inset ? MobileSettingsMetrics.rowInset : 0)
+            .padding(.vertical, inset ? MobileSettingsMetrics.controlVerticalInset : 0)
+            .settingsMenuTarget()
+            .containerValue(\.settingsContentOwnsInsets, inset)
+        #else
+        pickerStyle(.menu)
+        #endif
+    }
+}
 
 public struct SettingsMenuValue: View {
     private let value: Text

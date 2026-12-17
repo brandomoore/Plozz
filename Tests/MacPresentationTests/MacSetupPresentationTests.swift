@@ -731,6 +731,10 @@ final class MacSetupPresentationTests: XCTestCase {
         let backdrop = try art([.blue, .indigo], "water.waves")
         let movie = """
         {"Id":"sun","Name":"The Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"},
+         "OfficialRating":"PG","CommunityRating":8.3,"CriticRating":95,
+         "MediaSources":[{"Id":"hd","Container":"mp4","MediaStreams":[
+         {"Type":"Video","Index":0,"Width":3840,"Height":2160,"VideoRangeType":"HDR10","Codec":"hevc"},
+         {"Type":"Audio","Index":1,"Channels":6,"Codec":"eac3"}]}],
          "BackdropImageTags":["wide"],"ProductionYear":2026,"Genres":["Documentary"],"RunTimeTicks":54000000000,
          "Overview":"A summer voyage along the Arctic coast.","LocalTrailerCount":0,"SpecialFeatureCount":1,
          "People":[{"Id":"p","Name":"Avery Hill","Role":"Narrator","Type":"Actor"}],"UserData":{"IsFavorite":true}}
@@ -805,6 +809,22 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 func rendered(_ topic: String, x: Int, y: Int, matches: (NSColor) -> Bool) async throws -> NSBitmapImageRep {
                     let deadline = ContinuousClock.now + .seconds(5)
+                    if topic == "Detail", #available(macOS 26, *) {
+                        var image: NSBitmapImageRep
+                        repeat {
+                            host.layoutSubtreeIfNeeded()
+                            window.displayIfNeeded()
+                            image = try await compositedFixture(window)
+                            let scale = image.pixelsWide / Int(size.width)
+                            let pixel = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                            if matches(pixel) {
+                                try attach(image, name: "\(topic)-\(label)")
+                                return image
+                            }
+                        } while ContinuousClock.now < deadline
+                        try attach(image, name: "\(topic)-\(label)")
+                        throw AppError.invalidResponse
+                    }
                     let rect = CGRect(x: CGFloat(x) - 2, y: (host.isFlipped ? CGFloat(y) : size.height - CGFloat(y)) - 2,
                                       width: 4, height: 4)
                     while ContinuousClock.now < deadline {
@@ -1199,7 +1219,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(bitmap, name: "LiveFavorites-\(label)")
                 let favoriteRow = try XCTUnwrap(table.rowView(atRow: 1, makeIfNecessary: false))
                 let actions = try XCTUnwrap(firstView(NSPopUpButton.self, in: favoriteRow))
-                try await choose("Hide Channel") { actions.performClick(nil) }
+                try await choose("Hide Channel", inspect: { menu in
+                    XCTAssertEqual(menu.item(withTitle: "Watch this channel")?.isEnabled, true)
+                    XCTAssertEqual(menu.item(withTitle: "Remove from Favorites")?.isEnabled, true)
+                }) { actions.performClick(nil) }
                 try await waitFor("Hide Channel did not remove the station") {
                     model.hiddenChannelIDs.contains(station.id) && table.rect(ofRow: 1).height < channel.height
                 }
@@ -1228,10 +1251,21 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await waitFor("Returning to Home did not dismiss the guide") { channelTable(in: host) == nil }
                 host.layoutSubtreeIfNeeded()
                 try click(window, at: host.convert(.init(x: 320, y: host.isFlipped ? 115 : host.bounds.height - 115), to: nil))
+            } else if name == "Coastline" {
+                XCTAssertTrue(window.makeFirstResponder(table))
+                table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                await Task.yield()
+                XCTAssertEqual(table.selectedRow, 1)
+                XCTAssertFalse(session.busy)
+                XCTAssertNil(session.player)
+                let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+                window.sendEvent(enter)
             } else {
                 try click(window, at: table.convert(CGPoint(x: channel.midX, y: channel.midY), to: nil))
             }
-            try await waitFor("Clicking a live row did not open the player") { session.player != nil || session.failure != nil }
+            try await waitFor("Activating a live channel did not open the player") { session.player != nil || session.failure != nil }
             let player = try XCTUnwrap(session.player)
             XCTAssertTrue(player.isLive)
             XCTAssertEqual(player.liveBuffer, owner === family ? .tenSeconds : .automatic)
@@ -2852,6 +2886,15 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(selection.changes, before)
     }
 
+    // A manually created NSWindow has no SwiftUI Window scene delegate to
+    // translate windowToolbarFullScreenVisibility(.onHover) into AppKit options.
+    private final class FullscreenToolbar: NSObject, NSWindowDelegate {
+        func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions)
+            -> NSApplication.PresentationOptions {
+            proposedOptions.union([.autoHideToolbar, .autoHideMenuBar, .autoHideDock])
+        }
+    }
+
     func testHomeUsesTheWholeWindowBehindNativeControls() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2875,6 +2918,9 @@ final class MacSetupPresentationTests: XCTestCase {
             if path == "/Users/u/Items/Resume" || path == "/Users/u/Items" {
                 return .json(#"{"Items":[\#(films)],"TotalRecordCount":3}"#)
             }
+            if path == "/Users/u/Items/film0" {
+                return .json(#"{"Id":"film0","Name":"Daybreak","Type":"Movie"}"#)
+            }
             if path == "/Users/u/Items/Latest" { return .json("[]") }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
@@ -2895,7 +2941,7 @@ final class MacSetupPresentationTests: XCTestCase {
         library.hero.settings.sources = [.continueWatching]
         library.hero.settings.autoAdvance = false
         let controller = NSHostingController(rootView: MacRootView(session: session)
-            .frame(minWidth: 760, minHeight: 480).defaultAppStorage(defaults))
+            .frame(minWidth: 760, minHeight: 480).defaultAppStorage(defaults).environment(\.appearsActive, true))
         controller.sizingOptions = []
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
@@ -2908,20 +2954,25 @@ final class MacSetupPresentationTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         let frame = try XCTUnwrap(window.contentView?.superview)
-        func capture(_ name: String, hero: Bool = true, in window: NSWindow) throws {
+        func capture(_ name: String, hero: Bool = true, in window: NSWindow) async throws {
             let frame = try XCTUnwrap(window.contentView?.superview)
             frame.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let image = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
-            frame.cacheDisplay(in: frame.bounds, to: image)
-            try attach(image, name: name)
-            let scale = CGFloat(image.pixelsHigh) / frame.bounds.height
-            XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
+            let scale = window.backingScaleFactor
+            var image = try await compositedFixture(window)
             if hero {
+                let deadline = ContinuousClock.now + .seconds(5)
+                while ContinuousClock.now < deadline {
+                    let top = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 2, y: Int(6 * scale))?.usingColorSpace(.sRGB))
+                    if top.greenComponent - max(top.redComponent, top.blueComponent) > 0.09 { break }
+                    image = try await compositedFixture(window)
+                }
                 let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 2, y: Int(6 * scale))?.usingColorSpace(.sRGB))
                 XCTAssertGreaterThan(pixel.greenComponent - max(pixel.redComponent, pixel.blueComponent), 0.09,
                                      "Top marker missing: \(name), layout \(window.contentLayoutRect), frame \(frame.bounds)")
             }
+            try attach(image, name: name)
+            XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
         }
         try await waitFor("The native toolbar did not load") {
             window.toolbar?.isVisible == true && (window.toolbar?.items.count ?? 0) >= 2
@@ -2977,7 +3028,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: width, height: width == 760 ? 480 : 800))
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
-                try capture("WindowHome-\(mode)-\(width)", in: window)
+                try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
                 let navigation = try XCTUnwrap(table.bitmapImageRepForCachingDisplay(in: rows))
@@ -2992,6 +3043,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     let rect = rail.convert(rail.bounds, to: nil)
                     try click(window, at: .init(x: rect.maxX - 42, y: rect.maxY + 24))
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
+                    try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     try click(window, at: .init(x: rect.maxX - 78, y: rect.maxY + 24))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
@@ -3006,7 +3058,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     try pressToolbar("Toggle Sidebar")
                 }
                 try await waitFor("Sidebar didn't collapse") { split.isSubviewCollapsed(sidebar) }
-                try capture("WindowWide-\(mode)-\(width)", in: window)
+                try await capture("WindowWide-\(mode)-\(width)", in: window)
                 XCTAssertTrue(window.isMovable)
                 XCTAssertTrue(window.standardWindowButton(.closeButton)?.isEnabled == true)
                 let revision = library.revision
@@ -3029,10 +3081,10 @@ final class MacSetupPresentationTests: XCTestCase {
                     let initial = scroll.contentView.bounds.origin
                     document.scroll(.init(x: 0, y: initial.y + 115))
                     try await waitFor("Home did not scroll") { scroll.contentView.bounds.minY > initial.y + 30 }
-                    try capture("WindowScrolled-dark-760", hero: false, in: window)
+                    try await capture("WindowScrolled-dark-760", hero: false, in: window)
                     document.scroll(initial)
                     try await waitFor("Home didn't scroll back") { abs(scroll.contentView.bounds.minY - initial.y) < 1 }
-                    try capture("WindowRestored-dark-760", in: window)
+                    try await capture("WindowRestored-dark-760", in: window)
                 }
                 try pressToolbar("Toggle Sidebar")
                 try await waitFor("Sidebar didn't reopen", until: sidebarExpanded)
@@ -3042,7 +3094,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let field = try XCTUnwrap(firstView(NSSearchField.self, in: frame))
             XCTAssertTrue(window.makeFirstResponder(field))
             XCTAssertNotNil(field.currentEditor())
-            try capture("WindowSearch-\(mode)-760", hero: false, in: window)
+            try await capture("WindowSearch-\(mode)-760", hero: false, in: window)
             try await moveToDestination(0)
             try await waitFor("Home did not return") { firstView(NSSearchField.self, in: frame) == nil }
             let settings = NSWindow(contentViewController: NSHostingController(rootView:
@@ -3057,15 +3109,21 @@ final class MacSetupPresentationTests: XCTestCase {
             defer { settings.close() }
             let content = try XCTUnwrap(settings.contentView)
             try await waitFor("Settings didn't load") { firstView(NSSegmentedControl.self, in: content) != nil }
-            try capture("WindowSettings-\(mode)-560", hero: false, in: settings)
+            try await capture("WindowSettings-\(mode)-560", hero: false, in: settings)
         }
         window.collectionBehavior = .fullScreenPrimary
+        let toolbar = FullscreenToolbar()
+        window.delegate = toolbar
+        defer { withExtendedLifetime(toolbar) { window.delegate = nil } }
         window.makeKeyAndOrderFront(nil)
         let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
         window.toggleFullScreen(nil)
         await fulfillment(of: [entered], timeout: 6)
         XCTAssertTrue(window.styleMask.contains(.fullScreen))
-        try capture("WindowFullscreen-light-\(Int(window.frame.width))", in: window)
+        let hero = try XCTUnwrap(firstView(MacHeroTrackingArea.Surface.self, in: frame))
+        XCTAssertEqual(hero.convert(hero.bounds, to: nil).maxY, window.frame.height, accuracy: 1)
+        XCTAssertEqual(window.contentLayoutRect.height, window.frame.height, accuracy: 1)
+        try await capture("WindowFullscreen-light-\(Int(window.frame.width))", in: window)
         let exited = expectation(forNotification: NSWindow.didExitFullScreenNotification, object: window)
         window.toggleFullScreen(nil)
         await fulfillment(of: [exited], timeout: 6)
@@ -3117,40 +3175,44 @@ final class MacSetupPresentationTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        func capture(_ area: CGRect? = nil) -> NSBitmapImageRep? {
+        func capture() async throws -> NSBitmapImageRep {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let rect = area ?? host.bounds
-            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
-            host.cacheDisplay(in: rect, to: bitmap)
-            return bitmap
+            return try await compositedFixture(window)
         }
-        func sampleColor() -> NSColor? {
-            let sample = CGRect(x: 680, y: host.isFlipped ? 60 : 420, width: 4, height: 4)
-            return capture(sample)?.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+        let scale = window.backingScaleFactor
+        func sampleColor(_ frame: NSBitmapImageRep) throws -> NSColor {
+            try XCTUnwrap(frame.colorAt(x: Int(680 * scale), y: frame.pixelsHigh - Int(420 * scale))?.usingColorSpace(.sRGB))
         }
-        func isShowing(blue: Bool) -> Bool {
-            guard let color = sampleColor() else { return false }
-            return blue ? color.blueComponent > color.redComponent + 0.3 : color.redComponent > color.blueComponent + 0.3
+        func showingBlue() async throws -> Bool {
+            let color = try await sampleColor(capture())
+            return color.blueComponent > color.redComponent + 0.3
         }
-        try await waitFor("The first slide did not render") {
-            isShowing(blue: false) && firstView(MacHeroTrackingArea.Surface.self, in: host)?.bounds.isEmpty == false
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            let color = try await sampleColor(capture())
+            if color.redComponent > color.blueComponent + 0.3,
+               firstView(MacHeroTrackingArea.Surface.self, in: host)?.bounds.isEmpty == false { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("The first slide did not render") }
         }
         let tracking = try XCTUnwrap(firstView(MacHeroTrackingArea.Surface.self, in: host))
         let hero = tracking.convert(tracking.bounds, to: nil)
         func verifySlide(_ name: String, toBlue: Bool, forward: Bool = true) async throws {
             var middle: NSBitmapImageRep?
-            try await waitFor("No completed \(name) backdrop change") {
-                guard let color = sampleColor() else { return false }
+            let deadline = ContinuousClock.now + .seconds(10)
+            while true {
+                let frame = try await capture()
+                let color = try sampleColor(frame)
                 let difference = color.blueComponent - color.redComponent
                 XCTAssertGreaterThan(max(color.blueComponent, color.redComponent), 0.23, "Dark flash during \(name)")
-                if middle == nil, abs(difference) < 0.22 { middle = capture() }
-                return middle != nil && (toBlue ? difference : -difference) > 0.45
+                if middle == nil, abs(difference) < 0.22 { middle = frame }
+                if (toBlue ? difference : -difference) > 0.45 { break }
+                guard ContinuousClock.now < deadline else { return XCTFail("No completed \(name) backdrop change") }
             }
             let shot = try XCTUnwrap(middle, "\(name) jumped without an intermediate frame")
             try attach(shot, name: "\(name)-dark-760")
             let scale = CGFloat(shot.pixelsWide) / host.bounds.width
-            let y = Int(DesktopHomeHero.height(in: host.bounds.height) * 0.45 * scale)
+            let y = shot.pixelsHigh - Int((host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) * 0.45) * scale)
             let center = hero.midX
             // The incoming white stripe takes on the outgoing picture's color and vice versa.
             // Compare each stripe with its immediate surroundings, independent of frame timing.
@@ -3191,7 +3253,7 @@ final class MacSetupPresentationTests: XCTestCase {
             guard let width = gauge(host.layer)?.presentation()?.bounds.width else { return false }
             return width > 13 && width < HeroPagingIndicatorMetrics.activeWidth
         }
-        try attach(try XCTUnwrap(capture()), name: "Clicked-dark-760")
+        try await attach(capture(), name: "Clicked-dark-760")
         let surface = try XCTUnwrap(firstView(MacHeroTrackingArea.Surface.self, in: host))
         XCTAssertGreaterThan(surface.visibleRect.width, 500)
         XCTAssertGreaterThan(surface.visibleRect.height, 250)
@@ -3219,15 +3281,18 @@ final class MacSetupPresentationTests: XCTestCase {
             context: nil, eventNumber: 1, trackingNumber: 1, userData: nil)))
         try await waitFor("Leaving the hero did not resume the gauge") { gauge(host.layer) != nil }
         XCTAssertLessThan(exit.duration(to: .now), .seconds(1))
-        XCTAssertTrue(isShowing(blue: true))
+        let beforeInactivity = try await showingBlue()
+        XCTAssertTrue(beforeInactivity)
         host.rootView = browser(active: false)
         try await waitFor("An inactive window kept rotating") { gauge(host.layer) == nil }
         try await Task.sleep(for: .seconds(library.hero.settings.autoAdvanceSeconds) + .milliseconds(150))
         XCTAssertNil(gauge(host.layer))
-        XCTAssertTrue(isShowing(blue: true))
+        let whileInactive = try await showingBlue()
+        XCTAssertTrue(whileInactive)
         host.rootView = browser(active: true)
         try await waitFor("The active window did not restart the gauge") { gauge(host.layer) != nil }
-        XCTAssertTrue(isShowing(blue: true))
+        let afterInactivity = try await showingBlue()
+        XCTAssertTrue(afterInactivity)
         try await verifySlide("SlideAutomatic", toBlue: false)
         library.hero.settings.autoAdvance = false
         window.makeFirstResponder(nil)

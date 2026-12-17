@@ -98,25 +98,26 @@ private struct SeasonRequestControls: View {
     let onRequest: ([Int]) -> Void
 
     var body: some View {
-        if isSubmitting {
+        if let availability, !availability.requestableMissingSeasonNumbers.isEmpty {
+            MediaRequestButton(isSubmitting: isSubmitting) {
+                onRequest(availability.requestableMissingSeasonNumbers)
+            } label: { loading in
+                SeriesDownloadActionLabel(
+                    title: SeasonRequestPresentation(availability: availability).requestAllTitle,
+                    subtitle: "Ask for missing seasons to be added to your library.",
+                    systemImage: "plus.circle",
+                    isLoading: loading,
+                    detail: actingName.map { "Requests as \($0)." }
+                ) {}
+            }
+            .buttonStyle(.plain)
+        } else if isSubmitting {
             SeriesDownloadActionLabel(
                 title: "Submitting Library Request…",
                 subtitle: "Ask for missing seasons to be added to your library.",
                 systemImage: "clock.arrow.circlepath",
                 detail: actingName.map { "Requests as \($0)." }
             ) {}
-        } else if let availability, !availability.requestableMissingSeasonNumbers.isEmpty {
-            Button {
-                onRequest(availability.requestableMissingSeasonNumbers)
-            } label: {
-                SeriesDownloadActionLabel(
-                    title: SeasonRequestPresentation(availability: availability).requestAllTitle,
-                    subtitle: "Ask for missing seasons to be added to your library.",
-                    systemImage: "plus.circle",
-                    detail: actingName.map { "Requests as \($0)." }
-                ) {}
-            }
-            .buttonStyle(.plain)
         }
 
         if refreshFailed {
@@ -178,6 +179,7 @@ public struct SeriesDownloadActionLabel<Accessory: View>: View {
     private let title: LocalizedStringResource
     private let subtitle: LocalizedStringResource
     private let systemImage: String
+    private let isLoading: Bool
     private let detail: LocalizedStringResource?
     private let accessory: Accessory
 
@@ -185,12 +187,14 @@ public struct SeriesDownloadActionLabel<Accessory: View>: View {
         title: LocalizedStringResource,
         subtitle: LocalizedStringResource,
         systemImage: String,
+        isLoading: Bool = false,
         detail: LocalizedStringResource? = nil,
         @ViewBuilder accessory: () -> Accessory
     ) {
         self.title = title
         self.subtitle = subtitle
         self.systemImage = systemImage
+        self.isLoading = isLoading
         self.detail = detail
         self.accessory = accessory()
     }
@@ -203,7 +207,7 @@ public struct SeriesDownloadActionLabel<Accessory: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         rowLayout {
-            Image(systemName: systemImage)
+            ActionProgressIcon(systemName: systemImage, isLoading: isLoading)
                 .font(.system(size: iconSize, weight: .regular))
                 .foregroundStyle(.tint)
                 .frame(width: iconSize)

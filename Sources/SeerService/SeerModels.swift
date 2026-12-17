@@ -111,6 +111,7 @@ struct SeerMediaInfo: Decodable {
     var id: Int?
     var tmdbId: Int?
     var status: Int?
+    var status4k: Int?
     var downloadStatus: [SeerDownloadingItem]?
     var seasons: [SeerMediaSeason]?
     var requests: [SeerMediaRequest]?
@@ -132,7 +133,7 @@ struct SeerMediaInfo: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, tmdbId, status, downloadStatus, seasons, requests
+        case id, tmdbId, status, status4k, downloadStatus, seasons, requests
     }
 
     init(from decoder: Decoder) throws {
@@ -140,6 +141,7 @@ struct SeerMediaInfo: Decodable {
         id = try c.decodeIfPresent(Int.self, forKey: .id)
         tmdbId = try c.decodeIfPresent(Int.self, forKey: .tmdbId)
         status = try c.decodeIfPresent(Int.self, forKey: .status)
+        status4k = try c.decodeIfPresent(Int.self, forKey: .status4k)
         downloadStatus = try c.decodeIfPresent([SeerDownloadingItem].self, forKey: .downloadStatus)
         seasons = try c.decodeIfPresent([SeerMediaSeason].self, forKey: .seasons)
         requests = try c.decodeIfPresent([SeerMediaRequest].self, forKey: .requests)
@@ -234,6 +236,12 @@ struct SeerStatus: Decodable {
 /// include the complete TMDB season list while `mediaInfo.seasons` carries the
 /// subset Seerr currently tracks.
 struct SeerMediaDetails: Decodable {
+    struct RelatedVideo: Decodable {
+        let site: String?
+        let type: String?
+        let key: String?
+    }
+
     struct LastAiredEpisode: Decodable {
         let seasonNumber: Int?
         let episodeNumber: Int?
@@ -243,13 +251,14 @@ struct SeerMediaDetails: Decodable {
     var seasons: [SeerSeasonSummary]
     var lastEpisodeToAir: LastAiredEpisode?
     var posterPath: String?
+    var relatedVideos: [RelatedVideo] = []
 
     init(mediaInfo: SeerMediaInfo? = nil, seasons: [SeerSeasonSummary] = []) {
         self.mediaInfo = mediaInfo
         self.seasons = seasons
     }
 
-    enum CodingKeys: String, CodingKey { case mediaInfo, seasons, lastEpisodeToAir, posterPath }
+    enum CodingKeys: String, CodingKey { case mediaInfo, seasons, lastEpisodeToAir, posterPath, relatedVideos }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -257,6 +266,13 @@ struct SeerMediaDetails: Decodable {
         seasons = try c.decodeIfPresent([SeerSeasonSummary].self, forKey: .seasons) ?? []
         lastEpisodeToAir = try c.decodeIfPresent(LastAiredEpisode.self, forKey: .lastEpisodeToAir)
         posterPath = try c.decodeIfPresent(String.self, forKey: .posterPath)
+        // Optional video metadata must never break request status or season coverage.
+        if var videos = try? c.nestedUnkeyedContainer(forKey: .relatedVideos) {
+            while !videos.isAtEnd {
+                let video = try videos.superDecoder()
+                if let link = try? RelatedVideo(from: video) { relatedVideos.append(link) }
+            }
+        }
     }
 }
 
@@ -307,7 +323,7 @@ struct SeerEpisodeDetails: Decodable {
 /// One configured Radarr/Sonarr server from `GET /api/v1/service/{radarr|sonarr}`.
 /// The default server's `id`/`activeProfileId`/`activeDirectory` seed a one-tap
 /// request body (Seerr does not auto-apply them when omitted).
-struct SeerServiceServer: Decodable {
+struct SeerServiceServer: Decodable, Sendable {
     var id: Int
     var name: String?
     var is4k: Bool?
@@ -333,6 +349,16 @@ struct SeerServiceServer: Decodable {
         self.activeProfileId = activeProfileId
         self.activeLanguageProfileId = activeLanguageProfileId
     }
+}
+
+struct SeerServiceDetails: Decodable, Sendable {
+    struct Profile: Decodable, Sendable {
+        let id: Int
+        let name: String
+    }
+
+    let server: SeerServiceServer
+    let profiles: [Profile]
 }
 
 // MARK: - Requests

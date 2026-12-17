@@ -9,6 +9,8 @@ struct MacTitleDrawer: View {
     let info: MacPlayerInfo
     @State private var selected: PlayerOptionalTab?
     @State private var chapters: [MediaChapter] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
 
     private var tabs: [PlayerOptionalTab] {
         PlayerOptionalTab.allCases.filter { tab in
@@ -34,18 +36,22 @@ struct MacTitleDrawer: View {
                 .fixedSize(horizontal: false, vertical: true)
                 DrawerCloseButton(player: player)
             }
-            if let selected, available.contains(selected) {
-                if selected == .chapters {
-                    MacPlayerChapters(player: player, chapters: chapters,
-                                      hideSpoilers: player.panelContent?.hideSpoilers == true) {
-                        player.dismissPanel()
+            ZStack(alignment: .topLeading) {
+                if let selected, available.contains(selected) {
+                    if selected == .chapters {
+                        MacPlayerChapters(player: player, chapters: chapters,
+                                          hideSpoilers: player.panelContent?.hideSpoilers == true) {
+                            player.dismissPanel()
+                        }
+                    } else {
+                        player.panelContent?.shelf(selected)
                     }
                 } else {
-                    player.panelContent?.shelf(selected)
+                    PlayerInfoCard(player: player, info: info)
                 }
-            } else {
-                PlayerInfoCard(player: player, info: info)
             }
+            .id(selected)
+            .transition(.opacity)
         }
         .padding(16)
         .frame(maxWidth: 706)
@@ -58,15 +64,21 @@ struct MacTitleDrawer: View {
     }
 
     private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
-        Button { selected = tab } label: {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { selected = tab }
+        } label: {
             Text(title)
-                .font(.body.weight(selected == tab ? .bold : .medium))
+                .font(.body.weight(.semibold))
                 .padding(.horizontal, 11)
                 .frame(minHeight: 28)
-                .background(.primary.opacity(selected == tab ? 0.18 : 0), in: Capsule())
-                .contentShape(Capsule())
+                .background {
+                    if selected == tab {
+                        Capsule().fill(.primary.opacity(0.22))
+                            .matchedGeometryEffect(id: "activeTab", in: selection)
+                    }
+                }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MacVideoButtonStyle(.pill))
         .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }
 }
@@ -107,12 +119,15 @@ private struct PlayerInfoCard: View {
                         Button("Restart", systemImage: "arrow.counterclockwise") {
                             if player.seek(0) != nil { player.dismissPanel() }
                         }
+                        .modifier(MacPlayerRollover())
                         if let previous = player.panelContent?.previous {
                             Button("Previous Episode", systemImage: "backward.end.fill", action: previous)
                                 .labelStyle(.iconOnly).help("Previous Episode")
+                                .modifier(MacPlayerRollover())
                         }
                         if let next = player.panelContent?.next {
                             Button("Next Episode", systemImage: "forward.end.fill", action: next)
+                                .modifier(MacPlayerRollover())
                         }
                     }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule)

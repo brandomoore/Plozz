@@ -90,6 +90,27 @@ final class HeroLogoMemoTests: XCTestCase {
         XCTAssertNotEqual(key(item, prefersOnline: false), key(item, prefersOnline: true))
     }
 
+    func testOnlyLibraryFirstWatchlistReplacesPaintedCatalogLogoOnVerification() throws {
+        let catalog = try XCTUnwrap(URL(string: "https://catalog.example/logo"))
+        let local = try XCTUnwrap(URL(string: "https://library.example/logo"))
+        let item = MediaItem(id: "42", title: "Film", kind: .movie, watchlistAliasID: MediaAliasID(),
+                             logoURL: catalog, sourceAccountID: "server")
+        var verified = item
+        verified.preferWatchlistArtwork(poster: nil, backdrop: nil, logo: local, accountID: "server")
+        func logo(_ value: MediaItem, online: Bool = false) -> HeroLogoMemo.Key {
+            key(value, references: value.artworkReferences(for: .logo), prefersOnline: online)
+        }
+        XCTAssertFalse(logo(verified).canRetainImage(from: logo(item)))
+        XCTAssertTrue(logo(verified, online: true).canRetainImage(from: logo(item, online: true)))
+        XCTAssertTrue(key(item).canPreview(from: logo(verified), awaitingSource: true))
+        var refreshed = verified
+        refreshed.logoURL = local.appending(queryItems: [.init(name: "token", value: "refreshed")])
+        XCTAssertTrue(logo(refreshed).canRetainImage(from: logo(verified)))
+        var ordinary = verified
+        ordinary.watchlistAliasID = nil
+        XCTAssertTrue(logo(ordinary).canRetainImage(from: logo(item)))
+    }
+
     func testReferenceOnlyMemoStillSharesChannelArtworkRegardlessOfOnlinePreference() throws {
         let reference = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://logo.example.test/channel.png")))
         XCTAssertEqual(

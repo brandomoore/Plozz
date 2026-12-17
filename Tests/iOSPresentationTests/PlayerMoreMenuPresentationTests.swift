@@ -304,19 +304,15 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         try await waitUntil { more.presentedMenu != nil }
         state.layout = .separate
         try await waitUntil {
-            self.buttons(in: host.view).count == 4 && !state.presentation.isBusy
+            self.buttons(in: host.view).count == 3 && !state.presentation.isBusy
                 && more.presentedMenu == nil
         }
         XCTAssertEqual(
             buttons(in: host.view).sorted {
                 $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX
             }.compactMap(\.accessibilityIdentifier),
-            ["player-audio", "player-subtitles", "player-playback-speed", "player-settings"]
+            ["player-audio", "player-subtitles", "player-settings"]
         )
-        let rate = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-playback-speed" })
-        XCTAssertEqual(rate.currentTitle, "1×")
-        state.controls.playbackSpeed = 1.25
-        try await waitUntil { rate.currentTitle == "1.25×" && rate.accessibilityValue == "1.25×" }
         let settings = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-settings" })
         XCTAssertEqual(settings.accessibilityLabel, "Playback settings")
         XCTAssertEqual(PlayerOptionsMenuButton.Kind.subtitles.symbol, LiveChannelTrackMenuKind.subtitles.icon)
@@ -334,7 +330,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual(visible(menu).map(\.title), ["English (Opus 5.1)", "French (AAC Stereo)"])
         let stale = try XCTUnwrap(visible(menu).first as? UIAction)
         state.controls.audioOptions = []
-        try await waitUntil { self.buttons(in: host.view).count == 3 && !state.presentation.isBusy }
+        try await waitUntil { self.buttons(in: host.view).count == 2 && !state.presentation.isBusy }
         perform(stale)
         XCTAssertTrue(state.audioSelections.isEmpty)
         state.layout = .consolidated
@@ -361,7 +357,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { self.buttons(in: host.view).count == 4 }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
         let audio = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-audio" })
         let subtitles = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-subtitles" })
         let audioInteraction = try XCTUnwrap(audio.contextMenuInteraction)
@@ -484,8 +480,9 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         )).contains { $0.title == "Playback Speed" })
     }
 
-    func testOverflowStartsWithCurrentQualityAndDoesNotRepeatDirectControls() throws {
+    func testOverflowShowsSpeedAndQualityWithoutRepeatingDirectTrackControls() throws {
         let model = controls()
+        model.playbackSpeed = 1.25
         let availability = PlayerMoreMenuAvailability(maximumSpeed: 2, quality: .hd1080, versions: true)
         var requested: PlayerMenuDestination?
         var selected: [StreamingQuality] = []
@@ -495,7 +492,10 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         let overflow = PlayerMoreMenu.make(
             model: model, availability: availability, locale: .init(identifier: "en"), settingsOnly: true, actions: actions
         )
-        XCTAssertEqual(visible(overflow).map(\.title), ["Quality", "Zoom", "Version"])
+        XCTAssertEqual(visible(overflow).map(\.title), ["Playback Speed", "Quality", "Zoom", "Version"])
+        let speed = try submenu("Playback Speed", in: overflow)
+        XCTAssertEqual(speed.subtitle, "1.25×")
+        XCTAssertEqual(visible(speed).compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title), ["1.25×"])
         let zoom = try submenu("Zoom", in: overflow)
         XCTAssertTrue(zoom.options.contains(.singleSelection))
         let quality = try submenu("Quality", in: overflow)
@@ -573,7 +573,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             try await waitUntil { button.presentedMenu != nil }
             let menu = try XCTUnwrap(button.presentedMenu)
             if layout == .separate {
-                XCTAssertEqual(visible(menu).map(\.title), ["Quality", "Zoom"])
+                XCTAssertEqual(visible(menu).map(\.title), ["Playback Speed", "Quality", "Zoom"])
             }
             let quality = try submenu("Quality", in: menu)
             perform(try XCTUnwrap(visible(quality).first { $0.title == "Advanced…" } as? UIAction))
@@ -606,7 +606,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { self.buttons(in: host.view).count == 4 }
+        try await waitUntil { self.buttons(in: host.view).count == 3 }
         func invalidateQuality(_ preset: String, by invalidate: () -> Void) async throws {
             let button = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-settings" })
             button.performPrimaryAction()

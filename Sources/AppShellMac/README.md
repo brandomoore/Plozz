@@ -32,6 +32,13 @@ and Silo accept a server address or an explicit nearby-server search.
 Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
+Home and Details use the same Play or Resume button, with native Liquid
+Glass on macOS 26 and later. For a show or season, Play resolves an episode
+on the selected server; it never sends the container to the player. Detail
+badges reflect the selected file when available. Watch state, Watchlist,
+downloads, show navigation and trailers appear as supported. Use **More
+actions** for Start Over, Version and Quality.
+
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
 the detail page has no alternate versions. Browsing alone does not start
 playback preparation. For Jellyfin, Emby, Plex and Silo, Play and episode
@@ -130,6 +137,7 @@ Mac uses the shared HeroKit selection, watch-history and identity rules for
 Continue Watching, Recently Added, Watchlist and random picks from enabled
 libraries. The selected title stays in place while it remains in the lineup.
 Use **Toggle Sidebar** or Control-Command-S to hide or show the sidebar.
+In fullscreen, move the pointer to the top edge to reveal the toolbar.
 The sidebar gear opens Settings (Command-comma). The profile picture opens
 profile and server actions.
 Page backgrounds extend behind compact native window controls. Home and detail
@@ -141,7 +149,11 @@ Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
-Use the arrows beside a row heading to page by whole cards. Search can show
+Use the arrows beside a row heading to page by whole cards. Rows start
+aligned with their headings and scroll to the edge of the sidebar. Movie
+and episode cards in Continue Watching reserve the same artwork and caption
+space. Select a Live TV channel and press Return to watch it. Right-click
+a download for the actions available at its current stage. Search can show
 Recently Added from visible libraries before typing. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
 when a library is hidden. A series opens on the season from Continue Watching
@@ -165,6 +177,13 @@ Continue Watching tabs. The header and Info use the same spoiler-aware 16:9
 image. The player loads library details on demand, not on every playback
 start. Episode and resume choices go through the owning account and the
 usual version picker. Settings > Playback controls which tabs are shown.
+Moving between tabs slides the selection and crossfades their contents.
+Reduce Motion switches immediately. Hover highlights interactive controls
+and playable cards without moving the click targets.
+
+Auto-hide delay applies on playback start and resume, and on pause if
+enabled. Reopening or using the controls gives at least four seconds after
+the last interaction. An open drawer or menu keeps the controls visible.
 
 When **Identify songs** is enabled, a confirmed match on an eligible
 decoded video stream adds a separate album cover beside the title. Click
@@ -203,8 +222,10 @@ of each rail style and checks the hero fade, pointer pause and automatic paging.
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
 data, server addresses or account details in these attachments.
-For composited Liquid Glass captures, set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in
-the `MacPlayerChromeTests` host. Only its own synthetic test window is captured.
+Home and Detail use composited fixture captures because AppKit's cached
+bitmaps can omit Liquid Glass and its backdrop. For additional player
+captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
+host. Only the test process's own synthetic fixture windows are captured.
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,

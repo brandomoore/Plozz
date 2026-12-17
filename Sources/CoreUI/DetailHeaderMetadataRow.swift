@@ -36,6 +36,7 @@ public struct HeaderReviewScoreCountPicker: View {
                 Text(count, format: .number).tag(count)
             }
         }
+        .settingsMenuPicker()
         .accessibilityIdentifier("maximum-ratings-shown")
         #endif
     }

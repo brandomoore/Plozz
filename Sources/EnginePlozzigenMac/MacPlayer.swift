@@ -234,6 +234,8 @@ package final class MacPlayer {
     @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var inactivity = PlaybackControlsInactivity()
+    @ObservationIgnored private var hideTrigger = PlaybackControlsDelay.Trigger.initialPresentation
+    @ObservationIgnored package var deviceDefaults: UserDefaults = .standard
     @ObservationIgnored private var seekTask: Task<Void, Never>?
     fileprivate let seekPosition = CurrentValueSubject<Double?, Never>(nil)
     private(set) var pendingPosition: Double? {
@@ -456,6 +458,8 @@ package final class MacPlayer {
     func update(_ next: PlaybackState) {
         guard !stopped else { return }
         guard state != next else { return }
+        let wasSeeking = state == .seeking || pendingPosition != nil
+        let firstPresentation = !started
         state = next
         let wasPlaying = playing
         switch next {
@@ -488,7 +492,9 @@ package final class MacPlayer {
             }
         }
         updateSongs()
-        if next != .seeking { reveal() }
+        if next != .seeking {
+            reveal(after: wasSeeking ? .interaction : firstPresentation ? .initialPresentation : .playPause)
+        }
     }
 
     func updateSongs() {
@@ -586,7 +592,7 @@ package final class MacPlayer {
         return lastReport
     }
 
-    func reveal() {
+    func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         if !controls { controls = true }
         guard canHideControls else {
             hideTask?.cancel()
@@ -595,11 +601,15 @@ package final class MacPlayer {
         }
         let now = ProcessInfo.processInfo.systemUptime
         inactivity.recordInteraction(at: now)
-        guard hideTask == nil else { return }
+        // Coalesce pointer movement, but replace a countdown when its grace changes.
+        guard hideTask == nil || hideTrigger != trigger else { return }
+        hideTask?.cancel()
+        hideTrigger = trigger
+        let grace = PlaybackControlsDelay.seconds(after: trigger, in: deviceDefaults)
         hideTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let remaining = self?.inactivity.remainingDelay(
-                    startedAt: now, now: ProcessInfo.processInfo.systemUptime, grace: PlaybackControlsDelay.seconds()
+                    startedAt: now, now: ProcessInfo.processInfo.systemUptime, grace: grace
                 ) else { return }
                 if remaining <= 0 {
                     self?.hideTask = nil
@@ -615,13 +625,13 @@ package final class MacPlayer {
     private var canHideControls: Bool {
         !stopped && !isMusic && !scrubbing && !pointerOverControls && panel == nil &&
             !importingSubtitle && editingQuality == nil &&
-            (state == .playing || state == .paused) && settings.controlsAutoHide.allowsHiding(paused: state == .paused)
+            (state == .playing || state == .paused) && panelSettings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
     package func toggle() {
         guard !stopped, state == .playing || state == .paused else { return }
         engine.togglePlayPause()
-        reveal()
+        reveal(after: .playPause)
     }
 
     package func skip(_ offset: Double) { seek((pendingPosition ?? engine.currentTime) + offset) }
@@ -709,6 +719,7 @@ package struct MacPlayerView: View {
         .alert("Couldn’t open subtitles.", isPresented: $player.subtitleFailed) { Button("OK") {} }
         .alert("Couldn’t start Picture in Picture.", isPresented: $pip.failed) { Button("OK") {} }
         .onChange(of: player.importingSubtitle || player.editingQuality != nil) { player.reveal() }
+        .onChange(of: player.panelSettings.controlsAutoHide) { player.reveal(after: .playPause) }
         .onChange(of: player.panelSettings.identifySongs) { player.updateSongs() }
         .onReceive(player.engine.$videoRoute.removeDuplicates().receive(on: DispatchQueue.main)) { [weak player] _ in
             player?.updateSongs()
@@ -760,6 +771,7 @@ struct MacVideoChrome: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @FocusState private var focused: Bool
     @State private var hovered: Region?
+    @State private var trackingMenu: ObjectIdentifier?
 
     private enum Region { case window, transport }
 
@@ -814,7 +826,16 @@ struct MacVideoChrome: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
         .tint(.primary)
-        .onChange(of: hovered != nil || focused || voiceOver || switchControl, initial: true) { [weak player] _, pinned in
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
+            guard trackingMenu == nil, let menu = note.object as? NSMenu,
+                  let window = player.window, NSApp.currentEvent?.window === window else { return }
+            trackingMenu = ObjectIdentifier(menu)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { note in
+            guard let menu = note.object as? NSMenu, trackingMenu == ObjectIdentifier(menu) else { return }
+            trackingMenu = nil
+        }
+        .onChange(of: hovered != nil || trackingMenu != nil || focused || voiceOver || switchControl, initial: true) { [weak player] _, pinned in
             guard let player, player.pointerOverControls != pinned else { return }
             player.pointerOverControls = pinned
             player.reveal()
@@ -830,24 +851,74 @@ struct MacVideoChrome: View {
     }
 }
 
-private struct MacVideoControlFace: ViewModifier {
-    let pressed: Bool
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
+/// Track the actual control bounds, including transparent padding. Pointer
+/// tracking never becomes the hit target of the button or its native menu.
+struct MacPlayerTrackingArea: NSViewRepresentable {
+    @Binding var hovered: Bool
 
-    func body(content: Content) -> some View {
-        content
-            .frame(width: MacVideoLayout.button, height: MacVideoLayout.button)
-            .background(.primary.opacity(pressed ? 0.21 : hovered ? 0.10 : 0), in: Circle())
-            .contentShape(Circle())
-            .onHover { [hovered = $hovered] inside in hovered.wrappedValue = inside }
-            .opacity(enabled ? 1 : 0.6)
+    final class Surface: NSView {
+        var changed: ((Bool) -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func mouseEntered(with event: NSEvent) { changed?(true) }
+        override func mouseExited(with event: NSEvent) { changed?(false) }
+    }
+
+    func makeNSView(context: Context) -> Surface {
+        let surface = Surface()
+        surface.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
+                                               owner: surface, userInfo: nil))
+        return surface
+    }
+
+    func updateNSView(_ view: Surface, context: Context) {
+        view.changed = { [hovered = $hovered] inside in hovered.wrappedValue = inside }
+    }
+
+    static func dismantleNSView(_ view: Surface, coordinator: ()) {
+        view.changed = nil
     }
 }
 
-struct MacVideoButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.modifier(MacVideoControlFace(pressed: configuration.isPressed))
+struct MacPlayerRollover: ViewModifier {
+    var pressed = false
+    var artwork = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
+        content
+            .overlay(alignment: .top) {
+                if artwork {
+                    let shape = RoundedRectangle(cornerRadius: 8)
+                    shape.fill(.primary.opacity(intensity))
+                        .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .allowsHitTesting(false)
+                } else {
+                    Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+            .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
+    }
+}
+
+package struct MacVideoButtonStyle: ButtonStyle {
+    package enum Face { case icon, pill, artwork }
+    private let face: Face
+    @Environment(\.isEnabled) private var enabled
+
+    package init(_ face: Face = .icon) { self.face = face }
+
+    package func makeBody(configuration: Configuration) -> some View {
+        let size = face == .icon ? MacVideoLayout.button : nil
+        configuration.label
+            .frame(width: size, height: size)
+            .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
+            .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork))
+            .opacity(enabled ? 1 : 0.6)
     }
 }
 
@@ -927,6 +998,7 @@ private struct MacSkipAction: View {
             if let marker {
                 Button { player.seek(marker.end) } label: { Text(marker.kind.skipActionLabel) }
                     .controlSize(.large)
+                    .modifier(MacPlayerRollover())
             } else { Color.clear.frame(width: 0, height: 0) }
         }
         .onReceive(player.engine.clock.$sourceTime) { position in
@@ -1107,7 +1179,7 @@ private struct MacMusicTransport: View {
                 Spacer()
                 MacPlayerVolume(width: 95, player: player)
             }
-            .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
+            .labelStyle(.iconOnly).buttonStyle(MacVideoButtonStyle()).font(.title2)
         }
         .padding(8).background(.regularMaterial, in: .rect(cornerRadius: 22))
     }

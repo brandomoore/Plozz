@@ -1918,7 +1918,7 @@ struct FocusHeroColumn: View {
                 let showsRatings = ratings.map { !$0.ratings.isEmpty || $0.age != nil } ?? false
                 if descriptionLines > 0, let description = HeroContentPolicy.homeDescription(for: presentation) {
                     // The ratings row takes the room of two description lines.
-                    Text(description.overviewPlainText)
+                    Text(description.overviewWithoutLinks)
                         .accessibilityIdentifier("showcase-description")
                         .font(.system(size: PlozzTypography.heroDescription.scaled(by: textScale).pointSize))
                         .foregroundStyle(.primary)

@@ -337,10 +337,8 @@ final class NativeSettingsToggleTests: XCTestCase {
                         .listRowSeparator(.hidden)
                         SettingsSectionGroup {
                             Toggle("Auto switch", isOn: .constant(true))
-                            SettingsControlMenu {
+                            SettingsControlMenu("Appearance", value: Text("System")) {
                                 Button("System") {}
-                            } label: {
-                                SettingsMenuLabel("Appearance", value: "System")
                             }
                         } footer: {
                             Text("Shared settings stay consistent.")

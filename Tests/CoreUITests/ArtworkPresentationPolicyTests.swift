@@ -37,6 +37,44 @@ final class ArtworkPresentationPolicyTests: XCTestCase {
     }
 
     #if canImport(UIKit)
+    func testWarmWatchlistCardReconsidersTrackerPosterAndHonorsEachSurface() async throws {
+        let tracker = try XCTUnwrap(URL(string: "https://tracker.example/poster"))
+        let library = try XCTUnwrap(URL(string: "https://library.example/poster"))
+        let online = try XCTUnwrap(URL(string: "https://online.example/poster"))
+        var item = MediaItem(id: "movie", title: "Movie", kind: .movie, watchlistAliasID: MediaAliasID(),
+                             posterURL: tracker, locallyValidatedPlayableSource: false)
+        let policy = CardArtworkPolicy.standard
+        let original = policy.pinIdentity(for: item)
+        item.locallyValidatedPlayableSource = true
+        let playable = policy.pinIdentity(for: item)
+        item.preferWatchlistArtwork(poster: library, backdrop: nil, accountID: "server", retainingFallbacks: true)
+        XCTAssertNotEqual(policy.pinIdentity(for: item), original)
+        XCTAssertNotEqual(policy.pinIdentity(for: item), playable)
+        let settings = ArtworkSettings(preference: .library, overrides: [.homeRows: .online])
+        let image = heroImage(width: 2, height: 3)
+        for area in [ArtworkArea.watchlist, .homeRows, .search] {
+            let presentation = ArtworkPresentationPolicy(area: area, settings: settings)
+            let result = await ArtworkFirstPaintResolver.resolve(
+                references: policy.references(for: item, style: .poster, policy: presentation),
+                variant: .posterCard, asyncOnlineURL: { online }, prefersOnlineArtwork: presentation.prefersOnlineArtwork,
+                imageLoader: { _ in image }
+            )
+            XCTAssertEqual(result?.reference, .remote(area == .homeRows ? online : library))
+        }
+        let missing = await ArtworkFirstPaintResolver.resolve(
+            references: policy.references(for: item, style: .poster), variant: .posterCard,
+            asyncOnlineURL: nil, prefersOnlineArtwork: false, imageLoader: { $0 == .remote(tracker) ? image : nil }
+        )
+        XCTAssertEqual(missing?.reference, .remote(tracker))
+
+        var attributed = MediaItem(id: "movie", title: "Movie", kind: .movie, posterURL: tracker)
+        attributed.metadataProvenance[.posterURL] = .init(source: .tmdb)
+        attributed.preferWatchlistArtwork(poster: library, backdrop: nil, accountID: "server", retainingFallbacks: true)
+        XCTAssertEqual(attributed.artworkReferences(for: .poster), [.remote(library)])
+        XCTAssertEqual(attributed.metadataArtworkURLs(for: .poster).first?.value, tracker)
+        XCTAssertEqual(attributed.metadataArtworkURLs(for: .poster).first?.source, .tmdb)
+    }
+
     func testLandscapeHeroesKeepSourcePreferenceBetweenUsableBackdrops() async {
         let library = ArtworkReference.remote(URL(string: "https://example.test/library.jpg")!)
         let online = URL(string: "https://example.test/online.jpg")!

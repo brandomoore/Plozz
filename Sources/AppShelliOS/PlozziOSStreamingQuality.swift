@@ -80,6 +80,7 @@ struct PlozziOSStreamingSettings: View {
                 Picker("Quality", selection: .constant(StreamingQuality.original)) {
                     Text("Original quality").tag(StreamingQuality.original)
                 }
+                .settingsMenuPicker()
                 .disabled(true)
                 .accessibilityIdentifier("streaming-unavailable")
                 .settingsSearchAnchor(
@@ -107,7 +108,7 @@ struct PlozziOSAdvancedStreamingSettings: View {
     var body: some View {
         List {
             SettingsSectionGroup {
-                Menu {
+                SettingsControlMenu("Transcoding codec", value: Text(settings.codec.title)) {
                     ForEach(codecChoices) { codec in
                         Button { settings.codec = codec } label: {
                             if settings.codec == codec {
@@ -122,12 +123,7 @@ struct PlozziOSAdvancedStreamingSettings: View {
                         }
                         .disabled(!support.codecs.contains(codec))
                     }
-                } label: {
-                    SettingsMenuLabel("Transcoding codec", value: settings.codec.title)
                 }
-                .settingsActionRow()
-                .accessibilityLabel("Transcoding codec")
-                .accessibilityValue(Text(settings.codec.title))
                 .accessibilityIdentifier("streaming-codec").settingsSearchAnchor("quality-codec")
                 Toggle("Force transcoding", isOn: $settings.forceTranscoding)
                     .accessibilityIdentifier("streaming-force-transcoding").settingsSearchAnchor("quality-force")
@@ -158,7 +154,7 @@ struct StreamingQualityPicker: View {
     @State private var editingQuality: StreamingQuality?
 
     var body: some View {
-        Menu {
+        SettingsControlMenu(title, value: Text(selection.title)) {
             Picker(selection: $selection) {
                 let availableQualities = support.supportedPresets
                 ForEach(availableQualities) { quality in
@@ -173,12 +169,7 @@ struct StreamingQualityPicker: View {
             }
             .pickerStyle(.inline)
             Button("Custom…") { editingQuality = selection }
-        } label: {
-            SettingsMenuLabel(title, value: selection.title)
         }
-        .settingsActionRow()
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(Text(selection.title))
         .plozzSheet(item: $editingQuality) { quality in
             StreamingCustomQualityEditor(quality: quality, support: support) { selection = $0 }
         }

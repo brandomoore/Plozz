@@ -142,11 +142,11 @@ struct CollectionSectionSettingsView: View {
                         draft.name = value
                     })
                 if !createsUpcomingRow {
-                    SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
+                    SettingsMenuRow(title: "Sort", value: sortValue) {
                         HomeContentSortOptions(query: $draft.query)
                     }
                     .accessibilityIdentifier("collection-section-sort")
-                    SettingsMenuRow(title: "Filter", value: filterValue, minimumContentHeight: 44) {
+                    SettingsMenuRow(title: "Filter", value: filterValue) {
                         HomeContentFilterOptions(query: $draft.query)
                     }
                     .accessibilityIdentifier("collection-section-filter")

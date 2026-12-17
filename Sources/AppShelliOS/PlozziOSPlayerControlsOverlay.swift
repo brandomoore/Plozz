@@ -265,7 +265,7 @@ struct PlozziOSPlayerControlsOverlay: View {
             if busy { cancelAutoHide() } else { scheduleAutoHide() }
         }
         .task(id: menuPresentation.destination) { presentMenuDestination() }
-        .onAppear { scheduleAutoHide() }
+        .onAppear { scheduleAutoHide(after: .initialPresentation) }
         .onAppear { configureScrubPreview() }
         .onAppear { attachPictureInPicture() }
         .onAppear { updateAutomaticPictureInPicture() }
@@ -330,9 +330,9 @@ struct PlozziOSPlayerControlsOverlay: View {
                 cancelTouchInteraction()
                 controlsVisible = true
             }
-            scheduleAutoHide()
+            scheduleAutoHide(after: .playPause)
         }
-        .onChange(of: allowsAutoHide) { scheduleAutoHide() }
+        .onChange(of: allowsAutoHide) { scheduleAutoHide(after: .playPause) }
         .onChange(of: viewModel.controls.diagnosticsEnabled) { _, enabled in
             if enabled { cancelAutoHide() } else { scheduleAutoHide() }
         }
@@ -346,7 +346,7 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     var body: some View {
         interactiveControls
-        .plozzSheet(item: $presentedSheet, onDismiss: scheduleAutoHide) { sheet in
+        .plozzSheet(item: $presentedSheet, onDismiss: { scheduleAutoHide() }) { sheet in
             switch sheet {
             case .speed:
                 PlozziOSPlaybackSpeedSheet(viewModel: viewModel)
@@ -601,7 +601,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         scheduleAutoHide()
     }
 
-    private func scheduleAutoHide() {
+    private func scheduleAutoHide(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         cancelAutoHide()
         #if DEBUG
         // A file-driven capture run supplies no touch to reveal the transport, and
@@ -633,7 +633,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         // without tapping first.
         guard !isPlayingElsewhere else { return }
         autoHideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds()))
+            try? await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds(after: trigger)))
             guard !Task.isCancelled else { return }
             controlsVisible = false
         }

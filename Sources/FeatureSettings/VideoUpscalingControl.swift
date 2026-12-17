@@ -19,6 +19,7 @@ public struct VideoUpscalingControl: View {
             .accessibilityIdentifier("video-upscaling")
             #else
             picker
+                .settingsMenuPicker(inset: false)
                 .accessibilityIdentifier("video-upscaling")
                 .settingsSearchAnchor("video-upscaling")
             #endif

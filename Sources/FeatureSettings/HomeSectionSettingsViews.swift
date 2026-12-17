@@ -285,7 +285,7 @@ struct HomeRowLayoutFields: View {
     private var displayed: CollectionSection.CardStyle? { isShowcase ? style?.showcaseStyle : style }
 
     var body: some View {
-        SettingsMenuRow(title: "Layout", value: displayed.map { Text($0.title) } ?? Text("Default"), minimumContentHeight: 44) {
+        SettingsMenuRow(title: "Layout", value: displayed.map { Text($0.title) } ?? Text("Default")) {
             Picker("Layout", selection: Binding(get: { displayed }, set: { if $0 != displayed { style = $0 } })) {
                 if allowsDefault { Text("Default").tag(CollectionSection.CardStyle?.none) }
                 ForEach(CollectionSection.CardStyle.allCases.filter { $0 != .featured || !isShowcase }, id: \.self) { option in
@@ -295,7 +295,7 @@ struct HomeRowLayoutFields: View {
         }
         .accessibilityIdentifier("collection-section-card-style")
         if showsLogo, displayed == .landscape {
-            SettingsMenuRow(title: "Logo", value: Text(titleLogo.title), minimumContentHeight: 44) {
+            SettingsMenuRow(title: "Logo", value: Text(titleLogo.title)) {
                 Picker("Logo", selection: $titleLogo) {
                     ForEach(LandscapeTitleLogo.allCases, id: \.self) { mode in Text(mode.title).tag(mode) }
                 }

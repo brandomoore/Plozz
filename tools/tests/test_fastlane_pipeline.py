@@ -62,6 +62,18 @@ def harness.sh(command)
   ""
 end
 def harness.asc_api_key; { key: "fixture" }; end
+module Spaceship
+  module ConnectAPI
+    class App
+      def self.find(*); new; end
+      def get_app_store_versions(includes:)
+        record = Struct.new(:platform, :version_string, :app_version_state, :app_store_state)
+        rows = JSON.parse(ENV.fetch("STORE_VERSIONS", '[["IOS","2026.9.17","WAITING_FOR_REVIEW"],["TV_OS","2026.9.9","READY_FOR_DISTRIBUTION"]]'))
+        rows.map { |row| record.new(*row) }
+      end
+    end
+  end
+end
 def harness.select_release_xcode; end
 def harness.require_crash_reporting_dsn; end
 def harness.require_sentry_symbols
@@ -71,6 +83,7 @@ end
 def harness.upload_sentry_symbols
   @events << "symbols both"
   raise "symbols failed" if ENV["SCENARIO"] == "symbol_failure"
+  ENV["STORE_VERSIONS"] = ENV["LATE_STORE_VERSIONS"] if ENV["LATE_STORE_VERSIONS"]
 end
 def harness.next_build_number; @events << "number"; 39; end
 def harness.marketing_version; "2026.9.17"; end
@@ -402,6 +415,27 @@ class FastlanePipelineTests(unittest.TestCase):
         self.assertTrue(result["git_parameters"].endswith("'safe.bareRepository=all'"))
         self.assertIn("'test.preserve=value'", result["git_parameters"])
         self.assertTrue(all(options["clean"] is False for options in result["options"]))
+
+    def test_beta_stops_before_archiving_if_either_store_version_is_closed(self) -> None:
+        for platform, version, current, legacy in (
+            ("TV_OS", "2026.9.17", "READY_FOR_DISTRIBUTION", "READY_FOR_SALE"),
+            ("IOS", "2026.10.1", None, "READY_FOR_SALE"),
+            ("TV_OS", "2026.9.17", "PENDING_DEVELOPER_RELEASE", None),
+        ):
+            with self.subTest(platform=platform, version=version):
+                rows = [["IOS", "2026.9.17", "WAITING_FOR_REVIEW"], ["TV_OS", "2026.9.9", "READY_FOR_DISTRIBUTION"],
+                        [platform, version, current, legacy]]
+                result = self.ruby(FASTFILE_HARNESS, STORE_VERSIONS=json.dumps(rows))
+                self.assertEqual(result["events"], ["symbol preflight"])
+                self.assertIn(f"App Store version {version}", result["error"])
+                self.assertIn(current or legacy, result["error"])
+
+    def test_beta_rechecks_store_approval_before_either_worker_starts(self) -> None:
+        rows = [["TV_OS", "2026.9.9", "READY_FOR_DISTRIBUTION"], ["IOS", "2026.9.17", "READY_FOR_DISTRIBUTION"]]
+        result = self.ruby(FASTFILE_HARNESS, LATE_STORE_VERSIONS=json.dumps(rows))
+        self.assertIn("iOS/iPadOS", result["error"])
+        self.assertEqual(result["events"][-1], "symbols both")
+        self.assertNotIn("upload both", result["events"])
 
     def test_real_apple_version_resolver_uses_catalog_and_pins_the_invocation(self) -> None:
         source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""

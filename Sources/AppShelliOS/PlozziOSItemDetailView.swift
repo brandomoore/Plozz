@@ -270,6 +270,7 @@ final class PlozziOSDetailScheduleReplay {
 }
 
 private struct PlozziOSCanonicalItemDetailView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozziOSHeroContainerHeight) private var heroContainerHeight
     @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
@@ -290,6 +291,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     /// inherits the STACK's environment — the router has to be read where the page
     /// itself is declared.
     @Environment(\.mediaItemArtworkNavigator) private var artworkItemNavigator
+    @State private var tagBrowser: HomeRowBrowseModel?
     @State private var viewModel: ItemDetailViewModel
     @State private var isPageVisible = false
     @State private var playbackPreparation = DetailPlaybackPreparationCoordinator()
@@ -306,6 +308,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var requestConfirmationSeasons: [Int]?
     @State private var requestConfirmationContext: String?
     @State private var seasonRequestState = SeasonRequestState()
+    @State private var seasonToolbarReady = false
     @Environment(\.plozziOSInitialSeasonRequest) private var initialSeasonRequest
     @State private var didOpenInitialSeasonRequest = false
     @State private var seasonRequestScope: String?
@@ -421,6 +424,15 @@ private struct PlozziOSCanonicalItemDetailView: View {
             }
         }
         .artworkGradientBackground(scope: ObjectIdentifier(viewModel), isVisible: isPageVisible)
+        .navigationDestination(item: $tagBrowser) { [appModel] browser in
+            PlozziOSRowBrowser(browser: browser, appModel: appModel)
+        }
+        .onChange(of: tagBrowser?.routeIsCurrent) { _, current in
+            if current == false {
+                tagBrowser?.invalidate()
+                tagBrowser = nil
+            }
+        }
         .task(id: appModel.settings.heroBackground.settings.trailerSources) {
             await viewModel.refreshTrailerPolicy()
         }
@@ -444,6 +456,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .navigationTitle(Text(verbatim: ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .plozzOnPageAppearanceChange { appeared in
+            guard appeared, !seasonToolbarReady, openingKind == .series else { return }
+            // UIKit coalesces toolbar mutations into an in-flight navigation push.
+            // Keep fetching concurrently; release only the toolbar item after the push.
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
+                seasonToolbarReady = true
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 PlozziOSDetailAudioMuteControl(
@@ -456,7 +476,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 if let detail = viewModel.state.value {
                     if detail.item.kind == .series {
                         let presentation = seriesDownloadPresentation(for: detail)
-                        if presentation.canRequestSeasons, !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil) {
+                        if seasonToolbarReady || reduceMotion || openingKind != .series,
+                           presentation.canRequestSeasons, !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil) {
                             seasonRequestToolbarButton(for: detail)
                         }
                         Button {
@@ -794,7 +815,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     spoilerSettings: appModel.settings.spoilers.settings,
                     overviewAlreadyShown: heroStyle == .compactPortrait
                         ? HeroContentPolicy.detailDescription(focused: headerPresentation, root: rootPresentation)
-                        : nil
+                        : nil,
+                    onSelectTag: appModel.allowsHomeContentAccess && !appModel.isOfflineMode ? openTag : nil
                 ))
             }
             // No trailing padding here. The information band is the last thing in
@@ -873,6 +895,19 @@ private struct PlozziOSCanonicalItemDetailView: View {
             default: transitional = requestStatusOverride != nil
             }
             try? await Task.sleep(for: transitional ? .seconds(4) : .seconds(20))
+        }
+    }
+
+    private func openTag(_ tag: String, subject: MediaItem) {
+        guard appModel.allowsHomeContentAccess, !appModel.isOfflineMode else { return }
+        let owner = appModel.navigationLibrariesScopeKey
+        let disabled = appModel.settings.homeVisibility.visibility.disabledKeys
+        tagBrowser = .tagged(
+            tag, excluding: subject, accounts: appModel.accountsProviders.homeAccounts,
+            disabledKeys: disabled, identitySources: appModel.identityIndex.identitySourcesProvider
+        ) { [appModel] in
+            appModel.allowsHomeContentAccess && !appModel.isOfflineMode && appModel.navigationLibrariesScopeKey == owner
+                && appModel.settings.homeVisibility.visibility.disabledKeys == disabled
         }
     }
 
@@ -976,13 +1011,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
             Button {
                 seasonSheet = .requests
             } label: {
-                if let progress = availability.downloadProgress {
-                    Image(systemName: "plus.circle").hidden().overlay {
-                        PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2).padding(2)
-                    }
-                } else {
-                    Image(systemName: status.symbol)
-                }
+                SeasonRequestToolbarIcon(
+                    symbol: status.symbol, progress: availability.downloadProgress, animateEntrance: isPageVisible
+                )
             }
             .accessibilityLabel("Season Requests")
             .accessibilityValue(
@@ -1585,20 +1616,31 @@ private struct PlozziOSCanonicalItemDetailView: View {
             return false
         }
         guard let refreshed else {
-            seasonRequestRefreshFailed = true
+            withAnimation(seasonToolbarAnimation(for: detail)) { seasonRequestRefreshFailed = true }
             return false
         }
         guard let caughtUp = await verifiedCaughtUpSeasons(for: refreshed, detail: detail, scope: scope, refreshID: refreshID),
               !Task.isCancelled, seasonRequestRefreshID == refreshID,
               viewModel.state.value.map({ seasonRequestScopeKey(for: $0) }) == scope else { return false }
         // Publish the server status and the local evidence in the same update.
-        seasonRequestState.apply(
-            refreshed,
-            presentInLibrary: viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
-        )
-        caughtUpSeasonNumbers = caughtUp
-        seasonRequestRefreshFailed = false
+        withAnimation(seasonToolbarAnimation(for: detail)) {
+            seasonRequestState.apply(
+                refreshed,
+                presentInLibrary: viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
+            )
+            caughtUpSeasonNumbers = caughtUp
+            seasonRequestRefreshFailed = false
+        }
         return true
+    }
+
+    // The toolbar needs the insertion transaction to morph its shared glass, not just the label.
+    private func seasonToolbarAnimation(for detail: ItemDetailViewModel.Detail) -> Animation? {
+        guard #available(iOS 26, *), isPageVisible, !reduceMotion, seasonSheet == nil,
+              seasonRequestState.availability == nil, !seasonRequestRefreshFailed,
+              !seriesDownloadPresentation(for: detail).showsHeroRequest(hasPlayAction: seriesPlayTarget != nil)
+        else { return nil }
+        return .smooth(duration: 0.32)
     }
 
     private func verifiedCaughtUpSeasons(
@@ -1870,6 +1912,7 @@ struct PlozziOSVersionPickerPopover: View {
 }
 
 private struct PlozziOSRequestAction: View {
+    @Environment(\.themePalette) private var palette
     let item: MediaItem
     let availability: MediaAvailabilityStatus
     let isRequesting: Bool
@@ -1890,20 +1933,17 @@ private struct PlozziOSRequestAction: View {
         VStack(alignment: .leading, spacing: 8) {
             switch availability {
             case .unknown, .deleted:
-                Button {
+                MediaRequestButton(isSubmitting: isRequesting) {
                     onRequest(item)
-                } label: {
-                    if isRequesting {
-                        ProgressView()
-                    } else {
-                        Label(
-                            item.kind == .series ? "Request Series" : "Request Movie",
-                            systemImage: "plus.rectangle.on.folder"
-                        )
+                } label: { loading in
+                    Label {
+                        Text(item.kind == .series ? "Request Series" : "Request Movie")
+                    } icon: {
+                        ActionProgressIcon(systemName: "plus.rectangle.on.folder", isLoading: loading)
+                            .tint(palette.secondaryText)
                     }
                 }
                 .plozzActionButton(role: .primary)
-                .disabled(isRequesting)
                 if let actingName {
                     Text("Request as \(actingName)")
                         .font(.footnote)
@@ -3721,6 +3761,33 @@ struct PlozziOSDownloadControl: View {
         }
     }
 
+}
+
+struct SeasonRequestToolbarIcon: View {
+    let symbol: String
+    let progress: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared: Bool
+
+    init(symbol: String, progress: Double?, animateEntrance: Bool) {
+        self.symbol = symbol
+        self.progress = progress
+        _appeared = State(initialValue: !animateEntrance)
+    }
+
+    var body: some View {
+        Image(systemName: progress == nil ? symbol : "plus.circle")
+            .opacity(progress == nil ? 1 : 0)
+            .overlay {
+                if let progress {
+                    PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2).padding(2)
+                }
+            }
+            .opacity(appeared || reduceMotion ? 1 : 0)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.75)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: appeared)
+            .onAppear { appeared = true }
+    }
 }
 
 private struct PlozziOSTransferProgressRing: View {

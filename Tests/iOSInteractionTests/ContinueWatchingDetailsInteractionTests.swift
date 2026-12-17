@@ -168,6 +168,82 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         assertMovieRowNavigation(title: "Recently Added")
     }
 
+    func testTagGridOpensAnotherDetailAndReturnsToTheSameTag() {
+        launch(["--browse-movies", "--browse-library-movies", "--tag-browse"])
+        openCard("Browse movie 0")
+        XCTAssertTrue(app.staticTexts["Synopsis for movie 0."].waitForExistence(timeout: 10))
+        let tag = app.buttons["Space travel"]
+        for _ in 0..<8 where !tag.isHittable { app.swipeUp() }
+        XCTAssertTrue(tag.isHittable)
+        let longTag = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A long tag")).firstMatch
+        XCTAssertTrue(longTag.exists)
+        XCTAssertGreaterThanOrEqual(longTag.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(longTag.frame.maxX, app.frame.maxX)
+        let position = tag.frame.midY
+        capture("tag-list")
+        tag.tap()
+        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(app.buttons["home-row-filter-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 0")).firstMatch.exists)
+        capture("tag-grid")
+        first.tap()
+        XCTAssertTrue(app.staticTexts["Synopsis for movie 1."].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(tag.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertEqual(tag.frame.midY, position, accuracy: 3)
+        app.buttons["Only this title"].tap()
+        XCTAssertTrue(app.staticTexts["No titles to show"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(tag.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let last = app.buttons["Mission 32"]
+        for _ in 0..<10 where !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.isHittable)
+    }
+
+    func testSeriesTagsFromSearchAtAccessibilitySize() {
+        app.launchArguments = [
+            "--continue-watching-details-fixture", "--details-search", "--detail-route-parity",
+            "--tag-browse", "--browse-library-movies", "--plex",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"
+        ]
+        app.launch()
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        search.tap()
+        search.typeText("Fixture")
+        let show = app.staticTexts["Fixture show"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        let tag = app.buttons["Space travel"]
+        for _ in 0..<12 where !tag.exists || !tag.isHittable { app.swipeUp() }
+        XCTAssertTrue(tag.isHittable)
+        let longTag = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A long tag")).firstMatch
+        XCTAssertTrue(longTag.exists)
+        XCTAssertGreaterThan(longTag.frame.height, tag.frame.height)
+        XCTAssertLessThanOrEqual(longTag.frame.maxY, tag.frame.minY)
+        XCTAssertGreaterThanOrEqual(longTag.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(longTag.frame.maxX, app.frame.maxX)
+        capture("large-type-series-tags")
+        tag.tap()
+        XCTAssertTrue(app.navigationBars["Space travel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse movie 401"))
+            .firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(tag.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
+    private func capture(_ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testLibraryMovieRowHeaderRemainsNavigableAcrossRepeatedPushes() {
         executionTimeAllowance = 120
         launch(["--browse-movies", "--browse-library-movies"])
@@ -189,9 +265,10 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
             XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
             for _ in 0..<3 where !heading.isHittable { app.swipeUp() }
             heading.tap()
+            // The same movie is also present on Home. Wait for the destination toolbar first.
+            XCTAssertTrue(app.buttons["home-row-sort-menu"].wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse movie 0"))
                 .firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertTrue(app.buttons["home-row-sort-menu"].exists)
             app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 10))
         }

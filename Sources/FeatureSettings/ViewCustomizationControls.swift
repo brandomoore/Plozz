@@ -237,65 +237,16 @@ struct ViewCustomizationMenu<Selection: Hashable, Options: View>: View {
     @ViewBuilder var options: () -> Options
 
     var body: some View {
-        HStack {
-            SettingsControlMenu {
-                Picker(selection: $selection) {
-                    options()
-                } label: {
-                    EmptyView()
-                }
-                .pickerStyle(.inline)
+        SettingsControlMenu(title, value: Text(value), titleIdentifier: "\(id)-title") {
+            Picker(selection: $selection) {
+                options()
             } label: {
-                ViewCustomizationMenuLabel(id: id, title: title) {
-                    SettingsMenuValue(Text(value))
-                }
+                EmptyView()
             }
-            .accessibilityLabel(Text(title))
-            .accessibilityValue(Text(value))
-            .accessibilityHint(Text(detail ?? "Select to change."))
-            .accessibilityIdentifier(id)
+            .pickerStyle(.inline)
         }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ViewCustomizationMenuLabel<Control: View>: View {
-    let id: String
-    let title: LocalizedStringResource
-    @ViewBuilder var control: () -> Control
-    @Environment(\.themePalette) private var palette
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                stackedLabel
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
-                        Text(title)
-                            .accessibilityIdentifier("\(id)-title")
-                            .fixedSize()
-                        Spacer(minLength: 8)
-                        control().fixedSize()
-                    }
-                    stackedLabel
-                }
-            }
-        }
-        .font(.body)
-        .foregroundStyle(palette.primaryText)
-        .multilineTextAlignment(.leading)
-    }
-
-    private var stackedLabel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .accessibilityIdentifier("\(id)-title")
-            control()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHint(Text(detail ?? "Select to change."))
+        .accessibilityIdentifier(id)
     }
 }
 #endif

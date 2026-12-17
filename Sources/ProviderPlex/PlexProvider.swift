@@ -7,7 +7,7 @@ import CoreNetworking
 /// Holds an authenticated `PlexClient` and maps Plex `Metadata`/`Directory`
 /// onto the provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Plex specifics live.
-public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
+public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, MediaTagProviding {
     public func downloadVersionItems(ids: [String]) async throws -> [MediaItem] {
         try await libraryItems(ids: ids)
     }
@@ -1052,6 +1052,18 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             "Plex collection browse: section=\(sectionID) route=collections start=\(page.startIndex) returned=\(items.count) total=\(total)"
         )
         return MediaPage(items: items, startIndex: page.startIndex, totalCount: total)
+    }
+
+    public func tagCandidates(_ tag: String, in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        // Plex's genre and label filters do not represent metadata agents' freeform Tag elements.
+        let container = try await client.sectionItems(
+            sectionID: libraryID, type: Self.sectionType(forContainerKind: kind), start: page.startIndex,
+            size: page.limit, sort: page.sort, includeStreams: false
+        )
+        guard container.offset == nil || container.offset == page.startIndex,
+              let total = container.totalSize else { throw AppError.invalidResponse }
+        return MediaPage(items: (container.Metadata ?? []).map { map(metadata: $0, libraryID: libraryID) },
+                         startIndex: page.startIndex, totalCount: total)
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {

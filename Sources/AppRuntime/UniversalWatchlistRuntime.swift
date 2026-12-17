@@ -163,7 +163,18 @@ enum NativeWatchlistOwnershipResolution {
         using resolver:
             (@Sendable (WatchlistDestinationEntry) async -> WatchlistLibraryCopy?)?
     ) async -> [WatchlistLibraryCopy?] {
-        var resolved = entries.map { known[$0.0] }
+        var resolved = entries.map { alias, entry -> WatchlistLibraryCopy? in
+            guard let cached = known[alias] else { return nil }
+            // A favorite is the library record itself. Discover, on the other
+            // hand, supplies a catalog presentation, not a library rating key.
+            guard let binding = entry.corroboratedProviderBinding,
+                  binding.providerKind == cached.source.providerKind,
+                  binding.providerKind.usesMediaBrowserAPI || binding.providerKind == .silo,
+                  binding.accountDescriptorID == cached.source.accountID,
+                  binding.providerItemID == cached.source.itemID,
+                  entry.kind == cached.source.kind, let presentation = entry.presentation else { return cached }
+            return WatchlistLibraryCopy(source: cached.source, presentation: presentation)
+        }
         guard let resolver else { return resolved }
 
         let pending = entries.indices.filter {
@@ -574,19 +585,54 @@ public extension UniversalWatchlistHost {
             candidates,
             in: aliasSnapshot
         )
+        let union = universalWatchlistUnion
+        let indexedSources = identityIndex.identitySourcesProvider
+        let capabilities = MediaCapabilities.detected()
         let resolved = (try? universalWatchlist.presentationSnapshot(
             profileID: profiles.activeProfileID,
-            union: universalWatchlistUnion,
+            union: union,
             aliasSnapshot: aliasSnapshot,
             currentItemsByAliasID: current,
             // Lets an entry with no live candidate still find its owned copy — a
             // library film watchlisted in Plozz appears in no other Home row, so
             // without this it renders as "not in your library" while sitting in it.
-            indexedSources: identityIndex.identitySourcesProvider,
-            capabilities: .detected(),
+            indexedSources: indexedSources,
+            capabilities: capabilities,
             localPresentationScope: universalWatchlistPresentationScope
-        ).map(\.item)) ?? []
-        return resolved
+        )) ?? []
+        let nativeArtwork = Set(union.orderedEntries.compactMap { $0.ownedPresentation == nil ? nil : $0.aliasID })
+        let providers = Dictionary(nativeWatchlistAccounts.map { ($0.account.id, $0.provider) },
+                                   uniquingKeysWith: { first, _ in first })
+        return resolved.map { entry in
+            var item = entry.item
+            // Tracker-only entries have no native library presentation. Use
+            // only a current index match, never a synced or cached source hint.
+            guard !nativeArtwork.contains(entry.id), item.locallyValidatedPlayableSource,
+                  !item.sources.isEmpty, item.discoverySources.isEmpty else { return item }
+            let currentWide = item.heroBackdropURL ?? item.backdropURL
+            let hasPoster = item.posterURL.flatMap { item.artworkMetadataSource(for: $0) } == .server
+            let hasWide = currentWide.flatMap { item.artworkMetadataSource(for: $0) } == .server
+            guard !hasPoster || !hasWide else { return item }
+            guard MediaItemIdentity.hasStrongRetargetIdentity(item) else { return item }
+            let matches = indexedSources(item).filter { source in
+                guard let provider = providers[source.accountID] else { return false }
+                return provider.kind == source.providerKind && source.kind == item.kind
+                    && !item.rejectedSourceIDs.contains(source.id)
+                    && item.canAdoptWatchlistArtwork(from: source.accountID, itemID: source.itemID, kind: source.kind)
+            }
+            guard let source = CrossSourceSelector.bestSelection(from: matches, capabilities: capabilities)?.source,
+                  let provider = providers[source.accountID] else { return item }
+            let poster = !hasPoster && item.posterURL.map(provider.ownsPersistedImageURL) != true
+            let wide = !hasWide && currentWide.map(provider.ownsPersistedImageURL) != true
+            guard poster || wide else { return item }
+            item.preferWatchlistArtwork(
+                poster: poster ? provider.imageURL(itemID: source.itemID, kind: .primary, maxWidth: 500) : nil,
+                backdrop: wide ? provider.imageURL(itemID: source.itemID, kind: .backdrop, maxWidth: 1280) : nil,
+                heroBackdrop: wide ? provider.imageURL(itemID: source.itemID, kind: .backdrop, maxWidth: 3840) : nil,
+                accountID: source.accountID, retainingFallbacks: true
+            )
+            return item
+        }
     }
 
     private var universalWatchlistPresentationScope: String {
@@ -697,31 +743,31 @@ public extension UniversalWatchlistHost {
                 rehydratedArtworkSources.append((signed, accountID))
                 return signed
             }
-            item.posterURL = rehydratedDiscoverURL(item.posterURL)
-            item.seriesPosterURL = rehydratedDiscoverURL(item.seriesPosterURL)
-            item.backdropURL = rehydratedDiscoverURL(item.backdropURL)
-            item.heroBackdropURL = rehydratedDiscoverURL(item.heroBackdropURL)
-            item.fallbackArtworkURL = rehydratedDiscoverURL(
-                item.fallbackArtworkURL
-            )
-            item.logoURL = rehydratedDiscoverURL(item.logoURL)
-            item.artworkSelections = item.artworkSelections.map { selection in
-                ArtworkSelection(
-                    placement: selection.placement,
-                    references: selection.references.map { reference in
-                        guard case .remote(let url) = reference,
-                              let signed = rehydratedDiscoverURL(url)
-                        else { return reference }
-                        return .remote(signed)
-                    }
-                )
-            }
-            item.people = item.people.map { person in
-                guard let signed = rehydratedDiscoverURL(person.imageURL)
-                else { return person }
-                var person = person
-                person.imageURL = signed
-                return person
+            if !discoverSigners.isEmpty {
+                item.posterURL = rehydratedDiscoverURL(item.posterURL)
+                item.seriesPosterURL = rehydratedDiscoverURL(item.seriesPosterURL)
+                item.backdropURL = rehydratedDiscoverURL(item.backdropURL)
+                item.heroBackdropURL = rehydratedDiscoverURL(item.heroBackdropURL)
+                item.fallbackArtworkURL = rehydratedDiscoverURL(item.fallbackArtworkURL)
+                item.logoURL = rehydratedDiscoverURL(item.logoURL)
+                item.artworkSelections = item.artworkSelections.map { selection in
+                    ArtworkSelection(
+                        placement: selection.placement,
+                        references: selection.references.map { reference in
+                            guard case .remote(let url) = reference,
+                                  let signed = rehydratedDiscoverURL(url)
+                            else { return reference }
+                            return .remote(signed)
+                        }
+                    )
+                }
+                item.people = item.people.map { person in
+                    guard let signed = rehydratedDiscoverURL(person.imageURL)
+                    else { return person }
+                    var person = person
+                    person.imageURL = signed
+                    return person
+                }
             }
 
             @MainActor func finalizedItem() -> MediaItem {
@@ -767,6 +813,14 @@ public extension UniversalWatchlistHost {
                         maxWidth: maxWidth
                     ) else { return nil }
                     localURLs[request] = (signed, accountID)
+                    // Typed selections repeat the direct poster and hero without
+                    // a size override. Reuse only the exact same rendition.
+                    if maxWidth != nil, !item.artworkSelections.isEmpty, artworkKey(url) == artworkKey(signed) {
+                        let originalSize = WatchlistArtworkRequest(
+                            url: url, accountID: accountID, playbackAccountID: playbackAccountID, maxWidth: nil
+                        )
+                        localURLs[originalSize] = (signed, accountID)
+                    }
                     rehydratedArtworkSources.append((signed, accountID))
                     return signed
                 }

@@ -420,7 +420,7 @@ private struct MacPlayerVideoCard: View {
             label.accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
         } else {
             Button(action: play) { label }
-                .buttonStyle(.plain)
+                .buttonStyle(MacVideoButtonStyle(.artwork))
                 .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
         }
     }

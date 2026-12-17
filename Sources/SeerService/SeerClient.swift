@@ -82,16 +82,19 @@ struct SeerClient: Sendable {
         return try await discover(path: path, page: page, language: language, filters: filters)
     }
 
+    private func displayLanguage(_ identifier: String) -> URLQueryItem {
+        // Keep the selected script and region, not formatting overrides (e.g. pt_BR@rg=uszzzz).
+        var displayLocale = Locale.Components()
+        displayLocale.languageComponents = Locale.Components(identifier: identifier).languageComponents
+        return URLQueryItem(name: "language", value: Locale(components: displayLocale).identifier(.bcp47))
+    }
+
     private func discover(path: String, page: Int, language: String, filters: [URLQueryItem] = []) async throws -> SeerDiscoverPage {
         var queryItems = [URLQueryItem(name: "page", value: String(page))] + filters
         // These two routes treat `language` as an original-language filter,
         // not a display locale. Their translated metadata uses Seerr's locale.
         if path != "/api/v1/discover/movies", path != "/api/v1/discover/tv" {
-            // The UI locale can include a separate formatting region (e.g. pt_BR@rg=uszzzz).
-            var displayLocale = Locale.Components()
-            displayLocale.languageComponents = Locale.Components(identifier: language).languageComponents
-            let tag = Locale(components: displayLocale).identifier(.bcp47)
-            queryItems.append(URLQueryItem(name: "language", value: tag))
+            queryItems.append(displayLanguage(language))
         }
         let endpoint = Endpoint(
             method: .get,
@@ -110,7 +113,7 @@ struct SeerClient: Sendable {
             queryItems: [
                 URLQueryItem(name: "query", value: query),
                 URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "language", value: language)
+                displayLanguage(language)
             ],
             headers: headers()
         )
@@ -136,7 +139,7 @@ struct SeerClient: Sendable {
         let endpoint = Endpoint(
             method: .get,
             path: "/api/v1/tv/\(tmdbID)/season/\(seasonNumber)",
-            queryItems: [URLQueryItem(name: "language", value: language)],
+            queryItems: [displayLanguage(language)],
             headers: headers()
         )
         return try await http.decode(SeerSeasonDetails.self, from: endpoint, baseURL: baseURL)
@@ -177,6 +180,17 @@ struct SeerClient: Sendable {
         return try await http.decode([SeerServiceServer].self, from: endpoint, baseURL: baseURL)
     }
 
+    func serviceDetails(isTV: Bool, server: SeerServiceServer) async throws -> SeerServiceDetails {
+        let service = isTV ? "sonarr" : "radarr"
+        let endpoint = Endpoint(path: "/api/v1/service/\(service)/\(server.id)", headers: headers())
+        let details = try await http.decode(SeerServiceDetails.self, from: endpoint, baseURL: baseURL)
+        guard details.server.id == server.id, (details.server.is4k == true) == (server.is4k == true),
+              Set(details.profiles.map(\.id)).count == details.profiles.count,
+              details.profiles.allSatisfy({ $0.id > 0 && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw AppError.invalidResponse }
+        return details
+    }
+
     // MARK: - Requests
 
     func authenticatedUser() async throws -> SeerUserDTO {
@@ -202,7 +216,7 @@ struct SeerClient: Sendable {
     func requestedTitle(_ key: SeerTitleKey, language: String, previous: SeerTitleDetail?) async throws -> SeerTitleDetail {
         guard key.mediaType == "movie" || key.mediaType == "tv" else { throw AppError.invalidResponse }
         var endpoint = Endpoint(
-            path: "/api/v1/\(key.mediaType)/\(key.tmdbID)", queryItems: [URLQueryItem(name: "language", value: language)],
+            path: "/api/v1/\(key.mediaType)/\(key.tmdbID)", queryItems: [displayLanguage(language)],
             headers: headers()
         )
         endpoint.headers["If-None-Match"] = previous?.etag

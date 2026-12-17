@@ -183,6 +183,9 @@ checks, not an atomic transaction with either remote service.
 - Shared decode/encode helpers: `JSONDecoder.plozz`, `JSONEncoder.plozz`.
 - `HTMLText` strips biography markup and decodes supported entities once;
   an escaped ampersand cannot start another decoding pass.
+- `overviewMarkdown` renders paired `<i>` and `<em>` in provider synopses as
+  emphasis while preserving Markdown links. `overviewWithoutLinks` retains
+  emphasis on TV without adding interactive links.
 - `SearchDiagnosticJournal` retains consent-scoped per-source search outcomes and
   typed request/page evidence for manual reports, separately from general
   performance timings. It holds no query or account content and clears on opt-out;

@@ -1,30 +1,6 @@
 #if os(macOS)
 import CoreModels
-import EnginePlozzigenMac
 import SwiftUI
-
-struct MacDetailQualityMenu: View {
-    let support: StreamingQualitySupport
-    @Binding var selection: StreamingQuality
-    @State private var editing: StreamingQuality?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("Quality")
-            Menu {
-                MacQualityChoices(support: support, selection: $selection, editing: $editing)
-            } label: {
-                Text(selection.title)
-            }
-            .accessibilityLabel("Quality")
-            .accessibilityValue(Text(selection.title))
-            .help(Text(selection.title))
-        }
-        .sheet(item: $editing) { quality in
-            MacCustomQualityEditor(quality: quality, support: support) { selection = $0 }
-        }
-    }
-}
 
 struct MacCustomQualityEditor: View {
     let support: StreamingQualitySupport

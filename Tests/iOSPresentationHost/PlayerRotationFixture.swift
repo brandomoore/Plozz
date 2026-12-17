@@ -69,6 +69,7 @@ struct PlayerRotationFixture: View {
             model.settings.playback.settings.streaming.forceTranscoding = true
         }
         if arguments.contains("--gesture-player-fixture") {
+            PlaybackPreferencesStore().savePlaybackSpeed(1)
             model.settings.playback.settings.skipForwardInterval = .five
             model.settings.playback.settings.skipBackwardInterval = .thirty
         }

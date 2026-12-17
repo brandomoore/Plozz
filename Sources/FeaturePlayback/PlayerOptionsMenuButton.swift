@@ -25,14 +25,13 @@ struct PlayerOverflowSurface: UIViewRepresentable {
 /// Builds a native menu only when opened, not on the player's clock updates.
 public struct PlayerOptionsMenuButton: UIViewRepresentable {
     public enum Kind {
-        case playbackOptions, settings, audio, subtitles, speed, video
+        case playbackOptions, settings, audio, subtitles, video
 
         var symbol: String {
             switch self {
             case .playbackOptions, .settings: "ellipsis"
             case .audio: PlayerControls.Category.audio.icon
             case .subtitles: PlayerControls.Category.subtitles.icon
-            case .speed: "speedometer"
             case .video: PlayerControls.Category.playback.icon
             }
         }
@@ -43,7 +42,6 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
             case .settings: "Playback settings"
             case .audio: "Audio"
             case .subtitles: "Subtitles"
-            case .speed: "Playback Speed"
             case .video: "Video"
             }
         }
@@ -54,14 +52,12 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
             case .settings: "player-settings"
             case .audio: "player-audio"
             case .subtitles: "player-subtitles"
-            case .speed: "player-playback-speed"
             case .video: "player-video"
             }
         }
     }
 
     private let kind: Kind
-    private let valueTitle: String?
     private var overflowOrigin: PlayerOverflowOrigin?
     private var circadianSettings: NightShiftSettings?
     private let accessibilityIdentifier: String
@@ -76,7 +72,6 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         onPresentationChange: @escaping @MainActor (Bool) -> Void
     ) {
         self.kind = kind
-        self.valueTitle = nil
         self.accessibilityIdentifier = accessibilityIdentifier ?? kind.identifier
         self.makeMenu = makeMenu
         self.onPresentationChange = { _, presented in onPresentationChange(presented) }
@@ -84,13 +79,11 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
 
     public init(
         kind: Kind = .playbackOptions,
-        valueTitle: String? = nil,
         accessibilityIdentifier: String? = nil,
         makeMenu: @escaping @MainActor () -> UIMenu?,
         onPresentationChange: @escaping @MainActor (UUID, Bool) -> Void
     ) {
         self.kind = kind
-        self.valueTitle = valueTitle
         self.accessibilityIdentifier = accessibilityIdentifier ?? kind.identifier
         self.makeMenu = makeMenu
         self.onPresentationChange = onPresentationChange
@@ -110,12 +103,8 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
 
     public func makeUIView(context: Context) -> UIButton {
         let button = PlayerOptionsMenuControl(type: .system)
-        if valueTitle == nil {
-            button.setImage(UIImage(systemName: kind.symbol,
-                                    withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3)), for: .normal)
-        } else {
-            button.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
-        }
+        button.setImage(UIImage(systemName: kind.symbol,
+                                withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3)), for: .normal)
         button.tintColor = context.environment.playerControlTint
         // Scope the native media menu's light labels to its owner, never the player or sheets.
         button.overrideUserInterfaceStyle = .dark
@@ -132,8 +121,6 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         button.tintColor = context.environment.playerControlTint
         button.menuProvider = makeMenu
         button.updateCircadianSettings(circadianSettings)
-        button.setTitle(valueTitle, for: .normal)
-        button.accessibilityValue = valueTitle
         let owner = button.presentationOwner
         button.onPresentationChange = { onPresentationChange(owner, $0) }
         var label = kind.label
@@ -187,7 +174,7 @@ final class PlayerOptionsMenuControl: UIButton {
 
     override var intrinsicContentSize: CGSize {
         let size = super.intrinsicContentSize
-        return CGSize(width: max(44, size.width + (currentTitle == nil ? 0 : 8)), height: max(44, size.height))
+        return CGSize(width: max(44, size.width), height: max(44, size.height))
     }
 
     let presentationOwner = UUID()

@@ -9,7 +9,169 @@ import XCTest
 @testable import EnginePlozzigenMac
 
 @MainActor
+func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
+    // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
+    let content = try await SCShareableContent.currentProcess
+    let target = try XCTUnwrap(content.windows.first {
+        $0.windowID == CGWindowID(window.windowNumber) && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+    })
+    let filter = SCContentFilter(desktopIndependentWindow: target)
+    let configuration = SCStreamConfiguration()
+    configuration.width = Int(window.frame.width * window.backingScaleFactor)
+    configuration.height = Int(window.frame.height * window.backingScaleFactor)
+    configuration.showsCursor = false
+    configuration.ignoreShadowsSingleWindow = true
+    configuration.includeChildWindows = false
+    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    return NSBitmapImageRep(cgImage: image)
+}
+
+@MainActor
 final class MacPlayerChromeTests: XCTestCase {
+    func testPlayerButtonsHighlightOnHoverWithoutActivation() async throws {
+        var pressed = false
+        let host = NSHostingView(rootView: HStack(spacing: 0) {
+            Button { pressed = true } label: {
+                Text("Info").frame(width: 100, height: 28)
+            }.buttonStyle(MacVideoButtonStyle(.pill))
+            Button { pressed = true } label: {
+                Color.black.frame(width: 80, height: 45)
+            }.buttonStyle(MacVideoButtonStyle(.artwork))
+        }.frame(width: 220, height: 60).background(.black)
+            .environment(\.colorScheme, .dark).environment(\.appearsActive, true))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 220, height: 60),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func brightness(at x: CGFloat) -> CGFloat {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let area = CGRect(x: x, y: 29, width: 3, height: 3)
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: area) else { return -1 }
+            host.cacheDisplay(in: area, to: bitmap)
+            return bitmap.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)?.brightnessComponent ?? -1
+        }
+        func areas(_ view: NSView) -> [MacPlayerTrackingArea.Surface] {
+            if let surface = view as? MacPlayerTrackingArea.Surface { return [surface] }
+            return view.subviews.flatMap(areas)
+        }
+        func hover(_ surface: MacPlayerTrackingArea.Surface, entered: Bool) throws {
+            let rect = surface.convert(surface.bounds, to: nil)
+            XCTAssertTrue(surface.trackingAreas.contains { $0.options.contains([.inVisibleRect, .mouseEnteredAndExited]) })
+            let event = try XCTUnwrap(NSEvent.enterExitEvent(
+                with: entered ? .mouseEntered : .mouseExited, location: .init(x: rect.midX, y: rect.midY),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+            if entered { surface.mouseEntered(with: event) }
+            else { surface.mouseExited(with: event) }
+        }
+        XCTAssertEqual(brightness(at: 36), 0, accuracy: 0.02)
+        let tab = try XCTUnwrap(areas(host).first { $0.bounds.width == 100 })
+        let card = try XCTUnwrap(areas(host).first { $0.bounds.width == 80 })
+        try hover(tab, entered: true)
+        try await waitFor("Tab did not highlight") { brightness(at: 36) > 0.08 }
+        try hover(tab, entered: false)
+        try hover(card, entered: true)
+        try await waitFor("Hover did not transfer to the card") {
+            brightness(at: 36) < 0.02 && brightness(at: 150) > 0.08
+        }
+        try hover(card, entered: false)
+        try await waitFor("Hover stuck on the card") { brightness(at: 150) < 0.02 }
+        XCTAssertFalse(pressed)
+    }
+
+    func testShortDelayDoesNotCutOffManualRevealOrSeek() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.05, forKey: PlaybackControlsDelay.storageKey)
+        var settings = PlaybackSettings.default
+        settings.controlsAutoHide = .whilePlayingOrPaused
+        let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit", settings: settings)
+        player.volume = 0
+        player.deviceDefaults = defaults
+        defer { player.stop() }
+        let start = ContinuousClock.now
+        player.update(.playing)
+        try await waitFor("Startup ignored the device delay") { !player.controls }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+
+        player.reveal()
+        XCTAssertTrue(player.controls)
+        player.update(.seeking)
+        player.update(.playing)
+        let seek = ContinuousClock.now
+        try await waitFor("Manual controls never hid") { !player.controls }
+        XCTAssertGreaterThanOrEqual(seek.duration(to: .now), .milliseconds(3950))
+
+        player.panel = .title
+        player.update(.paused)
+        XCTAssertTrue(player.controls)
+        player.dismissPanel()
+        player.update(.playing)
+        let resumed = ContinuousClock.now
+        try await waitFor("Resume reused the longer interaction countdown") { !player.controls }
+        XCTAssertLessThan(resumed.duration(to: .now), .seconds(1))
+    }
+
+    func testDrawerCrossfadesBetweenShelvesWithoutMovingTheTabs() async throws {
+        let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
+        player.volume = 0
+        defer { player.stop() }
+        let content = ColorShelves()
+        player.panelContent = content
+        let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: content.info)
+            .frame(width: 660, height: 255, alignment: .top).background(.black).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 255), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        func color() -> NSColor? {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let sample = CGRect(x: 275, y: host.isFlipped ? 95 : 160, width: 4, height: 4)
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: sample) else { return nil }
+            host.cacheDisplay(in: sample, to: bitmap)
+            return bitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB)
+        }
+        _ = color()
+        await Task.yield()
+        try click(window, at: .init(x: 95, y: 225))
+        try await waitFor("Cast tab did not open") {
+            guard let pixel = color() else { return false }
+            return pixel.redComponent - pixel.blueComponent > 0.7
+        }
+        try click(window, at: .init(x: 162, y: 225))
+        var intermediate = false
+        try await waitFor("Episodes did not replace Cast") {
+            guard let pixel = color() else { return false }
+            if pixel.redComponent > 0.25 && pixel.blueComponent > 0.25 { intermediate = true }
+            return pixel.blueComponent - pixel.redComponent > 0.7
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertTrue(intermediate, "Switching shelves jumped to the destination")
+        }
+    }
+
+    private final class ColorShelves: MacPlayerPanelContent {
+        let info = MacPlayerInfo(title: "Orbit")
+        let hideSpoilers = false
+        let chapterArt: ((MediaChapter) -> AnyView?)? = nil
+        let previous: (() -> Void)? = nil
+        let next: (() -> Void)? = nil
+        func load() async {}
+        func shelf(_ tab: PlayerOptionalTab) -> AnyView? {
+            guard tab == .cast || tab == .episodes else { return nil }
+            return AnyView(Color(.sRGB, red: tab == .cast ? 1 : 0, green: 0, blue: tab == .episodes ? 1 : 0).frame(height: 120))
+        }
+    }
+
     func testTitleDrawersUseMatchingArtworkAndSwitchEpisodes() async throws {
         let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         func artwork(_ colors: [Color], size: CGSize) throws -> Data {
@@ -360,19 +522,7 @@ final class MacPlayerChromeTests: XCTestCase {
     }
 
     private func captureCompositedPlayer(_ window: NSWindow, name: String) async throws {
-        // Only the app's synthetic fixture window. cacheDisplay omits the system glass itself.
-        let content = try await SCShareableContent.currentProcess
-        let target = try XCTUnwrap(content.windows.first {
-            $0.windowID == CGWindowID(window.windowNumber) && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
-        })
-        let filter = SCContentFilter(desktopIndependentWindow: target)
-        let configuration = SCStreamConfiguration()
-        configuration.width = Int(window.frame.width * window.backingScaleFactor)
-        configuration.height = Int(window.frame.height * window.backingScaleFactor)
-        configuration.showsCursor = false
-        configuration.ignoreShadowsSingleWindow = true
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        try attach(NSBitmapImageRep(cgImage: image), name: "Glass\(name)")
+        try await attach(compositedFixture(window), name: "Glass\(name)")
     }
 
     private func capture(_ view: NSView, name: String) throws -> NSBitmapImageRep {

@@ -1,0 +1,5 @@
+*
+!discord-bridge.py
+!discord-gateway/
+discord-gateway/*
+!discord-gateway/gateway.py

@@ -7,16 +7,32 @@ final class PlaybackControlsInactivityTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let inactivity = PlaybackControlsInactivity()
-        XCTAssertEqual(PlaybackControlsDelay.seconds(in: defaults), 4)
-        for seconds in [0.0, 0.25, 3.75, 10] {
+        XCTAssertEqual(PlaybackControlsDelay.seconds(after: .initialPresentation, in: defaults), 4)
+        for seconds in [0.0, 0.05, 0.25, 1.15, 3.75, 9.95, 10] {
             defaults.set(seconds, forKey: PlaybackControlsDelay.storageKey)
-            let delay = PlaybackControlsDelay.seconds(in: defaults)
-            XCTAssertEqual(inactivity.remainingDelay(startedAt: 5, now: 5, grace: delay), seconds)
+            let delay = PlaybackControlsDelay.seconds(after: .initialPresentation, in: defaults)
+            XCTAssertEqual(inactivity.remainingDelay(startedAt: 5, now: 5, grace: delay), seconds, accuracy: 0.000001)
             XCTAssertEqual(inactivity.remainingDelay(startedAt: 5, now: 5), 4)
         }
-        for invalid in [-0.25, 1.1, 10.25] {
+        for invalid in [-0.25, 1.11, 10.25] {
             defaults.set(invalid, forKey: PlaybackControlsDelay.storageKey)
-            XCTAssertEqual(PlaybackControlsDelay.seconds(in: defaults), 4)
+            XCTAssertEqual(PlaybackControlsDelay.seconds(after: .playPause, in: defaults), 4)
+        }
+    }
+
+    func testManualRevealAndFurtherInputGetTimeToActEvenWithAShortResumeDelay() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for seconds in stride(from: 0.0, through: 10, by: PlaybackControlsDelay.sliderStep) {
+            defaults.set(seconds, forKey: PlaybackControlsDelay.storageKey)
+            var inactivity = PlaybackControlsInactivity()
+            inactivity.recordInteraction(at: 10)
+            let grace = PlaybackControlsDelay.seconds(after: .interaction, in: defaults)
+            XCTAssertEqual(inactivity.remainingDelay(startedAt: 10, now: 13, grace: grace), max(1, seconds - 3), accuracy: 0.000001)
+            inactivity.recordInteraction(at: 13)
+            XCTAssertEqual(inactivity.remainingDelay(startedAt: 10, now: 14, grace: grace), max(3, seconds - 1), accuracy: 0.000001)
+            XCTAssertEqual(PlaybackControlsDelay.seconds(after: .playPause, in: defaults), seconds)
         }
     }
 

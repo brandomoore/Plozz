@@ -121,6 +121,12 @@ same `SeerConnectionsView` and authentication implementation.
   secure store; expiration requires sign-in, never fallback to an administrator key.
   Uninitialized servers must be configured in Seerr itself.
 
+## Display language
+
+`SeerClient` sends BCP 47 language tags without formatting overrides for
+Trending, Upcoming, search, requested titles, and seasons. Popular movies and
+TV omit `language` because Seerr treats it as an original-language filter.
+
 ## Season episode lists
 
 Season episode lists use the metadata source selected in Seerr. Its TVDB adapter
@@ -141,11 +147,57 @@ Later profiles do not inherit the household key. An unverified old user mapping
 remains blocked until explicitly relinked, including after replacing its API key.
 
 Only explicitly saved connections are choices, not users returned by Seerr's
-directory. One connection requests directly unless **Ask each time** is enabled.
-Multiple connections show a native destination choice, with the selected account
-first. **Use last account** remembers only a successful request. Removing a
-connection repairs the default; a network/authentication failure never selects
-another destination.
+directory. One connection requests directly. With multiple connections, **Account**
+starts at **Ask each time** until the user explicitly picks an account. An older
+browsing default is not an automatic request destination. Removing or replacing
+the chosen identity restores the prompt if multiple accounts remain. A failed
+request never switches to another account.
+
+The first request with a real server, tier or quality choice asks once per
+Plozz profile for movies and separately for TV. The question names the server,
+quality, or both. Standard versus 4K alone is a quality choice. When named
+servers share a tier, first use checks their profile lists until it finds a
+quality choice; an unavailable alternative need not block the other servers.
+If initial discovery fails, an explicit one-time default request leaves the
+preference unanswered. A sign-in or permission failure still blocks submission.
+**Ask every time** prompts for available choices, **Use Seerr default** keeps Seerr's rules, and
+**Choose a default** remembers the selected options. The answer applies across
+accounts, but fixed server and quality IDs belong only to the connection that
+supplied them. Another connection can choose its own defaults without repeating
+the introduction. Existing per-connection preferences take precedence.
+Dismissal before completing the choices neither saves nor submits a request.
+
+Movie and TV server and quality overrides belong to each saved connection.
+When asking for the account, configure its preferences from that account's
+detail page. **Seerr default** preserves one-tap requests without profile discovery.
+**Ask each time** prompts only at the chosen steps with multiple eligible options.
+Settings and requests preserve Seerr's order. Outside that first-use check,
+only the resolved server's profiles are fetched. A fixed quality is scoped to its server and tier, so changing
+servers clears it. When asking for the server, quality can follow that server's
+default or prompt after selection. A missing saved choice blocks submission
+rather than silently switching. Plozz never changes Seerr's configuration.
+
+Opening Settings prepares request options for the selected connection only, not
+for Kids profiles or accounts set to Ask each time. The Seerr page joins any
+in-flight lookup and can immediately display complete results for 60 seconds.
+These in-memory results are discarded on profile, connection or preference
+changes. Failed or partial lookups are not reused. Submission never relies on
+the Settings cache for authorization or server selection.
+
+On mobile, the picker keeps one presentation identity while Seerr checks the
+selected server. Each step has its own selection ID. Dismissing the picker
+while the next step is loading cancels the request before submission.
+
+Standard and 4K are separate Seerr request types. Only users with advanced or
+manage-request rights can choose a specific Radarr (movie) or Sonarr (series)
+server and quality profile.
+
+Ordinary users never send server or profile overrides. Choosing a server alone
+leaves Seerr's quality rules intact for sessions and mapped users. A single option
+retains the user's defaults; an unmapped API key seeds the chosen service's defaults.
+Cancelling any picker sends nothing. A 4K receipt does not mark the standard
+copy or its seasons as requested. Quality selection applies to existing Request
+actions, not to upgrades of titles already in the library.
 
 Ordinary sessions always act as their authenticated user. Only explicitly
 authorized API-key connections expose **Request as**. Kids restrictions and

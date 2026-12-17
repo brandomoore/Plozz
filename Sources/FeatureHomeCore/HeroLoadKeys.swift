@@ -86,10 +86,12 @@ public struct HeroCurationLoadKey: Equatable, Sendable {
     private struct Member: Equatable, Sendable {
         let accountID: String?
         let id: String
+        let watchlistHasLibraryCopy: Bool
 
         init(_ item: MediaItem) {
             accountID = item.sourceAccountID
             id = item.id
+            watchlistHasLibraryCopy = item.watchlistAliasID != nil && item.locallyValidatedPlayableSource
         }
     }
 

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -40,6 +41,19 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         let visibilityTitle = visibility.staticTexts["Visibility"]
         let favoriteTitle = favorite.staticTexts["Favorite category"]
         XCTAssertEqual(visibilityTitle.frame.minX, favoriteTitle.frame.minX, accuracy: 2)
+        let explanation = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Show overrides regional filtering'")
+        ).firstMatch
+        let category = app.staticTexts["International"]
+        let count = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '0 of 1 channel'")).firstMatch
+        // The explanation's accessibility frame includes its padding, unlike the stacked labels.
+        let text = (explanation.label as NSString).boundingRect(
+            with: CGSize(width: explanation.frame.width - 32, height: .greatestFiniteMagnitude),
+            options: .usesLineFragmentOrigin, attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil
+        )
+        XCTAssertGreaterThanOrEqual(explanation.frame.height - text.height, 22)
+        XCTAssertGreaterThanOrEqual(category.frame.minY - explanation.frame.maxY, 28 + 11)
+        XCTAssertGreaterThanOrEqual(visibility.frame.minY - count.frame.maxY, 11)
         #endif
         capture("categories")
         activate(visibility)
@@ -47,17 +61,20 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         capture("visibility-options")
         activate(app.buttons["Show"])
         XCTAssertTrue(visibility.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
         #if os(iOS)
+        XCTAssertEqual(visibility.value as? String, "Show")
         XCTAssertEqual(favorite.value as? String, "0")
+        #else
+        XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
         #endif
         activate(favorite)
         #if os(iOS)
         XCTAssertEqual(favorite.value as? String, "1")
+        XCTAssertEqual(visibility.value as? String, "Show")
         #else
         XCTAssertTrue(favorite.label.contains("On") || (favorite.value as? String) == "1", app.debugDescription)
-        #endif
         XCTAssertTrue(visibility.label.contains("Show"), app.debugDescription)
+        #endif
         back()
         activate(app.buttons["live-tv-manage-hidden"])
         XCTAssertFalse(app.buttons["live-tv-show-cinema"].exists)

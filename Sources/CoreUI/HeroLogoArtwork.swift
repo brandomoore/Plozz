@@ -148,6 +148,7 @@ public struct HeroLogoFallback: Sendable {
         let itemID: String
         let sourceAccountID: String?
         let query: MetadataQuery
+        let watchlistLibraryLogo: URL?
     }
 
     let identity: Identity
@@ -159,8 +160,16 @@ public struct HeroLogoFallback: Sendable {
     }
 
     public init(for item: MediaItem, localizedResolve: @escaping @Sendable (String) async -> URL?) {
+        let libraryLogo: URL?
+        if item.watchlistAliasID != nil, case .remote(let url) = item.artworkReferences(for: .logo).first,
+           item.artworkMetadataSource(for: url) == .server {
+            libraryLogo = SyncURLSanitizer.sanitize(url)
+        } else {
+            libraryLogo = nil
+        }
         identity = Identity(
-            itemID: item.id, sourceAccountID: item.sourceAccountID, query: MetadataQuery(item)
+            itemID: item.id, sourceAccountID: item.sourceAccountID, query: MetadataQuery(item),
+            watchlistLibraryLogo: libraryLogo
         )
         self.localizedResolve = localizedResolve
         let language = identity.query.artworkLanguage
@@ -178,7 +187,8 @@ public struct HeroLogoFallback: Sendable {
         Self(
             identity: Identity(
                 itemID: identity.itemID, sourceAccountID: identity.sourceAccountID,
-                query: identity.query.forArtworkLanguage(MetadataQuery.normalizedArtworkLanguage(language))
+                query: identity.query.forArtworkLanguage(MetadataQuery.normalizedArtworkLanguage(language)),
+                watchlistLibraryLogo: identity.watchlistLibraryLogo
             ),
             localizedResolve: localizedResolve
         )
@@ -369,6 +379,16 @@ enum HeroLogoMemo {
         /// Compatible enrichment must not replace a painted logo.
         func canRetainImage(from previous: Self) -> Bool {
             if self == previous { return true }
+            // A verified library wordmark supersedes a painted catalog logo,
+            // even when the Watchlist slide and its metadata are unchanged.
+            if !prefersOnlineArtwork, let logo = fallback?.watchlistLibraryLogo,
+               logo != previous.fallback?.watchlistLibraryLogo, references.first != previous.references.first {
+                return false
+            }
+            return isCompatibleEnrichment(of: previous)
+        }
+
+        private func isCompatibleEnrichment(of previous: Self) -> Bool {
             guard prefersOnlineArtwork == previous.prefersOnlineArtwork,
                   providerPolicyIdentity == previous.providerPolicyIdentity,
                   displayIdentity == previous.displayIdentity,
@@ -391,7 +411,7 @@ enum HeroLogoMemo {
 
         func canPreview(from richer: Self, awaitingSource: Bool) -> Bool {
             guard let fallback, references.isEmpty || references == richer.references,
-                  richer.canRetainImage(from: self) else { return false }
+                  richer.isCompatibleEnrichment(of: self) else { return false }
             if awaitingSource, fallback.sourceAccountID != nil { return true }
             // Discovery records need not have a server account. Only bridge a
             // thinner record when it still confirms a catalogue identity.

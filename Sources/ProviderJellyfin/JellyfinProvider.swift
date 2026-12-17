@@ -23,6 +23,8 @@ private actor JellyfinFilePresentations {
     }
 }
 
+extension JellyfinProvider: MediaTagProviding {}
+
 extension JellyfinProvider: ServerProfilePhotoProviding {
     public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
         try await client.currentProfilePhoto(userID: session.userID)
@@ -1175,6 +1177,18 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             start: Double(startTicks) / ticksPerSecond,
             end: Double(endTicks) / ticksPerSecond
         )
+    }
+
+    public func tagCandidates(_ tag: String, in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        // A literal list separator must not turn one tag into a multi-tag query.
+        let singleTag = tag.contains("|") || tag.contains(",") ? nil : tag
+        let response = try await client.items(
+            userID: session.userID, parentID: libraryID, includeItemTypes: Self.query(forContainerKind: kind).includeItemTypes,
+            recursive: true, startIndex: page.startIndex, limit: page.limit, sort: page.sort,
+            fields: "PrimaryImageAspectRatio,ProviderIds,Genres,Tags", tag: singleTag
+        )
+        guard let total = response.TotalRecordCount else { throw AppError.invalidResponse }
+        return MediaPage(items: response.Items.map(map(item:)), startIndex: page.startIndex, totalCount: total)
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -2531,10 +2545,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         } ?? []
         if let maxWidth {
             query.removeAll { $0.name.lowercased() == "maxwidth" }
-            query.append(URLQueryItem(
-                name: "maxWidth",
-                value: String(maxWidth)
-            ))
+            // Match itemImageURL's order so re-signing a tagged image keeps
+            // its credential-free URL (and artwork provenance) stable.
+            query.insert(URLQueryItem(name: "maxWidth", value: String(maxWidth)), at: 0)
         }
         query.append(URLQueryItem(
             name: "api_key",
@@ -2551,6 +2564,9 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
     private func artworkPath(_ url: URL) -> String? {
         let addresses = connectionAddresses
+        if addresses.count == 1, let base = addresses.first {
+            return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
+        }
         guard let base = MediaProviderURLIdentity.matchingBaseURL(for: url, among: addresses) else { return nil }
         return MediaProviderURLIdentity.relativeResourcePath(of: url, under: base)
     }
@@ -2826,7 +2842,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             genres: dto.Genres ?? [],
             people: Self.people(from: dto, client: client),
             studios: dto.Studios?.compactMap(\.Name).filter { !$0.isEmpty } ?? [],
-            tags: dto.Tags ?? [],
+            tags: dto.tagNames,
             taglines: dto.Taglines ?? [],
             seriesID: dto.SeriesId ?? (kind == .season ? dto.ParentId : nil),
             seasonID: dto.SeasonId,

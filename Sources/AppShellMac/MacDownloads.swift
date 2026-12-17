@@ -5,6 +5,7 @@ import CoreSecureStore
 import CryptoKit
 import EnginePlozzigenMac
 import MediaDownloads
+import SharedRendering
 import SwiftUI
 import Synchronization
 
@@ -228,6 +229,7 @@ struct MacDownloadLabel {
 struct MacDownloadsView: View {
     let downloads: MacDownloads
     @Environment(MacSession.self) private var session
+    @Environment(\.themePalette) private var palette
     @State private var removal: DownloadedMediaRecord?
 
     var body: some View {
@@ -273,6 +275,7 @@ struct MacDownloadsView: View {
             .padding(DownloadLayout.pageInset)
             .frame(maxWidth: .infinity)
         }
+        .tint(palette.accent)
         .confirmationDialog("Remove this download?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                             titleVisibility: .visible, presenting: removal) { record in
             Button("Remove", role: .destructive) { Task { await downloads.remove(record) } }
@@ -293,7 +296,7 @@ private extension MacDownloadLabel {
     var summary: String { [title, detail].compactMap { $0 }.joined(separator: " · ") }
 }
 
-private struct MacDownloadRow: View {
+struct MacDownloadRow: View {
     let record: DownloadedMediaRecord
     let label: MacDownloadLabel
     let play: () -> Void
@@ -319,52 +322,53 @@ private struct MacDownloadRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                switch record.status {
-                case .completed:
-                    Button("Play", systemImage: "play.fill", action: play)
-                        .accessibilityLabel("Play \(label.summary)")
-                case .paused, .failed:
-                    Button("Restart", systemImage: "arrow.clockwise", action: restart)
-                        .help("Restart from the beginning")
-                        .accessibilityLabel("Restart \(label.summary)")
-                case .queued, .preparing, .downloading:
-                    EmptyView()
-                }
+                primaryAction.buttonBorderShape(.capsule)
                 Button("Remove", systemImage: "trash", action: remove)
+                    .buttonBorderShape(.circle)
                     .labelStyle(.iconOnly).help("Remove")
                     .accessibilityLabel("Remove \(label.summary)")
-            }.buttonStyle(.bordered).fixedSize()
+            }
+            .buttonStyle(.bordered).controlSize(.large).fixedSize()
         }
         .padding(.vertical, DownloadLayout.rowInset)
+        .contentShape(.rect)
+        .contextMenu {
+            primaryAction
+            if !record.status.isActive { Divider() }
+            Button("Remove", systemImage: "trash", role: .destructive, action: remove)
+        }
         .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
+    }
+
+    @ViewBuilder private var primaryAction: some View {
+        switch record.status {
+        case .completed:
+            Button("Play", systemImage: "play.fill", action: play)
+                .accessibilityLabel("Play \(label.summary)")
+        case .paused, .failed:
+            Button("Restart", systemImage: "arrow.clockwise", action: restart)
+                .help("Restart from the beginning")
+                .accessibilityLabel("Restart \(label.summary)")
+        case .queued, .preparing, .downloading:
+            EmptyView()
+        }
     }
 }
 
 private struct MacDownloadStatus: View {
     let record: DownloadedMediaRecord
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
-            HStack(spacing: DownloadLayout.statusSpacing) {
-                switch record.status {
-                case .completed:
-                    Label("Downloaded", systemImage: "checkmark.circle.fill")
-                case .paused where record.pauseReason == .networkPolicy:
-                    Label("Waiting for Wi-Fi", systemImage: "wifi.slash")
-                case .paused, .failed:
-                    Label("Download interrupted", systemImage: "exclamationmark.triangle")
-                case .queued:
-                    Label("Queued", systemImage: "clock")
-                case .preparing:
-                    Label("Preparing", systemImage: "hourglass")
-                case .downloading:
-                    Label("Downloading", systemImage: "arrow.down.circle")
-                    if let fraction = record.fractionCompleted {
-                        Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DownloadLayout.statusSpacing) {
+                    status
+                    byteCount
                 }
-                if record.bytesDownloaded > 0 {
-                    Text(record.bytesDownloaded, format: .byteCount(style: .file))
+                VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
+                    status
+                    byteCount
                 }
             }
             .font(.subheadline).foregroundStyle(.secondary)
@@ -374,6 +378,35 @@ private struct MacDownloadStatus: View {
                     .progressViewStyle(.linear).controlSize(.small).frame(maxWidth: 260)
                     .accessibilityHidden(true)
             }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: record.status)
+    }
+
+    @ViewBuilder private var status: some View {
+        switch record.status {
+        case .completed:
+            Label("Downloaded", systemImage: "checkmark.circle.fill")
+        case .paused where record.pauseReason == .networkPolicy:
+            Label("Waiting for Wi-Fi", systemImage: "wifi.slash")
+        case .paused, .failed:
+            Label("Download interrupted", systemImage: "exclamationmark.triangle")
+        case .queued:
+            Label("Queued", systemImage: "clock")
+        case .preparing:
+            Label("Preparing", systemImage: "hourglass")
+        case .downloading:
+            HStack(spacing: DownloadLayout.statusSpacing) {
+                Label("Downloading", systemImage: "arrow.down.circle")
+                if let fraction = record.fractionCompleted {
+                    Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().fixedSize()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var byteCount: some View {
+        if record.bytesDownloaded > 0 {
+            Text(record.bytesDownloaded, format: .byteCount(style: .file)).monospacedDigit()
         }
     }
 }

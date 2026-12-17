@@ -12,6 +12,30 @@ import XCTest
 
 @MainActor
 final class HeroLogoContinuityTests: XCTestCase {
+    func testSeasonRequestIconAnimatesOnlyWhenItArrivesLate() async throws {
+        for (late, reduced) in [(true, false), (false, false), (true, true)] {
+            let fixture = try Fixture()
+            defer { fixture.close() }
+            fixture.host.rootView = AnyView(
+                SeasonRequestToolbarIcon(symbol: "plus.circle", progress: nil, animateEntrance: late)
+                    .font(.system(size: 32))
+                    .foregroundStyle(.red)
+                    .environment(\._accessibilityReduceMotion, reduced)
+                    .frame(width: 50, height: 48)
+                    .padding(.leading, 70).padding(.top, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(.black)
+            )
+            var partial = false
+            try await waitUntil {
+                let intensity = try fixture.playTextIntensity()
+                partial = partial || (20...170).contains(intensity)
+                return intensity > 180
+            }
+            XCTAssertEqual(partial, late && !reduced)
+        }
+    }
+
     func testPlayPlaceholderCrossfadeRendersAndRespectsReducedMotion() async throws {
         XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
         for reduced in [false, true] {
@@ -317,10 +341,13 @@ final class HeroLogoContinuityTests: XCTestCase {
                               userID: "fixture", userName: "Fixture", deviceID: "fixture")
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         app.settings.heroBackground.settings.detailMode = .off
+        var show = provider.show
+        show.overview = "A <i>quiet village</i> beside the ocean."
         fixture.host.rootView = AnyView(
-            PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.show)
+            PlozziOSItemDetailView(appModel: app, provider: provider, item: show)
             .environment(app)
             .environment(HeroTrailerController())
             .environment(PlozziOSSidebarGeometryModel())
@@ -342,6 +369,7 @@ final class HeroLogoContinuityTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([request])
             let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             XCTAssertTrue(text.contains("quiet village"), "\(appearance): \(text)")
+            XCTAssertFalse(text.contains("<i>") || text.contains("</i>"), text)
             fixture.host.endAppearanceTransition()
             fixture.host.beginAppearanceTransition(false, animated: false)
             fixture.host.endAppearanceTransition()
@@ -893,6 +921,26 @@ final class HeroLogoContinuityTests: XCTestCase {
         }
     }
 
+    func testVisibleWatchlistLogoSwitchesFromCatalogToLibraryOnTheSameSlide() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let catalog = try fixture.seedLogo()
+        let local = try fixture.seedLogo(color: .green)
+        var item = MediaItem(id: UUID().uuidString, title: "Movie", kind: .movie,
+                             watchlistAliasID: MediaAliasID(), logoURL: catalog, sourceAccountID: "server")
+        let state = LookupState(fallback: HeroLogoFallback(for: item) { nil })
+        state.references = item.artworkReferences(for: .logo)
+        fixture.host.rootView = AnyView(LookupFixture(state: state)
+            .environment(\.plozzArtworkArea, .home)
+            .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)))
+        try await waitUntil { try fixture.hasRedLogo() }
+
+        item.preferWatchlistArtwork(poster: nil, backdrop: nil, logo: local, accountID: "server")
+        state.fallback = HeroLogoFallback(for: item) { nil }
+        state.references = item.artworkReferences(for: .logo)
+        try await waitUntil { try fixture.hasGreenArtwork() && !fixture.hasRedLogo() }
+    }
+
     func testVisibleLogoDoesNotResolveAReplacementForAdditiveMetadata() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
@@ -1118,6 +1166,7 @@ final class HeroLogoContinuityTests: XCTestCase {
 
     @Observable fileprivate final class LookupState {
         var fallback: HeroLogoFallback
+        var references: [ArtworkReference] = []
         var language = "en"
         var resolutions = 0
         init(fallback: HeroLogoFallback) { self.fallback = fallback }
@@ -1127,7 +1176,7 @@ final class HeroLogoContinuityTests: XCTestCase {
         let state: LookupState
         var body: some View {
             HeroLogoArtwork(
-                references: [], asyncFallbackURL: state.fallback,
+                references: state.references, asyncFallbackURL: state.fallback,
                 maxWidth: 300, maxHeight: 100, constrainsToBounds: true,
                 onResolve: { _ in state.resolutions += 1 }
             ) {
@@ -1206,10 +1255,10 @@ final class HeroLogoContinuityTests: XCTestCase {
             window.makeKeyAndVisible()
         }
 
-        func seedLogo() throws -> URL {
+        func seedLogo(color: UIColor = .red) throws -> URL {
             let url = try XCTUnwrap(URL(string: "https://logo-continuity.invalid/\(UUID()).png"))
             let image = UIGraphicsImageRenderer(size: CGSize(width: 220, height: 80)).image {
-                UIColor.red.setFill()
+                color.setFill()
                 $0.fill(CGRect(x: 10, y: 10, width: 200, height: 60))
             }
             let response = try XCTUnwrap(HTTPURLResponse(

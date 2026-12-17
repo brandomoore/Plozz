@@ -1,7 +1,9 @@
 import AppKit
+import Combine
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
+import MediaDownloads
 import SharedRendering
 import SwiftUI
 import XCTest
@@ -9,6 +11,62 @@ import XCTest
 
 @MainActor
 final class MacMediaPolishTests: XCTestCase {
+    func testDownloadRowContextMenuUsesAvailableActions() async throws {
+        let size = CGSize(width: 440, height: 140)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        defer { window.close() }
+        let cases: [(DownloadStatus, [String])] = [
+            (.downloading, ["Remove"]), (.failed, ["Restart", "Remove"]), (.completed, ["Play", "Remove"])
+        ]
+        for (status, actions) in cases {
+            let record = DownloadedMediaRecord(
+                identity: .sameItemID("episode"), sourceKind: .managedHTTP, status: status,
+                localFileName: "episode.mp4", bytesDownloaded: 450_000_000, totalBytes: 900_000_000,
+                snapshot: .init(title: "Hidden ending", kind: .episode, seriesTitle: "The Crossing",
+                                seasonNumber: 1, episodeNumber: 3)
+            )
+            let label = MacDownloadLabel(record, spoilers: .init(isEnabled: true))
+            var invoked: [String] = []
+            let host = NSHostingView(rootView: MacDownloadRow(record: record, label: label) {
+                invoked.append("Play")
+            } restart: {
+                invoked.append("Restart")
+            } remove: {
+                invoked.append("Remove")
+            })
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderFront(nil)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let inspected = expectation(description: "Opened \(status) menu")
+            let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+                .first().sink { notice in
+                    guard let menu = notice.object as? NSMenu else { return }
+                    RunLoop.main.perform(inModes: [.eventTracking, .default]) {
+                        MainActor.assumeIsolated {
+                            defer { menu.cancelTrackingWithoutAnimation(); inspected.fulfill() }
+                            XCTAssertEqual(menu.items.filter { $0.isEnabled && !$0.title.isEmpty }.map(\.title), actions)
+                            if let item = menu.item(withTitle: actions[0]), item.isEnabled {
+                                menu.performActionForItem(at: menu.index(of: item))
+                            }
+                        }
+                    }
+                }
+            defer { observer.cancel() }
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: CGPoint(x: 40, y: size.height / 2), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+            await fulfillment(of: [inspected], timeout: 3)
+            XCTAssertEqual(invoked, [actions[0]])
+        }
+    }
+
     func testMusicBrowserOpensPlaylistAndTargetsRepeatedSong() async throws {
         func cover(_ color: Color, _ symbol: String) throws -> Data {
             let artwork = Rectangle().fill(color.gradient)

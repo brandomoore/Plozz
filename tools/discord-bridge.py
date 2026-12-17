@@ -31,6 +31,7 @@ MODEL = "gpt-6.1-sol"
 EFFORT = "high"
 MATCHING_CONTEXT_LIMIT = 180000
 MATCHING_RUN_SECONDS = 660
+MAX_EVENT_THREADS = 25
 PINNED_THREAD = 1 << 1
 THUMBS_UP = "\U0001f44d"
 PUBLIC_NOTICE = "Posts and replies automatically sync to GitHub"
@@ -519,6 +520,22 @@ def require_channel_permissions(discord, channel, required):
 def thread_created(thread_id):
     milliseconds = (int(snowflake(thread_id)) >> 22) + 1420070400000
     return datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+
+
+def event_thread_ids(value):
+    identifiers = (value or "").split(",")
+    if len(identifiers) > MAX_EVENT_THREADS:
+        raise BridgeError("Too many Discord threads in one dispatch.")
+    return list(dict.fromkeys(snowflake(identifier) for identifier in identifiers))
+
+
+def public_thread(discord, identifier, since):
+    thread = discord.call("GET", f"/channels/{snowflake(identifier)}")
+    if (thread.get("id") != identifier or thread.get("guild_id") != GUILD
+            or thread.get("parent_id") not in FORUMS or thread.get("type") != 11
+            or thread_created(identifier) < since):
+        raise BridgeError("Linked channel is no longer an eligible public support thread.")
+    return thread
 
 
 def discover_threads(discord, since):
@@ -1102,24 +1119,25 @@ def sync_release_resolutions(discord, github, *, publish=False):
     raise_sync_failures(failures)
 
 
-def sync(discord, github, matcher, channels, since, dry_run=False):
+def sync(discord, github, matcher, channels, since, dry_run=False, thread_ids=None):
     index = GitHubIndex(github)
-    threads = discover_threads(discord, since)
+    targeted = thread_ids is not None
+    threads = [] if targeted else discover_threads(discord, since)
     found = {t["id"] for t in threads}
     totals = {}
     unavailable_votes = set()
     failures = []
     retryable = False
-    for identifier in sorted(set(index.reports) - found, key=int):
-        number = index.reports[identifier]["number"]
+    pending = thread_ids if targeted else sorted(set(index.reports) - found, key=int)
+    for identifier in pending:
         try:
-            linked = discord.call("GET", f"/channels/{snowflake(identifier)}")
-            if (linked.get("id") != identifier or linked.get("guild_id") != GUILD
-                    or linked.get("parent_id") not in FORUMS or linked.get("type") != 11
-                    or thread_created(identifier) < since):
-                raise BridgeError("Linked channel is no longer an eligible public support thread.")
-            threads.append(linked)
+            threads.append(public_thread(discord, identifier, since))
         except BridgeError as error:
+            if targeted:
+                failures.append(f"Thread {identifier}: {error}")
+                retryable |= retryable_failure(error)
+                continue
+            number = index.reports[identifier]["number"]
             unavailable_votes.add(number)
             detail = f"Thread {identifier} (issue #{number}): {error}"
             if isinstance(error, APIError) and error.status == 404 and error.code == 10003:
@@ -1172,7 +1190,8 @@ def sync(discord, github, matcher, channels, since, dry_run=False):
                 if message["id"] == thread["id"] or message.get("author", {}).get("bot") or message.get("type", 0) not in (0, 19):
                     continue
                 index.upsert_source(number, "reply", thread, message)
-            if starter:
+            # A dispatch sees only the changed threads, never the entire voter set.
+            if starter and not targeted:
                 supporters = voters(discord, thread["id"], starter, channels[thread["parent_id"]])
                 aggregate = totals.setdefault(number, {"users": set(), "threads": []})
                 aggregate["users"].update(supporters)
@@ -1200,7 +1219,7 @@ def sync(discord, github, matcher, channels, since, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("preflight", "dry-run", "sync", "publish-guides", "publish-testflight-guide"), default="preflight")
+    parser.add_argument("--mode", choices=("preflight", "dry-run", "sync", "sync-threads", "publish-guides", "publish-testflight-guide"), default="preflight")
     parser.add_argument("--make-testflight-read-only", action="store_true",
                         help="Explicitly configure only #testflight's member posting permissions before publishing.")
     args = parser.parse_args()
@@ -1215,13 +1234,19 @@ def main():
         else:
             publish_guides(discord, inspect_discord(discord))
         return
-    if args.mode == "sync":
+    live = args.mode in ("sync", "sync-threads")
+    thread_ids = None
+    if live:
         if os.environ.get("DISCORD_BRIDGE_ENABLED") != "true":
             raise BridgeError("Live mirroring is not enabled.")
         if os.environ.get("GITHUB_REF") != "refs/heads/main" or os.environ.get("GITHUB_REPOSITORY") != REPO:
             raise BridgeError("Live synchronization is permitted only from this repository's main branch.")
-    discord = API("Discord", os.environ.get("DISCORD_BOT_TOKEN"), write=args.mode == "sync")
-    github = API("GitHub", os.environ.get("GITHUB_TOKEN"), write=args.mode == "sync")
+        if args.mode == "sync-threads":
+            if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+                raise BridgeError("Targeted synchronization requires a workflow dispatch.")
+            thread_ids = event_thread_ids(os.environ.get("DISCORD_THREAD_IDS"))
+    discord = API("Discord", os.environ.get("DISCORD_BOT_TOKEN"), write=live)
+    github = API("GitHub", os.environ.get("GITHUB_TOKEN"), write=live)
     channels = inspect_discord(discord)
     matcher = CopilotMatcher(os.environ.get("COPILOT_GITHUB_TOKEN"))
     if args.mode == "preflight":
@@ -1230,7 +1255,7 @@ def main():
         return
     since = public_since(os.environ.get("DISCORD_PUBLIC_SINCE"))
     require_public_notices(channels)
-    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run")
+    sync(discord, github, matcher, channels, since, dry_run=args.mode == "dry-run", thread_ids=thread_ids)
 
 
 if __name__ == "__main__":

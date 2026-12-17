@@ -25,6 +25,11 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
   at the seam (no DTO ever leaks above this module).
   Explicit series `Status` maps to production status on both Jellyfin and Emby;
   missing/unknown values stay absent. `ChildCount` is never a catalog total.
+  Details preserve flat `Tags` first, then add distinct names from Emby's
+  `TagItems` in server order. Tag IDs are not display text.
+  Tag browsing requests `Tags` in the library listing and verifies each
+  returned name. Literal commas and pipes use paged matching instead of the
+  server's multi-value filter.
 - `JellyfinDeviceProfile` + `JellyfinCapabilityProfile` — the
   direct-play / transcode capability matrix sent on `/PlaybackInfo`,
   parameterised by whether the on-device decode engine (Plozzigen) is linked

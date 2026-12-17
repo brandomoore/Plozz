@@ -1057,9 +1057,11 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     }
 
     public func artworkMetadataSource(for url: URL) -> MetadataSource? {
-        if let source = artworkMetadataSourcesByURL[SyncURLSanitizer.sanitize(url).absoluteString] {
+        if !artworkMetadataSourcesByURL.isEmpty,
+           let source = artworkMetadataSourcesByURL[SyncURLSanitizer.sanitize(url).absoluteString] {
             return source
         }
+        guard !metadataProvenance.isEmpty else { return nil }
         let fields: [(URL?, MetadataField)] = [
             (posterURL, .posterURL), (seriesPosterURL, .posterURL),
             (backdropURL, .backdropURL), (heroBackdropURL, .backdropURL),
