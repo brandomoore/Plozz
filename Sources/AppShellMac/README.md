@@ -185,6 +185,10 @@ when a library is hidden. A series opens on the season from Continue Watching
 when available. Choose a season in place, open episode details, or click the
 thumbnail to play. The Watchlist has its own
 sort and filter menu. Control-Tab and Control-Shift-Tab move between Settings pages.
+In Settings, press Command-F to find a control. Use the arrow keys and Return
+to reveal it without changing its value. Command-[ returns to the same results.
+Queries stay in memory and are discarded when leaving search or switching
+profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, sidebar and hero actions share one request per account
 until refresh. When both Watchlist sources are off, non-Plex heroes use

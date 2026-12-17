@@ -31,6 +31,7 @@ struct MacSubtitleSettings: View {
                     if editingLive {
                         Toggle("Use separate style", isOn: $model.usesSeparateLiveTVStyle)
                             .toggleStyle(MacSettingsSwitchStyle())
+                            .macSetting("live-subtitle-style")
                     }
                 }
                 .padding(.horizontal, 20)
@@ -81,23 +82,27 @@ struct MacSubtitleSettings: View {
         })) {
             ForEach(SubtitleFontFamily.allCases, id: \.self) { Text($0.displayName).tag($0) }
         }
+        .macSetting("subtitle-font")
         Picker("Weight", selection: style.fontWeight) {
             ForEach(style.wrappedValue.fontFamily.availableWeights, id: \.self) { Text($0.displayName).tag($0) }
         }
+        .macSetting("style-weight")
         percentage("Size", style.fontScale, range: SubtitleStyle.fontScaleRange, step: SubtitleStyle.fontScaleStep)
-        color("Text color", style.textColor)
-        percentage("Opacity", style.opacity)
+            .macSetting("subtitle-size")
+        color("Text color", style.textColor).macSetting("subtitle-color")
+        percentage("Opacity", style.opacity).macSetting("style-text-opacity")
     }
 
     @ViewBuilder private func backgroundControls(_ box: Binding<SubtitleStyle.Background>) -> some View {
         Toggle("Show background", isOn: box.isEnabled)
             .toggleStyle(MacSettingsSwitchStyle())
+            .macSetting("window-enabled")
         if box.wrappedValue.isEnabled {
-            color("Background color", box.color)
-            percentage("Background opacity", box.color.alpha)
-            points("Corner radius", box.cornerRadius)
-            points("Horizontal padding", box.horizontalPadding)
-            points("Vertical padding", box.verticalPadding)
+            color("Background color", box.color).macSetting("window-color")
+            percentage("Background opacity", box.color.alpha).macSetting("window-opacity")
+            points("Corner radius", box.cornerRadius).macSetting("window-corners")
+            points("Horizontal padding", box.horizontalPadding).macSetting("window-padding-x")
+            points("Vertical padding", box.verticalPadding).macSetting("window-padding-y")
         }
     }
 
@@ -106,12 +111,14 @@ struct MacSubtitleSettings: View {
             Text("Above").tag(SubtitleStyle.Secondary.Placement.above)
             Text("Below").tag(SubtitleStyle.Secondary.Placement.below)
         }
-        points("Gap", second.gap, maximum: 24)
+        .macSetting("dual-placement")
+        points("Gap", second.gap, maximum: 24).macSetting("dual-gap")
         Toggle("Use a different size and color", isOn: second.differentiate)
             .toggleStyle(MacSettingsSwitchStyle())
+            .macSetting("dual-distinct")
         if second.wrappedValue.differentiate {
-            percentage("Relative size", second.relativeScale, range: 0.5...1)
-            color("Text color", second.textColor)
+            percentage("Relative size", second.relativeScale, range: 0.5...1).macSetting("dual-size")
+            color("Text color", second.textColor).macSetting("dual-color")
         }
     }
 

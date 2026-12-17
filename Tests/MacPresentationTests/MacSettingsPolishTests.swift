@@ -7,6 +7,128 @@ import XCTest
 
 @MainActor
 final class MacSettingsPolishTests: XCTestCase {
+    func testSearchTracksViewerAndVisibleControls() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        func ids() -> Set<String> { Set(MacSettingsCatalog(session: session).entries.map(\.id)) }
+        XCTAssertTrue(ids().isEmpty)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        XCTAssertTrue(ids().contains("theme"))
+        XCTAssertTrue(ids().isDisjoint(with: ["resume-rewind", "home-row-arrangement", "top-shelf", "version-selection"]))
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
+        XCTAssertFalse(ids().contains("live-buffer"))
+        viewer.playback.settings.controlsAutoHide = .never
+        viewer.hero.settings.isEnabled = false
+        XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings"]))
+        session.addProfile(named: "Other")
+        XCTAssertFalse(session.viewer === viewer)
+        XCTAssertTrue(ids().contains("auto-hide-delay"))
+    }
+
+    func testKeyboardSearchRevealsSettingsAndReturnsWithoutEditing() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        let playback = viewer.playback.settings
+        let captions = viewer.cards.captions
+        for theme in [AppTheme.dark, .light] {
+            viewer.appearance.theme = theme
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            func field(in view: NSView) -> NSSearchField? {
+                if let input = view as? NSSearchField { return input }
+                for child in view.subviews {
+                    if let input = field(in: child) { return input }
+                }
+                return nil
+            }
+            func wait(_ message: String, for condition: () -> Bool) async throws {
+                let deadline = ContinuousClock.now + .seconds(4)
+                while true {
+                    await Task.yield()
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    if condition() { return }
+                    guard ContinuousClock.now < deadline else {
+                        XCTFail(message)
+                        throw AppError.invalidResponse
+                    }
+                    try await Task.sleep(for: .milliseconds(15))
+                }
+            }
+            func command(_ key: String, _ code: UInt16) throws {
+                let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+                XCTAssertTrue(window.performKeyEquivalent(with: event))
+            }
+            func capture(_ name: String) throws -> NSBitmapImageRep {
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                         uniformTypeIdentifier: "public.png")
+                shot.name = "SettingsSearch-\(theme.rawValue)-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+                return image
+            }
+            try await wait("Settings didn't open") { !host.subviews.isEmpty }
+            try command("f", 3)
+            for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search")] {
+                try await wait("Search didn't receive keyboard focus") { field(in: host)?.currentEditor() != nil }
+                let editor = try XCTUnwrap(field(in: host)?.currentEditor() as? NSTextView)
+                editor.insertText(query, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+                try await wait("Query didn't update") { field(in: host)?.stringValue == query }
+                let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en_US"))
+                XCTAssertEqual(index.results(for: query).first?.id, id)
+                _ = try capture("\(id)-results")
+                editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+                try await wait("Return did not reveal \(id)") { field(in: host) == nil }
+                let destination = try capture(id)
+                let scale = destination.pixelsWide / 560
+                let outline = (52..<570).filter { y in
+                    [50, 148, 290, 362, 500].allSatisfy { x in
+                        guard let color = destination.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { return false }
+                        return theme == .dark ? color.brightnessComponent > 0.60 : color.brightnessComponent < 0.48
+                    }
+                }
+                XCTAssertGreaterThanOrEqual(outline.count, 2, "Missing visible row outline for \(id)")
+                try command("[", 33)
+                try await wait("Back lost the query or keyboard focus") {
+                    field(in: host)?.stringValue == query && field(in: host)?.currentEditor() != nil
+                }
+                _ = try capture("\(id)-returned")
+                XCTAssertEqual(viewer.playback.settings, playback)
+                XCTAssertEqual(viewer.cards.captions, captions)
+            }
+        }
+    }
+
     func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

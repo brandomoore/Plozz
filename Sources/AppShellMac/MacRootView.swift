@@ -1831,6 +1831,7 @@ public struct MacPlaybackSettings: View {
     }
 
     @State private var page: Page = .appearance
+    @State private var searching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(session: MacSession) { self.session = session }
@@ -1849,44 +1850,51 @@ public struct MacPlaybackSettings: View {
             }
         }
         let selection = $page.macPageSelection(reduceMotion: reduceMotion)
-        VStack(spacing: 0) {
-            let picker = Picker("Settings", selection: selection) {
-                ForEach(pages, id: \.self) { Text($0.title).tag($0) }
-            }
-            ViewThatFits(in: .horizontal) {
-                picker.pickerStyle(.segmented).labelsHidden().fixedSize()
-                picker.pickerStyle(.menu)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .accessibilityIdentifier("settings-page-picker")
-            Divider()
-            ZStack {
-                switch page {
-                case .appearance: MacAppearanceSettings(session: session)
-                case .home:
-                    if let library = session.library { MacHomeSettings(library: library) }
-                case .libraries:
-                    if let library = session.library { MacLibrarySettings(session: session, library: library) }
-                case .playback: MacPlayerSettings(session: session)
-                case .subtitles:
-                    if let viewer = session.viewer {
-                        MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false)
-                            .id(ObjectIdentifier(viewer))
+        let canSearch = session.viewer != nil && session.unlockRequest == nil && !session.needsUnlock
+        Group {
+            if searching && canSearch {
+                MacSettingsSearch(session: session, close: { searching = false }) { page, entry in
+                    settings(page, target: entry)
+                }
+                .id(session.viewer.map(ObjectIdentifier.init))
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        let picker = Picker("Settings", selection: selection) {
+                            ForEach(pages, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            picker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                            picker.pickerStyle(.menu)
+                        }
+                        .accessibilityIdentifier("settings-page-picker")
+                        if canSearch {
+                            Button("Search settings", systemImage: "magnifyingglass") { searching = true }
+                                .keyboardShortcut("f", modifiers: .command)
+                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                .frame(width: 24, height: 24).help("Search settings")
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    Divider()
+                    ZStack {
+                        settings(page)
+                    }
+                    .id(page)
+                    .transition(.opacity)
                 }
             }
-            .id(page)
-            .transition(.opacity)
         }
         .onKeyPress(.tab, phases: .down) { press in
-            guard press.modifiers == .control || press.modifiers == [.control, .shift],
+            guard !searching, press.modifiers == .control || press.modifiers == [.control, .shift],
                   let index = pages.firstIndex(of: page) else { return .ignored }
             let step = press.modifiers.contains(.shift) ? -1 : 1
             selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
             return .handled
         }
-        .onChange(of: session.viewer?.profileID) { page = .appearance }
+        .onChange(of: session.viewer.map(ObjectIdentifier.init)) { searching = false; page = .appearance }
+        .onChange(of: canSearch) { if !canSearch { searching = false } }
         .onChange(of: pages) { if !pages.contains(page) { page = .appearance } }
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
@@ -1895,6 +1903,26 @@ public struct MacPlaybackSettings: View {
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
         .macAppearance(session.appearance)
+    }
+
+    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry? = nil) -> some View {
+        switch page {
+        case .appearance:
+            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil)
+        case .home:
+            if let library = session.library { MacHomeSettings(library: library) }
+        case .libraries:
+            if let library = session.library { MacLibrarySettings(session: session, library: library) }
+        case .playback: MacPlayerSettings(session: session)
+        case .subtitles:
+            if let viewer = session.viewer {
+                MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false,
+                                    live: target?.id == "live-subtitle-style",
+                                    section: target?.subtitlePage == .background ? .background
+                                        : target?.subtitlePage == .dual ? .secondary : .text)
+                    .id(ObjectIdentifier(viewer))
+            }
+        }
     }
 }
 
@@ -1947,6 +1975,7 @@ struct MacSettingsSection<Content: View>: View {
 
 private struct MacAppearanceSettings: View {
     let session: MacSession
+    @State var labelsExpanded: Bool
 
     var body: some View {
         Form {
@@ -1961,8 +1990,9 @@ private struct MacAppearanceSettings: View {
                 @Bindable var watchStatus = viewer.watchStatus
                 MacSettingsSection(title: "Cards", systemImage: "rectangle.stack") {
                     Toggle("Show progress bars", isOn: $watchStatus.showsProgressBars)
-                    DisclosureGroup("Card labels") {
-                        ForEach([CardCaptionView.home, .continueWatching, .homeLibraries, .browse, .search, .watchlist], id: \.self) { view in
+                        .macSetting("progress-bars")
+                    DisclosureGroup("Card labels", isExpanded: $labelsExpanded) {
+                        ForEach(MacSettingsCatalog.captions, id: \.self) { view in
                             Picker(view.displayName, selection: Binding(
                                 get: { viewer.cards.captions.customization(in: view) },
                                 set: { viewer.cards.captions.setOverride($0, for: view) }
@@ -1971,21 +2001,29 @@ private struct MacAppearanceSettings: View {
                                     Text(choice.displayName).tag(choice)
                                 }
                             }
+                            .macSetting("card-label-view-\(view.rawValue)")
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                         }
                     }
+                    .macSetting("card-labels")
                 }
                 MacSettingsSection(title: "Ratings & spoilers", systemImage: "eye.slash") {
                     Toggle("Show ratings on detail pages", isOn: $detail.settings.showsHeaderRatings)
+                        .macSetting("detail-ratings")
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
+                        .macSetting("hide-ratings")
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)
+                        .macSetting("spoilers")
                     if spoilers.settings.isEnabled {
                         Picker("Episode artwork", selection: $spoilers.settings.mode) {
                             ForEach(SpoilerSettings.Mode.allCases, id: \.self) { Text($0.displayName).tag($0) }
                         }
+                        .macSetting("spoiler-treatment")
                     }
                 }
             }
-            MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker() }
+            MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker().macSetting("plozz-logo") }
         }
     }
 }
@@ -2002,6 +2040,7 @@ private struct MacLibrarySettings: View {
                 MacSettingsSection(title: "Media libraries", systemImage: "rectangle.stack") {
                     MacLibraryChoices(library: library)
                 }
+                .macSetting("profile-library-inclusion")
             }
             if hasLiveTV {
                 MacSettingsSection(title: "Live TV", systemImage: "antenna.radiowaves.left.and.right") {
@@ -2042,21 +2081,27 @@ private struct MacPlayerSettings: View {
                     @Bindable var playback = viewer.playback
                     if session.library != nil {
                         Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
+                            .macSetting("autoplay-next-episode")
                         Toggle("Autoplay next playlist item", isOn: $playback.settings.autoPlayNextPlaylistItem)
+                            .macSetting("autoplay-next-playlist")
                         Toggle("Identify songs", isOn: $playback.settings.identifySongs)
+                            .macSetting("identify-songs")
                     }
                     Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
                         ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    .macSetting("auto-hide-controls")
                 }
                 if session.viewer?.playback.settings.controlsAutoHide != .never {
                     MacControlsDelay(mode: session.viewer?.playback.settings.controlsAutoHide ?? .whilePlaying)
+                        .macSetting("auto-hide-delay")
                 }
                 if session.library?.liveTVAccounts.isEmpty == false {
                     @Bindable var session = session
                     Picker("Live TV buffer", selection: $session.liveBuffer) {
                         ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    .macSetting("live-buffer")
                 }
             }
             if let viewer = session.viewer {
@@ -2066,19 +2111,23 @@ private struct MacPlayerSettings: View {
                         Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
                             ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
+                        .macSetting("resume-rewind")
                     }
                     Picker("Skip back", selection: $playback.settings.skipBackwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    .macSetting("skip-backward")
                     Picker("Skip forward", selection: $playback.settings.skipForwardInterval) {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    .macSetting("skip-forward")
                 }
                 if let library = session.library,
                    library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                     MacSettingsSection(title: PlaybackFormSection.versions.title, systemImage: "film.stack") {
-                        PlaybackVersionPreferencePicker(model: playback)
+                        PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
                         Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
+                            .macSetting("remember-series-version")
                     }
                 }
                 MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {
@@ -2087,6 +2136,7 @@ private struct MacPlayerSettings: View {
                         Toggle(isOn: $playback.settings[dynamicMember: tab.visibilityKeyPath]) {
                             Text(tab.title)
                         }
+                        .macSetting(tab.macSearchID)
                     }
                 }
             }

@@ -26,6 +26,14 @@ extension MacLibrary {
         homeLibraries.filter { $0.library.kind == .movie || $0.library.kind == .series }
     }
 
+    var macFeaturedSources: [HeroSourceKind] {
+        HeroSourceKind.allCases.filter {
+            $0 == .continueWatching || $0 == .recentlyAdded
+                || ($0 == .randomFromLibrary && !heroLibraries.isEmpty)
+                || ($0 == .watchlist && hasWatchlist)
+        }
+    }
+
     var heroRandomKey: HeroRandomRollStore.Key? {
         let settings = hero.effectiveSettings
         guard active, settings.isActive, settings.isEnabled(.randomFromLibrary) else { return nil }
@@ -84,18 +92,24 @@ struct MacHomeSettings: View {
             }
             MacSettingsSection(title: "Home rows", systemImage: "rectangle.grid.1x2") {
                 Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
+                    .macSetting("home-row-arrangement")
             }
             MacSettingsSection(title: "Featured titles", systemImage: "rectangle.stack") {
                 Toggle("Show featured titles", isOn: $hero.settings.isEnabled)
+                    .macSetting("hero-enabled")
                 if hero.settings.isEnabled {
                     Toggle("Hide watched titles", isOn: $hero.settings.hideWatched)
+                        .macSetting("hero-hide-watched")
                     Toggle("Show ratings", isOn: $hero.settings.showsRatings)
+                        .macSetting("hero-ratings")
                     LabeledContent("Maximum titles") {
                         Text(hero.settings.maxItems, format: .number).monospacedDigit().accessibilityHidden(true)
                         Stepper("Maximum titles", value: $hero.settings.maxItems, in: HeroSettings.maxItemsRange)
                             .labelsHidden()
                     }
+                    .macSetting("hero-items")
                     Toggle("Advance automatically", isOn: $hero.settings.autoAdvance)
+                        .macSetting("hero-auto-advance")
                     if hero.settings.autoAdvance {
                         let interval = Text(Duration.seconds(hero.settings.autoAdvanceSeconds), format: .units(allowed: [.seconds]))
                         LabeledContent("Change every") {
@@ -103,20 +117,18 @@ struct MacHomeSettings: View {
                             Stepper("Change every", value: $hero.settings.autoAdvanceSeconds, in: HeroSettings.autoAdvanceRange)
                                 .labelsHidden().accessibilityValue(interval)
                         }
+                        .macSetting("hero-advance-seconds")
                     }
                 }
             }
             if hero.settings.isEnabled {
                 MacSettingsSection(title: "Featured sources", systemImage: "square.stack") {
-                    ForEach(HeroSourceKind.allCases) { source in
-                        if source == .continueWatching || source == .recentlyAdded
-                            || (source == .randomFromLibrary && !libraries.isEmpty)
-                            || (source == .watchlist && library.hasWatchlist) {
-                            Toggle(isOn: Binding(get: { hero.settings.isEnabled(source) },
-                                                 set: { hero.settings.setEnabled(source, enabled: $0) })) {
-                                Text(source.displayName)
-                            }
+                    ForEach(library.macFeaturedSources) { source in
+                        Toggle(isOn: Binding(get: { hero.settings.isEnabled(source) },
+                                             set: { hero.settings.setEnabled(source, enabled: $0) })) {
+                            Text(source.displayName)
                         }
+                        .macSetting("hero-source-\(source.rawValue)")
                     }
                 }
                 if hero.settings.isEnabled(.randomFromLibrary), !libraries.isEmpty {
@@ -126,6 +138,7 @@ struct MacHomeSettings: View {
                             get: { hero.settings.randomLibraryKeys.isEmpty },
                             set: { hero.settings.randomLibraryKeys = $0 ? [] : keys }
                         ))
+                        .macSetting("hero-all-libraries")
                         if !hero.settings.randomLibraryKeys.isEmpty {
                             ForEach(libraries) { entry in
                                 Toggle(isOn: Binding(get: { hero.settings.randomLibraryKeys.contains(entry.key) },

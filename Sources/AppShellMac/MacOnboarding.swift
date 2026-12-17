@@ -377,8 +377,10 @@ struct MacThemeControls: View {
         }
         .environment(\.gradientBackgroundsEnabled, model.gradientEnabled)
         .accessibilityLabel("Theme")
+        .macSetting("theme")
         Toggle("Gradient backgrounds", isOn: $model.gradientEnabled)
             .toggleStyle(MacSettingsSwitchStyle())
+            .macSetting("gradient-backgrounds")
     }
 }
 

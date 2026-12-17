@@ -20,12 +20,14 @@ struct MacContinueWatchingSettings: View {
 
     var body: some View {
         MacContinueWatchingArtworkChoices(home: home, captions: cards.captions)
+            .macSetting("continue-artwork-layout")
         Picker("Playback details", selection: Binding(
             get: { home.continueWatchingPlaybackDetails }, set: home.setContinueWatchingPlaybackDetails
         )) {
             ForEach(ContinueWatchingPlaybackDetails.allCases, id: \.self) { Text($0.displayName).tag($0) }
         }
         .accessibilityIdentifier("continue-watching-playback-details")
+        .macSetting("continue-playback-details")
         Picker("Labels", selection: Binding(
             get: { cards.captions.customization(in: .continueWatching) },
             set: { cards.captions.setOverride($0, for: .continueWatching) }
@@ -36,6 +38,7 @@ struct MacContinueWatchingSettings: View {
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("card-label-view-\(CardCaptionView.continueWatching.rawValue)")
+        .macSetting("continue-labels")
         if library.homeLibraries.contains(where: { LibraryHomeRowKind.available(for: $0).contains(.nextUp) }) {
             let enabled = home.isGlobalRowEnabled(.continueWatching)
             Toggle(isOn: Binding(
@@ -51,6 +54,7 @@ struct MacContinueWatchingSettings: View {
             .toggleStyle(MacSettingsSwitchStyle())
             .disabled(!enabled)
             .accessibilityIdentifier("home-merge-next-up")
+            .macSetting("continue-next-up")
         }
         Picker("When selected", selection: Binding(
             get: { home.continueWatchingAction }, set: home.setContinueWatchingAction
@@ -58,6 +62,7 @@ struct MacContinueWatchingSettings: View {
             ForEach(ContinueWatchingAction.allCases, id: \.self) { Text($0.displayName).tag($0) }
         }
         .accessibilityIdentifier("continue-watching-action")
+        .macSetting("continue-action")
     }
 }
 
