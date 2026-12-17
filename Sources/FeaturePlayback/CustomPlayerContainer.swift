@@ -1601,7 +1601,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     /// An Up press from the scrub surface reveals the transport and lands focus in
-    /// the track-control row above the scrubber (Audio · Subtitles · More); nothing
+    /// the track-control row above the scrubber (Subtitles · Audio · More); nothing
     /// sits above that row, so a further Up is a no-op and Menu is the way back to
     /// the video. If a Skip button is
     /// currently showing passively (a grace-window seek landed in a segment), Up

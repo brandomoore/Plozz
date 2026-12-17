@@ -110,9 +110,9 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
     }
 
     func testInitiallyFocusedMoreRecoversFirstRejectedLeft() {
-        let app = checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-subtitles")
+        let app = checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-audio")
         XCUIRemote.shared.press(.down)
-        assertNativeFocus("live-channel-timeline", in: app, step: "down-out-of-subtitles")
+        assertNativeFocus("live-channel-timeline", in: app, step: "down-out-of-audio")
         XCTAssertTrue(nativeTransportReport(app).contains("failed=2"))
     }
 
@@ -369,13 +369,13 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
             let more = app.buttons[live ? "live-channel-playback" : "player-control-ellipsis"]
             let jump = app.buttons["live-channel-go-live"]
             XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertLessThan(audio.frame.maxX, subtitles.frame.minX)
-            XCTAssertLessThan(subtitles.frame.maxX, more.frame.minX)
+            XCTAssertLessThan(subtitles.frame.maxX, audio.frame.minX)
+            XCTAssertLessThan(audio.frame.maxX, more.frame.minX)
             XCTAssertFalse(app.buttons["player-control-speedometer"].exists)
             if live {
                 XCTAssertTrue(jump.waitForExistence(timeout: 5))
                 XCTAssertEqual(jump.label, "Jump to live")
-                XCTAssertLessThan(jump.frame.maxX, audio.frame.minX)
+                XCTAssertLessThan(jump.frame.maxX, subtitles.frame.minX)
             }
             XCUIRemote.shared.press(.up)
             for _ in 0..<4 where !more.hasFocus { XCUIRemote.shared.press(.right) }
@@ -392,8 +392,9 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
             XCTAssertTrue(waitUntil { more.hasFocus && !zoom.exists }, app.debugDescription)
             if live {
                 XCUIRemote.shared.press(.left)
-                XCTAssertTrue(waitUntil { subtitles.hasFocus }, app.debugDescription)
+                XCTAssertTrue(waitUntil { audio.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.left)
+                XCTAssertTrue(waitUntil { subtitles.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.left)
                 XCTAssertTrue(waitUntil { jump.hasFocus }, app.debugDescription)
                 XCUIRemote.shared.press(.select)
