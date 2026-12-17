@@ -60,21 +60,33 @@ public final class PlayerMenuPresentation {
     public private(set) var destination: PlayerMenuDestination?
     public private(set) var generation: UInt64 = 0
     private var pending: PlayerMenuDestination?
-    @ObservationIgnored private var owners = Set<UUID>()
+    @ObservationIgnored private var owners: [UUID: PlayerOptionsMenuButton.Kind] = [:]
     private let defaultOwner = UUID()
     public var isBusy: Bool { isPresented || pending != nil || destination != nil }
 
     public init() {}
 
-    public func setPresented(_ presented: Bool, owner: UUID? = nil) {
+    public func setPresented(_ presented: Bool, owner: UUID? = nil, kind: PlayerOptionsMenuButton.Kind = .playbackOptions) {
         let owner = owner ?? defaultOwner
-        if presented { owners.insert(owner) }
-        else if owners.remove(owner) == nil { return }
+        if presented { owners[owner] = kind }
+        else if owners.removeValue(forKey: owner) == nil { return }
         isPresented = !owners.isEmpty
         if !isPresented, let pending {
             self.pending = nil
             destination = pending
         }
+    }
+
+    fileprivate func optionsChanged(_ sections: [PlayerMenuSection]) {
+        // A late option in More must not tear down an independent, still-valid track menu.
+        if !owners.isEmpty, owners.values.allSatisfy({ kind in
+            switch kind {
+            case .audio: sections.contains(.audio)
+            case .subtitles: sections.contains(.subtitles)
+            default: false
+            }
+        }) { return }
+        reset()
     }
 
     public func request(_ destination: PlayerMenuDestination, generation: UInt64) {
@@ -477,10 +489,10 @@ public struct PlayerMoreMenuButton: View {
                 }
             }
             .onChange(of: layout) { presentation.reset() }
-            .onChange(of: sections) { presentation.reset() }
-            .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.reset() }
-            .onChange(of: availability.quality) { presentation.reset() }
-            .onChange(of: availability.qualitySupport) { presentation.reset() }
+            .onChange(of: sections) { presentation.optionsChanged(sections) }
+            .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.optionsChanged(sections) }
+            .onChange(of: availability.quality) { presentation.optionsChanged(sections) }
+            .onChange(of: availability.qualitySupport) { presentation.optionsChanged(sections) }
     }
 
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
@@ -532,8 +544,9 @@ private struct PlayerNativeSectionMenu: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
+        let kind = section?.kind ?? (settingsOnly ? .settings : .playbackOptions)
         PlayerOptionsMenuButton(
-            kind: section?.kind ?? (settingsOnly ? .settings : .playbackOptions),
+            kind: kind,
             accessibilityIdentifier: identifier,
             makeMenu: {
                 let generation = presentation.generation
@@ -555,7 +568,7 @@ private struct PlayerNativeSectionMenu: View {
                     settingsOnly: settingsOnly, actions: guarded
                 )
             },
-            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner) }
+            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner, kind: kind) }
         )
         .anchorOverflow(at: overflowOrigin)
         .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)

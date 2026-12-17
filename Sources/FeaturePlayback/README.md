@@ -709,7 +709,9 @@ modes apply immediately; Custom Speed, Advanced Quality, Version and supported s
 open their existing editors. Live multiview is another menu action; Go Live
 remains a transport action. A sole audio track stays visible as disabled metadata.
 Opening a menu pins transport controls; playback-clock updates do not rebuild
-its snapshot. `PlayerMenuPresentation` releases editor requests only after native
+its snapshot. In landscape, late changes to More do not dismiss an open
+Audio or Subtitles menu while its control remains available.
+`PlayerMenuPresentation` releases editor requests only after native
 menu dismissal completes. Context changes invalidate pending requests and old
 audio/subtitle/speed/quality/zoom actions, and programme transitions release live controls.
 Each native popup has its own presentation owner, so overlapping dismissal and

@@ -141,6 +141,20 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertTrue(player.currentItem === item)
     }
 
+    func testBoostClockIgnoresRateJitterButFollowsStallsSpeedChangesAndDrift() {
+        var clock = StreamingGainClock()
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 1.00001, drift: 0), 1)
+        for tick in 1...24 {
+            let effective: Float = tick.isMultiple(of: 2) ? 0.99998 : 1.00002
+            XCTAssertNil(clock.anchorRate(playerRate: 1, effectiveRate: effective, drift: 0.006))
+        }
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 0, drift: 0), 0)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 0.99999, drift: 0), 1)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1.5, effectiveRate: 1.49999, drift: 0), 1.5)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1.5, effectiveRate: 1.5, drift: -0.05), 1.5)
+        XCTAssertEqual(clock.anchorRate(playerRate: 0, effectiveRate: 0, drift: 0), 0)
+    }
+
     func testRemuxBoostAnchorsToThePictureWhenAudioStartsLateOnResume() throws {
         let picture = try XCTUnwrap(RemuxGainSamples.pictureStart(
             advertised: 184.184, loaded: 184.1919888888889, audioLeadIn: 0.008

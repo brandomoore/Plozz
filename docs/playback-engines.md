@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/8c4e865f56147184f5bcf2426d484f202a1ee04e)
-at commit `8c4e865f56147184f5bcf2426d484f202a1ee04e`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/3199375c3587f006e71e2beeb1c8e9257a58d28f)
+at commit `3199375c3587f006e71e2beeb1c8e9257a58d28f`, integrating upstream
 **7.82.0** (`422784f7f1309129537f307decddb29acb093062`).
 Playback diagnostics show `AetherEngine v7.82.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -900,7 +900,9 @@ For audio-only channels, the native host keeps its Now Playing `AVPlayer` and ap
 gain on the selected track. The software host uses its existing PCM renderer. Neither
 path restarts the station, and shared-audio previews do not apply the profile's gain.
 On OS 27 a dedicated audio queue feeds the decoded output of eligible HLS items,
-including player-managed streams, against the original video clock. For a remux,
+including player-managed streams, against the original video clock. The boosted
+renderer follows the player's speed and pauses with the item clock. Small clock
+rate corrections do not restart queued audio. For a remux,
 spatial consent follows the selected source track; PCM uses the format actually
 served by the muxer. Older systems can decode the selected audio from a local
 remux's cached fragments. For on-demand playback, the opening video timestamp

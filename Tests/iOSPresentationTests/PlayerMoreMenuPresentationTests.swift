@@ -329,8 +329,17 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(menu.children.first as? UIMenu).title.isEmpty)
         XCTAssertEqual(visible(menu).map(\.title), ["English (Opus 5.1)", "French (AAC Stereo)"])
         let stale = try XCTUnwrap(visible(menu).first as? UIAction)
+        // The first audio tap can overlap capability discovery for the separate More button.
+        state.qualityAvailable = true
+        state.controls.upscaling.isAvailable = true
+        state.controls.currentSeconds += 1
+        state.controls.subtitleOptions = []
+        state.controls.subtitleDownload.canSearch = false
+        try await waitUntil { self.buttons(in: host.view).count == 2 }
+        XCTAssertTrue(audio.presentedMenu === menu)
+        XCTAssertTrue(state.presentation.isPresented)
         state.controls.audioOptions = []
-        try await waitUntil { self.buttons(in: host.view).count == 2 && !state.presentation.isBusy }
+        try await waitUntil { self.buttons(in: host.view).count == 1 && !state.presentation.isBusy }
         perform(stale)
         XCTAssertTrue(state.audioSelections.isEmpty)
         state.layout = .consolidated
