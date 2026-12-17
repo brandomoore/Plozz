@@ -97,7 +97,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .hero: ["Screens & Navigation", "Home", "Hero"]
         case .heroContent: ["Screens & Navigation", "Home", "Hero", "Hero content sources"]
         case .heroRatings: ["Screens & Navigation", "Home", "Hero", "Ratings"]
-        case .heroTrailers: ["Screens & Navigation", "Movie & show details", "Trailers & music"]
+        case .heroTrailers: ["Trailers & music"]
         case .heroDiscovery: ["Screens & Navigation", "Home", "Hero", "Discovery providers"]
         case .heroLibraries: ["Screens & Navigation", "Home", "Hero", "Random libraries"]
         case .heroCollections: ["Screens & Navigation", "Home", "Hero", "Collections"]
@@ -141,9 +141,10 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         switch self {
         case .playback, .playerTabs, .externalPlayer, .skipMarkers, .playbackAdvanced, .streamingAdvanced: "play.rectangle"
         case .subtitles, .subtitleStyle, .liveSubtitleStyle: "captions.bubble"
+        case .heroTrailers: "film.stack"
         case .theme, .cards, .artwork, .circadian, .cardLabels: "paintpalette"
         case .allScreens, .navigation, .home, .hero, .detail, .heroContent, .heroRatings,
-             .heroTrailers, .heroDiscovery, .heroLibraries, .heroCollections, .homeRows, .homeRowStyle,
+             .heroDiscovery, .heroLibraries, .heroCollections, .homeRows, .homeRowStyle,
              .homeFiltering, .homeLabels, .continueWatching, .libraries, .musicPlayer, .topShelf, .detailRatingSources,
              .accountLibraries:
             "rectangle.3.group"
@@ -474,8 +475,8 @@ public enum SettingsSearchCatalog {
               keywords: "iptv channel pause rewind timeshift dvr temporary storage"),
         .init("skip-intros", page: .playback, title: "Skip intros, credits & more",
               keywords: "opening ending credits recap automatically skip intro markers"),
-        .init("cinema-previews", page: .playback, title: PlaybackFormSection.cinemaPreviews.title,
-              keywords: "trailers cinema intros pre-roll before movies episodes watched", requiresAdultProfile: true),
+        .init("cinema-previews", page: .heroTrailers, title: CinemaPreviewSettings.title,
+              keywords: "cinema trailers intros pre-roll before movies episodes watched libraries order", requiresAdultProfile: true),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
         .init("background-audio", page: .playback, title: "Background Audio",
@@ -655,9 +656,9 @@ public enum SettingsSearchCatalog {
               keywords: "hero family guidance children recommended age"),
         .init("hero-rating-count", page: .heroRatings, title: "Maximum ratings shown",
               keywords: "hero review scores number limit"),
-        .init("trailer-sources", page: .heroTrailers, title: "Trailers",
+        .init("trailer-sources", page: .heroTrailers, title: "Trailer sources",
               keywords: "trailers music youtube server only off disable manual button sources"),
-        .init("hero-trailers", page: .heroTrailers, title: "Home autoplay",
+        .init("hero-trailers", page: .heroTrailers, title: "Autoplay on Home",
               keywords: "hero background video preview motion autoplay"),
         .init("hero-trailers-muted", page: .heroTrailers, title: "Start muted",
               keywords: "hero trailer sound audio silent background"),

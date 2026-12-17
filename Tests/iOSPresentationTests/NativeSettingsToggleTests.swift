@@ -473,7 +473,8 @@ final class NativeSettingsToggleTests: XCTestCase {
             let model = PlaybackSettingsModel(store: store)
             window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
             window.rootViewController = UIHostingController(rootView:
-                CinemaPreviewSettingsPage(model: model) { support }
+                CinemaPreviewSettingsPage(model: model)
+                    .environment(\.cinemaPreviewSupport, support)
                     .environment(\.themePalette, .dark)
             )
             window.makeKeyAndVisible()
@@ -1997,7 +1998,7 @@ final class NativeSettingsToggleTests: XCTestCase {
             try await settle(window)
             XCTAssertEqual(listedSwitches(in: window).count, 2)
             let trailers = try captureText(window, name: "hero-trailers-mobile-\(Int(width))")
-            XCTAssertTrue(trailers.contains("Home autoplay"), trailers)
+            XCTAssertTrue(trailers.contains("Autoplay on Home"), trailers)
             XCTAssertTrue(trailers.contains("Start muted"), trailers)
             let playTrailer = try XCTUnwrap(listedSwitches(in: window).min {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY

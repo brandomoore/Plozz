@@ -26,8 +26,8 @@ public struct ThemeMusicVolumeControl: View {
     }
 
     public var body: some View {
+        #if os(tvOS)
         VStack(alignment: .leading, spacing: 16) {
-            #if os(tvOS)
             SettingsStepper(
                 options: Array(0...100),
                 selection: Binding(
@@ -40,41 +40,50 @@ public struct ThemeMusicVolumeControl: View {
             )
             .environment(\.settingsAdjustmentRepeatSpeed, .fast)
             .accessibilityIdentifier("theme-music-volume").settingsSearchAnchor("theme-music-volume")
-            #else
-            HStack(spacing: 16) {
-                Text("Theme music volume")
-                Slider(value: level, in: 0...1, step: 0.01) {
-                    Text("Theme music volume")
-                } onEditingChanged: { editing in
-                    if editing { startPreviewIfNeeded() }
-                }
-                .accessibilityIdentifier("theme-music-volume").settingsSearchAnchor("theme-music-volume")
-                Text(level.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                    .monospacedDigit()
-                    .frame(minWidth: 44, alignment: .trailing)
-            }
-            #endif
-            Button {
-                if ownsPreview, let previewRequest {
-                    controller?.stopPreview(owner: previewRequest)
-                    self.previewRequest = nil
-                } else {
-                    previewRequest = UUID()
-                }
+            preview
+        }
+        #else
+        let percentage = Text(level.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        VStack(spacing: 0) {
+            LabeledContent {
+                percentage.monospacedDigit()
             } label: {
-                if ownsPreview {
-                    Label("Stop preview", systemImage: "stop.fill")
-                } else {
-                    Label("Play preview", systemImage: "play.fill")
-                }
+                Text("Theme music volume")
             }
-            .disabled(controller == nil || controller?.isBlocked == true)
-            .accessibilityIdentifier("theme-music-preview")
-            if let failure = controller?.failure {
-                Text(failure)
-                    .settingsHelperText()
+            .accessibilityHidden(true)
+            Slider(value: level, in: 0...1, step: 0.01) {
+                Text("Theme music volume")
+            } onEditingChanged: { editing in
+                if editing { startPreviewIfNeeded() }
+            }
+            .settingsControlTarget()
+            .accessibilityValue(percentage)
+            .accessibilityIdentifier("theme-music-volume")
+        }
+        .settingsIllustratedRow()
+        .settingsSearchAnchor("theme-music-volume")
+        preview
+        #endif
+    }
+
+    @ViewBuilder private var preview: some View {
+        Button {
+            if ownsPreview, let previewRequest {
+                controller?.stopPreview(owner: previewRequest)
+                self.previewRequest = nil
+            } else {
+                previewRequest = UUID()
+            }
+        } label: {
+            if ownsPreview {
+                Label("Stop preview", systemImage: "stop.fill")
+            } else {
+                Label("Play preview", systemImage: "play.fill")
             }
         }
+        .settingsActionRow()
+        .disabled(controller == nil || controller?.isBlocked == true)
+        .accessibilityIdentifier("theme-music-preview")
         .onChange(of: model.settings.volume) { _, volume in
             controller?.updateVolume(volume)
             startPreviewIfNeeded()
@@ -93,6 +102,9 @@ public struct ThemeMusicVolumeControl: View {
         }
         .onDisappear {
             if let previewRequest { controller?.stopPreview(owner: previewRequest) }
+        }
+        if let failure = controller?.failure {
+            Text(failure).settingsHelperText()
         }
     }
 

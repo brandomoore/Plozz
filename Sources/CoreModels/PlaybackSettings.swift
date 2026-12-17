@@ -2,7 +2,7 @@ import Foundation
 
 /// The order of the Playback form is shared; each platform supplies its native controls.
 public enum PlaybackFormSection: CaseIterable, Hashable, Sendable {
-    case autoplay, skipMarkers, resuming, cinemaPreviews, streaming, seeking, player
+    case autoplay, skipMarkers, resuming, streaming, seeking, player
     case audio, video, versions, discs, advanced
 
     public var title: LocalizedStringResource {
@@ -13,7 +13,6 @@ public enum PlaybackFormSection: CaseIterable, Hashable, Sendable {
         case .seeking: "Seeking"
         case .skipMarkers: "Intros, credits & more"
         case .autoplay: "Autoplay & Up Next"
-        case .cinemaPreviews: "Cinema Trailers"
         case .video: "Video"
         case .streaming: "Streaming quality"
         case .audio: "Audio"

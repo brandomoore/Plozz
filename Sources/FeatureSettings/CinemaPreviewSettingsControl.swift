@@ -3,6 +3,10 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+public extension EnvironmentValues {
+    @Entry var cinemaPreviewSupport: CinemaPreviewSettingsSupport? = nil
+}
+
 /// Only the active profile's video libraries contribute choices. A live-only
 /// IPTV account must not look like a movie library while discovery is pending.
 public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
@@ -59,6 +63,12 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
         settings.source != .server || hasEpisodeServer || settings.trailerCount > 0
     }
 
+    func showsLibraryEditor(_ settings: CinemaPreviewSettings) -> Bool {
+        isEnabled(settings) && settings.source != .server && (
+            trailerLibraries.count > 1 || trailerLibraries.contains { settings.libraries.hidden.contains($0.key) }
+        )
+    }
+
     /// Switching accounts must not silently opt a server-only viewer into Plozz trailers.
     /// Resolve unsupported choices only on an explicit enable or source change.
     func enabling(_ settings: CinemaPreviewSettings, from source: CinemaPreviewSettings.Source) -> CinemaPreviewSettings {
@@ -73,70 +83,51 @@ public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
     }
 }
 
-public struct CinemaPreviewSettingsLabel: View {
-    private let enabled: Bool
+struct TrailerSettingsDisclosure: View {
+    let title: LocalizedStringResource
+    let detail: LocalizedStringResource
+    var value: Text?
 
-    public init(settings: CinemaPreviewSettings, support: CinemaPreviewSettingsSupport) {
-        enabled = support.isEnabled(settings)
-    }
-
-    public var body: some View {
-        SettingsDisclosureLabel {
-            Text(PlaybackFormSection.cinemaPreviews.title)
-        } value: {
-            if enabled { Text("On") } else { Text("Off") }
+    var body: some View {
+        VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xSmall) {
+            SettingsDisclosureLabel { Text(title) } value: { value }
+            Text(detail)
+                .font(SettingsRowMetrics.helperFont)
+                .settingsRowSecondary()
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .multilineTextAlignment(.leading)
     }
 }
 
-public struct CinemaPreviewSettingsPage: View {
-    @Bindable private var model: PlaybackSettingsModel
-    private let support: () -> CinemaPreviewSettingsSupport?
+struct CinemaPreviewSettingsPage: View {
+    @Bindable var model: PlaybackSettingsModel
+    @Environment(\.cinemaPreviewSupport) private var support
 
-    public init(model: PlaybackSettingsModel, support: @escaping () -> CinemaPreviewSettingsSupport?) {
-        self.model = model
-        self.support = support
-    }
-
-    public var body: some View {
-        if let support = support() {
-            CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: support)
-        } else {
-            GroupedSettingsPage(title: PlaybackFormSection.cinemaPreviews.title, backIdentifier: "cinema-previews-back") {
+    var body: some View {
+        GroupedSettingsPage(title: CinemaPreviewSettings.title, backIdentifier: "cinema-previews-back") {
+            if let support {
+                CinemaPreviewSettingsControl(settings: $model.settings.cinemaPreviews, support: support)
+            } else {
                 Text("No video libraries available.").settingsHelperText()
             }
         }
     }
 }
 
-struct CinemaPreviewSettingsControl: View {
-    @Binding private var settings: CinemaPreviewSettings
-    private let support: CinemaPreviewSettingsSupport
+struct CinemaPreviewLibrariesPage: View {
+    @Binding var settings: CinemaPreviewSettings
+    @Environment(\.cinemaPreviewSupport) private var support
     @State private var isLifting = false
 
-    init(settings: Binding<CinemaPreviewSettings>, support: CinemaPreviewSettingsSupport) {
-        _settings = settings
-        self.support = support
-    }
+    static var title: LocalizedStringResource { "Plozz trailer libraries" }
 
-    public var body: some View {
-        GroupedSettingsPage(title: PlaybackFormSection.cinemaPreviews.title, backIdentifier: "cinema-previews-back") {
-            SettingsSectionGroup { controls }
-                .disabled(isLifting)
-            if support.isEnabled(settings), settings.source != .server {
-                libraryList
-            }
-        }
-    }
-
-    @ViewBuilder private var libraryList: some View {
-        let available = support.trailerLibraries.map(\.key)
-        let sections = settings.libraries.sections(available: available)
-        if available.count > 1 || !sections.disabled.isEmpty {
-            let rows = NavigationLibrariesDetailView.rowsByKey(visible: support.trailerLibraries)
-            VStack(alignment: .leading, spacing: PlozzTheme.Spacing.small) {
-                Text("Trailer libraries").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("Plozz picks trailers from these libraries in order.").settingsHelperText()
+    var body: some View {
+        GroupedSettingsPage(title: Self.title, backIdentifier: "cinema-previews-libraries-back") {
+            if let support, !support.trailerLibraries.isEmpty {
+                let available = support.trailerLibraries.map(\.key)
+                let sections = settings.libraries.sections(available: available)
+                let rows = NavigationLibrariesDetailView.rowsByKey(visible: support.trailerLibraries)
                 LiftableReorderList(
                     sections: sections, disabledSectionTitle: "Disabled",
                     disabledPlaceholder: "Move a library here to exclude it.",
@@ -147,8 +138,19 @@ struct CinemaPreviewSettingsControl: View {
                     },
                     onChange: { settings.libraries.apply($0, available: available) }
                 )
+            } else {
+                Text("No video libraries available.").settingsHelperText()
             }
         }
+    }
+}
+
+private struct CinemaPreviewSettingsControl: View {
+    @Binding var settings: CinemaPreviewSettings
+    let support: CinemaPreviewSettingsSupport
+
+    var body: some View {
+        SettingsSectionGroup { controls }
     }
 
     @ViewBuilder private var controls: some View {
@@ -197,6 +199,18 @@ struct CinemaPreviewSettingsControl: View {
             if support.showsWatchedFilters(settings) {
                 Toggle("Hide watched movies", isOn: $settings.hideWatchedMovies)
                 Toggle("Hide watched trailers", isOn: $settings.hideWatchedTrailers)
+            }
+            if support.showsLibraryEditor(settings) {
+                SettingsPageLink {
+                    CinemaPreviewLibrariesPage(settings: $settings)
+                } label: {
+                    TrailerSettingsDisclosure(
+                        title: CinemaPreviewLibrariesPage.title,
+                        detail: "Choose which libraries Plozz uses and in what order."
+                    )
+                }
+                .settingsActionRow()
+                .accessibilityIdentifier("cinema-previews-libraries")
             }
         }
     }

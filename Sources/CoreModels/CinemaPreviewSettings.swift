@@ -2,6 +2,8 @@ import Foundation
 
 /// Per-profile preferences for previews before a movie or episode.
 public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
+    public static var title: LocalizedStringResource { "Trailers before playback" }
+
     public enum Source: String, Codable, CaseIterable, Sendable {
         case automatic, server, plozz
 

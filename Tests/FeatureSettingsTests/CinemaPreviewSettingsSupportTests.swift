@@ -33,13 +33,21 @@ final class CinemaPreviewSettingsSupportTests: XCTestCase {
         ))
         let keys = movies.map(\.key)
         XCTAssertEqual(available.trailerLibraries.map(\.key), keys)
+        XCTAssertFalse(available.showsLibraryEditor(.init()))
         var settings = available.enabling(.init(), from: .automatic)
+        XCTAssertTrue(available.showsLibraryEditor(settings))
         XCTAssertEqual(settings.libraries.sections(available: keys).enabled, keys)
         settings.libraries.apply(.init(enabled: [keys[3], keys[1], keys[0]], disabled: [keys[2]]), available: keys)
         let server = available.enabling(settings, from: .server)
+        XCTAssertFalse(available.showsLibraryEditor(server))
         let restored = available.enabling(server, from: .plozz)
+        XCTAssertTrue(available.showsLibraryEditor(restored))
         XCTAssertEqual(restored.libraries.sections(available: keys).enabled, [keys[3], keys[1], keys[0]])
         XCTAssertEqual(restored.libraries.hidden, [keys[2]])
+        let single = try XCTUnwrap(support([.plex], libraries: [movies[0]]))
+        XCTAssertFalse(single.showsLibraryEditor(restored))
+        let excluded = try XCTUnwrap(support([.emby], libraries: [movies[2]]))
+        XCTAssertTrue(excluded.showsLibraryEditor(restored), "The only remaining library must be recoverable.")
     }
 
     func testPlexOffersPreRollOnlyForMoviesWithoutHidingFiltersForOtherServers() throws {

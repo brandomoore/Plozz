@@ -4,7 +4,7 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
-### Cinema Trailers
+### Trailers before playback
 
 The initial player presentation resolves the feature's source and version
 before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,

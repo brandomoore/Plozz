@@ -68,6 +68,8 @@ struct PlozziOSSettingsView: View {
         }
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
+        .environment(appModel.settings.playback)
+        .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
         .task(id: appModel.seerService.connectionRevision) {
             guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }
             await appModel.seerService.prepareRequestSettings()
@@ -355,7 +357,7 @@ struct PlozziOSSettingsLanguagePicker: View {
     }
 }
 
-private extension PlozziOSAppModel {
+extension PlozziOSAppModel {
     var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
         CinemaPreviewSettingsSupport(
             isKids: profiles.activeProfile.isKids, accounts: accountsProviders.resolvedActiveAccounts.map(\.account),
@@ -381,8 +383,11 @@ private struct PlozziOSProfileSettingsPage: View {
                 hasStreamingServer: appModel.accountsProviders.resolvedActiveAccounts.contains {
                     $0.provider is any StreamingQualityProviding
                 },
-                streamingSupport: appModel.streamingQualitySupport,
-                cinemaPreviewSupport: appModel.cinemaPreviewSupport
+                streamingSupport: appModel.streamingQualitySupport
+            )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(
+                background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
             )
         case .subtitles:
             PlozziOSSubtitleSettingsView(
@@ -1490,10 +1495,7 @@ private struct PlozziOSSettingsSearchDestination: View {
             )
         case .navigation: PlozziOSNavigationSettingsView(appModel: appModel)
         case .searchScreen: SearchScreenSettingsView().environment(appModel.settings.navigation)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(
-                background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
-            )
+        case .heroTrailers: profilePage(.trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             PlozziOSHomeSettingsView(
@@ -2480,11 +2482,9 @@ struct PlozziOSPlaybackSettingsView: View {
     @Bindable var audioPolicy: AudioPolicyModel
     let hasStreamingServer: Bool
     let streamingSupport: StreamingQualitySupport
-    var cinemaPreviewSupport: CinemaPreviewSettingsSupport?
     @State private var showsAdvancedStreaming = false
     @State private var showsAdvancedPlayback = false
     @State private var showsPlayerTabs = false
-    @State private var showsCinemaTrailers = false
     @State private var showsSkipMarkerSettings = false
 
     private static let policyCategories: [ContentCategory] = [.movie, .tvShow, .anime]
@@ -2498,9 +2498,6 @@ struct PlozziOSPlaybackSettingsView: View {
         .navigationTitle("Playback")
         .navigationDestination(isPresented: $showsPlayerTabs) {
             PlayerTabSettingsView(model: model)
-        }
-        .navigationDestination(isPresented: $showsCinemaTrailers) {
-            CinemaPreviewSettingsPage(model: model) { cinemaPreviewSupport }
         }
         .navigationDestination(isPresented: $showsSkipMarkerSettings) {
             SkipMarkerSettingsView(model: model)
@@ -2593,18 +2590,6 @@ struct PlozziOSPlaybackSettingsView: View {
                 }
             }
             .settingsSearchGroup(["ask-before-resuming", "resume-rewind"])
-        case .cinemaPreviews:
-            if let cinemaPreviewSupport {
-                SettingsSectionGroup {
-                    Button { showsCinemaTrailers = true } label: {
-                        CinemaPreviewSettingsLabel(settings: model.settings.cinemaPreviews, support: cinemaPreviewSupport)
-                    }
-                    .settingsActionRow()
-                    .accessibilityIdentifier("cinema-previews")
-                    .settingsSearchAnchor("cinema-previews")
-                }
-                .settingsSearchGroup(["cinema-previews"])
-            }
         case .seeking:
             SettingsSectionGroup(section.title) {
                 Picker("Jump back", selection: $model.settings.skipBackwardInterval) {

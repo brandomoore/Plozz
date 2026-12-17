@@ -349,22 +349,29 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             userID: "viewer", userName: "Viewer", deviceID: "test"
         )
         let playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
-        let page = PlaybackDetailView(
-            playback: playback,
-            subtitleBehavior: SubtitleBehaviorModel(store: SubtitleBehaviorStore(defaults: defaults)),
-            subtitleStyle: SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults)),
-            subtitlePolicy: SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults)),
-            audioPolicy: AudioPolicyModel(store: AudioPolicyStore(defaults: defaults)),
-            cinemaPreviewSupport: { CinemaPreviewSettingsSupport(
-                isKids: false, accounts: [plex], libraries: .idle, disabledLibraryKeys: []
-            ) }
-        )
-        let row = try XCTUnwrap(page.playbackFormRows.first { $0.id == "cinema-previews" })
+        let libraries = ["Movies", "Classics"].map {
+            AggregatedLibrary(
+                accountID: plex.id, accountName: "Viewer", serverName: "Server", providerKind: .plex,
+                library: MediaLibrary(id: $0, title: $0, kind: .movie)
+            )
+        }
+        let support = try XCTUnwrap(CinemaPreviewSettingsSupport(
+            isKids: false, accounts: [plex], libraries: .loaded(libraries), disabledLibraryKeys: []
+        ))
+        let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
+            HeroBackgroundSettings(detailMode: .off, trailerSources: .off)
+        ))
+        let navigation = SettingsPageNavigation<SettingsRoute>()
+        let music = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults))
         window.rootViewController = UIHostingController(rootView:
-            NavigationStack { SettingsFormLayout(title: Text("Playback"), rows: [row]) }
-                .environment(\.themePalette, .dark)
-                .frame(width: SettingsFormMetrics.pageWidth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            SettingsPageStack(navigation: navigation, pageWidth: SettingsFormMetrics.pageWidth, onRootBack: nil) {
+                TrailersAndMusicSettingsView(background: background, themeMusic: music)
+            } destination: { _ in
+                CinemaPreviewSettingsPage(model: playback)
+            }
+            .environment(playback)
+            .environment(\.cinemaPreviewSupport, support)
+            .environment(\.themePalette, .dark)
         )
         window.makeKeyAndVisible()
         func checkFocusTargets(_ expected: Int) async throws {
@@ -376,20 +383,18 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             } while ContinuousClock.now < deadline
             XCTAssertEqual(nativeFocusItems(in: window).count, expected)
         }
-        try await checkFocusTargets(1)
+        try await checkFocusTargets(4) // Back, playback disclosure, trailer sources and detail background.
+        let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+        let frame = try XCTUnwrap(nativeFocusFrame(focused, in: window))
+        XCTAssertEqual(frame.midY, try XCTUnwrap(profileFocusFrames(in: window).dropFirst().first).midY, accuracy: 1)
         playback.settings.cinemaPreviews = .init(isEnabled: true)
-        try await checkFocusTargets(1)
-        window.rootViewController = UIHostingController(rootView:
-            CinemaPreviewSettingsPage(model: playback, support: page.cinemaPreviewSupport)
-                .environment(\.themePalette, .dark)
-                .frame(width: SettingsFormMetrics.pageWidth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        )
-        try await checkFocusTargets(6)
+        try await checkFocusTargets(4)
+        navigation.push(.trailersAndMusic)
+        try await checkFocusTargets(7) // One library disclosure, not a target per library.
         playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server, trailerCount: 0)
         try await checkFocusTargets(3) // Enable, source and Plex trailer count.
         playback.settings.cinemaPreviews.source = .plozz
-        try await checkFocusTargets(6) // Also play-before and both watched filters.
+        try await checkFocusTargets(7)
     }
 
     func testPlayerTabsShareOneSettingsGroupWithoutAnInfoToggle() async throws {

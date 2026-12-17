@@ -52,7 +52,7 @@ final class HeroBackgroundSettingsTests: XCTestCase {
     }
 
     func testTrailerSearchUsesSharedDestinationOutsideHomePrerequisites() {
-        for id in ["trailer-sources", "hero-trailers", "hero-trailers-muted",
+        for id in ["cinema-previews", "trailer-sources", "hero-trailers", "hero-trailers-muted",
                    "detail-background", "detail-trailer-muted", "theme-music-volume"] {
             XCTAssertEqual(SettingsSearchCatalog.entries.first { $0.id == id }?.page, .heroTrailers)
             XCTAssertFalse(SettingsSearchCatalog.carouselHeroTargets.contains(id))

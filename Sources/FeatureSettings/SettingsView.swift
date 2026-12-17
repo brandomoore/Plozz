@@ -396,6 +396,8 @@ public struct SettingsView: View {
         }
         .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
         .environment(themeMusic)
+        .environment(playback)
+        .environment(\.cinemaPreviewSupport, cinemaPreviewSupport)
         .task { await reloadLibraries() }
         .task(id: seer.connectionRevision) {
             guard !activeProfile.isKids else { return }
@@ -947,8 +949,7 @@ public struct SettingsView: View {
         case .allScreens: authorizedDestination(for: .allScreens)
         case .navigation: authorizedDestination(for: .navigationLayout)
         case .searchScreen: authorizedDestination(for: .searchScreen)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
+        case .heroTrailers: authorizedDestination(for: .trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             HomeRowsSettingsView(
@@ -1114,6 +1115,10 @@ public struct SettingsView: View {
                 themeMusic: themeMusic,
                 heroBackground: heroBackground
             )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(
+                background: heroBackground, themeMusic: themeMusic, backIdentifier: "settings-category-back"
+            )
         case .playback, .subtitles:
             PlaybackDetailView(
                 playback: playback,
@@ -1123,8 +1128,7 @@ public struct SettingsView: View {
                 audioPolicy: audioPolicy,
                 canDownloadSubtitles: activeProfileCanDownloadSubtitles,
                 subtitleProfileID: activeProfile.id,
-                section: route == .subtitles ? .subtitles : .playback,
-                cinemaPreviewSupport: { route == .playback ? cinemaPreviewSupport : nil }
+                section: route == .subtitles ? .subtitles : .playback
             )
         case .subtitleStyle(let liveTV):
             if let subtitleStyleDestination {
@@ -1491,6 +1495,7 @@ private extension ProfileSettingsCategory {
         switch self {
         case .playback: .playback
         case .subtitles: .subtitles
+        case .trailersAndMusic: .trailersAndMusic
         case .liveTV: .liveTV
         case .libraries: .myLibraries
         case .appearance: .appearance
