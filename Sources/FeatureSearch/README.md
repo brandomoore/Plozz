@@ -348,7 +348,10 @@ heading, Clear button, and rows travel with the field and fade in as Discover
 finishes fading out. If the field is already pinned, they appear without sliding.
 Reduce Motion shows the new layout immediately. Only opening a result records it:
 the last 20 title and person selections stay on this device, newest first, with
-namesakes kept distinct. History is private to the profile and shown only for
+namesakes kept distinct. When a requested movie or show appears in the library,
+opening it keeps one recent row with the playable destination. Previously saved
+duplicates also collapse on read when their catalog IDs agree.
+History is private to the profile and shown only for
 the matching server users and library/discovery permissions. Clear removes the
 profile's history and leaves the field focused. Cancel clears the query and dismisses the
 keyboard without resetting Discover's vertical position or its horizontal

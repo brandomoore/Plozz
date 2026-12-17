@@ -1486,6 +1486,72 @@ private func discoveryItem(_ tmdb: Int, _ title: String, _ kind: MediaItemKind, 
     MediaItem(id: "seer:\(tmdb)", title: title, kind: kind, providerIDs: ["Tmdb": String(tmdb)], availability: availability)
 }
 
+final class RecentSearchStoreTests: XCTestCase {
+    private func makeDefaults() throws -> UserDefaults {
+        let suite = "RecentSearchTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        return try XCTUnwrap(UserDefaults(suiteName: suite))
+    }
+
+    private func history(_ defaults: UserDefaults, hidden: Set<String> = []) -> RecentSearchStore {
+        RecentSearchStore(namespace: nil, audience: .init(
+            accounts: [], hiddenLibraries: hidden, kids: false, offline: false,
+            discover: true, server: nil, user: nil
+        ), accounts: [], defaults: defaults)
+    }
+
+    func testRequestedTitleBecomesOnePlayableRecentEvenWhenLibraryYearIsMissing() throws {
+        let defaults = try makeDefaults()
+        let store = history(defaults)
+        let request = MediaItem(id: "seer:movie:42", title: "Queen at Sea", kind: .movie, productionYear: 2026,
+                                providerIDs: ["Tmdb": "42"], availability: .pending, locallyValidatedPlayableSource: false)
+        let movie = MediaItem(id: "831", title: request.title, kind: .movie,
+                              providerIDs: ["TMDB": "42", "Imdb": "tt42"], sourceAccountID: "emby")
+        let other = history(defaults, hidden: ["emby:family"])
+        try other.record(.item(request))
+        try store.record(.item(request))
+        try store.record(.item(.init(id: "another", title: "Another", kind: .series)))
+        try store.record(.item(movie))
+        let reopened = try history(defaults).results()
+        XCTAssertEqual(reopened.map(\.id), ["item:account:emby:831", "item:another"])
+        guard case let .item(first) = reopened.first else { return XCTFail("Missing playable title") }
+        XCTAssertTrue(first.hasPlayableLibraryTarget())
+        XCTAssertNil(first.availability)
+        XCTAssertEqual(try other.results().map(\.id), ["item:seer:movie:42"])
+    }
+
+    func testPreviouslySavedDuplicateKeepsLibraryRouteAtMostRecentPosition() throws {
+        let defaults = try makeDefaults()
+        let store = history(defaults)
+        let request = MediaItem(id: "seer:series:7", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"],
+                                availability: .processing, locallyValidatedPlayableSource: false)
+        let show = MediaItem(id: "show", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"], sourceAccountID: "plex")
+        let key = "com.plozz.search.recentSelections"
+        func saved(_ item: MediaItem) throws -> [Any] {
+            store.clear()
+            try store.record(.item(item))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key))) as? [Any])
+        }
+        // Recreate the old on-disk order without going through the new duplicate check.
+        let rows = try saved(request) + saved(.init(id: "other", title: "Other", kind: .movie)) + saved(show)
+        defaults.set(try JSONSerialization.data(withJSONObject: rows), forKey: key)
+        XCTAssertEqual(try store.results().map(\.id), ["item:account:plex:show", "item:other"])
+    }
+
+    func testRecentsKeepNamesakesKindsAndContradictoryCatalogIDsSeparate() throws {
+        let store = history(try makeDefaults())
+        let request = MediaItem(id: "catalog", title: "Time", kind: .movie, providerIDs: ["Tmdb": "7", "Imdb": "tt1"],
+                                availability: .pending, locallyValidatedPlayableSource: false)
+        for item in [request,
+                     MediaItem(id: "series", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"]),
+                     MediaItem(id: "remake", title: "Time", kind: .movie, providerIDs: ["Tmdb": "7", "Imdb": "tt2"]),
+                     MediaItem(id: "unknown", title: "Time", kind: .movie)] {
+            try store.record(.item(item))
+        }
+        XCTAssertEqual(try store.results().map(\.id), ["item:unknown", "item:remake", "item:series", "item:catalog"])
+    }
+}
+
 final class SearchDeduplicatorTests: XCTestCase {
     private func movie(
         _ id: String,

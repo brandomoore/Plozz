@@ -49,6 +49,21 @@ public struct RecentSearchStore {
         let audience: Audience
         let id: String
         let destination: Destination
+
+        var isLibraryItem: Bool {
+            guard case .item(let item) = destination else { return false }
+            return item.hasPlayableLibraryTarget()
+        }
+
+        func matches(_ other: Entry) -> Bool {
+            guard audience == other.audience else { return false }
+            if id == other.id { return true }
+            guard case .item(let lhs) = destination, case .item(let rhs) = other.destination,
+                  lhs.kind == rhs.kind, lhs.kind == .movie || lhs.kind == .series,
+                  isLibraryItem != other.isLibraryItem,
+                  MediaItemIdentity.hasStrongRetargetIdentity(lhs) else { return false }
+            return MediaItemIdentity.overlaps(lhs, rhs) && !MediaItemMerger.plausiblyContradicts(lhs, rhs)
+        }
     }
 
     private enum Destination: Codable {
@@ -103,16 +118,25 @@ public struct RecentSearchStore {
             sources.knownFor = sources.knownFor.map(Self.seed)
             destination = .person(person, hit.accountID, sources, hit.distinguishingCredit)
         }
-        var saved = try entries().filter { $0.audience != audience || $0.id != result.id }
-        saved.insert(Entry(audience: audience, id: result.id, destination: destination), at: 0)
+        let saved = try entries(adding: Entry(audience: audience, id: result.id, destination: destination))
         defaults.set(try JSONEncoder().encode(Array(saved.prefix(20))), forKey: key)
     }
 
     public func clear() { defaults.removeObject(forKey: key) }
 
-    private func entries() throws -> [Entry] {
-        guard let data = defaults.data(forKey: key) else { return [] }
-        return try JSONDecoder().decode([Entry].self, from: data)
+    private func entries(adding selection: Entry? = nil) throws -> [Entry] {
+        var recent = selection.map { [$0] } ?? []
+        guard let data = defaults.data(forKey: key) else { return recent }
+        // Older histories can already contain both routes. Keep the most recent
+        // position but use the library destination instead of a stale request.
+        for entry in try JSONDecoder().decode([Entry].self, from: data) {
+            if entry.audience == audience, let index = recent.firstIndex(where: { $0.matches(entry) }) {
+                if entry.isLibraryItem && !recent[index].isLibraryItem { recent[index] = entry }
+            } else {
+                recent.append(entry)
+            }
+        }
+        return recent
     }
 
     private func artwork(_ url: URL?, owner: String?) -> URL? {
