@@ -2,6 +2,46 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079.1",
+      "version": "2026.12.17",
+      "marketingVersion": "2026.12.16",
+      "build": "79.1",
+      "releasedAt": "2026-12-17",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Play skippable trailers and server intros before movies or episodes. Turn this on in Settings → Trailers & music. Not available in child profiles.",
+            "Choose and reorder trailer libraries, and skip trailers for movies you’ve seen or trailers you’ve already watched.",
+            "For supported trailers, add the movie to your Watchlist or request it through Seerr without leaving the player.",
+            "Select a tag on a title’s details page to find other titles with that tag in your library."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Trailer and theme music settings are now together in Trailers & music.",
+            "Discover can show trailers from Seerr when YouTube is enabled.",
+            "Set your Seerr server and quality preferences on your first movie or TV request when multiple options are available.",
+            "Descriptions now preserve italic text.",
+            {"text": "Adjust the playback controls’ auto-hide delay more precisely. In landscape, playback speed is now in More.", "platforms": ["iOS"]},
+            {"text": "On cellular data, Plozz tries remote Plex connections before local ones.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Playback controls could disappear immediately after you reopened them with a short auto-hide delay.",
+            "Movies could fail to open after a library rescan.",
+            "Home and Watchlist could show the wrong artwork or logo.",
+            "Seerr requests could fail with some language and region settings.",
+            {"text": "Home could suggest requesting seasons before checking which ones were missing.", "platforms": ["iOS"]},
+            {"text": "Live TV could fail to load when opened from More.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079",
       "version": "2026.12.16",
       "marketingVersion": "2026.12.16",
