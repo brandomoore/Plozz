@@ -324,7 +324,17 @@ to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Repeat lets both wrap around the queue. Click the speaker for volume or
 **Playback options** (the ellipsis) to skip by the configured intervals.
-In narrow windows, Shuffle, Repeat and Close player move into that menu.
+In narrow windows, Shuffle, Repeat, Lyrics and Close player move into that menu.
+Click the artwork or title to open **Now Playing** (Option-Command-N).
+Switch between Queue and Lyrics, press Space to play or pause, and use F to
+toggle full screen. The down chevron returns to browsing without stopping music.
+
+**Lyrics** (Option-Command-L) follows the current line using the same timing
+as iPad. Click a timed line to seek. Plain lyrics scroll manually. The Mac
+requests lyrics from the song's own server only while the panel is open.
+If the server has none and lyrics lookups are enabled, it can send the song's
+title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.
+
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. Cancel in the
 bottom bar stops the pending selection.

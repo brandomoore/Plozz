@@ -707,6 +707,12 @@ public final class MacSession {
     }
 
     private var musicCursor = MusicCursor()
+    enum MusicPanel { case queue, lyrics }
+    var musicPanel: MusicPanel?
+    var allowsLyricsFallback: Bool {
+        defaults.object(forKey: MusicLyricsPreference.storageKey) as? Bool ?? MusicLyricsPreference.defaultEnabled
+    }
+    @ObservationIgnored weak var playbackWindow: NSWindow?
     var preparingMusic: Bool { musicCursor.preparing != nil }
     private(set) var musicOrder = MusicQueueOrder()
     private var musicSections: [String: Set<Int>] = [:]
@@ -1403,6 +1409,7 @@ public final class MacSession {
     }
 
     private func resetMusicQueue() {
+        musicPanel = nil
         musicOrder = MusicQueueOrder()
         musicSections = [:]
         musicCursor = MusicCursor()
@@ -1411,6 +1418,7 @@ public final class MacSession {
     // Keep only the authorized queue and position. Never retain a player or
     // stream URL that could resume transport when the video surface disappears.
     private func suspendMusic() {
+        musicPanel = nil
         if let owner = musicCursor.preparing {
             if musicLibrariesAvailable, owner.authorized {
                 let saved = musicCursor.suspended
@@ -1473,7 +1481,9 @@ public final class MacSession {
             failure = AppError.accessRestricted.userMessage
             return
         }
+        let panel = musicPanel
         closePlayer()
+        musicPanel = panel
         musicOrder = order
         musicSections = sections
         musicCursor = MusicCursor(index: index)
@@ -1825,14 +1835,18 @@ public struct MacRootView: View {
                         if let error { session.failure = error; library.downloads?.failure = nil }
                     }
                     .id(ObjectIdentifier(library))
-                    .disabled(session.player?.isMusic == false || (session.busy && !session.preparingMusic))
-                    .accessibilityHidden(session.player?.isMusic == false)
+                    .disabled(session.player?.isMusic == false || session.musicPanel != nil || (session.busy && !session.preparingMusic))
+                    .accessibilityHidden(session.player?.isMusic == false || session.musicPanel != nil)
             } else if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
                 MacFirstRun(viewer: viewer, profile: profile)
                     .disabled(session.player != nil)
                     .accessibilityHidden(session.player != nil)
             } else {
                 MacWelcome()
+            }
+            if let panel = session.musicPanel, session.musicLibrariesAvailable, session.unlockRequest == nil {
+                MacFullMusicPlayer(track: session.queue[session.queueIndex], panel: panel)
+                    .ignoresSafeArea()
             }
             if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
                 VStack {
@@ -1900,26 +1914,32 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
-        .background(MacPlaybackWindow(playingVideo: session.player?.isMusic == false))
+        .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || session.musicPanel != nil))
         .windowToolbarFullScreenVisibility(.onHover)
     }
 }
 
 private struct MacPlaybackWindow: NSViewRepresentable {
-    let playingVideo: Bool
+    let session: MacSession
+    let hideBrowserToolbar: Bool
 
-    func makeNSView(context: Context) -> WindowObserver { WindowObserver() }
+    func makeNSView(context: Context) -> WindowObserver {
+        let view = WindowObserver()
+        view.session = session
+        return view
+    }
 
     func updateNSView(_ view: WindowObserver, context: Context) {
-        view.playingVideo = playingVideo
+        view.hideBrowserToolbar = hideBrowserToolbar
     }
 
     final class WindowObserver: NSView {
         private weak var hiddenToolbar: NSToolbar?
-        var playingVideo = false {
+        weak var session: MacSession?
+        var hideBrowserToolbar = false {
             didSet {
                 // SwiftUI reconciles the split view's toolbar at the end of its view update.
-                if oldValue != playingVideo { Task { @MainActor [weak self] in self?.updateChrome() } }
+                if oldValue != hideBrowserToolbar { Task { @MainActor [weak self] in self?.updateChrome() } }
             }
         }
 
@@ -1931,6 +1951,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            session?.playbackWindow = window
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(updateChrome),
                                                    name: NSWindow.didExitFullScreenNotification, object: window)
@@ -1938,7 +1959,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         }
 
         @objc private func updateChrome() {
-            guard playingVideo, let window else { restoreToolbar(); return }
+            guard hideBrowserToolbar, let window else { restoreToolbar(); return }
             // SwiftUI's .toolbar(.hidden) hides the entire titlebar in a Window scene,
             // including the traffic lights. Hide only the browser's NSToolbar.
             if let toolbar = window.toolbar, toolbar.isVisible {
@@ -2096,8 +2117,20 @@ public struct MacMediaCommands: Commands {
                 Button("Jump forward") { session?.player?.skipForward() }
                     .disabled(session?.player?.isLive == true)
                 Divider()
-                Button("Toggle Full Screen") { session?.player?.toggleFullscreen() }
-                    .disabled(session?.player?.isMusic == true)
+                if session?.player?.isMusic == true {
+                    Button("Now Playing") { session?.musicPanel = .queue }
+                        .keyboardShortcut("n", modifiers: [.option, .command])
+                    Button("Lyrics") { session?.musicPanel = .lyrics }
+                        .keyboardShortcut("l", modifiers: [.option, .command])
+                    if session?.musicPanel != nil {
+                        Button("Queue") { session?.musicPanel = .queue }
+                            .keyboardShortcut("u", modifiers: [.option, .command])
+                    }
+                }
+                Button("Toggle Full Screen") {
+                    if session?.player?.isMusic == true { session?.toggleMusicFullscreen() }
+                    else { session?.player?.toggleFullscreen() }
+                }
                 Button("Close player") { session?.closePlayer() }
             }.disabled(session?.player == nil)
         }

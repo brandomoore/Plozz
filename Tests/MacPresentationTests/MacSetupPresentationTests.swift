@@ -15,6 +15,7 @@ import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
+@testable import PlozzMac
 
 @MainActor
 private func firstView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
@@ -733,11 +734,13 @@ final class MacSetupPresentationTests: XCTestCase {
             let scale = CGFloat(image.pixelsHigh) / host.bounds.height
             let x = Int((frame.minX + frame.width * 0.2) * scale)
             let bottom = Int((host.bounds.height - frame.minY) * scale)
-            let pixels = (1...Int(20 * scale)).filter { offset in
-                guard let color = image.colorAt(x: x, y: bottom - offset)?.usingColorSpace(.sRGB) else { return false }
-                return color.brightnessComponent < 0.4
+            var pixels = 0
+            for offset in 1...Int(20 * scale) {
+                guard let color = image.colorAt(x: x, y: bottom - offset)?.usingColorSpace(.sRGB) else { return -1 }
+                if color.brightnessComponent < 0.4 { pixels += 1 }
+                else if pixels > 0 { break }
             }
-            return CGFloat(pixels.count) / scale
+            return CGFloat(pixels) / scale
         }
         func hover(_ entered: Bool) throws {
             let event = try XCTUnwrap(NSEvent.enterExitEvent(
@@ -899,8 +902,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 XCTAssertEqual(slider.bounds.height, 28, accuracy: 1)
                 XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
-                XCTAssertGreaterThan(slider.bounds.width, 390)
-                XCTAssertLessThan(slider.bounds.width, 430)
+                XCTAssertGreaterThan(slider.bounds.width, 360)
+                XCTAssertLessThan(slider.bounds.width, 400)
                 let track = slider.convert(slider.bounds, to: nil)
                 for offset: CGFloat in [-13, 13] {
                     let target = try XCTUnwrap(host.superview).convert(CGPoint(x: track.midX, y: track.midY + offset), from: nil)
@@ -1178,6 +1181,153 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === wrapped)
     }
 
+    func testMutedNowPlayingSharesQueueAndSeeksFromLyrics() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: MusicLyricsPreference.storageKey)
+        let wave = try silentWave()
+        let art = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 600, height: 600)
+                .overlay { Image(systemName: "sun.horizon.fill").resizable().scaledToFit().frame(width: 280).foregroundStyle(.white) }
+        ).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/art" { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+            if path == "/Audio/1/Lyrics" {
+                return .json(#"{"Lyrics":[{"Text":"One more turn around the sun","Start":0},{"Text":"Over the hill","Start":80000000},{"Text":"Through the orchard","Start":120000000},{"Text":"Toward the bay","Start":160000000}]}"#)
+            }
+            if path == "/Audio/2/Lyrics" {
+                return .json(#"{"Lyrics":[{"Text":"On a quiet street"},{"Text":"The morning waits"}]}"#)
+            }
+            if path.hasPrefix("/Audio/") {
+                return MacPlaybackTests.mediaResponse(request, media: wave, type: "audio/wav", etag: "\"silent\"")
+            }
+            if path.hasPrefix("/Users/u/Items/") {
+                return .json(#"{"Id":"\#(path.split(separator: "/").last ?? "")","Name":"Song","Type":"Audio","Container":"wav"}"#)
+            }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"records","Name":"Records","CollectionType":"music"}]}"#)
+            }
+            if path.hasPrefix("/Sessions/") { return .init(status: 204) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Records", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.hero.settings.isEnabled = false
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        session.choosingServer = false
+        PlozzMacApp.hostedWindow.session = session
+        defer { session.cancelPreparation(); session.closePlayer(); PlozzMacApp.hostedWindow.session = nil; root.deactivate() }
+        try await waitFor("Missing browser window") { session.playbackWindow?.toolbar?.isVisible == true }
+        let window = try XCTUnwrap(session.playbackWindow)
+        let host = try XCTUnwrap(window.contentView)
+        let originalFrame = window.frame
+        defer {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setFrame(originalFrame, display: false)
+        }
+        window.setContentSize(.init(width: 1100, height: 740))
+        window.alphaValue = 1
+        window.ignoresMouseEvents = false
+        window.makeKeyAndOrderFront(nil)
+        func key(_ characters: String, code: UInt16) throws {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+            }
+        }
+        let url = source.baseURL.appending(path: "art")
+        let tracks = ["Northern Lights", "Sunrise Drive", "Blue Harbor", "Coastline"].enumerated().map { index, title in
+            MusicTrack(id: String(index + 1), title: title, albumTitle: "Western Coast", artistName: "Echo Grove",
+                       duration: 20, artworkURL: url, sourceAccountID: root.account.id)
+        }
+        session.playTracks(tracks, startingAt: 0)
+        try await waitFor("Music didn't start") { (session.player?.engine.currentTime ?? 0) > 0.2 }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let bar = mini.convert(mini.bounds, to: nil)
+        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 32))
+        try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .queue }
+        try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
+        XCTAssertTrue(session.player === player)
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("/Lyrics") })
+        try await waitFor("Artwork hasn't finished its reveal") {
+            guard let bitmap = try? renderedShelf(host),
+                  let color = bitmap.colorAt(x: Int(275 * window.backingScaleFactor),
+                                             y: Int(301 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
+            return color.brightnessComponent > 0.95 && color.saturationComponent < 0.1
+        }
+        try attach(await compositedFixture(window), name: "NowPlaying-Queue")
+        let picker = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
+        XCTAssertEqual(picker.segmentCount, 2)
+        picker.selectedSegment = 0
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        try await waitFor("Lyrics didn't open") { session.musicPanel == .lyrics }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await server.requests.contains { $0.target.hasPrefix("/Audio/1/Lyrics") }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Lyrics not requested for the playing song") }
+            await Task.yield()
+        }
+        let time = player.engine.currentTime
+        try await waitFor("Music didn't continue during the transition") { player.engine.currentTime > time + 0.2 }
+        try attach(await compositedFixture(window), name: "NowPlaying-Lyrics")
+        XCTAssertNotEqual(window.toolbar?.isVisible, true)
+        XCTAssertTrue(session.player === player)
+        XCTAssertEqual(session.queue, tracks)
+        try key(" ", code: 49)
+        try await waitFor("Space didn't pause Now Playing") { player.state == .paused }
+        try key(" ", code: 49)
+        try await waitFor("Space didn't resume Now Playing") { player.state == .playing }
+        try click(window, at: CGPoint(x: host.bounds.midX + 60, y: host.bounds.height - 325))
+        try await waitFor("Clicking a synced line didn't seek to its timestamp") {
+            player.pendingPosition == nil && abs(player.engine.currentTime - 8) < 0.5
+        }
+        let entered = expectation(forNotification: NSWindow.didEnterFullScreenNotification, object: window)
+        try key("f", code: 3)
+        await fulfillment(of: [entered], timeout: 6)
+        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        try attach(await compositedFixture(window), name: "NowPlaying-Fullscreen")
+        let exited = expectation(forNotification: NSWindow.didExitFullScreenNotification, object: window)
+        try key("f", code: 3)
+        await fulfillment(of: [exited], timeout: 6)
+        XCTAssertFalse(window.styleMask.contains(.fullScreen))
+        XCTAssertTrue(session.player === player)
+        session.advance(by: 1)
+        try await waitFor("Next song didn't retain the expanded panel") {
+            session.player !== player && session.musicPanel == .lyrics && (session.player?.engine.currentTime ?? 0) > 0.3
+        }
+        let next = try XCTUnwrap(session.player)
+        XCTAssertEqual(next.engine.volume, 0)
+        let updated = await server.requests
+        XCTAssertTrue(updated.contains { $0.target.hasPrefix("/Audio/2/Lyrics") })
+        window.setContentSize(CGSize(width: 760, height: 480))
+        host.layoutSubtreeIfNeeded()
+        try attach(await compositedFixture(window), name: "NowPlaying-Plain")
+        try click(window, at: CGPoint(x: 105, y: host.bounds.height - 32))
+        try await waitFor("Minimize didn't dismiss Now Playing") { session.musicPanel == nil }
+        try await waitFor("Minimize didn't restore the dock") { firstView(NSSlider.self, in: host) != nil }
+        try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
+        XCTAssertTrue(session.player === next)
+        XCTAssertEqual(session.queueIndex, 1)
+        session.closePlayer()
+        XCTAssertNil(session.musicPanel)
+    }
+
     func testMountedSongsAcceptRapidSelectionsWhileFirstLookupIsHeld() async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         let stop = AsyncStream.makeStream(of: Void.self)
@@ -1293,7 +1443,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let winner = try XCTUnwrap(session.player)
         let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let frame = timeline.convert(timeline.bounds, to: host)
-        XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2 + 16, accuracy: 4)
+        XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2, accuracy: 4)
         let time = winner.engine.currentTime
         sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         try await waitFor("Leaving Songs disrupted playback") {

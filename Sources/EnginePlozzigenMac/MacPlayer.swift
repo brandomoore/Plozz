@@ -236,6 +236,13 @@ package final class MacPlayer {
         if case .audio = request { return true }
         return false
     }
+    package func activeLyricLine(in lyrics: Lyrics) -> AnyPublisher<Int?, Never> {
+        guard lyrics.isSynced else { return Just(nil).eraseToAnyPublisher() }
+        return seekPosition.combineLatest(engine.clock.$currentTime)
+            .map { target, time in lyrics.activeLineIndex(at: target ?? time) }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
     package var musicResumePosition: TimeInterval? {
         guard isMusic, !stopped, state != .ended else { return nil }
         let time = pendingPosition ?? (started ? engine.currentTime : request?.startPosition ?? 0)
@@ -738,7 +745,7 @@ package final class MacPlayer {
     package func skipForward() { skip(forward.seconds) }
 
     @discardableResult
-    func seek(_ time: Double) -> Task<Void, Never>? {
+    package func seek(_ time: Double) -> Task<Void, Never>? {
         guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return nil }
         let target = min(max(time, 0), engine.duration)
         songs.stop()
@@ -767,11 +774,13 @@ package final class MacPlayer {
 
 package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
+    let showMusicTimes: Bool
     let close: () -> Void
     let ended: () -> Void
 
-    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
+    package init(player: MacPlayer, showMusicTimes: Bool = false, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
         self.player = player
+        self.showMusicTimes = showMusicTimes
         self.close = close
         self.ended = ended ?? close
     }
@@ -779,7 +788,7 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacMusicTimeline(player: player, expansion: player.musicTimelineExpanded ? 1 : 0)
+                MacMusicTimeline(player: player, expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 video
@@ -1206,6 +1215,13 @@ private struct MacTimeline: NSViewRepresentable {
         }
     }
 
+    // The timestamp row overlaps the mini-player's artwork button.
+    final class MusicStack: NSStackView {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            super.hitTest(point) as? MusicPosition
+        }
+    }
+
     final class MusicPosition: Position {
         private var hoverTask: Task<Void, Never>?
         private var hovered = false
@@ -1350,7 +1366,7 @@ private struct MacTimeline: NSViewRepresentable {
             slider.elapsed.alphaValue = 0
             slider.total.alphaValue = 0
             let times = NSStackView(views: [slider.elapsed, NSView(), slider.total])
-            let stack = NSStackView(views: [times, slider])
+            let stack = MusicStack(views: [times, slider])
             stack.orientation = .vertical
             stack.alignment = .width
             stack.spacing = -6
@@ -1396,11 +1412,16 @@ private struct MacTimeline: NSViewRepresentable {
     }
 }
 
-struct MacPlayerVolume: View {
+package struct MacPlayerVolume: View {
     let width: CGFloat
     let player: MacPlayer
 
-    var body: some View {
+    package init(width: CGFloat, player: MacPlayer) {
+        self.width = width
+        self.player = player
+    }
+
+    package var body: some View {
         HStack(spacing: 8) {
             Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .accessibilityHidden(true)
