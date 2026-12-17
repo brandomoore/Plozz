@@ -210,11 +210,7 @@ final class MacPlayerShelves {
     }
 
     nonisolated static func belongs(_ item: MediaItem, to account: String) -> Bool {
-        (item.sourceAccountID == nil || item.sourceAccountID == account)
-            && (item.selectedSourceAccountID == nil || item.selectedSourceAccountID == account)
-            && item.allSourceAccountIDs.allSatisfy { $0 == account }
-            && item.artworkSourceAccountIDsByURL.values.allSatisfy { $0 == account }
-            && item.versions.allSatisfy { $0.sourceAccountID == nil || $0.sourceAccountID == account }
+        item.belongsToHomeAccounts([account], allowingUntagged: true)
     }
 
     private func loadHistory(_ token: UUID) async {
@@ -224,19 +220,13 @@ final class MacPlayerShelves {
             let revision = root.revision
             let scope = root.discoveryScope
             let visibility = root.home.visibility
-            let result = try await root.combined { provider, account in
-                try await provider.homeContinueWatching(
-                    limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
-                        || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
-                ).filter { Self.belongs($0, to: account) }
-            }
+            let result = try await root.feeds.snapshot(.continueWatching, in: root, visibility: visibility)
             try check(token)
             if let failure = result.failures[library.account.id], failure.deniesLibraryAccess { throw failure }
             if !result.failures.isEmpty { PlozzLog.playback.error("Some Mac player history sources failed.") }
             guard enabled(.continueWatching), session?.library === root,
                   root.revision == revision, root.discoveryScope == scope, root.homeHistory == nil else { return }
-            let rows = result.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-            standaloneHistory = StandaloneHistory(items: rows, scope: scope, revision: revision)
+            standaloneHistory = StandaloneHistory(items: result.value, scope: scope, revision: revision)
         } catch {
             failed(error, token: token)
         }

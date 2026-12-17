@@ -1,8 +1,8 @@
 import CoreModels
 
-enum HomeSectionIssueResolver {
-    static func resolve(
-        content: HomeViewModel.Content, failures: [HomeRowKind: AppError],
+package enum HomeSectionIssueResolver {
+    package static func resolve(
+        content: HomeContent, failures: [HomeRowKind: AppError],
         visibility: HomeLibraryVisibility, accounts: [ResolvedAccount]
     ) -> [HomeSectionIssue] {
         guard !accounts.isEmpty else { return [] }

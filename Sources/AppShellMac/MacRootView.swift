@@ -71,7 +71,7 @@ final class MacLibrary {
             && store.token(for: account.id) != nil
     }
     let provider: any MediaProvider
-    private let viewer: MacViewer
+    let viewer: MacViewer
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
     var watchlistBrowse: WatchlistBrowseModel { viewer.watchlistBrowse }
@@ -80,7 +80,7 @@ final class MacLibrary {
     let randomRolls = HeroRandomRollStore()
     let shelves = MacHomeShelves()
     let customRowRequests = ConcurrencyLimiter(limit: 3)
-    let tagBrowsers = NSHashTable<HomeRowBrowseModel>.weakObjects()
+    let rowBrowsers = NSHashTable<HomeRowBrowseModel>.weakObjects()
     var playback: PlaybackSettingsModel { viewer.playback }
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
@@ -268,21 +268,19 @@ final class MacLibrary {
     func retryLiveTVDiscovery() {
         liveTVRevision = UUID()
     }
-    var recent: [MediaItem] = []
-    private struct HomeHistory {
-        var items: [MediaItem] = []
-        var refreshID: UUID?
+    let feeds = MacHomeFeeds()
+    var recent: [MediaItem] {
+        get { feeds.recent }
+        set { feeds.recent = newValue }
     }
-
-    private var history = HomeHistory()
     var continuing: [MediaItem] {
-        get { history.items }
-        set { history.items = newValue }
+        get { feeds.continuing }
+        set { feeds.continuing = newValue }
     }
 
     var homeHistory: [MediaItem]? {
-        guard homeRequest.history, history.refreshID != nil || !continuing.isEmpty ||
-                (loaded && homeSnapshotFailures[.continueWatching] == nil) else { return nil }
+        guard homeRequest.history, feeds.refreshing || !continuing.isEmpty ||
+                (loaded && feeds.rowFailures[.continueWatching] == nil) else { return nil }
         return continuing
     }
     var failure: LocalizedStringResource?
@@ -296,7 +294,7 @@ final class MacLibrary {
     var catalogRevision = UUID()
     private(set) var active = true
     private(set) var additional: [MacLibrary] = []
-    private var unavailableSource = false
+    private(set) var unavailableSource = false
 
     func include(_ accounts: ArraySlice<Account>, store: AccountStore, profileID: String, localState: DurableLocalStateStore?,
                  playlistDirectory: URL? = nil) {
@@ -332,7 +330,7 @@ final class MacLibrary {
             do { return .success(try await fetch(provider, id).map { $0.taggingSource(id) }) }
             catch { return .failure((error as? AppError) ?? .invalidResponse) }
         }, merge: { rows in
-            let items = rows.flatMap { $0 }
+            let items = favoritesOnly ? HomeContentPager.interleave(rows) : rows.flatMap { $0 }
             return ids.count == 1 ? items : MediaItemMerger.merge(items, serverInfo: { info[$0] })
         }, onProgress: { snapshot in
             guard let onResults, !snapshot.isComplete, !snapshot.value.isEmpty, !Task.isCancelled else { return }
@@ -426,6 +424,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        feeds.retire()
         liveTV = nil
         shelves.retire()
         invalidateWatchlist()
@@ -583,39 +582,9 @@ final class MacLibrary {
         revision = UUID()
         let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(account.id):\(item.id)"],
                                          played: played, resumePosition: 0, playedPercentage: played ? 1 : 0, kind: item.kind)
-        for model in tagBrowsers.allObjects where model.scopeIsCurrent {
+        for model in rowBrowsers.allObjects where model.scopeIsCurrent {
             await model.applyMutation(mutation)
         }
-    }
-
-    private func refreshSections(excluding restricted: Set<String>) async throws -> Bool {
-        let owners = ([self] + additional).filter { !restricted.contains($0.account.id) }
-        let providers = Dictionary(uniqueKeysWithValues: owners.filter(\.authorized).map { ($0.account.id, $0.provider) })
-        let result = await Fanout.run(sources: owners.map(\.account.id), fetch: { id -> Result<(String, [MediaLibrary]), AppError> in
-            guard let provider = providers[id] else { return .failure(.unauthorized) }
-            do { return .success((id, try await provider.libraries())) }
-            catch { return .failure((error as? AppError) ?? .invalidResponse) }
-        }, merge: { Dictionary(uniqueKeysWithValues: $0) }, onProgress: { [weak self] snapshot in
-            await self?.publishSections(snapshot, owners: owners)
-        })
-        try Task.checkCancellation()
-        return result.failures.isEmpty && owners.allSatisfy(\.authorized)
-    }
-
-    private func publishSections(_ snapshot: FanoutResult<[String: [MediaLibrary]]>, owners: [MacLibrary]) {
-        guard active, !Task.isCancelled else { return }
-        for owner in owners where !snapshot.pending.contains(owner.account.id) {
-            owner.libraries = owner.authorized ? snapshot.value[owner.account.id] ?? [] : []
-        }
-    }
-
-    private func visibleVideoIDs(for id: String) async throws -> [String] {
-        guard let owner = source(id), owner.authorized else { throw AppError.unauthorized }
-        let sections = try await owner.provider.libraries()
-        try Task.checkCancellation()
-        guard owner.authorized else { throw AppError.unauthorized }
-        owner.libraries = sections
-        return visibleLibraries(of: owner).filter { !$0.isMusic }.map(\.id)
     }
 
     var discoveryScope: LibraryMatchScope {
@@ -630,10 +599,13 @@ final class MacLibrary {
         let revision: UUID
         let history: Bool
         let recent: Bool
+        let disabled: Set<String>
+        let hideWatched: Bool
+        let separateNextUp: Bool
+        let mergeNextUp: Bool
     }
 
-    private(set) var customRowSnapshotRevision = UUID()
-    private(set) var homeSnapshotFailures: [HomeGlobalRow: AppError] = [:]
+    var customRowSnapshotRevision: UUID { feeds.snapshotRevision }
 
     var homeRequest: HomeRequest {
         let settings = hero.effectiveSettings
@@ -646,83 +618,14 @@ final class MacLibrary {
             history: feeds.contains(.continueWatching) || home.isGlobalRowEnabled(.continueWatching)
                 || (settings.isActive && settings.isEnabled(.continueWatching)),
             recent: feeds.contains(.recentlyAdded) || home.isGlobalRowEnabled(.recentlyAdded)
-                || (settings.isActive && settings.isEnabled(.recentlyAdded))
+                || (settings.isActive && settings.isEnabled(.recentlyAdded)),
+            disabled: visibility.disabledKeys, hideWatched: visibility.hideWatchedRecentlyAdded,
+            separateNextUp: visibility.separatesNextUp, mergeNextUp: visibility.mergesNextUpRows
         )
     }
 
-    func historySnapshot(_ visibility: HomeLibraryVisibility,
-                         onResults: (@MainActor @Sendable ([MediaItem]) -> Void)? = nil) async throws -> FanoutResult<[MediaItem]> {
-        try await combined(onResults: onResults) { provider, _ in
-            try await provider.homeContinueWatching(
-                limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
-                    || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
-            )
-        }
-    }
-
-    func recentSnapshot(_ visibility: HomeLibraryVisibility,
-                        onResults: (@MainActor @Sendable ([MediaItem]) -> Void)? = nil) async throws -> FanoutResult<[MediaItem]> {
-        let scope = LibraryMatchScope(accountIDs: nil, disabledKeys: visibility.disabledKeys)
-        let limit = HomeRecentlyAddedPolicy.requestLimit(36, hideWatched: visibility.hideWatchedRecentlyAdded)
-        return try await combined(onResults: onResults) { provider, id in
-            let items: [MediaItem]
-            if scope.disabledLibraryIDs(for: id).isEmpty {
-                items = try await provider.latest(limit: limit)
-            } else {
-                let ids = try await self.visibleVideoIDs(for: id)
-                guard !ids.isEmpty else { return [] }
-                items = try await provider.latest(limit: limit, inLibraries: ids).filter { item in
-                    ids.contains { provider.contains(item, inLibrary: $0) }
-                }
-            }
-            try Task.checkCancellation()
-            return visibility.hideWatchedRecentlyAdded ? try await provider.recentlyAddedWatchState(items) : items
-        }
-    }
-
     func refresh() async {
-        failure = nil
-        let request = homeRequest
-        let refreshID = UUID()
-        history.refreshID = request.history ? refreshID : nil
-        defer { if history.refreshID == refreshID { history.refreshID = nil } }
-        do {
-            let visibility = home.visibility
-            if !request.history { continuing = [] }
-            if !request.recent { recent = [] }
-            async let history: FanoutResult<[MediaItem]>? = request.history ? historySnapshot(visibility) { [weak self] items in
-                guard let self, request == homeRequest, self.history.refreshID == refreshID else { return }
-                continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-            } : nil
-            let scope = discoveryScope
-            // Each restricted feed waits only for its own inventory, never another server's.
-            let restricted = request.recent ? Set(([self] + additional).filter {
-                $0.provider.kind != .subsonic && $0.authorized && !scope.disabledLibraryIDs(for: $0.account.id).isEmpty
-            }.map(\.account.id)) : []
-            async let inventory = refreshSections(excluding: restricted)
-            async let added: FanoutResult<[MediaItem]>? = request.recent ? recentSnapshot(visibility) { [weak self] items in
-                guard let self, request == homeRequest else { return }
-                recent = items
-            } : nil
-            let (complete, historyLoaded, recentLoaded) = try await (inventory, history, added)
-            try Task.checkCancellation()
-            guard active, request == homeRequest else { return }
-            homeSnapshotFailures[.continueWatching] = historyLoaded?.failures.values.first
-            homeSnapshotFailures[.recentlyAdded] = recentLoaded?.failures.values.first
-            customRowSnapshotRevision = UUID()
-            if !complete || unavailableSource || !homeSnapshotFailures.isEmpty {
-                failure = "Some server rows couldn’t load."
-            }
-            loaded = true
-        } catch {
-            guard !Task.isCancelled, active, request == homeRequest else { return }
-            let reason = (error as? AppError) ?? .invalidResponse
-            homeSnapshotFailures[.continueWatching] = request.history ? reason : nil
-            homeSnapshotFailures[.recentlyAdded] = request.recent ? reason : nil
-            customRowSnapshotRevision = UUID()
-            failure = (error as? AppError)?.userMessage ?? "Couldn’t load your library."
-        }
-
+        await feeds.refresh(self)
     }
 
     func followingEpisode(after item: MediaItem) async throws -> MediaItem? {
@@ -821,10 +724,12 @@ public final class MacSession {
     @ObservationIgnored private var episodeQuality: StreamingQuality = .original
     var busy = false
 
-    public convenience init() { self.init(defaults: .standard) }
+    private let homeCacheDirectory: URL?
+    public convenience init() { self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory()) }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
-         playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil) {
+         playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil) {
+        self.homeCacheDirectory = homeCacheDirectory
         self.defaults = defaults
         self.liveTVStorage = liveTVStorage
         liveBuffer = LivePlaybackBufferStore(defaults: defaults).load()
@@ -966,6 +871,7 @@ public final class MacSession {
         }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
                       playlistDirectory: playlistDirectory)
+        next?.feeds.cacheDirectory = homeCacheDirectory
         if let localState {
             do { try next?.enableDownloads(profileID: id, store: localState) }
             catch { failure = "Couldn’t open downloads for this profile." }
@@ -1703,6 +1609,13 @@ public final class MacSession {
             player.deviceDefaults = defaults
             player.preferences = viewer?.playback
             player.trackMemory = viewer?.trackMemory(accountID: owner?.account.id ?? selectedItem?.sourceAccountID)
+            if let owner, let root = library {
+                player.onVideoStart = { [weak self, weak root, weak owner] item in
+                    guard let self, let root, let owner, self.library === root, self.unlockRequest == nil,
+                          self.viewer === root.viewer, root.source(owner.account.id) === owner, owner.authorized else { return }
+                    root.feeds.recordPlayback(item, owner: owner)
+                }
+            }
             if let item = selectedItem, let viewer {
                 player.panelContent = MacPlaybackPanel(item: item, owner: owner, session: self, player: player,
                                                        spoilers: viewer.spoilers)

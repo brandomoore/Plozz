@@ -71,10 +71,10 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
     }
 
     public static func displayState(
-        _ state: LoadState<HomeViewModel.Content>,
+        _ state: LoadState<HomeContent>,
         liveTV: HomeLiveTVSnapshot, visibility: HomeLibraryVisibility,
         upcoming: UpcomingHomeReleases = .init([])
-    ) -> LoadState<HomeViewModel.Content> {
+    ) -> LoadState<HomeContent> {
         if case .empty = state,
            !resolve(rows: [], content: .init(), visibility: visibility, liveTV: liveTV, upcoming: upcoming).isEmpty {
             return .loaded(.init())
@@ -83,7 +83,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
     }
 
     public static func resolve(
-        rows: [HomeRow], content: HomeViewModel.Content, visibility: HomeLibraryVisibility,
+        rows: [HomeRow], content: HomeContent, visibility: HomeLibraryVisibility,
         liveTV: HomeLiveTVSnapshot = .empty,
         upcoming: UpcomingHomeReleases = .init([]),
         presentation: LibraryPresentationSettings = .default,

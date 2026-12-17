@@ -209,17 +209,17 @@ final class MacCustomRowPager {
             switch kind {
             case .continueWatching where library.homeRequest.history && !incompleteSnapshots.contains(kind):
                 items = library.continuing
-                failure = library.homeSnapshotFailures[kind]
+                failure = library.feeds.rowFailures[.continueWatching]
             case .recentlyAdded where library.homeRequest.recent && !incompleteSnapshots.contains(kind):
                 items = library.recent
-                failure = library.homeSnapshotFailures[kind]
+                failure = library.feeds.rowFailures[.recentlyAdded]
             case .continueWatching:
                 // An unsaved draft can reference feeds that Home isn't loading.
-                let result = try await library.historySnapshot(visibility)
-                items = result.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+                let result = try await library.feeds.snapshot(.continueWatching, in: library, visibility: visibility)
+                items = result.value
                 failure = result.failures.values.first
             case .recentlyAdded:
-                let result = try await library.recentSnapshot(visibility)
+                let result = try await library.feeds.snapshot(.recentlyAdded, in: library, visibility: visibility)
                 items = result.value
                 failure = result.failures.values.first
             case .watchlist:
@@ -235,12 +235,7 @@ final class MacCustomRowPager {
                 if items.isEmpty || !section.query.isDefault { throw failure }
             } else { incompleteSnapshots.remove(kind) }
             let ids = Set(accounts.map(\.account.id))
-            guard items.allSatisfy({ item in
-                item.sourceAccountID.map(ids.contains) == true
-                    && item.additionalSourceAccountIDs.allSatisfy(ids.contains)
-                    && item.sources.allSatisfy { ids.contains($0.accountID) }
-                    && item.artworkSourceAccountIDsByURL.values.allSatisfy(ids.contains)
-            }) else { throw AppError.unauthorized }
+            guard items.allSatisfy({ $0.belongsToHomeAccounts(ids) }) else { throw AppError.unauthorized }
             guard kind == .recentlyAdded else { return items }
             return HomeRecentlyAddedPolicy.items(
                 items.filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) },

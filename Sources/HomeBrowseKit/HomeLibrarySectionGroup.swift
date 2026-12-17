@@ -51,7 +51,7 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
             return collectionCardStyle.showcaseStyle == .landscape ? .landscape : .poster
         }
 
-        init(
+        public init(
             section: LibrarySection, isLoading: Bool, failure: AppError?,
             browseItem: MediaItem? = nil, issue: HomeSectionIssue? = nil,
             collectionCardStyle: CollectionSection.CardStyle? = nil

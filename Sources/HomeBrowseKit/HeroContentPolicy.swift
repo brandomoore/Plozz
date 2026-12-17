@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import HeroKit
 
 /// Hero curation must not consume stale rows while their live replacements load.
 public enum HomeHeroLaunchPolicy {
@@ -21,10 +22,10 @@ public enum HomeHeroLaunchPolicy {
     }
 
     public static func content(
-        _ content: HomeViewModel.Content,
+        _ content: HomeContent,
         awaitingLiveContinueWatching: Bool,
         loadingRows: Set<HomeRowKind> = []
-    ) -> HomeViewModel.Content {
+    ) -> HomeContent {
         var live = content
         if awaitingLiveContinueWatching || loadingRows.contains(.continueWatching) {
             live.continueWatching = []

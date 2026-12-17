@@ -304,6 +304,10 @@ struct MacBrowser: View {
                     MacTagGrid(library: library, model: model)
                         .background { MacPageBackground() }
                 }
+                .navigationDestination(for: MacHomeBrowseRoute.self) { route in
+                    MacRowGrid(library: library, model: route.model, home: route)
+                        .background { MacPageBackground() }
+                }
             }
             .environment(\.macBrowserPath, path)
             .id(current)
@@ -777,6 +781,8 @@ struct MacHome: View {
     var obscured = false
     let openDetails: (MediaItem) -> Void
     let openLibrary: (AggregatedLibrary) -> Void
+    @Environment(MacSession.self) private var session
+    @Environment(\.macBrowserPath) private var path
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedID: String?
     @State private var draw: (key: HeroRandomRollStore.Key, items: [MediaItem])?
@@ -796,6 +802,8 @@ struct MacHome: View {
     var body: some View {
         let choices = Self.choices(for: library)
         let rows = library.home.visibility.rowSections(choices: choices).enabled
+        let presentations = Dictionary(library.homePresentations(saved: saved ?? []).map { ($0.id, $0) },
+                                       uniquingKeysWith: { first, _ in first })
         let requests = library.shelfRequests(discovering: customizing)
         let settings = library.hero.effectiveSettings
         let showsSaved = rows.contains(.global(.watchlist))
@@ -803,9 +811,15 @@ struct MacHome: View {
         let randomKey = library.heroRandomKey
         let titles = library.featuredTitles(saved: saved ?? [], random: draw?.key == randomKey ? draw?.items ?? [] : [],
                                             retaining: selectedID)
+        let pending = !library.loaded || (showsSaved && saved == nil && !savedFailed)
+            || (randomKey != nil && draw?.key != randomKey)
+        let heroSlot = HomeHeroSlotState.resolve(settings: settings, hasItems: !titles.isEmpty, recomputeComplete: !pending)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                if !titles.isEmpty {
+                if heroSlot == .placeholder {
+                    Color.clear.containerRelativeFrame(.vertical) { height, _ in DesktopHomeHero.height(in: height) }
+                        .overlay { ProgressView() }
+                } else if heroSlot == .content {
                     MacHomeCarousel(titles: titles, settings: settings, obscured: obscured || customizing,
                                     reduceMotion: reduceMotion, selectedID: $selectedID)
                 }
@@ -827,38 +841,41 @@ struct MacHome: View {
                                 }.modifier(MacBrowseCardInteraction())
                             }
                         }
-                    } else if let section = library.shelves.section(for: row),
-                              let choice = choices.first(where: { $0.id == row }) {
+                    } else if let presentation = presentations[row], case let .library(shelf) = presentation.source,
+                              !shelf.section.items.isEmpty {
+                        let section = shelf.section
+                        let choice = choices.first { $0.id == row } ?? presentation.choice
                         let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
+                        let browse = browseAction(for: presentation, title: title)
                         let landscape = section.style.forMediaGroup(section.items) == .landscape
                         if section.isWatchHistory && landscape && appearance.style == nil {
                             MacContinueWatchingRail(title: title, items: section.items, style: .thumbnail,
                                 details: library.home.continueWatchingPlaybackDetails,
-                                action: library.home.continueWatchingAction, openDetails: openDetails)
+                                action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
                         } else {
                             let layout = appearance.style == nil && landscape ? HomeRowAppearance(style: .landscape) : appearance
                             MacCardRail(title: title, customTitle: nil,
-                                        preferredWidth: layout.style?.macWidth ?? 170) { width in
+                                        preferredWidth: layout.style?.macWidth ?? 170, browse: browse) { width in
                                 ForEach(section.items, id: \.stablePresentationID) { item in
                                     MacPoster(item: item, appearance: layout).frame(width: width)
                                 }
                             }
                         }
-                    } else if case .global(let kind) = row {
-                        let items = items(for: row)
-                        if !items.isEmpty {
-                            if kind == .continueWatching {
-                                MacContinueWatchingRail(title: Text(kind.title), customTitle: name, items: items,
-                                    style: library.home.continueWatchingArtworkStyle,
-                                    details: library.home.continueWatchingPlaybackDetails,
-                                    action: library.home.continueWatchingAction, openDetails: openDetails)
-                            } else {
-                                MacRail(title: kind.title, items: items, customTitle: name, appearance: appearance)
-                            }
+                    } else if case .global(let kind) = row, let presentation = presentations[row],
+                              case let .home(shelf) = presentation.source, !shelf.items.isEmpty {
+                        let title = name.map { Text(verbatim: $0) } ?? Text(kind.title)
+                        let browse = browseAction(for: presentation, title: title)
+                        if kind == .continueWatching {
+                            MacContinueWatchingRail(title: title, items: shelf.items,
+                                style: library.home.continueWatchingArtworkStyle,
+                                details: library.home.continueWatchingPlaybackDetails,
+                                action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
+                        } else {
+                            MacRail(title: kind.title, items: shelf.items, customTitle: name, appearance: appearance, browse: browse)
                         }
                     }
                 }
-                .environment(\.macRailInset, titles.isEmpty ? 28 : DesktopMediaRailLayout.pageInset)
+                .environment(\.macRailInset, heroSlot == .hidden ? 28 : DesktopMediaRailLayout.pageInset)
                 if showsSaved && savedFailed {
                     HStack {
                         Text("Some Watchlists couldn’t load.")
@@ -866,28 +883,35 @@ struct MacHome: View {
                     }.padding(.horizontal, 28)
                 }
                 if let failure = library.failure ?? (library.shelves.failures.isEmpty ? nil : "Some server rows couldn’t load.") {
-                    ContentUnavailableView {
-                        Text(failure)
-                    } actions: {
+                    let issues = library.homeIssues
+                    VStack(alignment: .leading, spacing: 8) {
+                        if issues.isEmpty { Text(failure) }
+                        ForEach(issues) { issue in
+                            let title = library.home.visibility.homeRowName(for: issue.id).map { Text(verbatim: $0) }
+                                ?? issue.choice.macTitle
+                            Text("\(title): \(Text(issue.explanation))")
+                        }
                         Button("Retry") { library.revision = UUID() }
                     }
-                } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || (showsSaved && saved == nil && !savedFailed)
-                    || (randomKey != nil && draw?.key != randomKey))) {
+                    .padding(.horizontal, 28)
+                } else if heroSlot == .placeholder {
+                    EmptyView()
+                } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || pending)) {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
                 } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
                     && rows.allSatisfy({ row in
                         if case .section = row { return false }
-                        return library.shelves.section(for: row) == nil && items(for: row).isEmpty
+                        return presentations[row]?.showsHomeMedia != true
                     }) {
                     ContentUnavailableView("No videos to show", systemImage: "film")
                 }
             }
-            .padding(.top, titles.isEmpty ? 24 : 0)
+            .padding(.top, heroSlot == .hidden ? 24 : 0)
             .padding(.bottom, 32)
         }
-        .ignoresSafeArea(.container, edges: titles.isEmpty ? [] : .top)
+        .ignoresSafeArea(.container, edges: heroSlot == .hidden ? [] : .top)
         .task(id: requests) { await library.shelves.load(requests, for: library) }
         .task(id: rows.contains(.liveTV) ? library.liveTVAccounts.map(\.liveAuthorizationID) : []) {
             if rows.contains(.liveTV) { await library.liveCatalog.loadHome() }
@@ -917,11 +941,14 @@ struct MacHome: View {
                 if row == .libraries, let entry = library.homeLibraries.first {
                     return .library(entry, showServer: !library.additional.isEmpty)
                 }
-                let section = library.shelves.section(for: row)
-                let items = section?.items ?? items(for: row)
-                guard let first = items.first else { return nil }
-                let landscape = section?.style.forMediaGroup(items) == .landscape
-                return .media(.init(items: [first], nativeStyle: landscape ? .landscape : .poster))
+                guard let presentation = presentations[row] else { return nil }
+                switch presentation.source {
+                case .home(let shelf):
+                    return shelf.items.first.map { .media(.init(items: [$0], nativeStyle: shelf.style == .landscape ? .landscape : .poster)) }
+                case .library(let shelf):
+                    return shelf.section.items.first.map { .media(.init(items: [$0], nativeStyle: shelf.cardStyle == .landscape ? .landscape : .poster)) }
+                default: return nil
+                }
             }
         }
         .toolbar {
@@ -937,13 +964,13 @@ struct MacHome: View {
         let revision: UUID
     }
 
-    private func items(for row: HomeRowID) -> [MediaItem] {
-        switch row {
-        case .global(.continueWatching): library.continuing
-        case .global(.recentlyAdded):
-            HomeRecentlyAddedPolicy.items(library.recent, hideWatched: library.home.visibility.hideWatchedRecentlyAdded, limit: 36)
-        case .global(.watchlist): Array((saved ?? []).prefix(36))
-        default: []
+    private func browseAction(for row: HomePresentationRow, title: Text) -> MacRailDestination? {
+        guard MacHomeBrowseRoute.supports(row) else { return nil }
+        return .home {
+            guard let path, let route = MacHomeBrowseRoute(
+                row: row, title: title, library: library, session: session, saved: saved ?? []
+            ) else { return }
+            path.wrappedValue.append(route)
         }
     }
 
@@ -1423,11 +1450,11 @@ struct MacHeroCopy {
 
     init(item: MediaItem, detail: Bool, spoilers: SpoilerSettings) {
         let hidden = spoilers.shouldHideText(for: item)
-        let show = !detail && item.kind == .episode
-        if hidden || show, let parent = item.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !parent.isEmpty {
-            title = parent
+        if hidden {
+            title = item.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? HeroPresentation.normalizedTitle(for: item) : spoilers.title(for: item)
         } else {
-            title = spoilers.title(for: item)
+            title = detail ? item.title : HeroPresentation.normalizedTitle(for: item)
         }
         logoURL = hidden ? nil : item.logoURL
 
@@ -1441,11 +1468,9 @@ struct MacHeroCopy {
             candidates = []
         } else if detail {
             candidates = [item.overview, item.tagline]
-        } else if show {
-            let series = item.seriesSynopsis.flatMap { $0.matches(item) ? $0 : nil }
-            candidates = [series?.tagline, series?.overview]
         } else {
-            candidates = [item.tagline, item.overview]
+            let presentation = HeroPresentation(item: metadata, artworkStyle: .landscape, surface: .home)
+            candidates = [HeroContentPolicy.homeDescription(for: presentation)]
         }
         summary = candidates.lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }.map { $0.contains("[") ? $0.overviewPlainText : $0 }
@@ -1610,7 +1635,7 @@ private struct MacHeroPlay: View {
         .task(id: requested) {
             guard requested else { return }
             defer { requested = false }
-            await resolver.play(item, session: session, quality: quality)
+            await resolver.play(item, session: session, quality: quality, detail: detail)
         }
     }
 }
@@ -1723,6 +1748,7 @@ struct MacContinueWatchingRail: View {
     let details: ContinueWatchingPlaybackDetails
     let action: ContinueWatchingAction
     let openDetails: (MediaItem) -> Void
+    var browse: MacRailDestination?
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -1730,7 +1756,8 @@ struct MacContinueWatchingRail: View {
         let reservesSubtitle = captions && items.contains {
             $0.kind == .episode || $0.subtitle != nil || (details == .progressOnly && $0.cardRuntimeText != nil)
         }
-        MacCardRail(title: title, customTitle: customTitle, preferredWidth: style.layout == .portrait ? 170 : 260) { width in
+        MacCardRail(title: title, customTitle: customTitle, preferredWidth: style.layout == .portrait ? 170 : 260,
+                    browse: browse) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacContinueWatchingCard(item: item, style: style, details: details, action: action,
                                         openDetails: { openDetails(item) }, showsCaption: captions, reservesSubtitle: reservesSubtitle)
@@ -1954,14 +1981,17 @@ private struct MacRailViewport: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
-enum MacRailDestination: View {
+enum MacRailDestination {
+    case home(@MainActor () -> Void)
     case custom(MacCustomRowDestination)
     case related(MacRelatedGrid)
 
-    var body: some View {
+    @MainActor @ViewBuilder
+    func link<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         switch self {
-        case .custom(let destination): destination
-        case .related(let destination): destination
+        case .home(let open): Button(action: open, label: label)
+        case .custom(let destination): NavigationLink(destination: destination, label: label)
+        case .related(let destination): NavigationLink(destination: destination, label: label)
         }
     }
 }
@@ -1992,9 +2022,7 @@ struct MacCardRail<Cards: View>: View {
                 heading.font(.title2.bold()).lineLimit(1).help(heading)
                     .accessibilityAddTraits(.isHeader)
                 if let browse {
-                    NavigationLink {
-                        browse
-                    } label: {
+                    browse.link {
                         Label("See all", systemImage: "chevron.forward")
                     }
                     .help("See all").accessibilityHint(heading)

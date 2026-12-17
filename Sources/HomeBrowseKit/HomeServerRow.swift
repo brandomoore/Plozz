@@ -1,7 +1,7 @@
 import CoreModels
 
 public struct HomeServerRow: Equatable, Sendable {
-    static func plannedDefinitions(
+    package static func plannedDefinitions(
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility
     ) -> [HomeServerRowDefinition] {
         let accountIDs = Set(accounts.map(\.account.id))

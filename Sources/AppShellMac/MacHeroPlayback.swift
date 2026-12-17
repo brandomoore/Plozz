@@ -26,7 +26,7 @@ final class MacHeroPlayback {
         return nil
     }
 
-    func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality) async {
+    func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality, detail: Bool = false) async {
         guard !Task.isCancelled, !resolving, !session.busy else { return }
         guard let root = session.library, let owner = Self.source(for: item, session: session) else {
             session.failure = "This title isn’t available on this server."
@@ -45,7 +45,7 @@ final class MacHeroPlayback {
                 && root.discoveryScope == scope && Self.source(for: item, session: session) === owner
         }
         do {
-            let target = try await Self.resolve(item, provider: owner.provider, scope: scope) {
+            let target = try await Self.resolve(item, provider: owner.provider, scope: scope, detail: detail) {
                 guard current() else { throw CancellationError() }
             }
             guard current() else { return }
@@ -80,42 +80,20 @@ final class MacHeroPlayback {
     }
 
     private static func resolve(
-        _ item: MediaItem, provider: any MediaProvider, scope: LibraryMatchScope, checkAccess: () throws -> Void
+        _ item: MediaItem, provider: any MediaProvider, scope: LibraryMatchScope, detail: Bool, checkAccess: () throws -> Void
     ) async throws -> MediaItem? {
-        var season = item
-        if item.kind == .series {
-            if let history = provider as? any SeriesResumeProviding {
-                let resume = try await history.resumeEpisode(inSeries: item.id)
-                try checkAccess()
-                if let resume, resume.kind == .episode, resume.seriesID == item.id, !resume.isPlayed,
-                   let target = children([resume], of: item, scope: scope).first {
-                    return target
-                }
-            }
-            let rows = try await provider.children(of: item.id)
+        if item.kind == .series, let history = provider as? any SeriesResumeProviding {
+            let resume = try await history.resumeEpisode(inSeries: item.id)
             try checkAccess()
-            let entries = EpisodeSequence.sorted(children(rows, of: item, scope: scope))
-            if let loose = nextEpisode(in: entries.filter { $0.kind == .episode }) { return loose }
-            // Pick a single season from its watch state instead of loading every episode in the show.
-            let seasons = entries.filter { $0.kind == .season }
-            let selected = SeriesResume.hasStarted(seasons: seasons, episodes: [])
-                && !SeriesResume.isFinished(seasons: seasons, episodes: [])
-                ? SeriesResume.nextUp(in: seasons) : SeriesResume.restartSeason(in: seasons)
-            guard let selected else { return nil }
-            season = selected
+            if let resume, resume.kind == .episode, resume.seriesID == item.id, !resume.isPlayed,
+               let target = children([resume], of: item, scope: scope).first {
+                return target
+            }
         }
-        let rows: [MediaItem]
-        if let seriesID = season.seriesID, !seriesID.isEmpty {
-            rows = try await provider.episodes(inSeason: season.id, ofSeries: seriesID)
-        } else {
-            rows = try await provider.children(of: season.id)
+        return try await HeroEpisodeResolver.resolve(for: item, provider: provider, search: detail ? .detail : .current) { rows, parent in
+            try checkAccess()
+            return EpisodeSequence.sorted(children(rows, of: parent, scope: scope))
         }
-        try checkAccess()
-        return nextEpisode(in: EpisodeSequence.sorted(children(rows, of: season, scope: scope)))
-    }
-
-    private static func nextEpisode(in episodes: [MediaItem]) -> MediaItem? {
-        return SeriesResume.isFinished(seasons: [], episodes: episodes) ? episodes.first : SeriesResume.nextUp(in: episodes)
     }
 }
 #endif

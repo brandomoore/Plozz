@@ -1128,6 +1128,16 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
+    /// Untagged rows are valid only at the boundary of a known provider read.
+    package func belongsToHomeAccounts(_ ids: Set<String>, allowingUntagged: Bool = false) -> Bool {
+        (sourceAccountID.map(ids.contains) ?? allowingUntagged)
+            && (selectedSourceAccountID.map(ids.contains) ?? true)
+            && additionalSourceAccountIDs.allSatisfy(ids.contains)
+            && sources.allSatisfy { ids.contains($0.accountID) }
+            && artworkSourceAccountIDsByURL.values.allSatisfy(ids.contains)
+            && versions.allSatisfy { $0.sourceAccountID.map(ids.contains) ?? true }
+    }
+
     /// Returns a copy of this item tagged as belonging to `accountID`, used by the
     /// aggregator to stamp merged rows with their owning account.
     public func taggingSource(_ accountID: String) -> MediaItem {

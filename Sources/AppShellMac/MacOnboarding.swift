@@ -330,6 +330,8 @@ struct MacLibraryChoices: View {
 @MainActor @Observable
 final class MacViewer {
     let profileID: String
+    let defaults: UserDefaults
+    var namespace: String? { profileID == ProfileStore.defaultProfileID ? nil : profileID }
     var step: ProfileSetupCheckpoint?
     let appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
@@ -352,6 +354,7 @@ final class MacViewer {
 
     init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil) {
         self.profileID = profileID
+        self.defaults = defaults
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))

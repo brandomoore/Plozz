@@ -1,7 +1,7 @@
 import CoreModels
 
 public struct HomeCollectionRow: Equatable, Sendable {
-    static func plannedDefinitions(
+    package static func plannedDefinitions(
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility
     ) -> [CollectionSection] {
         visibility.collectionSections.filter {
@@ -30,7 +30,7 @@ public struct HomeCollectionRow: Equatable, Sendable {
         self.hasMore = hasMore
     }
 
-    func resolving(
+    package func resolving(
         home: [HomeGlobalRow: [MediaItem]], visibility: HomeLibraryVisibility, limit: Int = 20,
         force: Bool = false, serverInfo: [String: SourceServerInfo] = [:],
         identitySources: (MediaItem) -> [MediaSourceRef] = { _ in [] }

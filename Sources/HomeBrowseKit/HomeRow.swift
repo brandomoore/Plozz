@@ -136,7 +136,7 @@ public struct HomeRow: Identifiable, Equatable, Sendable {
     /// Recorded per row so the next launch's skeleton shows a matching count.
     public var cardCount: Int { max(items.count, libraries.count) }
 
-    init(
+    public init(
         kind: HomeRowKind,
         items: [MediaItem] = [],
         libraries: [AggregatedLibrary] = [],
@@ -151,12 +151,12 @@ public struct HomeRow: Identifiable, Equatable, Sendable {
     }
 }
 
-struct HomeRowPreview: Sendable {
-    var items: [MediaItem]
-    let hasMore: Bool
-    var browseID: String?
+package struct HomeRowPreview: Sendable {
+    package var items: [MediaItem]
+    package let hasMore: Bool
+    package var browseID: String?
 
-    init(_ candidates: [MediaItem], limit: Int, retainsCandidates: Bool = false) {
+    package init(_ candidates: [MediaItem], limit: Int, retainsCandidates: Bool = false) {
         var seen = Set<String>()
         let unique = candidates.filter { seen.insert($0.stablePresentationID).inserted }
         items = retainsCandidates ? unique : Array(unique.prefix(limit))
@@ -185,7 +185,7 @@ public extension HomeRow {
     /// Recently Added keeps unattributed items and merged cards with any visible
     /// contributing library. Watchlist retains its explicit-save policy below.
     static func rows(
-        for content: HomeViewModel.Content,
+        for content: HomeContent,
         libraryOrder: [String] = [],
         isLibraryVisible: (String) -> Bool,
         isLibraryTileVisible: (AggregatedLibrary) -> Bool = { HomeLibraryVisibility.default.isVisibleOnHome($0) },

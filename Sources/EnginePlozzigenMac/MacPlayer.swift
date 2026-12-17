@@ -79,6 +79,7 @@ package final class MacPlayer {
     package var panelContent: (any MacPlayerPanelContent)?
     package var preferences: PlaybackSettingsModel?
     @ObservationIgnored package var trackMemory: SeriesTrackMemory?
+    @ObservationIgnored package var onVideoStart: (@MainActor (MediaItem) -> Void)?
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
@@ -498,6 +499,9 @@ package final class MacPlayer {
             if !isMusic && displayActivity == nil { displayActivity = DisplayActivity() }
             if !started {
                 started = true
+                if case .video(let video) = request, !video.suppressOrdinaryWatchReporting,
+                   !settings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
+                onVideoStart = nil
                 report(.start)
             } else if !wasPlaying { report(.unpause) }
         case .paused:
@@ -585,6 +589,7 @@ package final class MacPlayer {
         streamContinuation = nil
         audioDiscovery = nil
         trackMemory = nil
+        onVideoStart = nil
         livePresentation = nil
         pip.detach()
         endActivity()

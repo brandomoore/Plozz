@@ -1,6 +1,6 @@
 import CoreModels
 
-/// Reserves Hero geometry only while configured content is pending or available.
+/// Reserves hero geometry only while configured content is pending or available.
 public enum HomeHeroSlotState: Equatable, Sendable {
     case hidden
     case placeholder

@@ -256,6 +256,9 @@ final class HomeContentStoreTests: XCTestCase {
         )
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: v5.path))
+        let scoped = HomeContentStore(namespace: namespace, directory: tempDir, validationScope: "restricted")
+        XCTAssertNil(scoped.loadLegacyWatchlistSeed())
+        scoped.clearLegacyWatchlistSeed()
         let store = HomeContentStore(
             namespace: namespace,
             directory: tempDir
@@ -324,6 +327,9 @@ final class HomeContentStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: v5.path))
         XCTAssertNil(store.loadLegacyWatchlistSeed())
         XCTAssertTrue(store.hasPendingLegacyWatchlistSeed)
+        XCTAssertFalse(HomeContentStore(
+            namespace: namespace, directory: tempDir, validationScope: "restricted"
+        ).hasPendingLegacyWatchlistSeed)
     }
 
     func testCorruptSidecarIsReplacedBeforeV5Deletion() throws {
@@ -447,6 +453,41 @@ final class HomeContentStoreTests: XCTestCase {
         let expiring = HomeContentStore(namespace: nil, directory: tempDir, maxAge: 0)
         XCTAssertNil(expiring.load(), "A snapshot older than maxAge is a miss")
         XCTAssertEqual(HomeContentStore(directory: tempDir).load()?.continueWatching.count, 2)
+    }
+
+    func testValidationScopeGatesReadersSharingOneProfileFile() {
+        let original = HomeContentStore(directory: tempDir)
+        let first = HomeContentStore(directory: tempDir, validationScope: "first")
+        let second = HomeContentStore(directory: tempDir, validationScope: "second")
+        XCTAssertEqual(first.persistenceScope, original.persistenceScope)
+        XCTAssertEqual(second.persistenceScope, first.persistenceScope)
+
+        original.save(content(latest: 1))
+        XCTAssertNil(first.load())
+        first.save(content(latest: 2))
+        XCTAssertEqual(first.cachedRows?.latest.count, 2)
+        XCTAssertNil(original.load())
+        XCTAssertNil(second.cachedRows)
+        XCTAssertNil(second.load())
+
+        second.save(content(latest: 3))
+        XCTAssertNil(first.cachedRows)
+        XCTAssertNil(first.load())
+        XCTAssertEqual(second.load()?.latest.count, 3)
+    }
+
+    func testColdScopeMismatchDoesNotHideSnapshotFromAuthorizedReader() throws {
+        let saved = tempDir.appendingPathComponent("saved")
+        let cold = tempDir.appendingPathComponent("cold")
+        HomeContentStore(directory: saved, validationScope: "first").save(content(latest: 2))
+        try FileManager.default.copyItem(at: saved, to: cold)
+
+        let other = HomeContentStore(directory: cold, validationScope: "second")
+        XCTAssertNil(other.load())
+        XCTAssertNil(HomeContentStore(directory: cold).load())
+        let matching = HomeContentStore(directory: cold, validationScope: "first")
+        XCTAssertEqual(matching.load()?.latest.count, 2)
+        XCTAssertNil(other.cachedRows)
     }
 
     func testSuccessfulWriteMemoUsesOnlyDurableValuesForRowsAndHero() throws {

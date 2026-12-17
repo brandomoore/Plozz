@@ -514,7 +514,7 @@ final class MacLibraryTests: XCTestCase {
          {"key":"2","title":"Albums","type":"artist"}]}}
         """)
         let page = """
-        {"MediaContainer":{"size":1,"Metadata":[
+        {"MediaContainer":{"size":1,"totalSize":1,"Metadata":[
          {"ratingKey":"101","type":"movie","title":"Movie","duration":7200000,"viewOffset":1800000}]}}
         """
         http.stub(pathSuffix: "/library/onDeck", json: page)

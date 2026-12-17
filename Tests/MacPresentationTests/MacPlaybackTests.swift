@@ -199,6 +199,142 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(library.libraries.first?.id, "lib")
     }
 
+    func testHomeInterleavesServersAndKeepsActualPlaybackOriginThroughAFailedRead() async throws {
+        actor ResponseState {
+            var status = 200
+            func set(_ status: Int) { self.status = status }
+        }
+        let origin = ResponseState()
+        let session = try localSession()
+        for name in ["west", "east"] {
+            let server = try LoopbackHTTPServer { request in
+                if request.target.contains("/Views") {
+                    return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+                }
+                if request.target.contains("/Latest") {
+                    let items = (1...3).map { #"{"Id":"\#(name)\#($0)","Name":"\#(name) \#($0)","Type":"Movie"}"# }
+                    return .json("[\(items.joined(separator: ","))]")
+                }
+                if request.target.contains("/Resume") {
+                    let status = name == "west" ? await origin.status : 200
+                    if status == 204 { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+                    let position = name == "west" ? 120 : 440
+                    return .json("""
+                    {"Items":[{"Id":"\(name)","Name":"Orbit","Type":"Movie","RunTimeTicks":36000000000,
+                    "ProviderIds":{"Imdb":"tt1234567"},"UserData":{"PlaybackPositionTicks":\(position * 10_000_000),
+                    "PlayedPercentage":\(position / 36),"Played":false}}],"TotalRecordCount":1}
+                    """, status: status)
+                }
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+            addTeardownBlock { await server.stop() }
+            let media = MediaServer(id: name, name: name, baseURL: try await server.start(), provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: name, userName: name, deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let west = try XCTUnwrap(root.additional.first)
+        root.feeds.recordPlayback(MediaItem(id: "west", title: "Orbit", kind: .movie,
+                                            providerIDs: ["Imdb": "tt1234567"]), owner: west)
+        await root.refresh()
+        XCTAssertEqual(root.recent.map(\.id), ["east1", "west1", "east2", "west2", "east3", "west3"])
+        XCTAssertEqual(root.continuing.map(\.id), ["west"])
+        XCTAssertEqual(root.continuing.first?.resumePosition, 120)
+        XCTAssertEqual(root.continuing.first?.usesPlaybackOriginForHistory, true)
+        XCTAssertEqual(root.continuing.first?.sources.count, 2)
+        await origin.set(503)
+        await root.refresh()
+        XCTAssertNotNil(root.feeds.rowFailures[.continueWatching])
+        XCTAssertEqual(root.homeIssues.map(\.id), [.global(.continueWatching)])
+        XCTAssertEqual(root.continuing.map(\.id), ["west"])
+        await origin.set(204)
+        await root.refresh()
+        XCTAssertNil(root.feeds.rowFailures[.continueWatching])
+        XCTAssertTrue(root.homeIssues.isEmpty)
+        XCTAssertTrue(root.continuing.isEmpty, "An absent origin must not be replaced by a stale peer")
+    }
+
+    func testHomeRelaunchHydratesOnlyStableRowsInMatchingViewerAndLibraryScope() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hold = AsyncStream.makeStream(of: Void.self)
+        actor Gate {
+            var blocked = false
+            func block() { blocked = true }
+        }
+        let gate = Gate()
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+            }
+            if request.target.contains("/Resume") {
+                if await gate.blocked { for await _ in hold.stream { break } }
+                return .json(#"{"Items":[{"Id":"resume","Name":"Voyage","Type":"Movie","RunTimeTicks":36000000000,"UserData":{"PlaybackPositionTicks":18000000000,"PlayedPercentage":50}}],"TotalRecordCount":1}"#)
+            }
+            if request.target.contains("/Latest") {
+                let blocked = await gate.blocked
+                if blocked { for await _ in hold.stream { break } }
+                let id = blocked ? "fresh" : "cached"
+                return .json(#"[{"Id":"\#(id)","Name":"Orbit","Type":"Movie","ImageTags":{"Primary":"art"}}]"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { hold.continuation.finish(); await server.stop() }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let media = MediaServer(id: "cinema", name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        let account = try store.registerAuthenticatedSession(UserSession(
+            server: media, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "private-fixture-value")).account
+        func make(_ profile: String = "viewer") throws -> MacLibrary {
+            let root = try MacLibrary(account: account, store: store, profileID: profile,
+                                      viewer: MacViewer(profileID: profile, defaults: defaults))
+            root.feeds.cacheDirectory = directory
+            return root
+        }
+        let original = try make()
+        await original.refresh()
+        XCTAssertEqual(original.continuing.map(\.id), ["resume"])
+        let poster = try XCTUnwrap(original.recent.first?.posterURL)
+        original.deactivate()
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+        let snapshot = try XCTUnwrap(files.compactMap { $0 as? URL }.first { $0.pathExtension == "json" })
+        let data = try Data(contentsOf: snapshot)
+        XCTAssertNil(data.range(of: Data("private-fixture-value".utf8)))
+        XCTAssertNil(data.range(of: Data("Voyage".utf8)))
+        await gate.block()
+        let restored = try make()
+        let other = try make("other")
+        let restricted = try make()
+        restricted.home.setEnabled(false, for: "\(account.id):hidden")
+        let loads = [restored, other, restricted].map { root in Task { await root.refresh() } }
+        defer {
+            hold.continuation.finish()
+            loads.forEach { $0.cancel() }
+            [restored, other, restricted].forEach { $0.deactivate() }
+        }
+        try await eventually("Warm Home waited for Latest") { restored.recent.first?.id == "cached" }
+        try await eventually("Other scopes did not start a live read") {
+            !other.libraries.isEmpty && !restricted.libraries.isEmpty
+        }
+        let hydrated = try XCTUnwrap(restored.recent.first?.posterURL)
+        XCTAssertEqual(SyncURLSanitizer.sanitize(hydrated), SyncURLSanitizer.sanitize(poster))
+        XCTAssertTrue(SyncURLSanitizer.containsCredential(hydrated))
+        XCTAssertTrue(restored.continuing.isEmpty)
+        XCTAssertTrue(other.recent.isEmpty && restricted.recent.isEmpty)
+        hold.continuation.finish()
+        for load in loads { await load.value }
+        XCTAssertEqual(restored.recent.map(\.id), ["fresh"])
+        XCTAssertEqual(restored.continuing.map(\.id), ["resume"])
+        XCTAssertEqual(other.recent.map(\.id), ["fresh"])
+        try store.remove(id: account.id)
+        await restored.refresh()
+        XCTAssertTrue(restored.libraries.isEmpty && restored.continuing.isEmpty && restored.recent.isEmpty)
+        XCTAssertNotNil(restored.failure)
+    }
+
     #if DEBUG
     func testArtworkSharesWorkUntilLastReaderLeavesAndRetiresWithLibrary() async throws {
         let bytes = try XCTUnwrap(NSApp.applicationIconImage.tiffRepresentation)

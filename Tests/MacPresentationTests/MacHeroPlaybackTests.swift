@@ -91,6 +91,58 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.target.contains("Ids=show") || $0.target.contains("Ids=one") })
     }
 
+    func testCompletedSeriesChoosesFinaleWithOneSeasonRead() async throws {
+        try await checkCompletedSeries(detail: false, expected: "finale")
+    }
+
+    func testCompletedSeriesStillRestartsFromDetail() async throws {
+        try await checkCompletedSeries(detail: true, expected: "pilot")
+    }
+
+    private func checkCompletedSeries(detail: Bool, expected: String) async throws {
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/Users/viewer/Items", request.target.contains("ParentId=show") {
+                return .json("""
+                {"Items":[{"Id":"one","Type":"Season","SeriesId":"show","Name":"One","IndexNumber":1,"UserData":{"Played":true}},
+                          {"Id":"two","Type":"Season","SeriesId":"show","Name":"Two","IndexNumber":2,"UserData":{"Played":true}}]}
+                """)
+            }
+            if path == "/Shows/show/Episodes", request.target.contains("SeasonId=one") {
+                return .json("""
+                {"Items":[{"Id":"pilot","Type":"Episode","SeriesId":"show","SeasonId":"one","IndexNumber":1,
+                           "Name":"Pilot","UserData":{"Played":true}},
+                          {"Id":"later","Type":"Episode","SeriesId":"show","SeasonId":"one","IndexNumber":2,
+                           "Name":"Later","UserData":{"Played":true}}]}
+                """)
+            }
+            if path == "/Shows/show/Episodes", request.target.contains("SeasonId=two") {
+                return .json("""
+                {"Items":[{"Id":"finale","Type":"Episode","SeriesId":"show","SeasonId":"two","IndexNumber":2,
+                           "Name":"Finale","UserData":{"Played":true}},
+                          {"Id":"earlier","Type":"Episode","SeriesId":"show","SeasonId":"two","IndexNumber":1,
+                           "Name":"Earlier","UserData":{"Played":true}}]}
+                """)
+            }
+            if path == "/Users/viewer/Items", request.target.contains("Ids=\(expected)") {
+                return .json("""
+                {"Items":[{"Id":"\(expected)","Type":"Episode","SeriesId":"show","Name":"Episode"}]}
+                """)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        defer { session.cancelPreparation(); session.closePlayer(); library.deactivate() }
+        let series = MediaItem(id: "show", title: "Series", kind: .series, sourceAccountID: library.account.id)
+        await MacHeroPlayback().play(series, session: session, quality: .original, detail: detail)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while session.busy, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 1)
+        XCTAssertTrue(requests.contains { $0.target.contains("Ids=\(expected)") })
+    }
+
     func testSeasonWithOnlyInvalidEpisodesReportsUnavailableInsteadOfPlayingContainer() async throws {
         let listener = try LoopbackHTTPServer { _ in
             .json("""

@@ -36,7 +36,7 @@ extension MacLibrary {
         }
         // The grid's view task is suspended behind Details. Its route still
         // owns the model, so keep a weak subscription on each contributing owner.
-        for id in ids { source(id)?.tagBrowsers.add(model) }
+        for id in ids { source(id)?.rowBrowsers.add(model) }
         return model
     }
 
@@ -91,21 +91,28 @@ struct MacDetailTags: View {
     }
 }
 
-struct MacTagGrid: View {
+typealias MacTagGrid = MacRowGrid
+
+struct MacRowGrid: View {
     let library: MacLibrary
     @Bindable var model: HomeRowBrowseModel
+    var home: MacHomeBrowseRoute?
     @State private var request = 0
     @State private var loaded: Load?
     @Environment(\.locale) private var locale
 
+    private func visible(_ items: [MediaItem]) -> [MediaItem] {
+        home?.visibleItems(items, in: library) ?? library.visibleSearchItems(items)
+    }
+
     var body: some View {
         if model.scopeIsCurrent {
-            let matches = model.query == model.appliedQuery ? library.visibleSearchItems(model.items) : []
-            let load = Load(query: model.query, request: request)
+            let matches = model.query == model.appliedQuery ? visible(model.items) : []
+            let load = Load(query: model.query, request: request, snapshot: model.liveSnapshot)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(verbatim: model.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        (home?.title ?? Text(verbatim: model.title)).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                             .fixedSize(horizontal: false, vertical: true)
                         if !model.isLoading && !model.hasMore && model.error == nil && !matches.isEmpty {
                             Text(matches.count, format: .number).font(.title3.weight(.medium)).foregroundStyle(.secondary)
@@ -117,8 +124,8 @@ struct MacTagGrid: View {
                     if !matches.isEmpty {
                         MacBrowseLinks(key: \MacTitleRoute.item.stablePresentationID,
                                        itemIDs: matches.map(\.stablePresentationID)) { focus, open in
-                            MacGrid(items: matches, library: library, focus: focus) { item in
-                                guard model.scopeIsCurrent, !library.visibleSearchItems([item]).isEmpty else { return }
+                            MacGrid(items: matches, library: library, landscape: model.style == .landscape, focus: focus) { item in
+                                guard model.scopeIsCurrent, !visible([item]).isEmpty else { return }
                                 open(MacTitleRoute(item: item))
                             }
                         }
@@ -132,7 +139,7 @@ struct MacTagGrid: View {
                             .frame(maxWidth: .infinity)
                             .onAppear { request += 1 }
                     } else if matches.isEmpty {
-                        ContentUnavailableView("No titles to show", systemImage: "tag")
+                        ContentUnavailableView("No titles to show", systemImage: home == nil ? "tag" : "rectangle.stack")
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -145,7 +152,7 @@ struct MacTagGrid: View {
                 if !Task.isCancelled { loaded = load }
             }
         } else {
-            ContentUnavailableView("Row unavailable", systemImage: "tag")
+            ContentUnavailableView("Row unavailable", systemImage: home == nil ? "tag" : "rectangle.stack")
                 .onAppear { model.invalidate() }
         }
     }
@@ -173,6 +180,7 @@ struct MacTagGrid: View {
     private struct Load: Equatable {
         let query: HomeContentQuery
         let request: Int
+        let snapshot: [MediaItem]?
     }
 }
 #endif

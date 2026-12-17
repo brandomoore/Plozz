@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import Foundation
+import HomeBrowseKit
 import Observation
 
 @MainActor @Observable
@@ -15,27 +16,9 @@ final class MacHomeShelves {
         var id: HomeRowID { .library(entry.key, kind: kind) }
 
         func fetch(from provider: any MediaProvider, visibility: HomeLibraryVisibility) async throws -> [LibrarySection] {
-            let limit = HomeRecentlyAddedPolicy.rowLimit
-            var sections: [LibrarySection]
-            switch kind {
-            case .nextUp:
-                let items = try await provider.homeNextUp(libraryID: entry.library.id, limit: limit)
-                sections = [.init(id: kind.rawValue, title: "Next Up", localizedTitle: kind.displayName,
-                                  style: .landscape, items: items)]
-            case .recentlyAdded:
-                sections = try await provider.homeRecentSection(in: entry.library, limit: limit, hideWatched: hideWatched)
-            case .hubs:
-                sections = try await provider.homeRecommendations(
-                    in: entry, limit: limit, customization: visibility.rowCustomization, discovering: discover
-                )
-            }
-            try Task.checkCancellation()
-            for index in sections.indices {
-                let items = sections[index].items.map { $0.taggingSource(entry.accountID).taggingLibrary(entry.library.id) }
-                sections[index].items = kind == .recentlyAdded
-                    ? HomeRecentlyAddedPolicy.items(items, hideWatched: hideWatched) : items
-            }
-            return sections.filter { !$0.items.isEmpty }
+            try await HomeAggregator.librarySections(for: entry, kind: kind, provider: provider, visibility: visibility,
+                                                     limit: HomeRecentlyAddedPolicy.rowLimit, discovering: discover)
+                .filter { !$0.items.isEmpty }
         }
     }
 
@@ -62,6 +45,18 @@ final class MacHomeShelves {
             recommendations[entry.key] = loaded[.library(entry.key, kind: .hubs)]?.sections
         }
         return HomeSectionCatalog(libraries: libraries, recommendations: recommendations)
+    }
+
+    func groups(for libraries: [AggregatedLibrary]) -> [HomeLibrarySectionGroup] {
+        libraries.map { entry in
+            let sections = LibraryHomeRowKind.allCases.flatMap {
+                loaded[.library(entry.key, kind: $0)]?.sections ?? []
+            }
+            let errors = Dictionary(uniqueKeysWithValues: LibraryHomeRowKind.allCases.compactMap { kind in
+                failures[.library(entry.key, kind: kind)].map { (kind, $0) }
+            })
+            return HomeLibrarySectionGroup(library: entry, sections: sections, failures: errors)
+        }
     }
 
     func load(_ requests: [Request], for root: MacLibrary) async {
@@ -122,6 +117,29 @@ final class MacHomeShelves {
 }
 
 extension MacLibrary {
+    var homeIssues: [HomeSectionIssue] {
+        guard !feeds.rowFailures.isEmpty || !shelves.failures.isEmpty else { return [] }
+        let libraries = homeLibraries
+        let content = HomeContent(libraries: libraries, librarySections: shelves.groups(for: libraries))
+        return HomeSectionIssueResolver.resolve(
+            content: content, failures: feeds.rowFailures, visibility: home.visibility, accounts: customRowAccounts
+        ).filter { issue in
+            if case .failed = issue.reason { return true }
+            return false
+        }
+    }
+
+    func homePresentations(saved: [MediaItem]) -> [HomePresentationRow] {
+        let visibility = home.visibility
+        let libraries = homeLibraries
+        let content = HomeContent(continueWatching: continuing, latest: recent, watchlist: saved, libraries: libraries,
+                                  mergeLibraries: visibility.mergeLibrariesOnHome, librarySections: shelves.groups(for: libraries))
+        let rows = HomeRow.rows(for: content, isLibraryVisible: visibility.isEnabled,
+                                isLibraryTileVisible: visibility.isVisibleOnHome,
+                                isGlobalRowEnabled: visibility.isGlobalRowEnabled)
+        return HomePresentationRow.resolve(rows: rows, content: content, visibility: visibility)
+    }
+
     func shelfRequests(discovering: Bool) -> [MacHomeShelves.Request] {
         let visibility = home.visibility
         return homeLibraries.flatMap { entry in

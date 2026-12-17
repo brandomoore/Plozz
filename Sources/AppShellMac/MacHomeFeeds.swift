@@ -1,0 +1,167 @@
+#if os(macOS)
+import CoreModels
+import CryptoKit
+import Foundation
+import HomeBrowseKit
+import Observation
+
+/// One activation owns the UI publications. Feed selection, ordering, history
+/// membership and persistence are shared with the other Home surfaces.
+@MainActor @Observable
+final class MacHomeFeeds {
+    var recent: [MediaItem] = []
+    var continuing: [MediaItem] = []
+    private(set) var rowFailures: [HomeRowKind: AppError] = [:]
+    private(set) var snapshotRevision = UUID()
+    private var generation: UUID?
+    var refreshing: Bool { generation != nil }
+    @ObservationIgnored var cacheDirectory: URL?
+    @ObservationIgnored private var previousHistory: [String: [MediaItem]] = [:]
+    @ObservationIgnored private var lastVisibility: HomeLibraryVisibility?
+
+    func retire() {
+        generation = nil
+        previousHistory = [:]
+        recent = []
+        continuing = []
+    }
+
+    func recordPlayback(_ item: MediaItem, owner: MacLibrary) {
+        let account = ResolvedAccount(account: owner.account, provider: owner.provider)
+        let scope = WatchMutationServerScope(profileID: owner.profileID, resolvedAccounts: [account])
+        guard let identity = scope.accounts.first, !item.isExtra else { return }
+        ContinueWatchingOrigin.record(item.taggingSource(owner.account.id), viewer: identity,
+                                       namespace: owner.viewer.namespace, defaults: owner.viewer.defaults)
+    }
+
+    private func aggregator(_ rows: Set<HomeRowKind>, accounts: [ResolvedAccount], viewer: MacViewer) -> HomeAggregator {
+        var loader = HomeAggregator(globalRows: rows)
+        if rows.contains(.continueWatching), accounts.count > 1 {
+            loader.historyOrigin = ContinueWatchingOrigin(namespace: viewer.namespace, accounts: accounts, defaults: viewer.defaults)
+        }
+        return loader
+    }
+
+    /// The player drawer and unsaved custom rows can request a feed hidden on Home.
+    func snapshot(_ kind: HomeRowKind, in root: MacLibrary, visibility: HomeLibraryVisibility) async throws -> FanoutResult<[MediaItem]> {
+        let accounts = root.customRowAccounts
+        let revision = root.revision
+        let result = await aggregator([kind], accounts: accounts, viewer: root.viewer)
+            .feeds(from: accounts, visibility: visibility)
+        try Task.checkCancellation()
+        guard root.active, root.revision == revision, accounts.allSatisfy({ root.source($0.account.id)?.authorized == true })
+        else { throw AppError.accessRestricted }
+        let items = kind == .continueWatching ? result.content.continueWatching
+            : result.content.recentlyAddedCandidates ?? result.content.latest
+        return FanoutResult(value: items, failures: result.sourceFailures[kind] ?? [:], pending: [])
+    }
+
+    func refresh(_ root: MacLibrary) async {
+        guard root.active, !Task.isCancelled else { return }
+        let id = UUID()
+        generation = id
+        defer { if generation == id { generation = nil } }
+        let request = root.homeRequest
+        let visibility = root.home.visibility
+        let owners = [root] + root.additional
+        let accounts = owners.filter(\.authorized).map { ResolvedAccount(account: $0.account, provider: $0.provider) }
+        let completeRoster = accounts.count == owners.count && !root.unavailableSource
+        if !completeRoster {
+            let allowed = Set(accounts.map(\.account.id))
+            for owner in owners where !allowed.contains(owner.account.id) { owner.libraries = [] }
+            previousHistory = previousHistory.filter { allowed.contains($0.key) }
+            continuing.removeAll { !$0.belongsToHomeAccounts(allowed) }
+            recent.removeAll { !$0.belongsToHomeAccounts(allowed) }
+        }
+        let store = completeRoster ? launchStore(root, accounts: accounts, request: request) : nil
+        root.failure = nil
+        var rows: Set<HomeRowKind> = [.libraries]
+        if request.history { rows.insert(.continueWatching) }
+        else { continuing = []; previousHistory = [:] }
+        if request.recent { rows.insert(.recentlyAdded) }
+        else { recent = [] }
+        var loader = aggregator(rows, accounts: accounts, viewer: root.viewer)
+        if lastVisibility == visibility { loader.previousHistory = previousHistory }
+        if !root.loaded, let store {
+            let cached = await HomeContentPrewarmer.shared.rows(from: store)
+            guard isCurrent(id, root, request), owners.allSatisfy(\.authorized) else { return }
+            if let cached { restore(cached, in: root, accounts: accounts, request: request) }
+        }
+        let result = await loader.feeds(from: accounts, visibility: visibility) {
+            [weak self, weak root] update in
+            guard let self, let root else { return }
+            await self.publish(update, id: id, root: root, request: request)
+        }
+        guard isCurrent(id, root, request) else { return }
+        let authorized = completeRoster && owners.allSatisfy(\.authorized)
+        let denied = result.sourceFailures.values.contains { $0.values.contains(where: \.deniesLibraryAccess) }
+        rowFailures = result.failures
+        if !authorized || !result.failures.isEmpty { root.failure = "Some server rows couldn’t load." }
+        previousHistory = authorized && !denied ? result.sourceHistory ?? [:] : [:]
+        lastVisibility = visibility
+        snapshotRevision = UUID()
+        root.loaded = true
+        guard let store else { return }
+        if denied || !authorized {
+            await HomeContentPrewarmer.shared.replaceRows(nil, in: store)
+        } else if result.failures.isEmpty {
+            // Never bootstrap progress or playback ownership from yesterday's history.
+            let content = HomeContent(latest: result.content.latest, libraries: result.content.libraries,
+                                      recentlyAddedCandidates: result.content.recentlyAddedCandidates)
+            await HomeContentPrewarmer.shared.replaceRows(content, in: store)
+        }
+    }
+
+    private func isCurrent(_ id: UUID, _ root: MacLibrary, _ request: MacLibrary.HomeRequest) -> Bool {
+        !Task.isCancelled && generation == id && root.active && root.homeRequest == request
+    }
+
+    private func publish(_ update: HomeAggregator.Progress, id: UUID, root: MacLibrary, request: MacLibrary.HomeRequest) {
+        guard isCurrent(id, root, request) else { return }
+        let denied = Set(update.sourceFailures.values.flatMap { $0.compactMap { $0.value.deniesLibraryAccess ? $0.key : nil } })
+        var allowed = Set<String>()
+        for owner in [root] + root.additional {
+            let key = owner.account.id
+            guard !denied.contains(key), owner.authorized else { owner.libraries = []; continue }
+            allowed.insert(key)
+            if let libraries = update.inventories[key] {
+                if owner.libraries != libraries { owner.libraries = libraries }
+            } else if update.sourceFailures[.libraries]?[key] != nil { owner.libraries = [] }
+        }
+        if request.history, update.sourceHistory != nil || !update.loadingRows.contains(.continueWatching) || !denied.isEmpty {
+            continuing = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
+        }
+        let candidates = update.content.recentlyAddedCandidates ?? update.content.latest
+        if request.recent, !candidates.isEmpty || !update.loadingRows.contains(.recentlyAdded) || !denied.isEmpty {
+            recent = candidates.filter { $0.belongsToHomeAccounts(allowed) }
+        }
+    }
+
+    private func launchStore(_ root: MacLibrary, accounts: [ResolvedAccount], request: MacLibrary.HomeRequest) -> HomeContentStore? {
+        guard let cacheDirectory, !accounts.isEmpty else { return nil }
+        let scope = accounts.map(LibraryInventoryStore.shared.scope) + [String(request.hideWatched)] + request.disabled.sorted()
+        let key = scope.map { "\($0.utf8.count):\($0)" }.joined()
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return HomeContentStore(namespace: root.viewer.namespace, directory: cacheDirectory, validationScope: digest)
+    }
+
+    private func restore(_ content: HomeContent, in root: MacLibrary, accounts: [ResolvedAccount], request: MacLibrary.HomeRequest) {
+        let providers = Dictionary(uniqueKeysWithValues: accounts.map { ($0.account.id, $0.provider) })
+        let allowed = Set(providers.keys)
+        for owner in [root] + root.additional where owner.libraries.isEmpty {
+            owner.libraries = content.libraries.filter { $0.accountID == owner.account.id }.map { entry in
+                var library = entry.library
+                if let url = library.imageURL, owner.provider.ownsPersistedImageURL(url) {
+                    library.imageURL = owner.provider.reauthenticatedImageURL(url, maxWidth: 400)
+                }
+                return library
+            }
+        }
+        if request.recent {
+            recent = (content.recentlyAddedCandidates ?? content.latest).filter {
+                $0.belongsToHomeAccounts(allowed) && $0.isVisibleOnHome(isLibraryVisible: root.home.isEnabled)
+            }.map { $0.restoringArtwork(using: providers) }
+        }
+    }
+}
+#endif

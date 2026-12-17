@@ -145,10 +145,21 @@ clock advances and AVKit reports readiness. Native video uses system subtitle
 renditions where available; overlay-only captions may not carry over. Closing
 playback ends Picture in Picture rather than keeping a second player alive.
 
-Home and search publish results as servers respond. Home requests global
+Home and search publish results as servers respond. `HomeBrowseKit` owns
+the shared feed scheduler, history and discovery merging, row presentation,
+snapshot store and See All browser. `MacHomeFeeds` binds those results to
+the active viewer. Home requests global
 Continue Watching and Recently Added only when a row or featured titles use
 them. A server with hidden libraries waits only for its own inventory before
-fetching Recently Added.
+fetching Recently Added. Recently Added interleaves servers before merging
+copies. Continue Watching uses the played server's position and membership
+where known. A temporary failure can retain that server's last confirmed
+history in memory; an empty response or lost access cannot.
+
+At launch the Mac can restore library tiles and Recently Added from a
+credential-free snapshot for the same profile, authorized accounts and
+library selection. Continue Watching always starts from live history.
+Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Home controls featured titles separately from the rows below.
 Customize Home can reorder or hide shared and per-library rows, including
 Recently Added, Next Up and provider recommendations. Edit a row to rename it

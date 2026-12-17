@@ -454,6 +454,10 @@ final class MacPlayerShelvesTests: XCTestCase {
         try await wait("The late owner's video did not render and advance") {
             replacement.engine.hasFirstFrameReadyForDisplay && replacement.engine.currentTime > 0.1
         }
+        replacement.update(replacement.engine.state)
+        let origin = ContinueWatchingOrigin(namespace: viewer.namespace, accounts: root.customRowAccounts, defaults: defaults)
+        let selected = try XCTUnwrap(root.continuing.first { $0.sourceAccountID == root.account.id })
+        XCTAssertEqual(origin.account(for: selected, identitySources: { _ in [] }), root.account.id)
         XCTAssertEqual(replacement.engine.volume, 0)
         for (index, server) in servers.enumerated() {
             let requests = await server.requests

@@ -11,7 +11,7 @@ public enum HeroPresentationSurface: Sendable, Equatable {
     case detail
 }
 
-/// Platform-neutral hero content and artwork ordering. Touch and focus surfaces
+/// Platform-neutral hero content and artwork ordering. Touch, desktop and focus surfaces
 /// retain their own geometry and controls while sharing the same media policy.
 public struct HeroPresentation: Sendable, Equatable {
     public let itemID: String

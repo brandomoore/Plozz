@@ -1,15 +1,16 @@
 import CoreModels
 import Foundation
+import HeroKit
 
 public enum HeroPlayTargetResolver {
     public static func linkedPlaybackTarget(
         for item: MediaItem, provider: any MediaProvider, scope: LibraryMatchScope
     ) async throws -> MediaItem {
-        if item.kind == .season, let seriesID = item.seriesID {
-            let children = try await provider.episodes(inSeason: item.id, ofSeries: seriesID)
-            try Task.checkCancellation()
-            guard let next = SeriesResume.nextUp(in: children.compactMap { scope.linkedChild($0, of: item) })
-            else { throw AppError.notFound }
+        if item.kind == .season, item.seriesID != nil {
+            let next = try await HeroEpisodeResolver.resolve(for: item, provider: provider) { rows, parent in
+                rows.compactMap { scope.linkedChild($0, of: parent) }
+            }
+            guard let next else { throw AppError.notFound }
             return next
         }
         guard let target = await playbackTarget(for: item, provider: provider),
@@ -52,52 +53,9 @@ public enum HeroPlayTargetResolver {
         case .movie, .episode, .video:
             return item
         case .series, .season:
-            // A season is resolved by the same walk: `children(of:)` returns its
-            // episodes directly, so the loose-episode branch below picks next-up
-            // without ever descending into the season loop.
-            break
+            return try? await HeroEpisodeResolver.resolve(for: item, provider: provider)
         default:
             return nil
         }
-
-        let children: [MediaItem]
-        do {
-            if item.kind == .season, let seriesID = item.seriesID {
-                children = try await provider.episodes(inSeason: item.id, ofSeries: seriesID)
-            } else {
-                children = try await provider.children(of: item.id)
-            }
-        } catch {
-            return nil
-        }
-        guard !Task.isCancelled else { return nil }
-
-        let looseEpisodes = children.filter { $0.kind == .episode }
-        if !looseEpisodes.isEmpty {
-            return SeriesResume.nextUp(in: looseEpisodes)
-        }
-
-        let seasons = children
-            .filter { $0.kind == .season }
-            .sorted {
-                ($0.seasonNumber ?? .max) < ($1.seasonNumber ?? .max)
-            }
-        var firstUnwatched: MediaItem?
-        var lastEpisode: MediaItem?
-        for season in seasons {
-            guard !Task.isCancelled else { return nil }
-            guard let episodes = try? await provider.episodes(inSeason: season.id, ofSeries: item.id),
-                  !episodes.isEmpty else {
-                continue
-            }
-            if let inProgress = episodes.first(where: SeriesResume.isInProgress) {
-                return inProgress
-            }
-            if firstUnwatched == nil {
-                firstUnwatched = episodes.first { !$0.isPlayed }
-            }
-            lastEpisode = episodes.last
-        }
-        return firstUnwatched ?? lastEpisode
     }
 }

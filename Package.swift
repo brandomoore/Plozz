@@ -519,7 +519,7 @@ let package = Package(
         ),
         .target(
             name: "HomeBrowseKit",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "HeroKit"]
         ),
         .target(
             name: "FeatureHomeCore",
