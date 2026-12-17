@@ -214,6 +214,8 @@ open a playlist and play a member from its detail page. The player keeps
 server order, including repeated entries, and loads additional slots as
 needed. Playlist order takes precedence over episode order. **Autoplay next
 playlist item** is independent of both episode autoplay and tab visibility.
+Cancelling a version choice when switching titles keeps the current video,
+playlist position and open drawer intact.
 
 Auto-hide delay applies on playback start and resume, and on pause if
 enabled. Reopening or using the controls gives at least four seconds after

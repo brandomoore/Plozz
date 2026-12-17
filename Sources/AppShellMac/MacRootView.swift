@@ -1157,20 +1157,21 @@ public final class MacSession {
 
     private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original,
                            restart: Bool = false, continuation: MacPlayer.StreamContinuation? = nil,
-                           playlist: VideoPlaylistPlaybackContext?) {
-        guard !busy, player == nil || player?.isMusic == true else { return }
+                           playlist: VideoPlaylistPlaybackContext?, slot: Int? = nil, replacing current: MacPlayer? = nil) {
+        guard !busy, player === current || (current == nil && player?.isMusic == true) else { return }
         guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
         guard item.locallyValidatedPlayableSource, !item.opensExternalSource else {
             failure = "This title isn’t available on this server."
             return
         }
         if player?.isMusic == true { closePlayer() }
-        episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
-        episodeQuality = quality
         let opened = item.taggingSource(owner.account.id)
         var versionItem = opened
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
-                replacingStream: continuation != nil, configureVideo: { player, owner, request in
+                replacing: current, replacingStream: continuation != nil, configureVideo: { player, owner, request in
+            self.episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
+            self.episodeQuality = quality
+            if let slot { playlist?.advance(to: slot) }
             self.videoPlaylist = playlist
             player.streamContinuation = continuation
             self.configureStreamMenu(for: player, item: versionItem, quality: quality, owner: owner, request: request)
@@ -1337,9 +1338,7 @@ public final class MacSession {
                 }
                 busy = false
                 preparing = nil
-                stopPlayer()
-                playlist.advance(to: index)
-                playVideo(item, quality: quality, playlist: playlist)
+                playVideo(item, quality: quality, playlist: playlist, slot: index, replacing: current)
             } catch {
                 guard !Task.isCancelled else { return }
                 busy = false
@@ -1413,8 +1412,7 @@ public final class MacSession {
         let sameSeries = episode?.seriesID != nil && episode?.seriesID == item.seriesID
             && library?.source(episode?.sourceAccountID) === owner
         let quality = sameSeries ? episodeQuality : .original
-        stopPlayer()
-        play(item, quality: quality)
+        playVideo(item, quality: quality, playlist: nil, replacing: current)
     }
 
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
@@ -1435,10 +1433,11 @@ public final class MacSession {
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
                          liveRoute: HomeLiveTVRoute? = nil,
+                         replacing current: MacPlayer? = nil,
                          replacingStream: Bool = false,
                          configureVideo: (@MainActor (MacPlayer, MacLibrary, PlaybackRequest) -> Void)? = nil,
                          negotiate: @escaping @MainActor (MacLibrary) async throws -> MacPlaybackRequest) {
-        guard player == nil, !busy else { return }
+        guard player === current, !busy else { return }
         guard let library = library?.source(accountID) else { failure = AppError.accessRestricted.userMessage; return }
         busy = true
         let previous = closing
@@ -1458,6 +1457,14 @@ public final class MacSession {
                 let request = try await negotiate(library)
                 pending = request
                 try Task.checkCancellation()
+                // Keep the current player, drawer and slot intact through the version sheet.
+                if let current {
+                    guard player === current, current.canChangeStream, self.library?.source(library.account.id) === library,
+                          library.authorized, self.unlockRequest == nil else { throw AppError.accessRestricted }
+                    stopPlayer()
+                    await closing?.value
+                    try Task.checkCancellation()
+                }
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
                 }
@@ -1468,6 +1475,7 @@ public final class MacSession {
                     else { throw AppError.accessRestricted }
                     let player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
                                                provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
+                    if case .video(let video) = request { configureVideo?(player, library, video) }
                     present(player, selectedItem: selectedItem, owner: library)
                     return
                 }
@@ -1502,8 +1510,10 @@ public final class MacSession {
             } catch {
                 if let pending { await pending.release(on: library.provider) }
                 if !Task.isCancelled {
-                    episode = nil
-                    queue = []
+                    if player == nil {
+                        episode = nil
+                        queue = []
+                    }
                     failure = (error as? StreamingQualityError)?.userMessage
                         ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
                 }

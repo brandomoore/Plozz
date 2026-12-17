@@ -334,13 +334,21 @@ final class MacPlayerChromeTests: XCTestCase {
     }
 
     func testPlaylistKeepsDuplicateSlotsAndAdvancesIndependentlyOfTabVisibility() async throws {
+        try await exercisePlaylist(cancelVersion: false)
+    }
+
+    func testPlaylistCancelVersionKeepsPausedPositionSlotDrawerAndFocusThenRetries() async throws {
+        try await exercisePlaylist(cancelVersion: true)
+    }
+
+    private func exercisePlaylist(cancelVersion: Bool) async throws {
         let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         let artwork = try XCTUnwrap(ImageRenderer(content:
             LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .frame(width: 480, height: 270)).nsImage?.tiffRepresentation)
         let first = #"{"Id":"a","Type":"Episode","Name":"Daybreak","SeriesId":"show","SeasonId":"one","ParentIndexNumber":1,"IndexNumber":1,"RunTimeTicks":350000000,"ImageTags":{"Primary":"blue"}}"#
         let last = #"{"Id":"b","Type":"Movie","Name":"Aurora","RunTimeTicks":350000000,"BackdropImageTags":["wide"]}"#
-        let pendingPage = expectation(description: "Next slot requested")
+        let pendingPage = cancelVersion ? nil : expectation(description: "Next slot requested")
         let gate = AsyncStream.makeStream(of: Void.self)
         defer { gate.continuation.finish() }
         let server = try LoopbackHTTPServer { request in
@@ -348,16 +356,27 @@ final class MacPlayerChromeTests: XCTestCase {
             if path.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: artwork) }
             switch path {
             case "/Playlists/slow/Items":
-                pendingPage.fulfill()
+                pendingPage?.fulfill()
                 for await _ in gate.stream { break }
                 return .json(#"{"Items":[\#(first),\#(last)],"TotalRecordCount":2}"#)
             case "/Playlists/list/Items":
+                if cancelVersion { return .json(#"{"Items":[\#(first),\#(last),\#(first)],"TotalRecordCount":3}"#) }
                 return .json(#"{"Items":[\#(first),\#(first),\#(last)],"TotalRecordCount":3}"#)
             case "/Users/u/Items/a": return .json(first)
             case "/Users/u/Items/b": return .json(last)
             case "/Users/u/Items" where request.target.contains("Ids=a"): return .json(#"{"Items":[\#(first)]}"#)
             case "/Users/u/Items" where request.target.contains("Ids=b"): return .json(#"{"Items":[\#(last)]}"#)
             case "/Items/a/PlaybackInfo", "/Items/b/PlaybackInfo":
+                if cancelVersion && path == "/Items/b/PlaybackInfo" {
+                    return .json("""
+                    {"MediaSources":[
+                      {"Id":"hd","Name":"HD","Container":"mp4","SupportsDirectPlay":true,
+                       "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]},
+                      {"Id":"full","Name":"Full HD","Container":"mp4","SupportsDirectPlay":true,
+                       "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
+                    ]}
+                    """)
+                }
                 return .json(#"{"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}"#)
             case "/Videos/a/stream.mp4", "/Videos/b/stream.mp4":
                 return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "playlist")
@@ -428,6 +447,11 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertNotNil(panel.next)
         XCTAssertEqual(original.engine.volume, 0)
         original.toggle()
+        if cancelVersion {
+            try await checkCancelledPlaylistChoice(session: session, player: original, playlist: playlist,
+                                                   window: window, server: server)
+            return
+        }
         let shelf = try XCTUnwrap(panel.shelf(.playlist))
         let host = NSHostingView(rootView: shelf.frame(width: 650, height: 155).padding(16).background(.black)
             .environment(\.colorScheme, .dark))
@@ -486,7 +510,7 @@ final class MacPlayerChromeTests: XCTestCase {
         let restarted = try XCTUnwrap(session.player)
         let next = try XCTUnwrap(restarted.panelContent?.next)
         next()
-        await fulfillment(of: [pendingPage], timeout: 5)
+        await fulfillment(of: [try XCTUnwrap(pendingPage)], timeout: 5)
         XCTAssertTrue(session.busy)
         session.cancelPreparation()
         gate.continuation.finish()
@@ -495,6 +519,69 @@ final class MacPlayerChromeTests: XCTestCase {
         session.finished(restarted)
         XCTAssertFalse(session.busy, "Disabled playlist autoplay fell through to the next episode")
         XCTAssertNil(session.player)
+    }
+
+    private func checkCancelledPlaylistChoice(session: MacSession, player: MacPlayer,
+                                              playlist: VideoPlaylistPlaybackContext,
+                                              window: NSWindow, server: LoopbackHTTPServer) async throws {
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.playback.settings.versionSelectionMode = .askEveryTime
+        viewer.playback.settings.episodesInPlayer = false
+        viewer.playback.settings.continueWatchingInPlayer = false
+        let content = try XCTUnwrap(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("Player never paused") { player.state == .paused && player.engine.duration > 30 }
+        let seek = try XCTUnwrap(player.seek(12))
+        await seek.value
+        try await waitFor("Seek did not settle") { player.pendingPosition == nil && abs(player.engine.currentTime - 12) < 0.5 }
+        let position = player.engine.currentTime
+        player.panel = .title
+        try await waitFor("Player controls didn't appear") { self.timeline(in: content) != nil }
+        content.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 122, y: content.bounds.height - 88))
+        try await waitFor("Playlist cards didn't load") { playlist.items[1]?.id == "b" }
+        let slider = try XCTUnwrap(timeline(in: content))
+        XCTAssertTrue(window.makeFirstResponder(slider))
+        func chooseNext() async throws -> NSWindow {
+            try click(window, at: .init(x: 340, y: content.bounds.height - 154))
+            try await waitFor("Missing movie version choice") {
+                session.versionChoice.prompt?.item.id == "b" && window.attachedSheet?.contentView != nil
+            }
+            return try XCTUnwrap(window.attachedSheet)
+        }
+        let sheet = try await chooseNext()
+        XCTAssertTrue(session.player === player)
+        XCTAssertEqual(playlist.currentIndex, 0)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        sheet.sendEvent(escape)
+        try await waitFor("Cancel didn't dismiss the version sheet") {
+            session.versionChoice.prompt == nil && !session.busy && window.attachedSheet == nil
+        }
+        XCTAssertNil(session.failure)
+        XCTAssertTrue(session.player === player && session.videoPlaylist === playlist)
+        XCTAssertEqual(playlist.currentIndex, 0)
+        XCTAssertEqual(player.panel, .title)
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertEqual(player.engine.currentTime, position, accuracy: 0.15)
+        XCTAssertTrue(window.firstResponder === slider)
+        let premature = await server.requests.contains {
+            ($0.method == "POST" && $0.target.hasPrefix("/Items/b/PlaybackInfo")) || $0.target.hasPrefix("/Videos/b/")
+        }
+        XCTAssertFalse(premature)
+        _ = try await chooseNext()
+        let prompt = try XCTUnwrap(session.versionChoice.prompt)
+        let full = try XCTUnwrap(prompt.versions.first { $0.playbackMediaSourceID == "full" })
+        session.versionChoice.chooseVersion(full.id, promptID: prompt.id)
+        try await waitFor("Retry didn't start the chosen playlist movie") {
+            session.player?.title == "Aurora" && session.player?.state == .playing && session.player !== player
+        }
+        XCTAssertTrue(session.videoPlaylist === playlist)
+        XCTAssertEqual(playlist.currentIndex, 1)
+        let menu = try XCTUnwrap(session.player?.streamMenu)
+        XCTAssertEqual(menu.versions.first { $0.id == menu.selectedID }?.playbackMediaSourceID, "full")
+        XCTAssertEqual(session.player?.engine.volume, 0)
     }
 
     private func inspectSongMenu(open: () throws -> Void) async throws {
