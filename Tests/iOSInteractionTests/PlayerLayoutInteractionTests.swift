@@ -582,8 +582,8 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                 let audio = app.buttons["\(prefix)-audio"]
                 let subtitles = app.buttons["\(prefix)-subtitles"]
                 let rate = app.buttons["\(prefix)-playback-speed"]
-                let row = live ? [app.buttons["live-channel-go-live"], audio, subtitles, options]
-                    : [audio, subtitles, options]
+                let row = live ? [app.buttons["live-channel-go-live"], subtitles, audio, options]
+                    : [subtitles, audio, options]
                 for (first, next) in zip(row, row.dropFirst()) {
                     XCTAssertTrue(first.isHittable && next.isHittable)
                     XCTAssertGreaterThanOrEqual(first.frame.width, 44)

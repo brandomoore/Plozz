@@ -412,7 +412,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             buttons(in: host.view).sorted {
                 $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX
             }.compactMap(\.accessibilityIdentifier),
-            ["player-audio", "player-subtitles", "player-settings"]
+            ["player-subtitles", "player-audio", "player-settings"]
         )
         let settings = try XCTUnwrap(buttons(in: host.view).first { $0.accessibilityIdentifier == "player-settings" })
         XCTAssertEqual(settings.accessibilityLabel, "Playback settings")

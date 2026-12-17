@@ -531,7 +531,7 @@ public struct PlayerMoreMenuButton: View {
                     identifier: accessibilityIdentifier, actions: actions
                 )
             } else {
-                ForEach([PlayerMenuSection.audio, .subtitles].filter(sections.contains)) { section in
+                ForEach(sections.filter { $0.kind != nil }) { section in
                     PlayerNativeSectionMenu(
                         model: model, availability: availability, presentation: presentation, section: section,
                         identifier: identifier(section.rawValue), actions: actions

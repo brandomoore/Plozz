@@ -734,7 +734,7 @@ assets, shared-audio previews, and routes without an eligible audio output
 keep their original audio.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
-controls. Portrait uses one ellipsis. Landscape keeps Audio and Subtitles
+controls. Portrait uses one ellipsis. Landscape keeps Subtitles then Audio
 beside the ellipsis, omitting unavailable controls. In either layout, open
 **… → Playback Speed** to change the rate during supported on-demand playback.
 Quality lists the server-supported presets and marks the current limit. Selecting
@@ -3184,7 +3184,7 @@ shifts the provider's archive URL to emulate seeking.
 
 `LiveChannelTransport.swift` is the expanded live player's chrome, assembled from
 the VOD transport's parts rather than drawn separately: the title block and
-track controls (Audio · Subtitles · More, with Zoom and Multiview under More).
+track controls (Subtitles · Audio · More, with Zoom and Multiview under More).
 The separate Jump to live action precedes them when time-shifted. The player uses
 `PlayerScrubTrackSurface` for the timeline, `PlayerTabButtonStyle`
 tabs, the shared `PlayerOptionsPanel` for track/style menus, and

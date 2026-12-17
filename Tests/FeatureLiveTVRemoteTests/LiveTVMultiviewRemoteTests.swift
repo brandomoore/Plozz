@@ -61,14 +61,13 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         let timeline = app.buttons["live-channel-timeline"]
         assertNativeFocus(timeline, in: app)
         XCUIRemote.shared.press(.up)
-        assertNativeFocus(app.buttons["live-channel-audio"], in: app)
-        XCUIRemote.shared.press(.right)
         assertNativeFocus(app.buttons["live-channel-subtitles"], in: app)
         XCUIRemote.shared.press(.down)
         assertNativeFocus(timeline, in: app)
         XCUIRemote.shared.press(.up)
-        assertNativeFocus(app.buttons["live-channel-audio"], in: app)
+        assertNativeFocus(app.buttons["live-channel-subtitles"], in: app)
         XCUIRemote.shared.press(.right)
+        assertNativeFocus(app.buttons["live-channel-audio"], in: app)
         XCUIRemote.shared.press(.right)
         let more = app.buttons["live-channel-playback"]
         assertNativeFocus(more, in: app)
