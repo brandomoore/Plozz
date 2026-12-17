@@ -9,6 +9,15 @@ import XCTest
 @testable import EnginePlozzigenMac
 
 @MainActor
+func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
+    view.layoutSubtreeIfNeeded()
+    view.window?.displayIfNeeded()
+    let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    return bitmap
+}
+
+@MainActor
 func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
     let content = try await SCShareableContent.currentProcess
@@ -468,7 +477,8 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(playlist.items[0]?.id, playlist.items[1]?.id)
         let renderDeadline = ContinuousClock.now + .seconds(5)
         while true {
-            let frame = try await compositedFixture(drawer)
+            // This standalone shelf has no video or glass layer to composite.
+            let frame = try renderedShelf(host)
             let scale = frame.pixelsWide / 682
             if [55, 250, 450].allSatisfy({ x in
                 guard let color = frame.colorAt(x: x * scale, y: 42 * scale)?.usingColorSpace(.sRGB) else { return false }
@@ -478,6 +488,7 @@ final class MacPlayerChromeTests: XCTestCase {
                 break
             }
             guard ContinuousClock.now < renderDeadline else { return XCTFail("Playlist stills did not resolve") }
+            await Task.yield()
         }
         try click(drawer, at: .init(x: 310, y: 100))
         try await waitFor("Repeated item did not play as a new slot") {
@@ -777,10 +788,7 @@ final class MacPlayerChromeTests: XCTestCase {
     }
 
     private func capture(_ view: NSView, name: String) throws -> NSBitmapImageRep {
-        view.layoutSubtreeIfNeeded()
-        view.window?.displayIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let bitmap = try renderedShelf(view)
         try attach(bitmap, name: name)
         return bitmap
     }

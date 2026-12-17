@@ -220,6 +220,217 @@ final class MacPlayerShelvesTests: XCTestCase {
         XCTAssertEqual(session.player?.engine.volume, 0)
     }
 
+    func testDrawerJoinsPendingHomeHistoryButFetchesOnceWhenHomeDoesNotUseIt() async throws {
+        let held = AsyncStream.makeStream(of: Void.self)
+        defer { held.continuation.finish() }
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/Items/Resume") {
+                for await _ in held.stream { break }
+                return .json(#"{"Items":[{"Id":"other","Name":"Other","Type":"Movie","RunTimeTicks":36000000000,"UserData":{"PlaybackPositionTicks":12000000000}}],"TotalRecordCount":1}"#)
+            }
+            if request.target.contains("Ids=start") {
+                return .json(#"{"Items":[{"Id":"start","Name":"Opening","Type":"Movie"}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let media = MediaServer(id: "library", name: "Local", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: media, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        defer { session.closePlayer(); root.deactivate() }
+        root.hero.settings.isEnabled = false
+        root.home.setGlobalRowEnabled(false, for: .recentlyAdded)
+        root.home.setGlobalRowEnabled(true, for: .continueWatching)
+        root.playback.settings.continueWatchingInPlayer = true
+        let item = MediaItem(id: "start", title: "Opening", kind: .movie, sourceAccountID: root.account.id)
+        session.open(URL(fileURLWithPath: "/fixture"), title: item.title)
+        let player = try XCTUnwrap(session.player)
+        let shelves = MacPlayerShelves(item: item, library: root, session: session, player: player)
+        let refresh = Task { await root.refresh() }
+        defer { refresh.cancel() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await server.requests.contains { $0.target.contains("/Items/Resume") }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Home did not request history") }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        var loaded = false
+        let load = Task { await shelves.load(); loaded = true }
+        defer { load.cancel() }
+        while !loaded {
+            guard ContinuousClock.now < deadline else { return XCTFail("Player repeated the pending history request") }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        XCTAssertFalse(shelves.hasContent(.continueWatching))
+        held.continuation.finish()
+        await refresh.value
+        XCTAssertTrue(shelves.hasContent(.continueWatching))
+        root.home.setGlobalRowEnabled(false, for: .continueWatching)
+        await root.refresh()
+        XCTAssertFalse(shelves.hasContent(.continueWatching))
+        await shelves.load()
+        XCTAssertTrue(shelves.hasContent(.continueWatching))
+        await shelves.load()
+        let requests = await server.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("/Items/Resume") }.count, 2)
+    }
+
+    func testOpenHistoryTracksProgressiveHomeResultsAndRetiresRevokedCopies() async throws {
+        let held = AsyncStream.makeStream(of: Void.self)
+        defer { held.continuation.finish() }
+        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let opening = #"{"Id":"start","Name":"Opening","Type":"Movie"}"#
+        var servers: [LoopbackHTTPServer] = []
+        for slow in [false, true] {
+            let name = slow ? "Sunrise" : "Deep Blue"
+            let poster = LinearGradient(colors: slow ? [.orange, .red] : [.blue, .indigo],
+                                        startPoint: .leading, endPoint: .trailing)
+                .frame(width: 400, height: 225)
+                .overlay { Image(systemName: slow ? "sunrise.fill" : "water.waves").font(.system(size: 66)).foregroundStyle(.white) }
+            let art = try XCTUnwrap(ImageRenderer(content: poster).nsImage?.tiffRepresentation)
+            let row = """
+            {"Id":"same","Name":"\(name)","Type":"Movie","ProviderIds":{"Tmdb":"\(slow ? 102 : 101)"},
+             "RunTimeTicks":350000000,"BackdropImageTags":["landscape"],"UserData":{"PlaybackPositionTicks":120000000,
+             "LastPlayedDate":"2026-04-0\(slow ? 1 : 2)T00:00:00Z","PlayedPercentage":34,"Played":false}}
+            """
+            let server = try LoopbackHTTPServer { request in
+                let path = request.target.prefix { $0 != "?" }
+                if path.contains("/Images/") { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+                if path.hasSuffix("/Items/Resume") {
+                    if slow { for await _ in held.stream { break } }
+                    return .json(#"{"Items":[\#(row)],"TotalRecordCount":1}"#)
+                }
+                if path.hasSuffix("/Items/Latest") { return .json("[]") }
+                if path.hasSuffix("/Views") {
+                    return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+                }
+                if request.target.contains("Ids=start") { return .json(#"{"Items":[\#(opening)]}"#) }
+                if request.target.contains("Ids=same") { return .json(#"{"Items":[\#(row)]}"#) }
+                if path.hasSuffix("/Items/same") { return .json(row) }
+                if path == "/Items/same/PlaybackInfo" {
+                    return .json(#"{"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720}]}]}"#)
+                }
+                if path == "/Videos/same/stream.mp4" {
+                    return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "history")
+                }
+                if path.hasPrefix("/Sessions/") { return .init(status: 204) }
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+            servers.append(server)
+            addTeardownBlock { await server.stop() }
+            let media = MediaServer(id: name, name: name, baseURL: try await server.start(), provider: .jellyfin)
+            session.choosingServer = true
+            try session.connect(UserSession(server: media, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let root = try XCTUnwrap(session.library)
+        let secondary = try XCTUnwrap(root.additional.first)
+        defer { session.cancelPreparation(); session.closePlayer(); root.deactivate() }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.home.continueWatchingArtworkStyle = .thumbnail
+        viewer.cards.captions.setOverride(.show, for: .continueWatching)
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        viewer.playback.settings.continueWatchingInPlayer = true
+        let item = MediaItem(id: "start", title: "Opening", kind: .movie, sourceAccountID: root.account.id)
+        session.open(URL(fileURLWithPath: "/fixture"), title: item.title)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        let panel = MacPlaybackPanel(item: item, owner: root, session: session, player: player, spoilers: viewer.spoilers)
+        player.panelContent = panel
+        player.panel = .title
+        player.update(.paused)
+        let revision = root.revision
+        let start = ContinuousClock.now
+        let refresh = Task { await root.refresh() }
+        defer { refresh.cancel() }
+        func wait(_ message: String, until ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !ready() {
+                guard ContinuousClock.now < deadline else { XCTFail(message); throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+        }
+        try await wait("Missing progressive Home history") { root.continuing.count == 1 }
+        XCTAssertEqual(root.continuing.first?.sourceAccountID, secondary.account.id)
+        let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: panel.info)
+            .frame(width: 706, height: 255, alignment: .top).background(.black)
+            .environment(\._accessibilityReduceTransparency, true).environment(\._accessibilityReduceMotion, true)
+            .environment(\.colorScheme, .dark).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 706, height: 255), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.setContentSize(.init(width: 706, height: 255))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func capture(_ name: String) throws {
+            let image = try renderedShelf(host)
+            let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "History-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func tone(_ x: CGFloat) -> CGFloat {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let rect = CGRect(x: x, y: host.isFlipped ? 83 : 168, width: 4, height: 4)
+            guard let image = host.bitmapImageRepForCachingDisplay(in: rect) else { return 0 }
+            host.cacheDisplay(in: rect, to: image)
+            guard let color = image.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return 0 }
+            return color.redComponent - color.blueComponent
+        }
+        try await wait("No first history tab") { panel.shelf(.continueWatching) != nil }
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 119, y: 225))
+        try await wait("Early history was not visible") { tone(44) < -0.5 }
+        let first = start.duration(to: .now)
+        try capture("Early")
+        held.continuation.finish()
+        await refresh.value
+        XCTAssertEqual(root.revision, revision)
+        XCTAssertEqual(root.continuing.map(\.title), ["Deep Blue", "Sunrise"])
+        try await wait("The open drawer missed the late server") { tone(44) < -0.5 && tone(231) > 0.5 }
+        print("MAC_DRAWER_HISTORY first=\(first) complete=\(start.duration(to: .now))")
+        try capture("Complete")
+        XCTAssertTrue(session.player === player && player.panel == .title && player.state == .paused)
+        secondary.deactivate()
+        try await wait("Revoked source did not leave the open drawer") { tone(44) > 0.5 && abs(tone(231)) < 0.1 }
+        try capture("Revoked")
+        try click(window, at: .init(x: 90, y: 159))
+        try await wait("The recovered title did not open") { session.player !== player && session.player != nil }
+        let replacement = try XCTUnwrap(session.player)
+        XCTAssertEqual(replacement.title, "Sunrise")
+        XCTAssertEqual(replacement.engine.volume, 0)
+        guard case .authenticatedHTTP(let locator) = replacement.request?.playbackSource else {
+            return XCTFail("Missing server-specific playback request")
+        }
+        XCTAssertEqual(locator.accountID, root.account.id)
+        replacement.startPlayback()
+        try await wait("The late owner's video did not render and advance") {
+            replacement.engine.hasFirstFrameReadyForDisplay && replacement.engine.currentTime > 0.1
+        }
+        XCTAssertEqual(replacement.engine.volume, 0)
+        for (index, server) in servers.enumerated() {
+            let requests = await server.requests
+            XCTAssertEqual(requests.filter { $0.target.contains("/Items/Resume") }.count, 1)
+            XCTAssertEqual(requests.contains { $0.target.contains("/Items/same/PlaybackInfo") }, index == 1)
+            XCTAssertEqual(requests.contains { $0.target.contains("/Videos/same/stream.mp4") }, index == 1)
+        }
+    }
+
     func testCastOmitsCurrentAliasesForeignSourcesAndNonPlayableCredits() {
         let movie = MediaItem(id: "coast", title: "The Coast", kind: .movie, sourceAccountID: "home")
         let alias = MediaItem(id: "copy", title: "Night", kind: .episode, sourceAccountID: "home",

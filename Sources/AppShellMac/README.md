@@ -241,7 +241,9 @@ tabs are off. The header and Info use the same spoiler-aware 16:9
 image. The player loads library details on demand, not on every playback
 start. Select a Cast portrait for a biography and other playable credits.
 Opening a person does not switch playback. Continue Watching uses the same cards, artwork, labels and playback
-details as Home, fitted to the drawer. Choosing a card here always plays it.
+details as Home, fitted to the drawer. The open drawer follows Home as each
+server responds and removes unavailable copies. It loads history separately
+when Home does not supply it. Choosing a card here always plays it.
 Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
 Moving between tabs slides the selection and crossfades their contents.

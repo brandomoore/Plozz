@@ -265,7 +265,22 @@ final class MacLibrary {
         liveTVRevision = UUID()
     }
     var recent: [MediaItem] = []
-    var continuing: [MediaItem] = []
+    private struct HomeHistory {
+        var items: [MediaItem] = []
+        var refreshID: UUID?
+    }
+
+    private var history = HomeHistory()
+    var continuing: [MediaItem] {
+        get { history.items }
+        set { history.items = newValue }
+    }
+
+    var homeHistory: [MediaItem]? {
+        guard homeRequest.history, history.refreshID != nil || !continuing.isEmpty ||
+                (loaded && homeSnapshotFailures[.continueWatching] == nil) else { return nil }
+        return continuing
+    }
     var failure: LocalizedStringResource?
     var loaded = false
     var revision = UUID() {
@@ -650,12 +665,15 @@ final class MacLibrary {
     func refresh() async {
         failure = nil
         let request = homeRequest
+        let refreshID = UUID()
+        history.refreshID = request.history ? refreshID : nil
+        defer { if history.refreshID == refreshID { history.refreshID = nil } }
         do {
             let visibility = home.visibility
             if !request.history { continuing = [] }
             if !request.recent { recent = [] }
             async let history: FanoutResult<[MediaItem]>? = request.history ? historySnapshot(visibility) { [weak self] items in
-                guard let self, request == homeRequest else { return }
+                guard let self, request == homeRequest, self.history.refreshID == refreshID else { return }
                 continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
             } : nil
             let scope = discoveryScope

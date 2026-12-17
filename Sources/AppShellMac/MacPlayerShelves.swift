@@ -16,14 +16,13 @@ final class MacPlayerShelves {
     private var denied = false
     private var detail: MediaItem?
 
-    private struct History {
+    private struct StandaloneHistory {
         let items: [MediaItem]
-        let owners: [String: MacLibrary]
         let scope: LibraryMatchScope
         let revision: UUID
     }
 
-    private var history: History?
+    private var standaloneHistory: StandaloneHistory?
     fileprivate private(set) var episodes: [MediaItem] = []
     private var neighbors: (previous: MediaItem?, next: MediaItem?) = (nil, nil)
 
@@ -55,14 +54,21 @@ final class MacPlayerShelves {
     var previous: MediaItem? { current && enabled(.episodes) ? neighbors.previous : nil }
     var next: MediaItem? { current && enabled(.episodes) ? neighbors.next : nil }
 
-    private var visibleHistory: History? {
-        guard let history, let root = session?.library, history.revision == root.revision,
-              history.scope == root.discoveryScope,
-              history.owners.allSatisfy({ root.source($0.key) === $0.value }) else { return nil }
-        return history
+    private func historyRows(in root: MacLibrary) -> [MediaItem]? {
+        // Home publishes after each server answers, not just when its revision changes.
+        if let rows = root.homeHistory { return rows }
+        guard let standaloneHistory, standaloneHistory.revision == root.revision,
+              standaloneHistory.scope == root.discoveryScope else { return nil }
+        return standaloneHistory.items
     }
 
-    fileprivate var continuing: [MediaItem] { visibleHistory?.items ?? [] }
+    fileprivate var continuing: [MediaItem] {
+        guard current, enabled(.continueWatching), let session, session.unlockRequest == nil,
+              let root = session.library, let rows = historyRows(in: root), !rows.isEmpty,
+              library.authorized else { return [] }
+        return Self.resumeItems(root.visibleSearchItems(rows), excluding: item)
+    }
+
     fileprivate var cast: [MediaPersonCredit] { MediaPersonCredit.ordered(item.cast) }
     fileprivate var canPlay: Bool { player?.canChangeStream == true && session?.busy == false }
     var playlist: VideoPlaylistPlaybackContext? {
@@ -142,10 +148,9 @@ final class MacPlayerShelves {
         if enabled(.episodes), account == library.account.id,
            let target = episodes.first(where: matches) ?? [previous, next].compactMap({ $0 }).first(where: matches) {
             session.switchVideo(to: target, from: player)
-        } else if enabled(.continueWatching), let history = visibleHistory,
-                  let owner = history.owners[account], root.source(account) === owner,
+        } else if let owner = root.source(account),
                   owner.profileID == session.profileID, owner.authorized,
-                  let target = history.items.first(where: matches), !root.visibleSearchItems([target]).isEmpty {
+                  let target = continuing.first(where: matches) {
             session.switchVideo(to: target, from: player)
         }
     }
@@ -197,7 +202,7 @@ final class MacPlayerShelves {
         if (error as? AppError)?.deniesLibraryAccess == true || !library.authorized {
             denied = true
             detail = nil
-            history = nil
+            standaloneHistory = nil
             episodes = []
             neighbors = (nil, nil)
         }
@@ -213,43 +218,25 @@ final class MacPlayerShelves {
     }
 
     private func loadHistory(_ token: UUID) async {
-        guard enabled(.continueWatching), visibleHistory == nil, let root = session?.library else { return }
+        guard enabled(.continueWatching), let root = session?.library, historyRows(in: root) == nil else { return }
         do {
             try check(token)
             let revision = root.revision
             let scope = root.discoveryScope
-            let rows: [MediaItem]
-            if root.homeRequest.history, root.failure == nil, root.loaded || !root.continuing.isEmpty {
-                rows = root.continuing
-            } else {
-                let visibility = root.home.visibility
-                let result = try await root.combined { provider, account in
-                    try await provider.homeContinueWatching(
-                        limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
-                            || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
-                    ).filter { Self.belongs($0, to: account) }
-                }
-                try check(token)
-                if let failure = result.failures[library.account.id], failure.deniesLibraryAccess { throw failure }
-                if !result.failures.isEmpty { PlozzLog.playback.error("Some Mac player history sources failed.") }
-                rows = result.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            let visibility = root.home.visibility
+            let result = try await root.combined { provider, account in
+                try await provider.homeContinueWatching(
+                    limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
+                        || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
+                ).filter { Self.belongs($0, to: account) }
             }
+            try check(token)
+            if let failure = result.failures[library.account.id], failure.deniesLibraryAccess { throw failure }
+            if !result.failures.isEmpty { PlozzLog.playback.error("Some Mac player history sources failed.") }
             guard enabled(.continueWatching), session?.library === root,
-                  root.revision == revision, root.discoveryScope == scope else { return }
-            let items = Self.resumeItems(root.visibleSearchItems(rows), excluding: item)
-            var owners: [String: MacLibrary] = [:]
-            var accounts = Set(items.compactMap(\.sourceAccountID))
-            for row in items {
-                accounts.formUnion(row.allSourceAccountIDs)
-                accounts.formUnion(row.additionalSourceAccountIDs)
-                accounts.formUnion(row.artworkSourceAccountIDsByURL.values)
-            }
-            for account in accounts {
-                guard let owner = root.source(account),
-                      owner.profileID == library.profileID else { return }
-                owners[account] = owner
-            }
-            history = History(items: items, owners: owners, scope: scope, revision: revision)
+                  root.revision == revision, root.discoveryScope == scope, root.homeHistory == nil else { return }
+            let rows = result.value.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            standaloneHistory = StandaloneHistory(items: rows, scope: scope, revision: revision)
         } catch {
             failed(error, token: token)
         }
