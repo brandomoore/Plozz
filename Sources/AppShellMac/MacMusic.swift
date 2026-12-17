@@ -303,6 +303,7 @@ private struct MacNowPlaying: View {
     let subtitle: String? // l10n:content — artist and album
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var overCover = false
 
     var body: some View {
         let expanded = player.musicTimelineExpanded
@@ -312,6 +313,17 @@ private struct MacNowPlaying: View {
             HStack(spacing: MusicLayout.rowInset) {
                 MacMusicCover(url: artwork, kind: .track, compact: true)
                     .frame(width: MusicLayout.thumbnail, height: MusicLayout.thumbnail)
+                    .overlay {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.title3.bold()).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.black.opacity(0.45), in: .rect(cornerRadius: CardGeometry.contentRadius))
+                            .opacity(overCover && !expanded ? 1 : 0)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: overCover)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    .onHover { overCover = $0 }
+                    .help("Now Playing")
                 MacSongLabel(title: player.title, subtitle: subtitle, failed: player.failed)
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: MusicLayout.playerHeight, alignment: .leading)
@@ -322,7 +334,7 @@ private struct MacNowPlaying: View {
         .blur(radius: expanded ? MusicLayout.captionSpacing : 0)
         .opacity(expanded ? 0.1 : 1)
         .overlay(alignment: .bottom) {
-            MacPlayerView(player: player, close: session.closePlayer, ended: {
+            MacPlayerView(player: player, musicCoverSize: MusicLayout.thumbnail, close: session.closePlayer, ended: {
                 if session.player === player { session.advance(by: 1) }
             })
         }

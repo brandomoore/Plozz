@@ -775,12 +775,15 @@ package final class MacPlayer {
 package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
     let showMusicTimes: Bool
+    let musicCoverSize: CGFloat
     let close: () -> Void
     let ended: () -> Void
 
-    package init(player: MacPlayer, showMusicTimes: Bool = false, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
+    package init(player: MacPlayer, showMusicTimes: Bool = false, musicCoverSize: CGFloat = 0,
+                 close: @escaping () -> Void, ended: (() -> Void)? = nil) {
         self.player = player
         self.showMusicTimes = showMusicTimes
+        self.musicCoverSize = musicCoverSize
         self.close = close
         self.ended = ended ?? close
     }
@@ -788,7 +791,8 @@ package struct MacPlayerView: View {
     package var body: some View {
         Group {
             if player.isMusic {
-                MacMusicTimeline(player: player, expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
+                MacMusicTimeline(player: player, coverSize: musicCoverSize,
+                                 expansion: showMusicTimes || player.musicTimelineExpanded ? 1 : 0)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 video
@@ -1132,16 +1136,18 @@ private struct MacSkipAction: View {
 @Animatable
 private struct MacMusicTimeline: View {
     let player: MacPlayer
+    let coverSize: CGFloat
     var expansion: CGFloat
 
     var body: some View {
-        MacTimeline(player: player, expansion: expansion)
+        MacTimeline(player: player, expansion: expansion, coverSize: coverSize)
     }
 }
 
 private struct MacTimeline: NSViewRepresentable {
     let player: MacPlayer
     var expansion: CGFloat = 0
+    var coverSize: CGFloat = 0
 
     class Position: NSSlider {
         weak var player: MacPlayer?
@@ -1217,12 +1223,20 @@ private struct MacTimeline: NSViewRepresentable {
 
     // The timestamp row overlaps the mini-player's artwork button.
     final class MusicStack: NSStackView {
+        var coverSize: CGFloat = 0
+
         override func hitTest(_ point: NSPoint) -> NSView? {
-            super.hitTest(point) as? MusicPosition
+            guard let slider = super.hitTest(point) as? MusicPosition else { return nil }
+            let local = slider.convert(point, from: superview)
+            let leading = userInterfaceLayoutDirection == .rightToLeft ? slider.bounds.maxX - local.x : local.x
+            let bottom = slider.isFlipped ? slider.bounds.maxY - local.y : local.y
+            if slider.expansion == 0, leading < coverSize, bottom > MusicPosition.hoverHeight { return nil }
+            return slider
         }
     }
 
     final class MusicPosition: Position {
+        static let hoverHeight: CGFloat = 12
         private var hoverTask: Task<Void, Never>?
         private var hovered = false
         private var focused = false
@@ -1241,7 +1255,7 @@ private struct MacTimeline: NSViewRepresentable {
             guard isEnabled, !hovered else { return }
             // Keep the full click target, but don't hide metadata while reading the artist.
             let y = convert(event.locationInWindow, from: nil).y
-            guard (isFlipped ? bounds.maxY - y : y - bounds.minY) <= 12 else {
+            guard (isFlipped ? bounds.maxY - y : y - bounds.minY) <= Self.hoverHeight else {
                 cancelHover()
                 return
             }
@@ -1367,6 +1381,7 @@ private struct MacTimeline: NSViewRepresentable {
             slider.total.alphaValue = 0
             let times = NSStackView(views: [slider.elapsed, NSView(), slider.total])
             let stack = MusicStack(views: [times, slider])
+            stack.coverSize = coverSize
             stack.orientation = .vertical
             stack.alignment = .width
             stack.spacing = -6
