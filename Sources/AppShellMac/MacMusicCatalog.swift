@@ -17,9 +17,9 @@ struct MacMusicScope {
         return library.visibleLibraries(of: owner).contains { $0.isMusic && $0.id == section.id }
     }
 
-    func play(_ tracks: [MusicTrack], startingAt index: Int, in session: MacSession) {
+    func play(_ tracks: [MusicTrack], startingAt index: Int, shuffled: Bool = false, in session: MacSession) {
         guard isCurrent(in: session) else { return }
-        session.playTracks(tracks, startingAt: index)
+        session.playTracks(tracks, startingAt: index, shuffled: shuffled, from: self)
     }
 }
 

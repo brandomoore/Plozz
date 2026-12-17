@@ -270,6 +270,12 @@ behind one engine seek. The timeline and volume use the small native slider
 style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 The mini-player's Repeat control lets Next and Previous wrap around the queue.
+Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
+independently, or toggle Shuffle. Use the arrow keys to select a song, Return
+to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape
+closes the popover. Turning off Shuffle restores the original order, including
+insertions but excluding cleared songs. Moving a song while shuffled only
+changes that shuffle. Edits keep the current song, position and pause state.
 Video playback prevents display sleep until paused or stopped. Original-file
 downloads show progress when the server supplies a length. Downloaded episodes
 follow spoiler changes during playback. Finishing a download offline clears

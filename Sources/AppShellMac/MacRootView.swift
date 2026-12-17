@@ -751,7 +751,11 @@ public final class MacSession {
 
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
-    private(set) var queue: [MusicTrack] = []
+    private(set) var musicOrder = MusicQueueOrder()
+    private var musicSections: [String: Set<Int>] = [:]
+    var queue: [MusicTrack] { musicOrder.tracks }
+    var queueOccurrences: [Int] { musicOrder.occurrences }
+    var queueShuffled: Bool { musicOrder.isShuffled }
     private(set) var queueIndex = 0
     var repeatQueue = false
     @ObservationIgnored private var volume: Double = 1
@@ -1155,7 +1159,7 @@ public final class MacSession {
         self.preparing = nil
         busy = false
         if player == nil {
-            queue = []
+            resetMusicQueue()
             episode = nil
         }
     }
@@ -1397,16 +1401,40 @@ public final class MacSession {
         }
     }
 
-    func playTracks(_ tracks: [MusicTrack], startingAt index: Int) {
-        guard let library, tracks.indices.contains(index), !busy, player == nil || player?.isMusic == true else { return }
+    private func resetMusicQueue() {
+        musicOrder = MusicQueueOrder()
+        musicSections = [:]
+        queueIndex = 0
+    }
+
+    func playTracks(_ tracks: [MusicTrack], startingAt index: Int, shuffled: Bool = false, from scope: MacMusicScope? = nil) {
+        guard tracks.indices.contains(index) else { return }
+        let order = MusicQueueOrder(tracks, shuffled: shuffled)
+        var sections: [String: Set<Int>] = [:]
+        if let scope {
+            guard scope.isCurrent(in: self), tracks.allSatisfy({ $0.sourceAccountID == scope.accountID }) else {
+                failure = AppError.accessRestricted.userMessage
+                return
+            }
+            sections[scope.section.id] = Set(order.occurrences)
+        }
+        startMusic(order, at: shuffled ? 0 : index, sections: sections)
+    }
+
+    private func startMusic(_ order: MusicQueueOrder, at index: Int, sections: [String: Set<Int>]) {
+        let tracks = order.tracks
+        guard let library, tracks.indices.contains(index), !busy, unlockRequest == nil,
+              player == nil || player?.isMusic == true else { return }
         let ownerID = tracks[index].sourceAccountID ?? library.account.id
-        guard library.source(ownerID)?.authorized == true,
+        guard let owner = library.source(ownerID), owner.authorized, owner.profileID == profileID,
+              musicLibrariesAvailable(sections, in: library, owner: owner),
               tracks.allSatisfy({ ($0.sourceAccountID ?? library.account.id) == ownerID }) else {
             failure = AppError.accessRestricted.userMessage
             return
         }
         closePlayer()
-        queue = tracks
+        musicOrder = order
+        musicSections = sections
         queueIndex = index
         let track = tracks[index]
         prepare(title: track.title, accountID: ownerID) { library in
@@ -1417,8 +1445,26 @@ public final class MacSession {
 
     enum QueuePosition { case next, last }
 
+    private func musicLibrariesAvailable(_ sections: [String: Set<Int>], in library: MacLibrary, owner: MacLibrary) -> Bool {
+        sections.keys.allSatisfy { id in
+            library.home.isEnabled("\(owner.account.id):\(id)") && owner.libraries.contains { $0.id == id && $0.isMusic }
+        }
+    }
+
+    var musicLibrariesAvailable: Bool {
+        guard queue.indices.contains(queueIndex), let library, let owner = library.source(queue[queueIndex].sourceAccountID),
+              owner.profileID == profileID else { return false }
+        return musicLibrariesAvailable(musicSections, in: library, owner: owner)
+    }
+
+    func retireUnavailableMusic() {
+        guard !queue.isEmpty, !musicLibrariesAvailable else { return }
+        cancelPreparation()
+        closePlayer()
+    }
+
     func canQueueMusic(from accountID: String) -> Bool {
-        guard player?.isMusic == true, !busy, unlockRequest == nil, queue.indices.contains(queueIndex) else { return false }
+        guard player?.isMusic == true, !busy, unlockRequest == nil, musicLibrariesAvailable else { return false }
         return (queue[queueIndex].sourceAccountID ?? library?.account.id) == accountID
     }
 
@@ -1428,14 +1474,58 @@ public final class MacSession {
             failure = AppError.accessRestricted.userMessage
             return
         }
-        queue.insert(contentsOf: tracks, at: position == .next ? queueIndex + 1 : queue.endIndex)
+        let start = position == .next ? queueIndex + 1 : queue.count
+        musicOrder.insert(tracks, after: queueIndex, playNext: position == .next)
+        musicSections[scope.section.id, default: []].formUnion(queueOccurrences[start..<(start + tracks.count)])
+    }
+
+    enum MusicQueueEdit {
+        case play(Int)
+        case move(Int, by: Int)
+        case clearHistory, clearUpNext, shuffle
+    }
+
+    func editQueue(_ edit: MusicQueueEdit, for current: MacPlayer) {
+        guard player === current, current.isMusic, !busy, unlockRequest == nil,
+              musicLibrariesAvailable, let library,
+              library.source(queue[queueIndex].sourceAccountID)?.authorized == true else { return }
+        switch edit {
+        case .play(let id):
+            guard let index = musicOrder.occurrences.firstIndex(of: id), index != queueIndex else { return }
+            startMusic(musicOrder, at: index, sections: musicSections)
+        case .move(let id, let delta):
+            guard let index = musicOrder.occurrences.firstIndex(of: id), index > queueIndex else { return }
+            let offset = index - queueIndex - 1
+            _ = musicOrder.moveUpNext(after: queueIndex, fromOffset: offset, toOffset: offset + delta)
+        case .clearHistory:
+            musicOrder.clearHistory(before: queueIndex)
+            queueIndex = 0
+            retainQueuedSections()
+        case .clearUpNext:
+            musicOrder.clearUpNext(after: queueIndex)
+            retainQueuedSections()
+        case .shuffle:
+            queueIndex = musicOrder.toggleShuffle(keeping: queueIndex)
+        }
+    }
+
+    private func retainQueuedSections() {
+        let remaining = Set(queueOccurrences)
+        musicSections = musicSections.compactMapValues { ids in
+            let retained = ids.intersection(remaining)
+            return retained.isEmpty ? nil : retained
+        }
     }
 
     func advance(by offset: Int) {
         guard !queue.isEmpty else { closePlayer(); return }
         let next = queueIndex + offset
-        if queue.indices.contains(next) { playTracks(queue, startingAt: next) }
-        else if repeatQueue { playTracks(queue, startingAt: offset > 0 ? 0 : queue.count - 1) }
+        if queue.indices.contains(next) { startMusic(musicOrder, at: next, sections: musicSections) }
+        else if repeatQueue {
+            var order = musicOrder
+            if offset > 0 { order.reshuffle(avoiding: queueIndex) }
+            startMusic(order, at: offset > 0 ? 0 : queue.count - 1, sections: musicSections)
+        }
         else { closePlayer() }
     }
 
@@ -1528,6 +1618,7 @@ public final class MacSession {
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
+                if case .audio = request, !musicLibrariesAvailable || unlockRequest != nil { throw AppError.accessRestricted }
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
                 }
@@ -1550,7 +1641,7 @@ public final class MacSession {
                 if !Task.isCancelled {
                     if player == nil {
                         episode = nil
-                        queue = []
+                        resetMusicQueue()
                     }
                     failure = (error as? StreamingQualityError)?.userMessage
                         ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
@@ -1590,7 +1681,7 @@ public final class MacSession {
         playingLiveRoute = nil
         volume = player.volume
         episode = nil
-        queue = []
+        resetMusicQueue()
         closing = player.stop()
         self.player = nil
     }
@@ -1623,6 +1714,7 @@ public struct MacRootView: View {
                     }
                 }
                     .task(id: library.homeRequest) { await library.refresh() }
+                    .onChange(of: session.musicLibrariesAvailable) { session.retireUnavailableMusic() }
                     .task { await library.downloads?.observe() }
                     .onChange(of: library.downloads?.failure) { _, error in
                         if let error { session.failure = error; library.downloads?.failure = nil }

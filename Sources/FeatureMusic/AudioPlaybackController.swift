@@ -174,7 +174,8 @@ public final class AudioPlaybackController {
     // MARK: Observable state
 
     /// The current play order (already shuffled when `isShuffled` is on).
-    public private(set) var queue: [MusicTrack] = [] {
+    public var queue: [MusicTrack] { playOrder.tracks }
+    private var playOrder = MusicQueueOrder() {
         didSet { queueRevision &+= 1 }
     }
     @ObservationIgnored private let presentation = MusicTransportPresentation()
@@ -206,7 +207,7 @@ public final class AudioPlaybackController {
         set { presentation.isWaitingForData = newValue }
     }
     public private(set) var isPlaying: Bool = false
-    public private(set) var isShuffled: Bool = false
+    public var isShuffled: Bool { playOrder.isShuffled }
     public var repeatMode: RepeatMode = .off
     /// Elapsed time of the current track, in seconds.
     public private(set) var currentTime: TimeInterval = 0
@@ -282,8 +283,6 @@ public final class AudioPlaybackController {
     /// the server's now-playing position fresh and lets Plex auto-scrobble as the
     /// timeline nears the end, without spamming (the time observer fires 4×/sec).
     private static let progressReportInterval: TimeInterval = 10
-    /// The unshuffled queue, so toggling shuffle off restores original order.
-    private var orderedQueue: [MusicTrack] = []
     private var playSessionID: String?
     /// Reports play lifecycle events to the current session's server
     /// (best-effort). Bound to the play session's provider; `nil` disables
@@ -508,9 +507,7 @@ public final class AudioPlaybackController {
         self.lyricsRefresher = refreshLyrics
         self.reporter = reportPlayback
         self.playSessionID = playSessionID
-        self.orderedQueue = tracks
-        self.isShuffled = false
-        self.queue = tracks
+        playOrder = MusicQueueOrder(tracks)
         self.index = clampedStart
         playbackStartToken &+= 1
         scheduleStart(debounced: false)
@@ -536,9 +533,7 @@ public final class AudioPlaybackController {
         self.lyricsRefresher = refreshLyrics
         self.reporter = reportPlayback
         self.playSessionID = playSessionID
-        self.orderedQueue = tracks
-        self.isShuffled = true
-        self.queue = tracks.shuffled()
+        playOrder = MusicQueueOrder(tracks, shuffled: true)
         self.index = 0
         playbackStartToken &+= 1
         scheduleStart(debounced: false)
@@ -705,7 +700,10 @@ public final class AudioPlaybackController {
     }
 
     public func toggleShuffle() {
-        setShuffle(!isShuffled)
+        guard !queue.isEmpty else { return }
+        index = playOrder.toggleShuffle(keeping: index)
+        clearPreparedNext(removeFromPlayer: true)
+        prepareNextInQueue()
     }
 
     public func cycleRepeatMode() {
@@ -721,21 +719,16 @@ public final class AudioPlaybackController {
     }
 
     public func moveUpNext(fromOffset: Int, toOffset: Int) {
-        let start = index + 1
-        guard fromOffset >= 0, toOffset >= 0,
-              queue.indices.contains(start + fromOffset),
-              queue.indices.contains(start + toOffset) else { return }
-        let track = queue.remove(at: start + fromOffset)
-        queue.insert(track, at: start + toOffset)
-        if !isShuffled { orderedQueue = queue }
+        var edited = playOrder
+        guard edited.moveUpNext(after: index, fromOffset: fromOffset, toOffset: toOffset) else { return }
+        playOrder = edited
         clearPreparedNext(removeFromPlayer: true)
         prepareNextInQueue()
     }
 
     public func clearHistory() {
         guard index > 0 else { return }
-        removeFromOrderedQueue(Array(queue.prefix(index)))
-        queue.removeFirst(index)
+        playOrder.clearHistory(before: index)
         // Removing history does not change the playing song.
         index = 0
         clearPreparedNext(removeFromPlayer: true)
@@ -744,18 +737,9 @@ public final class AudioPlaybackController {
 
     public func clearUpNext() {
         guard index + 1 < queue.count else { return }
-        removeFromOrderedQueue(Array(queue.dropFirst(index + 1)))
-        queue.removeSubrange((index + 1)...)
+        playOrder.clearUpNext(after: index)
         clearPreparedNext(removeFromPlayer: true)
         prepareNextInQueue()
-    }
-
-    private func removeFromOrderedQueue(_ tracks: [MusicTrack]) {
-        for track in tracks {
-            if let position = orderedQueue.firstIndex(where: { $0.isSameQueueEntry(as: track) }) {
-                orderedQueue.remove(at: position)
-            }
-        }
     }
 
     /// Stops playback and clears the queue — hides the mini-player.
@@ -785,8 +769,7 @@ public final class AudioPlaybackController {
         player.removeAllItems()
         preparedNext = nil
         isPlaying = false
-        queue = []
-        orderedQueue = []
+        playOrder = MusicQueueOrder()
         index = 0
         currentTime = 0
         duration = 0
@@ -799,43 +782,6 @@ public final class AudioPlaybackController {
         // Relinquish the system Play/Pause button so the video player can
         // receive it again once music is no longer playing.
         disableRemoteCommands()
-    }
-
-    // MARK: Shuffle
-
-    private func setShuffle(_ on: Bool) {
-        guard on != isShuffled else { return }
-        let current = currentTrack
-        if on {
-            var rest = orderedQueue
-            if let current, let pos = rest.firstIndex(of: current) {
-                rest.remove(at: pos)
-                queue = [current] + rest.shuffled()
-            } else {
-                queue = orderedQueue.shuffled()
-            }
-            index = 0
-        } else {
-            queue = orderedQueue
-            index = current.flatMap { queue.firstIndex(of: $0) } ?? 0
-        }
-        isShuffled = on
-        // The play order changed under the current track, so whatever we'd
-        // pre-enqueued as "next" is now wrong — drop it and re-arm the treadmill.
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
-    }
-
-    /// Builds a fresh random order for a repeat-all loop so each pass differs
-    /// (rather than replaying the same shuffled sequence). Reshuffles the whole
-    /// original list and nudges the just-finished track out of the first slot so
-    /// the new loop doesn't replay it back-to-back.
-    private func reshuffleForRepeat(justPlayed: MusicTrack?) {
-        var shuffled = orderedQueue.shuffled()
-        if shuffled.count > 1, let justPlayed, shuffled.first == justPlayed {
-            shuffled.swapAt(0, Int.random(in: 1..<shuffled.count))
-        }
-        queue = shuffled
     }
 
     // MARK: Queue advancement
@@ -858,7 +804,7 @@ public final class AudioPlaybackController {
                     // is intentionally NOT pre-enqueued while shuffled (see
                     // sequentialNextTrack), so drop any stale treadmill item and
                     // take the normal start path into the newly shuffled order.
-                    reshuffleForRepeat(justPlayed: currentTrack)
+                    playOrder.reshuffle(avoiding: index)
                     clearPreparedNext(removeFromPlayer: true)
                 }
                 index = 0

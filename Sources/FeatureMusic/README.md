@@ -117,7 +117,9 @@ the additional entry is not required to enable it. See
 - **Metadata is not playback readiness.** Mobile system artwork loads off the
   transport path. Duration and artwork completions cannot publish across a newer
   selection; cancelled readiness waits exit instead of spinning until timeout.
-- **Queue edits preserve the playing occurrence.** Reordering uses final
+- **Queue edits preserve the playing occurrence.** `CoreModels.MusicQueueOrder`
+  assigns each insertion a distinct identity, even for identical tracks.
+  Reordering uses final
   positions relative to Up Next. Clearing history or upcoming tracks also
   updates the unshuffled order, and invalidates only the prepared next item.
 - **Mobile authorization is live.** Profile, server-user/credential, offline

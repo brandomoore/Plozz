@@ -68,6 +68,7 @@ struct MacMiniPlayer: View {
     let player: MacPlayer
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
+    @State private var showingQueue = false
 
     var body: some View {
         @Bindable var session = session
@@ -105,34 +106,186 @@ struct MacMiniPlayer: View {
                     Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
                         .toggleStyle(.button).buttonBorderShape(.circle).controlSize(.large)
                         .frame(width: MusicLayout.playerControl).help("Repeat")
-                    Menu("Queue", systemImage: "list.bullet") {
-                        ForEach(queue.indices, id: \.self) { index in
-                            let entry = queue[index]
-                            Button {
-                                guard session.player === player, session.queue == queue else { return }
-                                session.playTracks(queue, startingAt: index)
-                            } label: {
-                                let title = entry.playlistEntryID == nil ? entry.title : "\(index + 1). \(entry.title)"
-                                let name = [title, entry.subtitle].compactMap { $0 }.joined(separator: " · ")
-                                if index == session.queueIndex {
-                                    Label(name, systemImage: "waveform").labelStyle(.titleAndIcon)
-                                } else {
-                                    Text(verbatim: name)
-                                }
-                            }
-                            .accessibilityAddTraits(index == session.queueIndex ? .isSelected : [])
+                    Button("Queue", systemImage: "list.bullet") { showingQueue.toggle() }
+                        .labelStyle(.titleAndIcon).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        .fixedSize().help("Queue")
+                        .keyboardShortcut("u", modifiers: [.command, .option])
+                        .disabled(track == nil || session.busy)
+                        .accessibilityValue(Text("Song \(session.queueIndex + 1) of \(queue.count)"), isEnabled: track != nil)
+                        .popover(isPresented: $showingQueue, arrowEdge: .top) {
+                            MacMusicQueue(player: player).environment(session)
                         }
-                    }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).controlSize(.large)
-                    .fixedSize().help("Queue")
-                    .accessibilityValue(Text("Song \(session.queueIndex + 1) of \(queue.count)"), isEnabled: track != nil)
                 }.labelStyle(.iconOnly)
-            }.frame(minWidth: 205, idealWidth: 248, maxWidth: 304, alignment: .leading)
-            MacPlayerView(player: player, close: session.closePlayer, ended: { session.advance(by: 1) })
+            }.frame(minWidth: 236, idealWidth: 248, maxWidth: 304, alignment: .leading)
+            MacPlayerView(player: player, close: session.closePlayer, ended: {
+                if session.player === player { session.advance(by: 1) }
+            })
             MacMiniPlayerButton(title: "Close Player", symbol: "xmark", action: session.closePlayer)
         }
         .tint(palette.accent)
         .padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
+        .onChange(of: session.player.map(ObjectIdentifier.init)) { showingQueue = false }
+    }
+}
+
+struct MacMusicQueue: View {
+    let player: MacPlayer
+    @Environment(MacSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Int?
+
+    var body: some View {
+        let order = session.musicOrder
+        let current = session.queueIndex
+        VStack(spacing: 0) {
+            if session.player === player, session.unlockRequest == nil, session.musicLibrariesAvailable,
+               order.tracks.indices.contains(current) {
+                HStack {
+                    Text("Queue").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Toggle("Shuffle", systemImage: order.isShuffled ? "checkmark" : "shuffle", isOn: Binding(
+                        get: { session.queueShuffled },
+                        set: { enabled in
+                            if enabled != session.queueShuffled { session.editQueue(.shuffle, for: player) }
+                        }
+                    ))
+                    .toggleStyle(.button).buttonBorderShape(.capsule)
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .disabled(order.tracks.count < 2 && !order.isShuffled)
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly).buttonBorderShape(.circle).keyboardShortcut(.cancelAction)
+                        .help("Close")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            if current > 0 {
+                                heading("History", clear: "Clear History", edit: .clearHistory, currentID: order.occurrences[current])
+                                rows(order, indices: 0..<current, current: current)
+                            }
+                            Text("Now Playing").font(.headline).accessibilityAddTraits(.isHeader)
+                                .padding(.horizontal, 8).padding(.top, 8)
+                            row(order, index: current, current: current)
+                            if current + 1 < order.tracks.count {
+                                heading("Up Next", clear: "Clear Up Next", edit: .clearUpNext, currentID: order.occurrences[current])
+                                rows(order, indices: (current + 1)..<order.tracks.count, current: current)
+                            }
+                        }
+                        .padding(10)
+                    }
+                    .onChange(of: order.isShuffled, initial: true) { _, _ in
+                        let id = order.occurrences[current]
+                        proxy.scrollTo(id, anchor: .center)
+                        focused = id
+                    }
+                    .onChange(of: focused) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                        guard let focused, let index = session.queueOccurrences.firstIndex(of: focused),
+                              press.modifiers.isDisjoint(with: [.command, .control, .shift]) else { return .ignored }
+                        let delta = press.key == .upArrow ? -1 : 1
+                        if press.modifiers.contains(.option) {
+                            session.editQueue(.move(focused, by: delta), for: player)
+                        } else if session.queueOccurrences.indices.contains(index + delta) {
+                            self.focused = session.queueOccurrences[index + delta]
+                        }
+                        return .handled
+                    }
+                }
+            }
+        }
+        .frame(width: 390, height: min(390, 118 + CGFloat(order.tracks.count) * 48
+            + (current > 0 ? 38 : 0) + (current + 1 < order.tracks.count ? 38 : 0)))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .tint(.primary)
+        .onExitCommand { dismiss() }
+    }
+
+    private func heading(_ title: LocalizedStringKey, clear: LocalizedStringKey,
+                         edit: MacSession.MusicQueueEdit, currentID: Int) -> some View {
+        HStack {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(clear) {
+                session.editQueue(edit, for: player)
+                focused = currentID
+            }
+            .buttonStyle(.borderless).foregroundStyle(.primary).font(.callout)
+        }
+        .padding(.horizontal, 8).padding(.top, 8)
+    }
+
+    private func rows(_ order: MusicQueueOrder, indices: Range<Int>, current: Int) -> some View {
+        ForEach(Array(zip(indices, order.occurrences[indices])), id: \.1) { index, _ in
+            row(order, index: index, current: current)
+        }
+    }
+
+    private func row(_ order: MusicQueueOrder, index: Int, current: Int) -> some View {
+        let id = order.occurrences[index]
+        let song = order.tracks[index]
+        let playing = index == current
+        func select() {
+            guard !playing else { return }
+            dismiss()
+            session.editQueue(.play(id), for: player)
+        }
+        func move(_ delta: Int) {
+            session.editQueue(.move(id, by: delta), for: player)
+            focused = id
+        }
+        return HStack(spacing: 6) {
+            Button(action: select) {
+                HStack(spacing: 10) {
+                    if playing {
+                        Image(systemName: "waveform").frame(width: 24).accessibilityHidden(true)
+                    } else {
+                        Text(index + 1, format: .number).monospacedDigit().foregroundStyle(.secondary).frame(width: 24)
+                    }
+                    MacMusicCover(url: song.artworkURL, kind: .track, compact: true).frame(width: 34, height: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: song.title).fontWeight(playing ? .semibold : .regular)
+                        if let subtitle = song.subtitle {
+                            Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .focusable(true, interactions: .edit)
+            .focused($focused, equals: id)
+            .focusEffectDisabled()
+            .accessibilityLabel(Text(verbatim: song.title))
+            .accessibilityValue("Song \(index + 1) of \(order.tracks.count)")
+            .accessibilityAddTraits(playing ? .isSelected : [])
+            .help([song.title, song.subtitle].compactMap { $0 }.joined(separator: " · "))
+            .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                select()
+                return .handled
+            }
+            if index > current {
+                Button("Move Up", systemImage: "chevron.up") { move(-1) }
+                    .disabled(index == current + 1).help("Move Up").accessibilityHint(Text(verbatim: song.title))
+                Button("Move Down", systemImage: "chevron.down") { move(1) }
+                    .disabled(index == order.tracks.count - 1).help("Move Down").accessibilityHint(Text(verbatim: song.title))
+            }
+        }
+        .labelStyle(.iconOnly).buttonBorderShape(.circle)
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(playing ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 10))
+        .overlay {
+            if focused == id {
+                RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.7), lineWidth: 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .id(id)
     }
 }
 
@@ -480,7 +633,7 @@ private struct MacMusicPlayButtons: View {
                 scope.play(tracks, startingAt: 0, in: session)
             }.buttonStyle(.borderedProminent).tint(palette.accent)
             Button("Shuffle", systemImage: "shuffle") {
-                scope.play(tracks.shuffled(), startingAt: 0, in: session)
+                scope.play(tracks, startingAt: 0, shuffled: true, in: session)
             }.buttonStyle(.bordered)
             if let player = session.player, session.canQueueMusic(from: scope.accountID) {
                 Menu("Queue", systemImage: "ellipsis") {

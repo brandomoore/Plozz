@@ -460,6 +460,45 @@ final class MacSetupPresentationTests: XCTestCase {
         session.choosingServer = true
         try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        func waitForQueueFocus(_ panel: NSWindow, near y: Int, capture: String? = nil) async throws {
+            let content = try XCTUnwrap(panel.contentView)
+            try await waitFor("No focused queue row at \(y)") {
+                content.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
+                content.cacheDisplay(in: content.bounds, to: image)
+                let scale = CGFloat(image.pixelsWide) / content.bounds.width
+                let row = Int(CGFloat(y) * scale)
+                guard let background = image.colorAt(x: Int(20 * scale), y: row)?.usingColorSpace(.sRGB) else { return false }
+                return (Int(22 * scale)...Int(26 * scale)).contains { x in
+                    guard let color = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
+                    return abs(color.brightnessComponent - background.brightnessComponent) > 0.35
+                }
+            }
+            if let capture {
+                let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+                content.cacheDisplay(in: content.bounds, to: image)
+                try attach(image, name: capture)
+            }
+        }
+        func openQueue(in window: NSWindow, name: String, currentY: Int = 198) async throws -> NSWindow {
+            let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+            try click(window, at: .init(x: 196, y: 44))
+            func popover() -> NSWindow? {
+                NSApp.windows.first {
+                    $0.isVisible && !existing.contains(ObjectIdentifier($0)) &&
+                    ($0.contentView?.bounds.width ?? 0) >= 390 && ($0.contentView?.bounds.height ?? 0) >= 220
+                }
+            }
+            try await waitFor("Queue button did not open its popover") { popover() != nil }
+            let panel = try XCTUnwrap(popover())
+            let content = try XCTUnwrap(panel.contentView)
+            try await waitFor("Queue has no interactive content") {
+                panel.alphaValue == 1 && firstView(NSScrollView.self, in: content)?.documentView != nil
+            }
+            try await waitForQueueFocus(panel, near: currentY, capture: name)
+            return panel
+        }
         session.playTracks([.init(id: "1", title: "Midnight sky"), .init(id: "2", title: "Northern lights")], startingAt: 0)
         for (step, index) in [0, 1, 0, 1, 0, 1, 0, 1].enumerated() {
             try await waitFor("No music player") { session.player?.isMusic == true && session.queueIndex == index }
@@ -503,8 +542,9 @@ final class MacSetupPresentationTests: XCTestCase {
             case 2:
                 try click(window, at: CGPoint(x: 39, y: 45))
             case 3:
-                let queue = try XCTUnwrap(firstView(NSPopUpButton.self, in: host))
-                try await choose("Midnight sky") { queue.performClick(nil) }
+                let panel = try await openQueue(in: window, name: "Queue-History-1240")
+                try click(panel, at: .init(x: 135, y: panel.contentLayoutRect.height - 122))
+                try await waitFor("History didn't select the prior track") { session.player !== player }
             case 4, 5:
                 player.seek(19)
                 try await waitFor("The track did not advance at EOF") { session.player !== player }
@@ -535,7 +575,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let scope = MacMusicScope(owner: owner, provider: try XCTUnwrap(owner.provider as? any MusicProvider), section: section)
         let current = MusicTrack(id: "1", title: "Midnight sky", sourceAccountID: owner.account.id)
         let later = MusicTrack(id: "2", title: "Northern lights", sourceAccountID: owner.account.id)
-        session.playTracks([current, later], startingAt: 0)
+        scope.play([current, later], startingAt: 0, in: session)
         try await waitFor("No active queue") { session.player?.isMusic == true && !session.busy }
         let playing = try XCTUnwrap(session.player)
         XCTAssertEqual(playing.engine.volume, 0)
@@ -574,6 +614,138 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(session.player?.engine.volume, 0)
         session.enqueue([current], at: .last, from: scope, for: playing)
         XCTAssertEqual(session.queue.count, 5, "A menu from a retired player changed the new queue")
+        let active = try XCTUnwrap(session.player)
+        previewWindow.appearance = NSAppearance(named: .aqua)
+        previewWindow.setContentSize(.init(width: 760, height: 114))
+        let compact = NSHostingView(rootView: MacMiniPlayer(player: active).environment(session).environment(\.colorScheme, .light))
+        compact.sizingOptions = []
+        previewWindow.contentView = compact
+        try await waitFor("Second occurrence did not start") { active.state == .playing && active.engine.currentTime > 0.1 }
+        active.toggle()
+        try await waitFor("Second occurrence did not pause") { active.state == .paused }
+        let time = active.engine.currentTime
+        var panel = try await openQueue(in: previewWindow, name: "Queue-Editable-760")
+        func press(_ key: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            NSApp.sendEvent(event)
+        }
+        let bounds = try XCTUnwrap(panel.contentView).bounds
+        let content = try XCTUnwrap(panel.contentView)
+        let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: bounds))
+        content.cacheDisplay(in: bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / bounds.width
+        for y in [88, 240] {
+            let pixels = (Int(310 * scale)..<Int(380 * scale)).compactMap {
+                image.colorAt(x: $0, y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB)?.brightnessComponent
+            }
+            XCTAssertGreaterThan(try XCTUnwrap(pixels.max()) - XCTUnwrap(pixels.min()), 0.35, "Invisible clear action")
+        }
+        try click(panel, at: .init(x: bounds.width - 42, y: bounds.height - 274))
+        try await waitFor("Move Down didn't move the first upcoming song") {
+            session.queue == [current, repeated, current, later, repeated]
+        }
+        try await waitForQueueFocus(panel, near: 322)
+        try press("\u{f700}", code: 126, modifiers: [.function, .numericPad, .option])
+        try await waitFor("Option-Up did not follow the moved song") {
+            session.queue == [current, repeated, later, current, repeated]
+        }
+        let originalIDs = session.queueOccurrences
+        let currentID = originalIDs[1]
+        try click(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try await waitFor("Shuffle did not activate") { session.queueShuffled }
+        XCTAssertEqual(session.queueOccurrences.first, currentID)
+        try await waitForQueueFocus(panel, near: 115)
+        session.enqueue([later], at: .next, from: scope, for: active)
+        let insertedID = session.queueOccurrences[1]
+        session.editQueue(.move(insertedID, by: 1), for: active)
+        XCTAssertEqual(session.queueOccurrences[2], insertedID)
+        try click(panel, at: .init(x: bounds.width - 110, y: bounds.height - 36))
+        try await waitFor("Shuffle did not restore the queue") { !session.queueShuffled }
+        var restored = originalIDs
+        restored.insert(insertedID, at: 2)
+        XCTAssertEqual(session.queueOccurrences, restored)
+        XCTAssertTrue(session.player === active)
+        XCTAssertEqual(session.queueIndex, 1)
+        XCTAssertEqual(active.state, .paused)
+        XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
+        try await waitForQueueFocus(panel, near: 198, capture: "Queue-Restored-760")
+        try click(panel, at: .init(x: bounds.width - 75, y: bounds.height - 88))
+        try await waitFor("Clear History did not keep Up Next") { session.queueOccurrences == Array(restored.dropFirst()) }
+        XCTAssertEqual(session.queueIndex, 0)
+        try await waitForQueueFocus(panel, near: 115, capture: "Queue-UpNext-760")
+        try click(panel, at: .init(x: bounds.width - 75, y: panel.contentLayoutRect.height - 160))
+        try await waitFor("Clear Up Next did not keep the current occurrence") { session.queueOccurrences == [currentID] }
+        XCTAssertEqual(active.engine.volume, 0)
+        XCTAssertEqual(active.state, .paused)
+        XCTAssertEqual(active.engine.currentTime, time, accuracy: 0.05)
+        try press("\u{1b}", code: 53)
+        try await waitFor("Escape left Queue open") { !panel.isVisible }
+        session.enqueue([repeated, current, later], at: .last, from: scope, for: active)
+        session.editQueue(.shuffle, for: active)
+        let selectedID = session.queueOccurrences[1]
+        panel = try await openQueue(in: previewWindow, name: "Queue-Shuffled-760", currentY: 115)
+        try press("\u{f701}", code: 125, modifiers: [.function, .numericPad])
+        try await waitForQueueFocus(panel, near: 196)
+        try press("\r", code: 36)
+        try await waitFor("Return did not play the highlighted occurrence") {
+            session.player != nil && session.player !== active && session.queueIndex == 1 && !session.busy
+        }
+        let selectedPlayer = try XCTUnwrap(session.player)
+        XCTAssertEqual(selectedPlayer.engine.volume, 0)
+        XCTAssertTrue(session.queueShuffled)
+        XCTAssertEqual(session.queueOccurrences[session.queueIndex], selectedID)
+        session.editQueue(.clearUpNext, for: active)
+        XCTAssertEqual(session.queue.count, 4)
+        session.editQueue(.clearHistory, for: selectedPlayer)
+        session.editQueue(.shuffle, for: selectedPlayer)
+        XCTAssertEqual(session.queueOccurrences[session.queueIndex], selectedID)
+        XCTAssertFalse(session.queueOccurrences.contains(currentID))
+        XCTAssertEqual(session.queue.count, 3)
+        let beforeHiding = session.queueOccurrences
+        owner.home.setEnabled(false, for: "\(owner.account.id):records")
+        session.editQueue(.clearUpNext, for: selectedPlayer)
+        session.editQueue(.shuffle, for: selectedPlayer)
+        XCTAssertEqual(session.queueOccurrences, beforeHiding)
+        XCTAssertFalse(session.queueShuffled)
+        session.retireUnavailableMusic()
+        XCTAssertNil(session.player)
+        XCTAssertTrue(session.queue.isEmpty)
+
+        owner.home.setEnabled(true, for: "\(owner.account.id):records")
+        let album = [current, repeated, later, current, repeated]
+        scope.play(album, startingAt: 0, shuffled: true, in: session)
+        try await waitFor("Shuffled album did not open") { session.player?.isMusic == true && !session.busy }
+        XCTAssertTrue(session.queueShuffled)
+        let shuffledPlayer = try XCTUnwrap(session.player)
+        let finalID = try XCTUnwrap(session.queueOccurrences.last)
+        let finalSong = try XCTUnwrap(session.queue.last)
+        session.editQueue(.play(finalID), for: shuffledPlayer)
+        try await waitFor("Shuffled selection did not open") { session.player != nil && session.queueIndex == 4 && !session.busy }
+        let last = try XCTUnwrap(session.player)
+        XCTAssertEqual(last.engine.volume, 0)
+        session.repeatQueue = true
+        let wide = NSHostingView(rootView: MacMiniPlayer(player: last).environment(session).environment(\.colorScheme, .dark))
+        wide.sizingOptions = []
+        previewWindow.appearance = NSAppearance(named: .darkAqua)
+        previewWindow.setContentSize(.init(width: 1240, height: 114))
+        previewWindow.contentView = wide
+        try await waitFor("Shuffled song didn't start") { last.state == .playing && last.engine.currentTime > 0.1 }
+        last.seek(19)
+        try await waitFor("Repeat didn't wrap the shuffled queue") {
+            session.player != nil && session.player !== last && !session.busy && session.queueIndex == 0
+        }
+        XCTAssertTrue(session.queueShuffled)
+        XCTAssertNotEqual(session.queueOccurrences.first, finalID)
+        XCTAssertNotEqual(session.queue.first?.id, finalSong.id)
+        let wrapped = try XCTUnwrap(session.player)
+        XCTAssertEqual(wrapped.engine.volume, 0)
+        let wrappedID = try XCTUnwrap(session.queueOccurrences.first)
+        session.editQueue(.shuffle, for: wrapped)
+        XCTAssertEqual(session.queue, album)
+        XCTAssertEqual(session.queueIndex, wrappedID)
+        XCTAssertTrue(session.player === wrapped)
     }
 
     func testConnectedLibraryAppearanceAndProfileSteps() async throws {

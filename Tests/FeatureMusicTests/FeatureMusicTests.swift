@@ -90,6 +90,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441000))
         buffer.frameLength = 441000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { track, event, _, _ in
@@ -133,6 +134,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000))
         buffer.frameLength = 441_000
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
 
@@ -179,6 +181,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
         buffer.frameLength = 44100
+        try XCTUnwrap(buffer.floatChannelData)[0].update(repeating: 0, count: Int(buffer.frameLength))
         let audio = try AVAudioFile(forWriting: file, settings: format.settings)
         try audio.write(from: buffer)
         controller.scrobbleObserver = { _, event, _, _ in

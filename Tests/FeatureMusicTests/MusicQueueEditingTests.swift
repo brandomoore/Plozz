@@ -46,9 +46,24 @@ final class MusicQueueEditingTests: XCTestCase {
         defer { controller.stop() }
         controller.play(tracks: tracks(), startIndex: 3, resolveStreamURL: { _ in nil })
         let before = controller.queue
+        let revision = controller.queueRevision
         controller.moveUpNext(fromOffset: -1, toOffset: 0)
         controller.moveUpNext(fromOffset: 0, toOffset: 1)
         XCTAssertEqual(controller.queue, before)
+        XCTAssertEqual(controller.queueRevision, revision)
+    }
+
+    func testIdenticalRepeatedEntriesRestoreThePlayingOccurrenceAfterShuffle() {
+        let controller = AudioPlaybackController()
+        defer { controller.stop() }
+        let repeated = MusicTrack(id: "same", title: "Repeated")
+        controller.play(tracks: [repeated, tracks()[0], repeated, tracks()[1]], startIndex: 2, resolveStreamURL: { _ in nil })
+        let generation = controller.transportGeneration
+        controller.toggleShuffle()
+        XCTAssertEqual(controller.index, 0)
+        controller.toggleShuffle()
+        XCTAssertEqual(controller.index, 2)
+        XCTAssertEqual(controller.transportGeneration, generation)
     }
 
     func testResolutionFailureIsVisibleAndRetryable() async {

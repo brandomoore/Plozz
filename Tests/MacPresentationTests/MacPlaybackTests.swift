@@ -708,7 +708,8 @@ final class MacPlaybackTests: XCTestCase {
             let page = try await music.musicItems(in: "", kind: .track, page: .init(limit: 8), libraryIDs: [musicSection.id])
             let songs = page.tracks.filter { ($0.duration ?? 0) > 15 }.map { $0.taggingSource(secondary.account.id) }
             if songs.count >= 2 {
-                session.playTracks(songs, startingAt: 0)
+                let scope = MacMusicScope(owner: secondary, provider: music, section: musicSection)
+                scope.play(songs, startingAt: 0, in: session)
                 try await eventually("Secondary music stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                 XCTAssertEqual(session.player?.engine.volume, 0)
                 XCTAssertTrue(session.library === root)
@@ -716,6 +717,28 @@ final class MacPlaybackTests: XCTestCase {
                 try await eventually("Secondary queue stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                 XCTAssertEqual(session.queueIndex, 1)
                 let last = try XCTUnwrap(session.player)
+                XCTAssertEqual(last.engine.volume, 0)
+                last.toggle()
+                try await eventually("Music did not pause before queue edits") { last.state == .paused }
+                let position = last.engine.currentTime
+                let occurrence = session.queueOccurrences[1]
+                session.editQueue(.shuffle, for: last)
+                session.enqueue([songs[1]], at: .next, from: scope, for: last)
+                session.editQueue(.move(session.queueOccurrences[1], by: 1), for: last)
+                session.editQueue(.shuffle, for: last)
+                XCTAssertTrue(session.player === last)
+                XCTAssertEqual(session.queue.count, songs.count + 1)
+                XCTAssertEqual(session.queueIndex, 1)
+                XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+                XCTAssertEqual(session.queue[2], songs[1])
+                XCTAssertEqual(last.state, .paused)
+                XCTAssertEqual(last.engine.currentTime, position, accuracy: 0.05)
+                session.editQueue(.clearHistory, for: last)
+                session.editQueue(.clearUpNext, for: last)
+                XCTAssertEqual(session.queueOccurrences, [occurrence])
+                last.toggle()
+                try await eventually("Edited queue failed to resume") { last.engine.currentTime > position + 0.5 }
+                XCTAssertEqual(last.engine.volume, 0)
                 session.closePlayer()
                 await last.stop()?.value
                 print("MAC_LIVE combined secondary music queue=passed")
@@ -921,7 +944,8 @@ final class MacPlaybackTests: XCTestCase {
         let window = NSWindow(contentViewController: host)
         window.isReleasedWhenClosed = false
         window.setContentSize(.init(width: 1000, height: 720))
-        window.orderFront(nil)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         func find(_ view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView, let rect = scroll.documentView?.bounds,
@@ -942,7 +966,13 @@ final class MacPlaybackTests: XCTestCase {
             defer { link.invalidate() }
             let cpu = clock()
             link.add(to: .main, forMode: .common)
-            try await eventually("Scroll stalled") { probe.finished }
+            do {
+                try await eventually("Scroll stalled") { probe.finished }
+            } catch {
+                print("MAC_RUN stalled axis=\(horizontal ? "rail" : "grid") pass=\(pass) visible=\(window.occlusionState.contains(.visible)) "
+                      + "samples=\(probe.gaps.count) travel=\(probe.travel)")
+                throw error
+            }
             let used = Double(clock() - cpu) / Double(CLOCKS_PER_SEC)
             XCTAssertGreaterThanOrEqual(probe.travel, distance - 1)
             let gaps = probe.gaps.sorted()
