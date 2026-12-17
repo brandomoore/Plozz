@@ -176,6 +176,26 @@ struct MacMusicReturnBar: View {
     }
 }
 
+private struct MusicModeToggle: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let large: Bool
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Image(systemName: symbol)
+                .resizable()
+                .fontWeight(isOn ? .bold : .medium)
+                .frame(width: large ? 19 : 17, height: large ? 15 : 14)
+                .opacity(isOn ? 1 : 0.7)
+        }
+        .toggleStyle(.button)
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
+    }
+}
+
 struct MacMusicTransport: View {
     let player: MacPlayer
     let inlineModes: Bool
@@ -186,8 +206,9 @@ struct MacMusicTransport: View {
         @Bindable var session = session
         HStack(spacing: MusicLayout.captionSpacing) {
             if inlineModes {
-                MacShuffleToggle(player: player, iconOnly: true)
-                    .toggleStyle(.button).help("Shuffle")
+                MusicModeToggle(title: "Shuffle", symbol: "shuffle", large: large,
+                                isOn: session.shuffleBinding(for: player))
+                    .disabled(session.queue.count < 2 && !session.queueShuffled)
             }
             if large { Spacer(minLength: 0) }
             Button("Previous", systemImage: "backward.fill") {
@@ -210,9 +231,7 @@ struct MacMusicTransport: View {
             .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
             if large { Spacer(minLength: 0) }
             if inlineModes {
-                Toggle("Repeat", systemImage: session.repeatQueue ? "repeat.circle.fill" : "repeat",
-                       isOn: $session.repeatQueue)
-                    .toggleStyle(.button).help("Repeat")
+                MusicModeToggle(title: "Repeat", symbol: "repeat", large: large, isOn: $session.repeatQueue)
             }
         }
         .font(large ? .title2 : .title3.weight(.medium))
@@ -311,20 +330,25 @@ private struct MacNowPlaying: View {
     }
 }
 
+private extension MacSession {
+    func shuffleBinding(for player: MacPlayer) -> Binding<Bool> {
+        Binding(
+            get: { self.queueShuffled },
+            set: { enabled in
+                if enabled != self.queueShuffled { self.editQueue(.shuffle, for: player) }
+            }
+        )
+    }
+}
+
 private struct MacShuffleToggle: View {
     let player: MacPlayer
-    var iconOnly = false
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        let selectedSymbol = iconOnly ? "shuffle.circle.fill" : "checkmark"
-        Toggle("Shuffle", systemImage: session.queueShuffled ? selectedSymbol : "shuffle", isOn: Binding(
-            get: { session.queueShuffled },
-            set: { enabled in
-                if enabled != session.queueShuffled { session.editQueue(.shuffle, for: player) }
-            }
-        ))
-        .disabled(session.queue.count < 2 && !session.queueShuffled)
+        Toggle("Shuffle", systemImage: session.queueShuffled ? "checkmark" : "shuffle",
+               isOn: session.shuffleBinding(for: player))
+            .disabled(session.queue.count < 2 && !session.queueShuffled)
     }
 }
 
