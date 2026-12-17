@@ -155,7 +155,7 @@ private struct MacChapterCard: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let shape = CardGeometry.card
         let title = chapter.label(number: number)
         let pattern: Duration.TimeFormatStyle.Pattern = chapter.start >= 3_600
             ? .hourMinuteSecond : .minuteSecond(padMinuteToLength: 2)

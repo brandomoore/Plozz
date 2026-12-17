@@ -64,7 +64,7 @@ struct MacAvatarGrid: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 34)
-            .background(.primary.opacity(active ? 0.17 : 0.05), in: .rect(cornerRadius: 8))
+            .background(.primary.opacity(active ? 0.17 : 0.05), in: CardGeometry.content)
             .overlay(alignment: .bottomTrailing) {
                 if active { Image(systemName: "checkmark.circle.fill").font(.caption).background(.background, in: .circle) }
             }

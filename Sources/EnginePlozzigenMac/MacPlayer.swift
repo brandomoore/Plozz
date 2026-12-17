@@ -8,6 +8,7 @@ import CoreModels
 import CoreNetworking
 import EngineTransport
 import MediaTransportCore
+import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -970,7 +971,6 @@ struct MacPlayerRollover: ViewModifier {
     var pressed = false
     var artwork = false
     var artworkAspect: CGFloat = 16 / 9
-    var artworkRadius: CGFloat = 8
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
@@ -980,7 +980,7 @@ struct MacPlayerRollover: ViewModifier {
         content
             .overlay(alignment: .top) {
                 if artwork {
-                    let shape = RoundedRectangle(cornerRadius: artworkRadius)
+                    let shape = CardGeometry.card
                     shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
                         .aspectRatio(artworkAspect, contentMode: .fit)
@@ -998,13 +998,11 @@ package struct MacVideoButtonStyle: ButtonStyle {
     package enum Face { case icon, pill, artwork }
     private let face: Face
     private let artworkAspect: CGFloat
-    private let artworkRadius: CGFloat
     @Environment(\.isEnabled) private var enabled
 
-    package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9, artworkRadius: CGFloat = 8) {
+    package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9) {
         self.face = face
         self.artworkAspect = artworkAspect
-        self.artworkRadius = artworkRadius
     }
 
     package func makeBody(configuration: Configuration) -> some View {
@@ -1013,7 +1011,7 @@ package struct MacVideoButtonStyle: ButtonStyle {
             .frame(width: size, height: size)
             .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
             .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
-                                        artworkAspect: artworkAspect, artworkRadius: artworkRadius))
+                                        artworkAspect: artworkAspect))
             .opacity(enabled ? 1 : 0.6)
     }
 }

@@ -286,7 +286,7 @@ private struct MacSeriesThumbnail: View {
                     if let image { image.resizable().scaledToFill() }
                 }
             }
-            .clipShape(.rect(cornerRadius: 10))
+            .clipShape(CardGeometry.card)
             .overlay {
                 Image(systemName: "play.circle.fill").font(.largeTitle)
                     .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)

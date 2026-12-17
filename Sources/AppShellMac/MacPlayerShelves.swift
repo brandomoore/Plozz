@@ -476,7 +476,7 @@ struct MacPlayerResumeCard: View {
                 MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
                                   showsCaption: captions, reservesSubtitle: true)
             }
-            .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect, artworkRadius: 12))
+            .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect))
             .pointerStyle(.link)
             .accessibilityLabel(title)
             .accessibilityValue(Text(verbatim: value ?? ""))
@@ -582,7 +582,7 @@ struct MacPlayerEpisodeCard: View {
 
     private var label: some View {
         let art = artwork
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let shape = CardGeometry.card
         return VStack(alignment: .leading, spacing: 4) {
             Rectangle().fill(.quaternary)
                 .aspectRatio(16 / 9, contentMode: .fit)

@@ -1851,7 +1851,7 @@ struct MacLibraryCard: View {
                         MacFeaturedCaption { _ in caption }
                     }
                 }
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(CardGeometry.card)
             if style != .featured, session.viewer?.cards.captions.showsLabels(in: .homeLibraries) != false { caption }
         }
         .frame(width: width, alignment: .leading)
@@ -1928,10 +1928,10 @@ private struct MacLiveCard: View {
                 }
             }
             .padding(size.height * 0.15).frame(width: size.width, height: size.height)
-            .background(.quaternary, in: .rect(cornerRadius: 6)).accessibilityHidden(true)
+            .background(.quaternary, in: CardGeometry.content).accessibilityHidden(true)
         }
-        .background(palette.cardSurface, in: .rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.cardBorder) }
+        .background(palette.cardSurface, in: CardGeometry.card)
+        .overlay { CardGeometry.card.strokeBorder(palette.cardBorder) }
         .contentShape(.rect)
         .help(Text(verbatim: "\(channel.name) · \(channel.sourceName)"))
     }
@@ -2204,7 +2204,7 @@ struct MacCardFace: View {
                 }.accessibilityHidden(true)
             }
         if style == .poster, !progressBars || item.resumeProgressFraction == nil {
-            face.clipShape(.rect(cornerRadius: 12))
+            face.clipShape(CardGeometry.card)
         } else {
             decorated(face, spoilers: spoilers)
         }
@@ -2257,7 +2257,7 @@ struct MacCardFace: View {
                         .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
                 }
             }
-            .clipShape(.rect(cornerRadius: 12))
+            .clipShape(CardGeometry.card)
     }
 }
 

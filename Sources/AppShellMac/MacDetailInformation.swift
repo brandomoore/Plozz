@@ -59,7 +59,7 @@ struct MacDetailInformation: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(12)
-                                        .background(.quaternary, in: .rect(cornerRadius: 14))
+                                        .background(.quaternary, in: CardGeometry.card)
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
                                     }

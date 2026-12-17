@@ -309,7 +309,7 @@ struct MacDownloadRow: View {
             Image(systemName: record.snapshot.kind == .episode ? "tv" : "film")
                 .font(.title).foregroundStyle(.secondary)
                 .frame(width: 80, height: 56)
-                .background(.quaternary, in: .rect(cornerRadius: 8))
+                .background(.quaternary, in: CardGeometry.content)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 VStack(alignment: .leading, spacing: 0) {

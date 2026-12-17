@@ -116,7 +116,7 @@ struct MacResumeCardFace: View {
                     .id(source)
                     .transition(.identity)
                 }
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(CardGeometry.card)
                 .accessibilityHidden(true)
             if showsCaption {
                 let subtitle = item.posterCaptionSubtitle(showsRuntime: details == .progressOnly,
@@ -236,7 +236,7 @@ struct MacResumeArtwork: View {
             }
         }
         .fittingPortraitPlaybackReflection(portraitBand)
-        .clipShape(.rect(cornerRadius: 12))
+        .clipShape(CardGeometry.card)
         .environment(\.colorScheme, .dark)
     }
 }

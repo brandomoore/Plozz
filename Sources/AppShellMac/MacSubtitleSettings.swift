@@ -178,7 +178,7 @@ private struct MacSubtitlePreview: View {
         .padding(10)
         .frame(height: 120)
         .background(LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: .rect(cornerRadius: 12))
+                    in: CardGeometry.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Subtitle preview")
         .accessibilityIdentifier("subtitle-style-preview")

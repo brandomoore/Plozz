@@ -131,6 +131,14 @@ final class MacAppearanceControlsTests: XCTestCase {
             defaults.string(forKey: "com.plozz.logo") == PlozzLogoChoice.mascot.rawValue
         }
         XCTAssertEqual(try pixels(gradientRow), original, "Logo selection must not change the gradient control")
+        // A native bordered button can draw a smaller corner than its requested border shape.
+        let edge = try bitmap(.init(x: 0, y: 0, width: 28, height: 8))
+        func edgeBlue(_ x: Int) throws -> CGFloat {
+            let sample = edge.colorAt(x: edge.pixelsWide * x / 28, y: edge.pixelsHigh * 3 / 8)
+            return try XCTUnwrap(sample?.usingColorSpace(.sRGB)).blueComponent
+        }
+        XCTAssertEqual(try edgeBlue(3), try edgeBlue(0), accuracy: 0.015, "Background must show through the corner")
+        XCTAssertGreaterThan(abs(try edgeBlue(22) - edgeBlue(3)), 0.025, "The card face must still fill its top edge")
         let shot = XCTAttachment(data: try pixels(host.bounds), uniformTypeIdentifier: "public.png")
         shot.name = "Appearance-\(scheme == .light ? "light" : "dark")-\(Int(width))"
         shot.lifetime = .keepAlways

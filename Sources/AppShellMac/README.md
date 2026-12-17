@@ -24,6 +24,9 @@ preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
 the same theme palettes, mesh, preview swatches and onboarding renderer.
 Setup and Settings preview the theme and gradient. Logo previews stay in the logo picker.
+Theme, logo and Continue Watching choices share `MacPreviewPicker`. Its card
+and inset preview use the same `CardGeometry` as mobile Settings. Artwork
+clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 

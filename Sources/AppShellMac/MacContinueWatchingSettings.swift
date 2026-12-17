@@ -67,47 +67,15 @@ struct MacContinueWatchingSettings: View {
 }
 
 private struct MacContinueWatchingArtworkChoices: View {
-    let home: HomeLibraryVisibilityModel
+    @Bindable var home: HomeLibraryVisibilityModel
     let captions: CardCaptionSettings
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(ContinueWatchingArtworkStyle.allCases, id: \.self) { style in
-                let selected = style == home.continueWatchingArtworkStyle
-                Button {
-                    home.continueWatchingArtworkStyle = style
-                } label: {
-                    VStack(spacing: 6) {
-                        MacResumeArtworkPreview(style: style, details: home.continueWatchingPlaybackDetails,
-                                                showsCaption: style.showsCaptions(settings: captions))
-                            .accessibilityHidden(true)
-                        HStack(spacing: 5) {
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .frame(width: 14).accessibilityHidden(true)
-                            ZStack {
-                                ForEach(ContinueWatchingArtworkStyle.allCases, id: \.self) { candidate in
-                                    Text(candidate.displayName).hidden().accessibilityHidden(true)
-                                }
-                                Text(style.displayName)
-                            }
-                            .font(.body.weight(.medium)).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                    .frame(minWidth: 0, maxWidth: .infinity)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
-                .help(Text(style.detail))
-                .accessibilityLabel(Text(style.displayName))
-                .accessibilityHint(Text(style.detail))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("continue-watching-style-\(style.rawValue)")
-            }
+        MacPreviewPicker(options: ContinueWatchingArtworkStyle.allCases, selection: $home.continueWatchingArtworkStyle,
+                         title: \.displayName, identifier: "continue-watching-style", detail: \.detail) { style in
+            MacResumeArtworkPreview(style: style, details: home.continueWatchingPlaybackDetails,
+                                    showsCaption: style.showsCaptions(settings: captions))
         }
-        .accessibilityElement(children: .contain)
         .accessibilityLabel("Artwork")
     }
 }

@@ -106,8 +106,7 @@ private struct MacSetupProfiles: View {
                     .frame(maxWidth: .infinity)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .buttonStyle(MacCardButtonStyle())
                 .help(Text(verbatim: profile.name))
                 .accessibilityValue(profile.isLocked ? Text("Locked") : Text(""))
             }
@@ -185,7 +184,7 @@ struct MacProviderChoices: View {
         if #available(macOS 26, *), !reduceTransparency {
             choices.buttonStyle(.plain)
         } else {
-            choices.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 16))
+            choices.buttonStyle(MacCardButtonStyle())
         }
     }
 }
@@ -210,7 +209,7 @@ private struct MacSourceGroup: View {
                         if #available(macOS 26, *), !reduceTransparency {
                             MacSourceTileLabel(kind: kind)
                                 .padding(.horizontal, 8).padding(.vertical, 5)
-                                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+                                .glassEffect(.regular.interactive(), in: CardGeometry.card)
                         } else {
                             MacSourceTileLabel(kind: kind)
                         }
@@ -582,7 +581,7 @@ struct MacProfileEditor: View {
                 MacAvatarBackground(profile: avatar, accounts: accounts, selection: $choice)
             }
             .padding(16)
-            .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            .background(.regularMaterial, in: CardGeometry.card)
             if error { MacSetupIssue(message: Text("Couldn’t save this profile.")) }
             HStack {
                 if !onboarding { Button("Cancel", role: .cancel, action: done).keyboardShortcut(.cancelAction) }

@@ -243,8 +243,7 @@ private struct MacDiscoveredServer: View {
                 Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
             }.padding(6).contentShape(.rect)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
+        .buttonStyle(MacCardButtonStyle())
         .controlSize(.regular)
     }
 }
@@ -554,7 +553,7 @@ private struct MacPairingCode<Instruction: View>: View {
         .multilineTextAlignment(.center)
         .padding()
         .frame(maxWidth: .infinity, minHeight: minimumHeight)
-        .background(palette.cardSurface, in: .rect(cornerRadius: 16))
+        .background(palette.cardSurface, in: CardGeometry.card)
     }
 }
 
@@ -581,7 +580,7 @@ struct MacPlexServers: View {
                 }
                 .toggleStyle(.checkbox)
                 .padding(12)
-                .background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
+                .background(.primary.opacity(0.055), in: CardGeometry.card)
             }
         } actions: {
             Button("Continue") { submit(servers.filter { selected.contains($0.id) }) }
@@ -718,8 +717,7 @@ struct MacSiloForm: View {
                             Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
                         }.padding(6).contentShape(.rect)
                     }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .buttonStyle(MacCardButtonStyle())
                     .accessibilityValue(profile.has_pin ? Text("Locked") : Text(""))
                 }
             } actions: {}

@@ -47,7 +47,8 @@ private struct MacMusicCover: View {
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: kind == .artist ? DesktopMediaRailLayout.posterMaximum : compact ? 6 : 12))
+            .clipShape(.rect(cornerRadius: kind == .artist ? DesktopMediaRailLayout.posterMaximum
+                             : compact ? CardGeometry.contentRadius : CardGeometry.radius))
             .accessibilityHidden(true)
     }
 }
