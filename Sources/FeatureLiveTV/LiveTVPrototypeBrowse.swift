@@ -478,7 +478,10 @@ struct PrototypeBrowser: View {
             rows: model.guideRowIDs,
             anchorIndex: guideAnchorIndex,
             references: imports.serverChannelReferences, enabledSourceIDs: guideSources,
-            from: dataRange.start, to: dataRange.end
+            from: dataRange.start, to: dataRange.end,
+            catalogRefreshes: Dictionary(uniqueKeysWithValues: imports.serverSources.compactMap { source in
+                source.lastRefresh.map { (source.id, $0) }
+            })
         )
     }
 
@@ -685,7 +688,7 @@ struct PrototypeBrowser: View {
 
     private func resetTimelineToNow() {
         usesNativeSpatialNavigation = false
-        timeAnchor = Date(timeIntervalSince1970: floor(model.now.timeIntervalSince1970 / 1_800) * 1_800)
+        timeAnchor = LiveTVPrototypeImportModel.guideStart(at: model.now)
         guideOffset = 0
         guideHours = Self.initialGuideHours
         setTimelineOffset(0)

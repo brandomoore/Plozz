@@ -131,7 +131,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var interruptedRequest: Int?
     @State private var guideOffset: TimeInterval = 0
     @State private var timelineOffset: CGFloat = 0
-    @State private var timeAnchor = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1_800) * 1_800)
+    @State private var timeAnchor = LiveTVPrototypeImportModel.guideStart(at: Date())
     @State private var pendingSheetWatch: SheetWatch?
     private enum SheetWatch {
         case live(String)
@@ -1418,7 +1418,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 // The view may have been created long before it is shown; start from now.
                 model.synchronizeClock()
                 if guideOffset == 0, timelineOffset == 0 {
-                    let current = Date(timeIntervalSince1970: floor(model.now.timeIntervalSince1970 / 1_800) * 1_800)
+                    let current = LiveTVPrototypeImportModel.guideStart(at: model.now)
                     if timeAnchor != current { timeAnchor = current }
                 }
                 model.reloadPreferences()
@@ -2483,7 +2483,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
         guideOffset = 0
         timelineOffset = 0
-        timeAnchor = Date(timeIntervalSince1970: floor(model.now.timeIntervalSince1970 / 1_800) * 1_800)
+        timeAnchor = LiveTVPrototypeImportModel.guideStart(at: model.now)
         #if os(tvOS)
         selectedRowID = model.guideChannels.first?.id
         selectedChannelID = selectedRowID?.channelID
