@@ -43,10 +43,10 @@ private struct PlayerHeaderLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let back = subviews[0], title = subviews[1], sound = subviews[2]
+        let close = subviews[0], title = subviews[1], sound = subviews[2]
         let song = subviews.count > 3 ? subviews[3] : nil
         let left = bounds.minX + (fullScreen ? 10 : 80)
-        let start = left + back.sizeThatFits(.unspecified).width + 8
+        let start = left + close.sizeThatFits(.unspecified).width + 8
         let end = bounds.maxX - 10
         let ideal = ceil(title.sizeThatFits(.unspecified).width)
         // Cap very long song metadata so it can't squeeze the title out of the window.
@@ -58,7 +58,7 @@ private struct PlayerHeaderLayout: Layout {
         let width = max(0, min(ideal + songSpace, right - start))
         // Center against the picture until an edge control would overlap the group.
         let x = max(start, min(bounds.midX - width / 2, right - width))
-        back.place(at: .init(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        close.place(at: .init(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         title.place(at: .init(x: x, y: bounds.midY), anchor: .leading,
                     proposal: .init(width: max(0, width - songSpace), height: 42))
         sound.place(at: .init(x: end, y: bounds.midY), anchor: .trailing, proposal: .init(soundSize))
@@ -80,7 +80,7 @@ struct MacPlayerHeader: View {
         VStack(spacing: 8) {
             PlayerHeaderLayout(fullScreen: fullScreen) {
                 Button(action: close) {
-                    Image(systemName: "chevron.left").font(.headline)
+                    Image(systemName: "xmark").font(.headline)
                         .frame(width: 36, height: 36).contentShape(Circle())
                 }
                 .buttonStyle(MacVideoButtonStyle(.pill))

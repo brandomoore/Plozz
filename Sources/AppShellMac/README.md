@@ -275,8 +275,8 @@ On macOS 26 and later the video controls use native Liquid Glass. Earlier system
 use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
-Windowed video keeps the standard close, minimize and zoom buttons next to
-Back without the browser toolbar. Full screen uses the system's top-edge reveal.
+The top-left **×** closes playback, not the window. Windowed video keeps the
+standard window controls beside it. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9
