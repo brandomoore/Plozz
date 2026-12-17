@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/83ee0dade0ee30195a30699535452b5d12da5e2c)
-at commit `83ee0dade0ee30195a30699535452b5d12da5e2c`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/83fa3aa26960eaadb0da25ccdf974387a7b64514)
+at commit `83fa3aa26960eaadb0da25ccdf974387a7b64514`, integrating upstream
 **7.82.0** (`422784f7f1309129537f307decddb29acb093062`).
 Playback diagnostics show `AetherEngine v7.82.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -904,11 +904,14 @@ including player-managed streams, against the original video clock. The boosted
 renderer follows the player's speed and pauses with the item clock. Small clock
 rate corrections do not restart queued audio. For a remux,
 spatial consent follows the selected source track; PCM uses the format actually
-served by the muxer. On-demand bridged audio uses that local mix on all OS
-versions, without relying on AVPlayer to supply decoded samples.
+served by the muxer. On-demand converted and multichannel audio, including
+stream-copied AAC 5.1, uses that local mix on all OS versions, without
+relying on AVPlayer to supply decoded samples.
 Older systems can decode the selected audio from a local
 remux's cached fragments. For on-demand playback, the opening video timestamp
-of the buffered run anchors boosted audio after a seek. If the buffered range
+of the buffered run anchors boosted audio after a seek. The fragment lookup
+allows for a rounded-down start, but placement still uses the original
+buffered time. If the buffered range
 starts on a later audio packet, the reader subtracts the measured track gap
 before checking the picture boundary. If the opening file has already left
 the cache, the reader uses the measured timeline at the playhead and the

@@ -667,8 +667,8 @@ non-seekable sources. Audio-only channels use the same setting without reopening
 progressive native playback amplifies the selected audio track, and software playback
 amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
-picture. Locally converted movie soundtracks and boosted spatial E-AC-3
-movies use the selected remux's cached audio fragments even on OS 27.
+picture. For on-demand local remuxes, Boost reads converted, multichannel
+and approved spatial soundtracks from the cached fragments even on OS 27.
 Progressive playback can use each complete
 fragment without waiting for the entire segment. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the

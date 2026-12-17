@@ -75,15 +75,19 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                                                     defaultIndex: 3, transportMovie: true), 3)
     }
 
-    func testBridgedMovieBoostUsesSelectedRemuxEvenForNonSpatialAudio() {
+    func testMovieBoostUsesSelectedRemuxForConvertedAndMultichannelSoundtracks() {
         for spatial in [false, true] {
             XCTAssertTrue(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .bridged,
-                                                          codec: "dca", spatial: spatial))
+                                                          channels: 2, spatial: spatial))
+            XCTAssertTrue(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .streamCopy,
+                                                          channels: 6, spatial: spatial))
         }
         XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: true, delivery: .bridged,
-                                                       codec: "dca", spatial: false))
+                                                       channels: 6, spatial: false))
         XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .streamCopy,
-                                                       codec: "aac", spatial: false))
+                                                       channels: 2, spatial: false))
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .remoteBypass, live: false, delivery: .playerManaged,
+                                                       channels: 6, spatial: false))
     }
 
     func testStreamingBoostUsesTheSelectedTrackAndPreservesTheSpatialChoice() {
@@ -190,6 +194,46 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertEqual(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4, audioLeadIn: 0.012), 4)
         XCTAssertNil(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4.032, audioLeadIn: 0.012),
                      "A seek target inside a segment isn't its opening picture")
+    }
+
+    @MainActor
+    func testCopiedAACBoostFindsTheOpeningFragmentWhenTheItemRoundsDownOneTick() async throws {
+        final class RoundedItem: AVPlayerItem, @unchecked Sendable {
+            let start: CMTime
+            init(url: URL, boundary: Double) {
+                start = CMTime(seconds: boundary, preferredTimescale: 90_000) - CMTime(value: 1, timescale: 90_000)
+                super.init(asset: AVURLAsset(url: url), automaticallyLoadedAssetKeys: nil)
+            }
+            override var loadedTimeRanges: [NSValue] {
+                [NSValue(timeRange: .init(start: start, duration: CMTime(value: 2, timescale: 1)))]
+            }
+        }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"))
+        let session = HLSVideoEngine(url: url)
+        defer { session.stop() }
+        let playlist = try session.start()
+        XCTAssertEqual(session.audioDelivery, .streamCopy)
+        try await waitForAudio { session.cache?.peekURL(index: 1) != nil }
+        let first = try XCTUnwrap(session.gainSegmentSource(atSeconds: 0))
+        let boundary = first.startSeconds + first.durationSeconds
+        let item = RoundedItem(url: playlist, boundary: boundary)
+        XCTAssertEqual(session.gainSegmentSource(atSeconds: item.start.seconds)?.segmentIndex, 0)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: AtomicPresentationAxisMap()
+        )
+        let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                      layout: kAudioChannelLayoutTag_AAC_5_1)
+        let playhead = boundary + 0.5
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            if let packet = try reader.next(at: playhead) {
+                XCTAssertLessThanOrEqual(packet.start, playhead + 1.0 / 48_000)
+                XCTAssertGreaterThan(packet.start + Double(packet.count) / 48_000, playhead)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("The previous fragment must not be treated as this run's opening picture")
     }
 
     @MainActor
@@ -368,8 +412,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testOlderRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
-        if #available(tvOS 27, iOS 27, macOS 27, *) { throw XCTSkip("Exercises pre-sample-output playback") }
+    func testMultichannelRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
         // Annex-B keeps AVPlayer's native remux route even without a hardware
         // decoder in the simulator. Its channel-only E-AC-3 does not require consent.
         let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
@@ -396,6 +439,10 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         engine.setVolumeBoost(.half)
         XCTAssertNil(engine.spatialBoostPrompt)
         try await waitForAudio { engine.volumeBoost == .half }
+        if #available(tvOS 27, iOS 27, macOS 27, *) {
+            XCTAssertFalse(item.outputs.contains { $0 is AVPlayerItemSampleBufferOutput },
+                           "Copied surround audio must work without AVPlayer's decoded output")
+        }
         XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
         XCTAssertEqual(player.volume, 0)
         XCTAssertTrue(engine.isPaused)
