@@ -208,11 +208,30 @@ struct PlayerArtwork: View {
     }
 }
 
+package struct MacPlayerVolumeButton: View {
+    let player: MacPlayer
+
+    package init(player: MacPlayer) { self.player = player }
+
+    package var body: some View {
+        Button("Volume", systemImage: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+            player.panel = player.panel == .volume ? nil : .volume
+        }
+        .help("Volume")
+        .accessibilityValue(Text(player.volume, format: .percent.precision(.fractionLength(0))))
+        .popover(isPresented: Binding(get: { [weak player] in player?.panel == .volume },
+                                      set: { [weak player] shown in
+            if !shown, player?.panel == .volume { player?.dismissPanel() }
+        }), arrowEdge: player.isMusic ? .top : .bottom) {
+            MacPlayerVolume(width: 120, player: player).padding()
+        }
+        .onDisappear { if player.panel == .volume { player.dismissPanel() } }
+    }
+}
+
 private struct PlayerSound: View {
     let player: MacPlayer
     let compact: Bool
-
-    private var volume: some View { MacPlayerVolume(width: 120, player: player) }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -224,19 +243,9 @@ private struct PlayerSound: View {
                 Divider().frame(height: 17)
             }
             if compact {
-                Button("Volume", systemImage: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") {
-                    player.panel = player.panel == .volume ? nil : .volume
-                }
-                .help("Volume")
-                .popover(isPresented: Binding(get: { [weak player] in player?.panel == .volume },
-                                              set: { [weak player] shown in
-                    if !shown, player?.panel == .volume { player?.dismissPanel() }
-                }), arrowEdge: .bottom) {
-                    volume.padding()
-                }
-                .onDisappear { if player.panel == .volume { player.dismissPanel() } }
+                MacPlayerVolumeButton(player: player)
             } else {
-                volume.padding(.leading, 5)
+                MacPlayerVolume(width: 120, player: player).padding(.leading, 5)
             }
         }
         .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly).font(.headline)

@@ -315,7 +315,11 @@ Repeated skips update the timeline immediately and combine pending requests
 behind one engine seek. The timeline and volume use the small native slider
 style. The timeline keeps a 28-point pointer target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
-The mini-player's Repeat control lets Next and Previous wrap around the queue.
+The music player floats above the bottom of the content pane, clear of the
+sidebar. Use Option-Command-Left or Right for the previous or next song.
+Repeat lets both wrap around the queue. Click the speaker for volume or
+**Playback Options** (the ellipsis) to skip by the configured intervals.
+In narrow windows, Shuffle, Repeat and Close Player move into that menu.
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. Cancel in the
 bottom bar stops the pending selection.

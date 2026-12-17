@@ -719,8 +719,13 @@ final class MacSetupPresentationTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let media = try silentWave()
+        let cover = try XCTUnwrap(ImageRenderer(content: LinearGradient(colors: [.indigo, .orange],
+            startPoint: .topLeading, endPoint: .bottomTrailing).frame(width: 120, height: 120)
+            .overlay { Image(systemName: "sun.horizon.fill").font(.largeTitle).foregroundStyle(.white) })
+            .nsImage?.tiffRepresentation)
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if path == "/cover" { return .init(headers: ["Content-Type": "image/tiff"], body: cover) }
             if path.hasPrefix("/Audio/") {
                 return MacPlaybackTests.mediaResponse(request, media: media, type: "audio/wav", etag: "\"audio\"")
             }
@@ -757,9 +762,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(image, name: capture)
             }
         }
+        func control(in window: NSWindow, offset: CGFloat) -> CGPoint {
+            let size = window.contentLayoutRect.size
+            let inset = max(16, (size.width - 736) / 2)
+            return CGPoint(x: offset > 0 ? inset + offset : size.width - inset + offset, y: size.height / 2 + 8)
+        }
         func openQueue(in window: NSWindow, name: String, currentY: Int = 198) async throws -> NSWindow {
             let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
-            try click(window, at: .init(x: 196, y: 44))
+            try click(window, at: control(in: window, offset: -90))
             func popover() -> NSWindow? {
                 NSApp.windows.first {
                     $0.isVisible && !existing.contains(ObjectIdentifier($0)) &&
@@ -775,19 +785,27 @@ final class MacSetupPresentationTests: XCTestCase {
             try await waitForQueueFocus(panel, near: currentY, capture: name)
             return panel
         }
-        session.playTracks([.init(id: "1", title: "Midnight sky"), .init(id: "2", title: "Northern lights")], startingAt: 0)
+        let art = source.baseURL.appending(path: "cover")
+        session.playTracks([
+            .init(id: "1", title: "Midnight Sky (Live at the Observatory, Extended Edition)",
+                  albumTitle: "The Long Way Home", artistName: "June Vale & The Night Orchestra", artworkURL: art),
+            .init(id: "2", title: "Northern Lights", albumTitle: "Western Coast", artistName: "Echo Grove", artworkURL: art)
+        ], startingAt: 0)
         for (step, index) in [0, 1, 0, 1, 0, 1, 0, 1].enumerated() {
             try await waitFor("No music player") { session.player?.isMusic == true && session.queueIndex == index }
             let player = try XCTUnwrap(session.player)
             XCTAssertEqual(player.engine.volume, 0)
             let scheme: ColorScheme = index == 0 ? .light : .dark
-            let host = NSHostingView(rootView: MacMiniPlayer(player: player).environment(session)
-                .environment(\.colorScheme, scheme).frame(maxWidth: .infinity, maxHeight: .infinity))
-            host.sizingOptions = []
-            let window = previewWindow
+            let window = step == 3 ? previewWindow : bitmapWindow
             let width = index == 0 ? 760 : 1240
             window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
             window.setContentSize(.init(width: CGFloat(width), height: 114))
+            let host = NSHostingView(rootView: MacMiniPlayer(player: player).environment(session)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(LinearGradient(colors: [.indigo, .black, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(\.colorScheme, scheme).environment(\._accessibilityReduceTransparency, step != 3))
+            host.sizingOptions = []
             window.contentView = host
             window.orderFront(nil)
             defer { window.orderOut(nil); window.contentView = nil }
@@ -798,26 +816,81 @@ final class MacSetupPresentationTests: XCTestCase {
             if step < 2 {
                 player.seek(9)
                 try await waitFor("Mini-player didn't seek") { player.pendingPosition == nil && abs(slider.doubleValue - 9) < 0.5 }
+                try await waitFor("Missing player artwork") {
+                    session.library?.artwork.cachedBitmap(art, maxPixels: 112, blurred: false) != nil
+                }
+                XCTAssertEqual(slider.bounds.height, 28, accuracy: 1)
+                XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
+                XCTAssertGreaterThan(slider.bounds.width, 250)
+                XCTAssertLessThan(slider.bounds.width, 360)
+                let track = slider.convert(slider.bounds, to: nil)
+                for offset: CGFloat in [-13, 13] {
+                    let target = try XCTUnwrap(host.superview).convert(CGPoint(x: track.midX, y: track.midY + offset), from: nil)
+                    XCTAssertTrue(host.hitTest(target) === slider)
+                }
             }
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             if step < 2 {
-                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try attach(bitmap, name: "Mini-\(scheme == .light ? "light" : "dark")-\(width)")
+                try attach(renderedShelf(host), name: "Mini-\(scheme == .light ? "light" : "dark")-\(width)")
             }
             switch step {
             case 0:
-                try click(window, at: CGPoint(x: 39, y: 45))
+                try click(window, at: control(in: window, offset: 58))
                 XCTAssertTrue(session.player === player)
-                try click(window, at: CGPoint(x: 134, y: 45))
-                try await waitFor("Repeat button did not enable") { session.repeatQueue }
-                try click(window, at: CGPoint(x: 86, y: 45))
+                let before = slider.doubleValue
+                XCTAssertTrue(slider.accessibilityPerformIncrement())
+                try await waitFor("Accessible scrub didn't land") {
+                    player.pendingPosition == nil && player.state == .playing && abs(player.engine.currentTime - before - 1) < 0.5
+                }
+                try click(window, at: control(in: window, offset: 90))
+                try await waitFor("Mini-player didn't pause") { player.state == .paused }
+                window.setContentSize(.init(width: 459, height: 114))
+                try await waitFor("Timeline lost its target beside the widest sidebar") {
+                    host.layoutSubtreeIfNeeded()
+                    return slider.bounds.width >= 48 && slider.bounds.width < 130
+                }
+                try attach(renderedShelf(host), name: "Mini-narrow-459")
+                XCTAssertEqual(player.state, .paused)
+                try await choose("Repeat", inspect: { menu in
+                    XCTAssertNotNil(menu.item(withTitle: "Shuffle"))
+                    XCTAssertNotNil(menu.item(withTitle: "Close Player"))
+                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Skip Back") })
+                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Skip Forward") })
+                }) {
+                    try queueClick(window, at: control(in: window, offset: -90))
+                }
+                try await waitFor("Compact player didn't enable repeat") { session.repeatQueue }
+                try click(window, at: control(in: window, offset: 58))
+                try await waitFor("Compact player didn't resume") { player.state == .playing }
+                window.setContentSize(.init(width: 760, height: 114))
+                try await waitFor("Timeline did not expand") {
+                    host.layoutSubtreeIfNeeded()
+                    return slider.bounds.width > 250
+                }
+                XCTAssertTrue(session.repeatQueue)
+                try click(window, at: control(in: window, offset: 122))
             case 1:
-                try click(window, at: CGPoint(x: 86, y: 45))
+                let occurrence = session.queueOccurrences[index]
+                try click(window, at: control(in: window, offset: 26))
+                try await waitFor("Shuffle didn't keep the playing occurrence") {
+                    session.queueShuffled && session.queueOccurrences[session.queueIndex] == occurrence
+                }
+                try click(window, at: control(in: window, offset: 26))
+                try await waitFor("Shuffle didn't restore the queue") { !session.queueShuffled && session.queueIndex == index }
+                XCTAssertTrue(session.player === player)
+                try click(window, at: control(in: window, offset: 122))
             case 2:
-                try click(window, at: CGPoint(x: 39, y: 45))
+                try click(window, at: control(in: window, offset: 58))
             case 3:
+                if window.occlusionState.contains(.visible) {
+                    try attach(await compositedFixture(window), name: "Mini-glass")
+                }
+                try click(window, at: control(in: window, offset: -58))
+                try await waitFor("Volume didn't open") { player.panel == .volume }
+                XCTAssertEqual(player.engine.volume, 0)
+                player.dismissPanel()
+                try await waitFor("Volume didn't close") { player.panel == nil }
                 let panel = try await openQueue(in: window, name: "Queue-History-1240")
                 try click(panel, at: .init(x: 135, y: panel.contentLayoutRect.height - 122))
                 try await waitFor("History didn't select the prior track") { session.player !== player }
@@ -827,14 +900,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertEqual(player.state, .ended)
                 XCTAssertEqual(session.queueIndex, index == 0 ? 1 : 0)
             case 6:
-                try click(window, at: CGPoint(x: 134, y: 45))
+                try click(window, at: control(in: window, offset: 154))
                 try await waitFor("Repeat button did not disable") { !session.repeatQueue }
                 let tracks = session.queue
-                try click(window, at: CGPoint(x: CGFloat(width - 39), y: 57))
+                try click(window, at: control(in: window, offset: -26))
                 try await waitFor("Close left the music queue active") { session.player == nil && session.queue.isEmpty }
                 session.playTracks(tracks, startingAt: 1)
             default:
-                try click(window, at: CGPoint(x: 86, y: 45))
+                try click(window, at: control(in: window, offset: 122))
                 XCTAssertTrue(session.player === player)
                 player.seek(19)
                 try await waitFor("The final track repeated with Repeat off") { session.player == nil }
@@ -1130,9 +1203,23 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(requests.contains("/Users/u/Items/song0"))
         XCTAssertFalse(requests.contains("/Audio/song3/universal") || requests.contains("/Audio/song0/universal"))
         XCTAssertTrue(requests.contains("/Audio/song5/universal"))
-        try attach(renderedShelf(host), name: "Music-Rapid")
+        if window.occlusionState.contains(.visible) {
+            try attach(await compositedFixture(window), name: "Music-Rapid")
+        } else {
+            try attach(renderedShelf(host), name: "Music-Rapid")
+        }
         stop.continuation.finish()
         let winner = try XCTUnwrap(session.player)
+        let timeline = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let frame = timeline.convert(timeline.bounds, to: host)
+        XCTAssertEqual(frame.midX, (host.bounds.maxX + sidebar.convert(sidebar.bounds, to: host).maxX) / 2 + 40, accuracy: 4)
+        let time = winner.engine.currentTime
+        sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        try await waitFor("Leaving Songs disrupted playback") {
+            firstView(NSSegmentedControl.self, in: host) == nil && winner.engine.currentTime > time
+        }
+        XCTAssertTrue(session.player === winner)
+        XCTAssertTrue(firstView(NSSlider.self, in: host) === timeline)
         session.closePlayer()
         await winner.stop()?.value
         let reports = await listener.requests.filter {
@@ -1252,14 +1339,14 @@ final class MacSetupPresentationTests: XCTestCase {
         await Task.yield()
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        let rect = CGRect(x: 0, y: host.isFlipped ? host.bounds.height - 68 : 0, width: host.bounds.width, height: 68)
+        let rect = CGRect(x: 0, y: host.isFlipped ? host.bounds.height - 80 : 0, width: host.bounds.width, height: 80)
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
         host.cacheDisplay(in: rect, to: bitmap)
         try attach(bitmap, name: "Music-Return")
         let prior = await listener.requests.filter { $0.target.hasPrefix("/Users/u/Items/1?") }
         XCTAssertEqual(prior.count, 1)
         let start = ContinuousClock.now
-        try click(window, at: CGPoint(x: host.bounds.width - 142, y: 30))
+        try click(window, at: CGPoint(x: host.bounds.width - 142, y: 46))
         try await waitFor("Resume Music didn't return to the saved position") {
             session.player?.isMusic == true && session.player?.state == .playing &&
                 (session.player?.engine.currentTime ?? 0) > saved.position + 0.1

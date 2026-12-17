@@ -60,6 +60,8 @@ struct MacBrowser: View {
     @State private var selection: Destination? = .home
     @State private var stackID = UUID()
     @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var detailWidth: CGFloat?
+    @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
     @State private var search = MacSearchState()
     @State private var addingProfile = false
@@ -309,6 +311,8 @@ struct MacBrowser: View {
                 }
             }
             .environment(\.macBrowserPath, path)
+            .safeAreaPadding(.bottom, musicInset)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .id(current)
             .id(activation)
             .transition(.opacity)
@@ -323,6 +327,12 @@ struct MacBrowser: View {
                     .keyboardShortcut("s", modifiers: [.control, .command])
                 }
             }
+        }
+        // Keep the dock outside the keyed stacks so navigation never replaces the active timeline.
+        .overlay(alignment: .bottomTrailing) {
+            MacMusicDock()
+                .frame(width: detailWidth)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
         }
         .onChange(of: library.home.visibility.disabledKeys) { _, disabled in
             paths[.search] = nil
