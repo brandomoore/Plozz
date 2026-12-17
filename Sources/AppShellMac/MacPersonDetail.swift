@@ -70,26 +70,24 @@ struct MacPersonPortrait: View {
     let size: CGFloat
 
     var body: some View {
-        MacArtwork(url: person.imageURL, maxPixels: 320, fadeIn: true) { image in
+        MacArtwork(url: person.imageURL, maxPixels: 320, fadeIn: true) { image, unavailable in
             if let image {
                 image.resizable().scaledToFill()
-            } else {
+            } else if unavailable {
                 let initials = person.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
                 Text(verbatim: String(initials).uppercased()).font(.system(size: size * 0.34, weight: .semibold))
                     .foregroundStyle(.secondary)
+            } else {
+                Color.clear
             }
         }
         .frame(width: size, height: size).background(.quaternary).clipShape(Circle()).accessibilityHidden(true)
     }
 }
 
-extension EnvironmentValues {
-    @Entry var macPersonPath: Binding<NavigationPath>? = nil
-}
-
 struct MacPersonLinks<Content: View>: View {
     @ViewBuilder let content: (FocusState<String?>.Binding, @escaping (MacPersonRoute) -> Void) -> Content
-    @Environment(\.macPersonPath) private var path
+    @Environment(\.macBrowserPath) private var path
     @State private var origin: (id: String, depth: Int)?
     @FocusState private var focused: String?
 
@@ -120,7 +118,7 @@ struct MacPersonLink<Label: View>: View {
     let focus: FocusState<String?>.Binding
     let open: (MacPersonRoute) -> Void
     @ViewBuilder let label: () -> Label
-    @Environment(\.macPersonPath) private var path
+    @Environment(\.macBrowserPath) private var path
 
     var body: some View {
         Button(action: { open(route) }, label: label)
@@ -145,13 +143,16 @@ struct MacPersonLink<Label: View>: View {
 struct MacSearchPeople: View {
     let library: MacLibrary
     let people: [SearchPerson]
+    var shouldOpen: ((SearchPerson) -> Bool)?
 
     var body: some View {
         MacPersonLinks { focus, open in
             ForEach(people) { hit in
                 if let id = hit.accountID, let owner = library.source(id) {
                     MacPersonLink(route: MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources),
-                                  focus: focus, open: open) {
+                                  focus: focus, open: { route in
+                                      if shouldOpen?(hit) != false { open(route) }
+                                  }) {
                         HStack(spacing: 14) {
                             MacPersonPortrait(person: hit.person, size: 54)
                             VStack(alignment: .leading, spacing: 3) {

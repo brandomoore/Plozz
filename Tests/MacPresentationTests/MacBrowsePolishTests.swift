@@ -52,6 +52,9 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertEqual(results.people.count, 2)
         XCTAssertEqual(Set(results.people.compactMap(\.distinguishingCredit)), ["North Shore", "Skyline"])
         XCTAssertEqual(Set(results.items.prefix(2).map(\.title)), ["North Shore", "Skyline"])
+        let selection = try XCTUnwrap(results.people.first)
+        XCTAssertTrue(search.record(.person(selection), for: request, in: library, session: session))
+        XCTAssertEqual(try session.searchHistory(for: library)?.store.results().count, 1)
         for hit in results.people {
             let owner = try XCTUnwrap(library.source(hit.accountID))
             let route = MacPersonRoute(person: hit.person, owner: owner, sources: hit.sources)
@@ -69,6 +72,8 @@ final class MacBrowsePolishTests: XCTestCase {
         gate.continuation.finish()
         XCTAssertFalse(library.active)
         XCTAssertTrue(search.results(for: request, in: library).people.isEmpty)
+        XCTAssertNil(session.searchHistory(for: library))
+        XCTAssertFalse(search.record(.person(selection), for: request, in: library, session: session))
         do {
             _ = try await pending.value
             XCTFail("An old person's credits survived the viewer change")
@@ -103,6 +108,9 @@ final class MacBrowsePolishTests: XCTestCase {
                 if request.target.contains("ParentId=allowed") { return .json(#"{"Items":[\#(work)]}"#) }
                 return .json(#"{"Items":[{"Id":"hidden","Name":"Hidden credit","Type":"Movie"}]}"#)
             }
+            if request.target.contains("searchTerm="), request.target.contains("ParentId=allowed") {
+                return .json(#"{"Items":[{"Id":"show","Name":"Alex Rivera: The Series","Type":"Series"},{"Id":"episode","Name":"Meeting Alex Rivera","Type":"Episode","SeriesId":"show"}]}"#)
+            }
             if request.target.contains("Ids=coast") { return .json(#"{"Items":[\#(work)]}"#) }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
@@ -126,7 +134,10 @@ final class MacBrowsePolishTests: XCTestCase {
         let request = search.request(in: root)
         await search.load(request, in: root)
         let results = search.results(for: request, in: root)
-        XCTAssertEqual(results.items.map(\.id), ["coast"])
+        XCTAssertEqual(results.items.first?.id, "coast")
+        XCTAssertEqual(results.scopes, [.topResults, .castAndCrew, .movies, .tvShows, .episodes])
+        XCTAssertEqual(results.sections.first { $0.kind == .tvShows }?.items.map(\.id), ["show"])
+        XCTAssertEqual(results.sections.first { $0.kind == .episodes }?.items.map(\.id), ["episode"])
         let workItem = try XCTUnwrap(results.items.first)
         let hit = try XCTUnwrap(results.people.first)
         let route = MacPersonRoute(person: hit.person, owner: root, sources: hit.sources)
@@ -196,8 +207,20 @@ final class MacBrowsePolishTests: XCTestCase {
                 try await waitFor("Cannot filter to people") { self.firstView(NSSegmentedControl.self, in: host) != nil }
                 let filter = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
                 leading = filter.convert(filter.bounds, to: nil).minX
+                XCTAssertEqual(filter.segmentCount, 5)
+                let queries = await server.requests.filter { $0.target.contains("searchTerm=") }.count
+                XCTAssertTrue(try XCTUnwrap(session.searchHistory(for: root)).store.results().isEmpty)
+                filter.selectedSegment = 2
+                XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+                try await waitFor("Movie filter didn't show The Coast") {
+                    guard let color = pixel(leading + 30, 150) else { return false }
+                    return color.redComponent > color.blueComponent + 0.4
+                }
+                try capture("Movies")
                 filter.selectedSegment = 1
                 XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+                let after = await server.requests.filter { $0.target.contains("searchTerm=") }.count
+                XCTAssertEqual(after, queries)
             } else {
                 try await waitFor("Cast rail not mounted") { (castRail()?.documentView?.bounds.width ?? 0) > 2600 }
                 let rail = try XCTUnwrap(castRail())
@@ -267,6 +290,33 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 return selected && hasPoster()
             }
+            if width == 760 {
+                try goBack(window)
+                try await waitFor("Search field didn't return") { field()?.stringValue == "Alex Rivera" && portraitVisible() }
+                let input = try XCTUnwrap(field())
+                XCTAssertTrue(window.makeFirstResponder(input))
+                let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
+                editor.selectAll(nil)
+                editor.deleteBackward(nil)
+                try await waitFor("Recently searched portrait didn't appear") {
+                    guard field()?.stringValue == "", let pixel = pixel(leading + 9, 95) else { return false }
+                    return pixel.blueComponent > pixel.redComponent + 0.35
+                }
+                try capture("Recent")
+                let history = try XCTUnwrap(session.searchHistory(for: root))
+                let recent = try history.store.results()
+                XCTAssertEqual(recent.count, 1, "Nested titles and repeated opens should not add entries")
+                guard case .person(let saved) = recent.first else { return XCTFail("Expected the selected person") }
+                XCTAssertEqual(saved.id, hit.id)
+                try click(window, at: .init(x: leading + 25, y: host.bounds.height - 95))
+                try await waitFor("Recent person didn't reopen the credit grid") { hasPoster() }
+                try goBack(window)
+                try await waitFor("Recent selections didn't return") { field()?.stringValue == "" && !hasPoster() }
+                try click(window, at: .init(x: host.bounds.maxX - 52, y: host.bounds.height - 34))
+                try await waitFor("Clear didn't remove the recent selection") {
+                    (try? history.store.results().isEmpty) == true
+                }
+            }
         }
         let requests = await server.requests
         XCTAssertFalse(requests.contains { $0.target.contains("PersonIds=") && !$0.target.contains("ParentId=allowed") })
@@ -284,7 +334,7 @@ final class MacBrowsePolishTests: XCTestCase {
                     MacPersonDetail(library: library, route: route)
                 }
             }
-            .environment(\.macPersonPath, $path)
+            .environment(\.macBrowserPath, $path)
             .background { MacPageBackground() }
         }
     }
@@ -408,6 +458,9 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Search result", at: card, matches: orange)
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
+        let saved = try XCTUnwrap(session.searchHistory(for: library)).store.results()
+        guard case .item(let selected) = saved.first else { return XCTFail("Opening a result didn't save the title") }
+        XCTAssertEqual(selected.id, "sun")
         try await selectSearch(false)
         try await rendered("Home after detail", at: hero) { !blue($0) }
         try await selectSearch(true)
@@ -440,6 +493,7 @@ final class MacBrowsePolishTests: XCTestCase {
         try await waitFor("Sidebar did not restore search input") { field()?.stringValue == "Midnight" }
         library.home.setEnabled(false, for: "\(library.account.id):films")
         try await rendered("Search after hiding Films", at: card, matches: green)
+        XCTAssertTrue(try XCTUnwrap(session.searchHistory(for: library)).store.results().isEmpty)
         let requests = await server.requests
         let searches = requests.filter { $0.target.contains("searchTerm=") }
         XCTAssertEqual(searches.count, 2)

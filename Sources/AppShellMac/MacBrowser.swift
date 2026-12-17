@@ -291,7 +291,7 @@ struct MacBrowser: View {
                         .background { MacPageBackground() }
                 }
             }
-            .environment(\.macPersonPath, path)
+            .environment(\.macBrowserPath, path)
             .id(current)
             .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1901,6 +1901,7 @@ private struct MacLiveCard: View {
 }
 
 extension EnvironmentValues {
+    @Entry var macBrowserPath: Binding<NavigationPath>? = nil
     @Entry var macRailInset: CGFloat = 28
     @Entry var macPlaylistOrigin: VideoPlaylistPlaybackOrigin? = nil
 }
@@ -2065,6 +2066,7 @@ struct MacPoster: View {
     var appearance = HomeRowAppearance()
     var captionView: CardCaptionView = .home
     var playlistOrigin: VideoPlaylistPlaybackOrigin?
+    var open: ((MediaItem) -> Void)?
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -2074,16 +2076,21 @@ struct MacPoster: View {
         let showsCaption = style != .featured && captions.showsLabels(
             in: captionView, hasArtworkTitle: style == .landscape && appearance.titleLogo == .on
         )
-        NavigationLink(value: MacTitleRoute(item: item, playlistOrigin: playlistOrigin)) {
-            VStack(alignment: .leading, spacing: 8) {
-                MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption)
-                if showsCaption {
-                    Text(verbatim: title).font(.headline).lineLimit(1)
-                    if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }
-                }
+        let card = VStack(alignment: .leading, spacing: 8) {
+            MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption)
+            if showsCaption {
+                Text(verbatim: title).font(.headline).lineLimit(1)
+                if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .contentShape(.rect)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(.rect)
+        Group {
+            if let open {
+                Button { open(item) } label: { card }
+            } else {
+                NavigationLink(value: MacTitleRoute(item: item, playlistOrigin: playlistOrigin)) { card }
+            }
         }
         .modifier(MacBrowseCardInteraction())
         .accessibilityLabel(Text(verbatim: title))
@@ -2207,6 +2214,7 @@ struct MacGrid: View {
     var library: MacLibrary?
     var landscape = false
     var captionView: CardCaptionView = .browse
+    var open: ((MediaItem) -> Void)?
 
     private func caption(for item: MediaItem) -> String? {
         if let library, !library.additional.isEmpty, let id = item.sourceAccountID,
@@ -2223,7 +2231,7 @@ struct MacGrid: View {
         LazyVGrid(columns: [GridItem(size, spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 20) {
             ForEach(items, id: \.stablePresentationID) { item in
                 MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
-                          captionView: captionView)
+                          captionView: captionView, open: open)
             }
         }.padding(.horizontal, 28)
     }
@@ -2441,47 +2449,124 @@ extension MacLibrary {
 
 private struct MacSearchLanding: View {
     let library: MacLibrary
+    @Environment(MacSession.self) private var session
+    @State private var audience: RecentSearchStore.Audience?
+    @State private var selections: [RecentSearchResult] = []
+    @State private var failed = false
 
     var body: some View {
         let suggestions = library.searchSuggestions
-        if suggestions.isEmpty {
-            ContentUnavailableView("Search titles and people", systemImage: "magnifyingglass",
-                                   description: Text("Results come from your selected libraries."))
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    MacBrowseHeading(title: Text("Recently Added"), count: nil)
-                    MacGrid(items: suggestions, library: library, captionView: .search)
-                }.padding(.vertical, 18)
+        let history = session.searchHistory(for: library)
+        let recent = history?.audience == audience ? selections : []
+        Group {
+            if suggestions.isEmpty && recent.isEmpty && !failed {
+                ContentUnavailableView("Search titles and people", systemImage: "magnifyingglass",
+                                       description: Text("Results come from your selected libraries."))
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if let history, !recent.isEmpty || failed {
+                            HStack {
+                                MacBrowseHeading(title: Text("Recently Searched"), count: nil)
+                                Button("Clear") {
+                                    guard let active = session.searchHistory(for: library), active.audience == history.audience else { return }
+                                    active.store.clear()
+                                    selections = []
+                                    failed = false
+                                }
+                                .accessibilityLabel("Clear recent searches")
+                                .padding(.trailing, 28)
+                            }
+                            if failed { Text("Recent searches unavailable").padding(.horizontal, 28) }
+                            ForEach(recent) { result in
+                                switch result {
+                                case .item(let item): recentTitle(item)
+                                case .person(let person): MacSearchPeople(library: library, people: [person])
+                                }
+                            }
+                        }
+                        if !suggestions.isEmpty {
+                            MacBrowseHeading(title: Text("Recently Added"), count: nil)
+                            MacGrid(items: suggestions, library: library, captionView: .search)
+                        }
+                    }.padding(.vertical, 18)
+                }
             }
         }
+        .onChange(of: history?.audience, initial: true) { _, next in
+            audience = next
+            failed = false
+            do {
+                selections = try history?.store.results() ?? []
+            } catch {
+                PlozzLog.app.error("Could not read local search selections.")
+                selections = []
+                failed = true
+            }
+        }
+    }
+
+    private func recentTitle(_ item: MediaItem) -> some View {
+        NavigationLink(value: MacTitleRoute(item: item)) {
+            HStack(spacing: 14) {
+                MacCardFace(item: item, style: .poster, titleLogo: .off).frame(width: 44).frame(width: 54)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
+                    if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {
+                        Text(verbatim: label).foregroundStyle(.secondary)
+                    }
+                    if !library.additional.isEmpty, let owner = library.source(item.sourceAccountID) {
+                        Text(verbatim: owner.account.server.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .modifier(MacBrowseCardInteraction())
+        .padding(.horizontal, 28)
     }
 }
 
 private struct MacSearchResults: View {
     let library: MacLibrary
-    @Bindable var search: MacSearchState
+    let search: MacSearchState
     let request: MacSearchState.Request
+    @Environment(MacSession.self) private var session
+    @Environment(\.macBrowserPath) private var path
 
     var body: some View {
         let results = search.results(for: request, in: library)
+        let scopes = results.scopes
+        let selected = scopes.contains(search.selection) ? search.selection : .topResults
+        let items = SearchSection.results(in: results.sections, scope: selected)
+        let people = results.sections.first { $0.kind == selected }?.people ?? []
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                let peopleOnly = !results.people.isEmpty && search.peopleOnly
-                let count = results.people.count + (peopleOnly ? 0 : results.items.count)
+                let count = people.count + items.count
                 MacBrowseHeading(title: Text("Results for “\(request.term)”"), count: results.loading ? nil : count)
-                if !results.people.isEmpty {
-                    Picker("Search results", selection: $search.peopleOnly) {
-                        Text(SearchSection.Kind.topResults.title).tag(false)
-                        Text(SearchSection.Kind.castAndCrew.title).tag(true)
+                if scopes.count > 1 {
+                    let picker = Picker("Search results", selection: Binding(get: { selected }, set: { search.selection = $0 })) {
+                        ForEach(scopes, id: \.self) { kind in
+                            Text(kind.title).tag(kind)
+                        }
                     }
-                    .labelsHidden().pickerStyle(.segmented).fixedSize().padding(.horizontal, 28)
+                    ViewThatFits(in: .horizontal) {
+                        picker.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        picker.labelsHidden().pickerStyle(.menu).fixedSize()
+                    }.padding(.horizontal, 28)
                 }
-                if !peopleOnly, !results.items.isEmpty {
-                    MacGrid(items: results.items, library: library, captionView: .search)
+                if !items.isEmpty {
+                    MacGrid(items: items, library: library, captionView: .search) { item in
+                        guard let path, search.record(.item(item), for: request, in: library, session: session) else { return }
+                        path.wrappedValue.append(MacTitleRoute(item: item))
+                    }
                 }
-                if !results.people.isEmpty {
-                    MacSearchPeople(library: library, people: results.people)
+                if !people.isEmpty {
+                    MacSearchPeople(library: library, people: people) { hit in
+                        search.record(.person(hit), for: request, in: library, session: session)
+                    }
                 }
                 if let failure = results.failure {
                     MacBrowseFailure(message: failure) { search.invalidate() }

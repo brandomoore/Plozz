@@ -6,6 +6,7 @@ import CoreSecureStore
 import EnginePlozzigenMac
 import FeatureAuthCore
 import FeatureLiveTVCore
+import FeatureSearchCore
 import HeroKit
 import IPTVGuideRuntime
 import MediaTransportCore
@@ -747,6 +748,7 @@ public final class MacSession {
     private(set) var viewer: MacViewer?
     var needsSetup: Bool { viewer?.step != nil }
     var appearance: ThemeSettingsModel? { viewer?.appearance }
+
     @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var closing: Task<Void, Never>?
     private(set) var queue: [MusicTrack] = []
@@ -775,6 +777,17 @@ public final class MacSession {
         volume = initialVolume
         profiles = ProfileStore(defaults: defaults)
         checkpoints = ProfileSetupCheckpointStore(defaults: defaults)
+    }
+
+    func searchHistory(for root: MacLibrary) -> (audience: RecentSearchStore.Audience, store: RecentSearchStore)? {
+        guard library === root, root.active, viewer?.profileID == root.profileID, profileID == root.profileID,
+              unlockRequest == nil, let profile = roster.first(where: { $0.id == profileID }) else { return nil }
+        let accounts = root.customRowAccounts
+        guard !accounts.isEmpty else { return nil }
+        let audience = RecentSearchStore.Audience(accounts: accounts, hiddenLibraries: root.home.visibility.disabledKeys,
+                                                  kids: profile.isKids, offline: false, discover: false, server: nil, user: nil)
+        let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
+        return (audience, RecentSearchStore(namespace: namespace, audience: audience, accounts: accounts, defaults: defaults))
     }
 
     func restore() {
