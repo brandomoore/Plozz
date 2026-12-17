@@ -180,8 +180,10 @@ for a covered page, another item's theme, or a settings preview.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
   detail heroes open the same **Requests** sheet with per-season status, Request All
-  Missing, refresh/retry and the active request identity. Unknown/loading status
-  still opens that sheet; failures never enable a whole-series request.
+  Missing, refresh/retry and the active request identity. While coverage is
+  unknown, **Season Requests** opens that sheet without suggesting a season is
+  missing. Only confirmed missing seasons warrant **Request Seasons**.
+  Failures never enable a whole-series request.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
   When a catalog season poster is absent or fails, the row can use the show's

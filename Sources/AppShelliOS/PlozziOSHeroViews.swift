@@ -447,7 +447,7 @@ struct PlozziOSHeroRequestButton: View {
                         )
                     )
                 } else {
-                    Label("Request Seasons", systemImage: "plus.circle")
+                    Label("Season Requests", systemImage: "list.bullet")
                 }
             }
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))

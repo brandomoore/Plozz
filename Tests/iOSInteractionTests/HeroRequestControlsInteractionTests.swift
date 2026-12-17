@@ -59,6 +59,16 @@ final class HeroRequestControlsInteractionTests: XCTestCase {
         }
     }
 
+    func testUnresolvedSeasonCoverageOffersStatusInsteadOfSuggestingARequest() {
+        launch([])
+        let loading = app.buttons["hero-loading-seasons"]
+        XCTAssertEqual(loading.label, "Season Requests")
+        XCTAssertEqual(app.buttons["hero-seasons"].label, "Request Seasons")
+        loading.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Request Season 2"].exists)
+    }
+
     func testSeasonButtonOpensSharedSheetAndRequestsOnlySelectedMissingSeasons() {
         launch([])
         app.buttons["hero-seasons"].tap()
