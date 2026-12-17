@@ -73,6 +73,7 @@ extension MacLibrary {
 
 struct MacHomeSettings: View {
     let library: MacLibrary
+    @State private var customizing = false
 
     var body: some View {
         @Bindable var hero = library.hero
@@ -80,6 +81,9 @@ struct MacHomeSettings: View {
         Form {
             MacSettingsSection(title: "Continue Watching", systemImage: "play.circle") {
                 MacContinueWatchingSettings(library: library)
+            }
+            MacSettingsSection(title: "Home rows", systemImage: "rectangle.grid.1x2") {
+                Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
             }
             MacSettingsSection(title: "Featured titles", systemImage: "rectangle.stack") {
                 Toggle("Show featured titles", isOn: $hero.settings.isEnabled)
@@ -138,6 +142,13 @@ struct MacHomeSettings: View {
                 }
             }
         }
+        .sheet(isPresented: $customizing) {
+            let requests = library.shelfRequests(discovering: true)
+            MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library), library: library,
+                                loading: library.shelves.loading, failed: !library.shelves.failures.isEmpty)
+                .task(id: requests) { await library.shelves.load(requests, for: library) }
+        }
+        .onChange(of: ObjectIdentifier(library)) { customizing = false }
     }
 }
 

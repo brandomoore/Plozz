@@ -885,6 +885,12 @@ final class MacSetupPresentationTests: XCTestCase {
                 let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
                 let beforeSearch = await listener.requests.count
                 editor.insertText("Midnight", replacementRange: editor.selectedRange())
+                // The outgoing Watchlist contains the same orange poster. Wait for Search itself.
+                let searchDeadline = ContinuousClock.now + .seconds(5)
+                while await listener.requests.dropFirst(beforeSearch).filter({ $0.target.contains("searchTerm=Midnight") }).count < 2 {
+                    guard ContinuousClock.now < searchDeadline else { return XCTFail("Search did not query both accounts") }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
                 _ = try await rendered("Search", x: 256, y: 100, matches: orange)
                 let queries = await listener.requests.dropFirst(beforeSearch).filter { $0.target.contains("searchTerm=Midnight") }
                 XCTAssertEqual(Set(queries.map { String($0.target.prefix { $0 != "?" }) }), ["/Users/u1/Items", "/Users/u2/Items"])
@@ -2963,6 +2969,82 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(selection.changes, before)
     }
 
+    func testRubberBandKeepsHomeAndDetailArtworkAtTheWindowEdge() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "home", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        defer { library.deactivate(); try? FileManager.default.removeItem(at: url) }
+        let picture = LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 1280, height: 720)
+        try XCTUnwrap(ImageRenderer(content: picture).nsImage?.tiffRepresentation).write(to: url)
+        _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        let item = MediaItem(id: "film", title: "Daybreak", kind: .movie, backdropURL: url)
+        let window = previewWindow
+        window.setContentSize(.init(width: 760, height: 480))
+        defer { window.orderOut(nil); window.contentView = nil }
+        for detail in [false, true] {
+            for reduced in [false, true] {
+                let host = NSHostingView(rootView: ScrollView {
+                    LazyVStack(spacing: 0) {
+                        MacHero(item: item, detail: detail)
+                        Color.gray.frame(height: 600)
+                    }
+                }.background(.red).environment(session).environment(\._accessibilityReduceMotion, reduced))
+                host.sizingOptions = []
+                window.contentView = host
+                window.orderFront(nil)
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+                let clip = scroll.contentView
+                let rest = clip.bounds.origin
+                scroll.verticalScrollElasticity = .allowed
+                func pull(_ phase: CGScrollPhase, _ delta: Int32) throws {
+                    let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                                      wheel1: delta, wheel2: 0, wheel3: 0))
+                    event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                    event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+                    scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+                }
+                try pull(.began, 24)
+                defer { try? pull(.ended, 0) }
+                for _ in 0..<10 {
+                    try pull(.changed, 144)
+                    if clip.bounds.minY < rest.y - 60 { break }
+                    try await Task.sleep(for: .milliseconds(12))
+                }
+                let name = "Pull-\(detail ? "Detail" : "Home")-\(reduced ? "Reduced" : "Standard")"
+                let deadline = ContinuousClock.now + .seconds(2)
+                while true {
+                    await Task.yield()
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: image)
+                    let scale = image.pixelsWide / 760
+                    let covered = [8, 380, 752].allSatisfy { x in
+                        guard let pixel = image.colorAt(x: x * scale, y: 3 * scale)?.usingColorSpace(.sRGB) else { return false }
+                        return pixel.blueComponent > pixel.redComponent + 0.15
+                    }
+                    if (covered && clip.bounds.minY < rest.y - 20) || ContinuousClock.now >= deadline {
+                        try attach(image, name: name)
+                        XCTAssertLessThan(clip.bounds.minY, rest.y - 20, name)
+                        XCTAssertTrue(covered, "\(name) exposed the window background")
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            }
+        }
+    }
+
     // A manually created NSWindow has no SwiftUI Window scene delegate to
     // translate windowToolbarFullScreenVisibility(.onHover) into AppKit options.
     private final class FullscreenToolbar: NSObject, NSWindowDelegate {
@@ -3121,7 +3203,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     try click(window, at: .init(x: rect.maxX - 42, y: rect.maxY + 24))
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
-                    try click(window, at: .init(x: rect.maxX - 78, y: rect.maxY + 24))
+                    let pagedRect = rail.convert(rail.bounds, to: nil)
+                    try click(window, at: .init(x: pagedRect.maxX - 78, y: pagedRect.maxY + 24))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                 }

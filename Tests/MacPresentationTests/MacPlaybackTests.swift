@@ -642,6 +642,24 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertNil(root.failure)
         XCTAssertFalse(root.recent.isEmpty)
         XCTAssertTrue(root.recent.allSatisfy { $0.sourceAccountID != nil && root.source($0.sourceAccountID) != nil })
+        let feeds = try root.customRowAccounts.map { account in
+            let owner = try XCTUnwrap(root.source(account.account.id))
+            let films = try XCTUnwrap(owner.libraries.first { $0.kind == .movie })
+            return HomeContentSource(feed: .library(.movie), accountID: owner.account.id,
+                                     serverUserID: account.plexHomeUserID ?? owner.provider.session.userID,
+                                     libraryID: films.id, title: films.title)
+        }
+        let custom = CollectionSection(name: "Mixed films", sources: feeds + [.init(home: .recentlyAdded)])
+        try root.home.saveCollectionSection(custom, catalog: root.shelves.catalog(for: root.homeLibraries))
+        let pager = try root.customRowPager(for: custom)
+        let firstPage = try await pager.loadNext(limit: 12)
+        XCTAssertFalse(firstPage.partial)
+        XCTAssertTrue(firstPage.hasMore)
+        let secondPage = try await pager.loadNext(limit: 12)
+        XCTAssertFalse(secondPage.partial)
+        XCTAssertGreaterThan(secondPage.items.count, firstPage.items.count)
+        XCTAssertTrue(secondPage.items.allSatisfy { $0.sourceAccountID != nil && root.source($0.sourceAccountID)?.authorized == true })
+        XCTAssertEqual(Set(secondPage.items.map(\.stablePresentationID)).count, secondPage.items.count)
         let secondary = try XCTUnwrap(root.additional.first { $0.provider.kind == .jellyfin })
         XCTAssertTrue(([root] + root.additional).allSatisfy { !$0.libraries.isEmpty })
         let section = try XCTUnwrap(secondary.libraries.first { $0.kind == .movie })

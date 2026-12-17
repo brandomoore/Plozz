@@ -7,6 +7,54 @@ import XCTest
 
 @MainActor
 final class MacSettingsPolishTests: XCTestCase {
+    func testSettingsPagesFadeOnlyWhenMotionIsEnabled() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .plex)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        session.viewer?.appearance.theme = .dark
+        session.viewer?.appearance.gradientEnabled = false
+        for reduced in [false, true] {
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
+                .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, reduced))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.contentView = host
+            window.orderFront(nil)
+            defer { window.close() }
+            func previewChroma() throws -> CGFloat {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                // The orange sky in Home's thumbnail preview is rendered synchronously.
+                let rect = CGRect(x: 230, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+                host.cacheDisplay(in: rect, to: bitmap)
+                let color = try XCTUnwrap(bitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
+                return color.redComponent - color.blueComponent
+            }
+            XCTAssertLessThan(try previewChroma(), 0.05)
+            try click(window, at: .init(x: 180, y: 558))
+            let deadline = ContinuousClock.now + .seconds(3)
+            var blended = false
+            while true {
+                let chroma = try previewChroma()
+                if chroma > 0.42 { break }
+                if chroma > 0.08 { blended = true }
+                guard ContinuousClock.now < deadline else { return XCTFail("Home settings did not appear: \(chroma)") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(blended, !reduced)
+        }
+    }
+
     func testAutoplaySwitchUsesSystemAccentInActiveSettings() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -150,8 +150,25 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertEqual(field()?.accessibilityValue() as? String, "Midnight")
         try await selectSearch(false)
         try await waitFor("Search did not leave the toolbar") { field() == nil }
+        func posterChroma() -> CGFloat? {
+            let y = host.isFlipped ? card.y : host.bounds.height - card.y
+            guard let image = capture(CGRect(x: card.x - 2, y: y - 2, width: 4, height: 4)),
+                  let pixel = image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+            else { return nil }
+            return pixel.redComponent - pixel.blueComponent
+        }
+        try await waitFor("Previous search result remained over Home") { (posterChroma() ?? 1) < 0.05 }
         try await selectSearch(true)
-        try await rendered("Search after sidebar switch", at: card, matches: orange)
+        // The orange poster is already decoded. Only the page transition can blend it with Home.
+        var blended = false
+        try await waitFor("Search after sidebar switch") {
+            guard let chroma = posterChroma() else { return false }
+            if (0.10...0.38).contains(chroma) { blended = true }
+            return chroma > 0.45
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertTrue(blended, "Sidebar navigation snapped directly to the warm search result")
+        }
         try await waitFor("Sidebar did not restore search input") { field()?.stringValue == "Midnight" }
         library.home.setEnabled(false, for: "\(library.account.id):films")
         try await rendered("Search after hiding Films", at: card, matches: green)

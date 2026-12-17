@@ -37,7 +37,13 @@ Glass on macOS 26 and later. For a show or season, Play resolves an episode
 on the selected server; it never sends the container to the player. Detail
 badges reflect the selected file when available. Watch state, Watchlist,
 downloads, show navigation and trailers appear as supported. Use **More
-actions** for Start Over, Version and Quality.
+actions** for Start Over, Version and Quality. On Home, the circular info
+button opens Details. Pulling past the top of Home or Details extends the
+artwork behind the toolbar without scaling the controls.
+
+Sidebar and Settings selections crossfade the content pane. Details and Back
+use the native navigation stack. Reduce Motion switches pages immediately
+and holds the artwork in place during a pull instead of zooming it.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
 the detail page has no alternate versions. Browsing alone does not start
@@ -123,6 +129,16 @@ artwork controls. Optional recommendations
 are discovered when the editor opens. Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
+
+Choose **Customize Home > Add row** from Home or Settings > Home. Select
+**Choose Sources** to combine supported video libraries, collections,
+playlists, recommendations, Continue Watching, Watchlist and Recently Added.
+Reorder sources to change how their titles interleave. You can also sort the
+whole row or filter by media and watch status. Done in the picker returns to
+the draft; Save adds it to this profile. Use the pencil to edit, arrows to
+move, and the switch to hide or restore it without losing its configuration.
+Server sources stay tied to their original account and viewer.
+
 Settings > Home and the Continue Watching row editor preview the same three
 card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards

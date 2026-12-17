@@ -35,6 +35,13 @@ struct MacTitleRoute: Hashable {
     }
 }
 
+extension Binding {
+    /// Animate user navigation only. Access changes and profile resets use the original binding.
+    func macPageSelection(reduceMotion: Bool) -> Self {
+        animation(reduceMotion ? nil : .easeInOut(duration: 0.18))
+    }
+}
+
 struct MacBrowser: View {
     enum Destination: Hashable {
         case home, search, watchlist, live(String), downloads, library(String, String)
@@ -43,6 +50,7 @@ struct MacBrowser: View {
     let library: MacLibrary
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Destination? = .home
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var paths: [Destination: [MacTitleRoute]] = [:]
@@ -59,8 +67,9 @@ struct MacBrowser: View {
 
     var body: some View {
         let liveAccounts = library.liveTVAccounts
+        let page = $selection.macPageSelection(reduceMotion: reduceMotion)
         NavigationSplitView(columnVisibility: $columns) {
-            List(selection: $selection) {
+            List(selection: page) {
                 if library.provider.kind != .subsonic || !library.additional.isEmpty {
                     Label("Home", systemImage: "house").tag(Destination.home)
                     Label("Search", systemImage: "magnifyingglass").tag(Destination.search)
@@ -232,7 +241,7 @@ struct MacBrowser: View {
                                 || addingProfile || signingOut || pinAction != nil, openDetails: { item in
                             paths[.home, default: []].append(MacTitleRoute(item: item))
                         }) { entry in
-                            selection = .library(entry.accountID, entry.library.id)
+                            page.wrappedValue = .library(entry.accountID, entry.library.id)
                         }
                     case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
@@ -268,6 +277,7 @@ struct MacBrowser: View {
                 }
             }
             .id(current)
+            .transition(.opacity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { MacPageBackground() }
             .toolbar {
@@ -744,11 +754,11 @@ struct MacHome: View {
     @State private var customizing = false
     static func choices(for library: MacLibrary) -> [HomeRowChoice] {
         let libraries = library.homeLibraries
-        return library.shelves.catalog(for: libraries).choices.filter {
+        return library.shelves.catalog(for: libraries).availableChoices(in: library.home.visibility).filter {
             $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
                 || ($0.id == .global(.watchlist) && library.hasWatchlist)
                 || ($0.id == .liveTV && !library.liveTVAccounts.isEmpty)
-                || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil
+                || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil || $0.collectionSection != nil
         }
     }
 
@@ -771,7 +781,10 @@ struct MacHome: View {
                 ForEach(rows, id: \.self) { row in
                     let name = library.home.visibility.homeRowName(for: row)
                     let appearance = library.home.visibility.homeRowAppearance(for: row)
-                    if row == .liveTV {
+                    if case .section = row, let section = choices.first(where: { $0.id == row })?.collectionSection {
+                        MacCustomRowResults(library: library, section: section)
+                            .id(MacCustomRowRequest(library: library, section: section))
+                    } else if row == .liveTV {
                         MacLiveRail(catalog: library.liveCatalog, name: name, style: appearance.style ?? .landscape)
                     } else if row == .libraries {
                         MacCardRail(title: Text("Libraries"), customTitle: name,
@@ -833,7 +846,10 @@ struct MacHome: View {
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
                 } else if titles.isEmpty && !savedFailed && !rows.contains(.libraries) && !rows.contains(.liveTV)
-                    && rows.allSatisfy({ library.shelves.section(for: $0) == nil && items(for: $0).isEmpty }) {
+                    && rows.allSatisfy({ row in
+                        if case .section = row { return false }
+                        return library.shelves.section(for: row) == nil && items(for: row).isEmpty
+                    }) {
                     ContentUnavailableView("No videos to show", systemImage: "film")
                 }
             }
@@ -908,21 +924,44 @@ struct MacHome: View {
         var failed = false
         var sample: (HomeRowID) -> MacHomeRowEditor.Preview? = { _ in nil }
         @State private var editing: HomeRowChoice?
+        @State private var creating = false
         @Environment(\.dismiss) private var dismiss
 
+        private var rowChoices: [HomeRowChoice] {
+            let ordinary = choices.filter { $0.collectionSection == nil }
+            let custom = home.visibility.collectionSections.map { section in
+                HomeRowChoice(collectionSection: section, library: choices.first { $0.id == section.rowID }?.library)
+            }
+            return ordinary + custom
+        }
+
         private var sections: OrderedVisibilityList.Sections<HomeRowID> {
-            home.visibility.rowSections(choices: choices.filter { !home.visibility.isMergedHomeRow($0) })
+            home.visibility.rowSections(choices: rowChoices.filter { !home.visibility.isMergedHomeRow($0) })
         }
 
         var body: some View {
             let rows = sections
+            let entries = Dictionary(uniqueKeysWithValues: rowChoices.map { ($0.id, $0) })
             VStack(spacing: 16) {
                 ScrollView {
                     VStack(spacing: 16) {
-                        Text("Customize Home").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        HStack {
+                            Text("Customize Home").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                            if library != nil {
+                                Spacer()
+                                Button("Add row", systemImage: "plus") { creating = true }
+                                    .buttonBorderShape(.capsule)
+                                    .accessibilityIdentifier("home-add-row")
+                            }
+                        }
                         ForEach(rows.combined, id: \.self) { id in
-                            if let choice = choices.first(where: { $0.id == id }) {
+                            if let choice = entries[id] {
                                 let enabled = rows.enabled.contains(id)
+                                if id == rows.disabled.first {
+                                    Divider()
+                                    Text("Available rows").font(.headline).accessibilityAddTraits(.isHeader)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                                 HStack(spacing: 12) {
                                     Toggle(isOn: Binding(get: { enabled }, set: { _ in
                                         move(id, enabled ? .hide : .show)
@@ -961,13 +1000,20 @@ struct MacHome: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
                 .sheet(item: $editing) { choice in
-                    MacHomeRowEditor(choice: choice, home: home, sample: sample(choice.id), library: library)
+                    if let section = choice.collectionSection, let library {
+                        MacCustomRowEditor(library: library, section: section)
+                    } else {
+                        MacHomeRowEditor(choice: choice, home: home, sample: sample(choice.id), library: library)
+                    }
+                }
+                .sheet(isPresented: $creating) {
+                    if let library { MacCustomRowEditor(library: library, section: nil) }
                 }
         }
 
         private func move(_ id: HomeRowID, _ action: OrderedVisibilityList.Action) {
             if let change = OrderedVisibilityList.applying(action, to: id, in: sections) {
-                home.applyRows(change.sections, choices: choices)
+                home.applyRows(change.sections, choices: rowChoices)
             }
         }
     }
@@ -1079,7 +1125,7 @@ struct MacHomeRowEditor: View {
     }
 }
 
-private extension CollectionSection.CardStyle {
+extension CollectionSection.CardStyle {
     var macWidth: CGFloat {
         switch self {
         case .poster: 170
@@ -1199,6 +1245,22 @@ struct MacHeroPager: View {
     }
 }
 
+private struct MacHeroPull: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let stationary = reduceMotion
+        content.visualEffect { artwork, geometry in
+            let pull = max(0, geometry.frame(in: .scrollView(axis: .vertical)).minY)
+            // Extend the masked artwork only; text and buttons keep their native scroll positions.
+            let scale = 1 + (stationary ? 0 : pull / max(1, geometry.size.height))
+            return artwork
+                .scaleEffect(scale, anchor: .bottom)
+                .offset(y: stationary ? -pull : (pull > 0 ? -2 : 0))
+        }
+    }
+}
+
 struct MacHero: View {
     let item: MediaItem
     let detail: Bool
@@ -1255,6 +1317,7 @@ struct MacHero: View {
             .mask {
                 HeroArtworkFade.gradient(isLight: palette.isLight, start: HeroArtworkFade.start(isLight: palette.isLight))
             }
+            .modifier(MacHeroPull())
             .allowsHitTesting(false)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -1278,8 +1341,10 @@ struct MacHero: View {
                                     .fixedSize()
                             }
                             NavigationLink(value: MacTitleRoute(item: item)) { Label("Details", systemImage: "info.circle") }
-                                .modifier(MacHeroButton())
-                                .layoutPriority(1)
+                                .modifier(MacHeroButton(circular: true))
+                                .labelStyle(.iconOnly)
+                                .help("Details")
+                                .fixedSize()
                         }
                     }
                     .layoutPriority(1)
@@ -1824,8 +1889,10 @@ extension EnvironmentValues {
 struct MacRailPaging: Equatable {
     let previous: CGFloat?
     let next: CGFloat?
+    let leadingInset: CGFloat
 
-    init(offset: CGFloat, maximum: CGFloat, pitch: CGFloat, count: Int) {
+    init(offset: CGFloat, maximum: CGFloat, pitch: CGFloat, count: Int, leadingInset: CGFloat = 0) {
+        self.leadingInset = leadingInset
         // Move by complete cards, not by the viewport (which also includes the quarter-card cue).
         let first = (min(max(0, offset), max(0, maximum)) / pitch).rounded()
         previous = offset > 0.5 && maximum > 0.5 ? max(0, first - CGFloat(count)) * pitch : nil
@@ -1833,10 +1900,11 @@ struct MacRailPaging: Equatable {
     }
 }
 
-private struct MacCardRail<Cards: View>: View {
+struct MacCardRail<Cards: View>: View {
     let title: Text
     let customTitle: String?
     var preferredWidth: CGFloat = 170
+    var browse: MacCustomRowDestination?
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1854,6 +1922,14 @@ private struct MacCardRail<Cards: View>: View {
             HStack(spacing: 8) {
                 heading.font(.title2.bold()).lineLimit(1).help(heading)
                     .accessibilityAddTraits(.isHeader)
+                if let browse {
+                    NavigationLink {
+                        browse
+                    } label: {
+                        Label("See all", systemImage: "chevron.forward")
+                    }
+                    .help("See all").accessibilityHint(heading)
+                }
                 Spacer(minLength: 0)
                 if let paging, paging.previous != nil || paging.next != nil {
                     Button { scroll(to: paging.previous) } label: {
@@ -1883,10 +1959,10 @@ private struct MacCardRail<Cards: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             .onScrollGeometryChange(for: MacRailPaging.self) { geometry in
                 // On macOS the scrollable size already includes the content margins
-                // and the sidebar safe area. Count them only when normalizing the origin.
+                // and the sidebar safe area. Count them in the origin, not the travel distance.
                 MacRailPaging(offset: geometry.contentOffset.x + geometry.contentInsets.leading,
                               maximum: geometry.contentSize.width - geometry.containerSize.width,
-                              pitch: cardWidth + spacing, count: count)
+                              pitch: cardWidth + spacing, count: count, leadingInset: geometry.contentInsets.leading)
             } action: { _, targets in paging = targets }
         }
     }
@@ -1894,9 +1970,9 @@ private struct MacCardRail<Cards: View>: View {
     private func scroll(to offset: CGFloat?) {
         guard let offset else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
-            // The first page includes the leading content margin, before the first card's x = 0.
             if offset == 0 {
-                position.scrollTo(edge: .leading)
+                // A short rail can end before document x = 0. Target the actual resting origin.
+                position.scrollTo(x: -(paging?.leadingInset ?? 0))
             } else {
                 position.scrollTo(x: offset)
             }
@@ -1923,7 +1999,7 @@ private struct MacBrowseCardInteraction: ViewModifier {
     }
 }
 
-private struct MacPoster: View {
+struct MacPoster: View {
     let item: MediaItem
     var source: String?
     var appearance = HomeRowAppearance()
@@ -1977,7 +2053,7 @@ private struct MacFeaturedCaption<Caption: View>: View {
     }
 }
 
-private struct MacCardFace: View {
+struct MacCardFace: View {
     let item: MediaItem
     let style: CollectionSection.CardStyle
     let titleLogo: LandscapeTitleLogo

@@ -75,6 +75,7 @@ final class MacLibrary {
     var hero: HeroSettingsModel { viewer.hero }
     let randomRolls = HeroRandomRollStore()
     let shelves = MacHomeShelves()
+    let customRowRequests = ConcurrencyLimiter(limit: 3)
     var playback: PlaybackSettingsModel { viewer.playback }
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
@@ -597,38 +598,43 @@ final class MacLibrary {
         let recent: Bool
     }
 
+    private(set) var customRowSnapshotRevision = UUID()
+    private(set) var homeSnapshotFailures: [HomeGlobalRow: AppError] = [:]
+
     var homeRequest: HomeRequest {
         let settings = hero.effectiveSettings
+        let visibility = home.visibility
+        let feeds = Set(visibility.collectionSections.lazy
+            .filter { visibility.isHomeRowVisible(.init(collectionSection: $0)) }
+            .flatMap { $0.sources.compactMap(\.home) })
         return HomeRequest(
             revision: revision,
-            history: home.isGlobalRowEnabled(.continueWatching) || (settings.isActive && settings.isEnabled(.continueWatching)),
-            recent: home.isGlobalRowEnabled(.recentlyAdded) || (settings.isActive && settings.isEnabled(.recentlyAdded))
+            history: feeds.contains(.continueWatching) || home.isGlobalRowEnabled(.continueWatching)
+                || (settings.isActive && settings.isEnabled(.continueWatching)),
+            recent: feeds.contains(.recentlyAdded) || home.isGlobalRowEnabled(.recentlyAdded)
+                || (settings.isActive && settings.isEnabled(.recentlyAdded))
         )
     }
 
-    private func refreshHistory(_ visibility: HomeLibraryVisibility) async throws -> Bool {
-        let result = try await combined(onResults: { [weak self] items in
-            self?.continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
-        }) { provider, _ in
+    func historySnapshot(_ visibility: HomeLibraryVisibility,
+                         onResults: (@MainActor @Sendable ([MediaItem]) -> Void)? = nil) async throws -> FanoutResult<[MediaItem]> {
+        try await combined(onResults: onResults) { provider, _ in
             try await provider.homeContinueWatching(
                 limit: 24, inLibraries: nil, separateNextUp: visibility.separatesNextUp
                     || (provider.kind == .mediaShare && !visibility.mergesNextUpRows)
             )
         }
-        return result.failures.isEmpty
     }
 
-    private func refreshRecent(_ visibility: HomeLibraryVisibility, scope: LibraryMatchScope,
-                               restricted: Set<String>) async throws -> Bool {
+    func recentSnapshot(_ visibility: HomeLibraryVisibility,
+                        onResults: (@MainActor @Sendable ([MediaItem]) -> Void)? = nil) async throws -> FanoutResult<[MediaItem]> {
+        let scope = LibraryMatchScope(accountIDs: nil, disabledKeys: visibility.disabledKeys)
         let limit = HomeRecentlyAddedPolicy.requestLimit(36, hideWatched: visibility.hideWatchedRecentlyAdded)
-        let result = try await combined(onResults: { [weak self] items in
-            self?.recent = items
-        }) { provider, id in
+        return try await combined(onResults: onResults) { provider, id in
             let items: [MediaItem]
             if scope.disabledLibraryIDs(for: id).isEmpty {
                 items = try await provider.latest(limit: limit)
             } else {
-                guard restricted.contains(id) else { throw AppError.unauthorized }
                 let ids = try await self.visibleVideoIDs(for: id)
                 guard !ids.isEmpty else { return [] }
                 items = try await provider.latest(limit: limit, inLibraries: ids).filter { item in
@@ -638,33 +644,45 @@ final class MacLibrary {
             try Task.checkCancellation()
             return visibility.hideWatchedRecentlyAdded ? try await provider.recentlyAddedWatchState(items) : items
         }
-        return result.failures.isEmpty
     }
 
     func refresh() async {
         failure = nil
+        let request = homeRequest
         do {
-            let request = homeRequest
             let visibility = home.visibility
             if !request.history { continuing = [] }
             if !request.recent { recent = [] }
-            async let history = request.history ? refreshHistory(visibility) : true
+            async let history: FanoutResult<[MediaItem]>? = request.history ? historySnapshot(visibility) { [weak self] items in
+                guard let self, request == homeRequest else { return }
+                continuing = items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+            } : nil
             let scope = discoveryScope
             // Each restricted feed waits only for its own inventory, never another server's.
             let restricted = request.recent ? Set(([self] + additional).filter {
                 $0.provider.kind != .subsonic && $0.authorized && !scope.disabledLibraryIDs(for: $0.account.id).isEmpty
             }.map(\.account.id)) : []
             async let inventory = refreshSections(excluding: restricted)
-            async let added = request.recent ? refreshRecent(visibility, scope: scope, restricted: restricted) : true
+            async let added: FanoutResult<[MediaItem]>? = request.recent ? recentSnapshot(visibility) { [weak self] items in
+                guard let self, request == homeRequest else { return }
+                recent = items
+            } : nil
             let (complete, historyLoaded, recentLoaded) = try await (inventory, history, added)
             try Task.checkCancellation()
             guard active, request == homeRequest else { return }
-            if !complete || unavailableSource || !historyLoaded || !recentLoaded {
+            homeSnapshotFailures[.continueWatching] = historyLoaded?.failures.values.first
+            homeSnapshotFailures[.recentlyAdded] = recentLoaded?.failures.values.first
+            customRowSnapshotRevision = UUID()
+            if !complete || unavailableSource || !homeSnapshotFailures.isEmpty {
                 failure = "Some server rows couldn’t load."
             }
             loaded = true
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, active, request == homeRequest else { return }
+            let reason = (error as? AppError) ?? .invalidResponse
+            homeSnapshotFailures[.continueWatching] = request.history ? reason : nil
+            homeSnapshotFailures[.recentlyAdded] = request.recent ? reason : nil
+            customRowSnapshotRevision = UUID()
             failure = (error as? AppError)?.userMessage ?? "Couldn’t load your library."
         }
 
@@ -1733,6 +1751,7 @@ public struct MacPlaybackSettings: View {
     }
 
     @State private var page: Page = .appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(session: MacSession) { self.session = session }
 
@@ -1749,8 +1768,9 @@ public struct MacPlaybackSettings: View {
             case .subtitles: session.viewer != nil
             }
         }
+        let selection = $page.macPageSelection(reduceMotion: reduceMotion)
         VStack(spacing: 0) {
-            let picker = Picker("Settings", selection: $page) {
+            let picker = Picker("Settings", selection: selection) {
                 ForEach(pages, id: \.self) { Text($0.title).tag($0) }
             }
             ViewThatFits(in: .horizontal) {
@@ -1761,31 +1781,36 @@ public struct MacPlaybackSettings: View {
             .padding(.vertical, 10)
             .accessibilityIdentifier("settings-page-picker")
             Divider()
-            switch page {
-            case .appearance: MacAppearanceSettings(session: session)
-            case .home:
-                if let library = session.library { MacHomeSettings(library: library) }
-            case .libraries:
-                if let library = session.library { MacLibrarySettings(session: session, library: library) }
-            case .playback: MacPlayerSettings(session: session)
-            case .subtitles:
-                if let viewer = session.viewer {
-                    MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false)
-                        .id(ObjectIdentifier(viewer))
+            ZStack {
+                switch page {
+                case .appearance: MacAppearanceSettings(session: session)
+                case .home:
+                    if let library = session.library { MacHomeSettings(library: library) }
+                case .libraries:
+                    if let library = session.library { MacLibrarySettings(session: session, library: library) }
+                case .playback: MacPlayerSettings(session: session)
+                case .subtitles:
+                    if let viewer = session.viewer {
+                        MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false)
+                            .id(ObjectIdentifier(viewer))
+                    }
                 }
             }
+            .id(page)
+            .transition(.opacity)
         }
         .onKeyPress(.tab, phases: .down) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift],
                   let index = pages.firstIndex(of: page) else { return .ignored }
             let step = press.modifiers.contains(.shift) ? -1 : 1
-            page = pages[(index + step + pages.count) % pages.count]
+            selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
             return .handled
         }
         .onChange(of: session.viewer?.profileID) { page = .appearance }
         .onChange(of: pages) { if !pages.contains(page) { page = .appearance } }
         .formStyle(.grouped)
         .frame(width: 560, height: session.viewer == nil ? 320 : 580)
+        .environment(session)
         .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
