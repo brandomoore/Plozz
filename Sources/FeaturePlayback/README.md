@@ -667,8 +667,9 @@ non-seekable sources. Audio-only channels use the same setting without reopening
 progressive native playback amplifies the selected audio track, and software playback
 amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
-picture. Boosted spatial E-AC-3 movies on the local remux path use cached
-audio fragments even on OS 27. Progressive playback can use each complete
+picture. Locally converted movie soundtracks and boosted spatial E-AC-3
+movies use the selected remux's cached audio fragments even on OS 27.
+Progressive playback can use each complete
 fragment without waiting for the entire segment. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the
 playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
@@ -1995,8 +1996,10 @@ Manual movie audio selections remember the track for the same profile, account,
 movie and file, independently of the per-series audio-memory toggle. Playback checks
 current track metadata before reusing a stream index. Only the language preference
 travels across servers and versions. Silo's server audio ordinals are not
-container stream IDs: unless a managed rendition exposes provider rows, advanced
-playback matches the decoder inventory. Rendition changes map back to a provider
+container stream IDs. Original MPEG-TS files can also have different provider
+and decoder indices. Match their audio inventories by unambiguous metadata,
+not overlapping numbers. Without a language tag or declared default, transport
+movies start on the first usable program mix. Rendition changes map back to a provider
 row only when the metadata identifies it.
 Regional preferences match the supplied tag
 first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged

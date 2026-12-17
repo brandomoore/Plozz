@@ -2239,16 +2239,16 @@ public final class PlayerViewModel {
 
     /// Downloads and shares may have no provider inventory until the decoder opens the file.
     @ObservationIgnored private var awaitsDiscoveredAudio = false
-    @ObservationIgnored private var lastSeriesAudioInventory: [MediaTrack]?
+    @ObservationIgnored private var lastDiscoveredAudioInventory: [MediaTrack]?
 
     private func restoreDiscoveredAudio() {
         guard awaitsDiscoveredAudio, phase == .ready, !didStop,
               !subtitleController.viewerChangedAudioThisSession,
               let request, let active = engine.currentAudioTrackID else { return }
         let tracks = engine.audioTracks
+        guard tracks != lastDiscoveredAudioInventory else { return }
+        lastDiscoveredAudioInventory = tracks
         if let choice = request.rememberedSeriesAudio, choice.hasMix {
-            guard tracks != lastSeriesAudioInventory else { return }
-            lastSeriesAudioInventory = tracks
             // Provisional tracks may arrive before the full decoder inventory. Match again
             // only when it changes, and use the decoder's IDs, not provider ordinals.
             let enriched = request.enrichedAudioTracks(tracks, engine: currentEngineKind)
@@ -2260,7 +2260,8 @@ public final class PlayerViewModel {
         let mapped = independent ? request.preferredAudioTrack(in: request.audioTracks)
             .flatMap { request.decoderAudioTrack(for: $0, in: tracks) } : nil
         guard let track = request.rememberedMovieAudio?.match(in: tracks, copyID: request.audioSourceID, decoderLocal: independent)
-            ?? mapped ?? AudioLanguagePolicy.regionalTrack(request.preferredAudioLanguages, in: tracks) else { return }
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(request.preferredAudioLanguages, in: tracks)
+            ?? (request.rememberedMovieAudio == nil ? request.transportAudioPreference(in: tracks) : nil) else { return }
         awaitsDiscoveredAudio = false
         if track.id != active { engine.selectAudioTrack(track) }
     }
@@ -2402,7 +2403,7 @@ public final class PlayerViewModel {
         stopSongWatch()
         awaitsDiscoveredAudio = false
         var request = request
-        lastSeriesAudioInventory = nil
+        lastDiscoveredAudioInventory = nil
         request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
         cancelVideoUpscalingChange()
         request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)
@@ -2552,6 +2553,7 @@ public final class PlayerViewModel {
             && (!request.isTranscoding || request.independentAudioIDs(engine: actualEngineKind))
             && !request.usesUnidentifiedDiscTimeline
             && (request.rememberedSeriesAudio?.hasMix == true
+                || request.hasTransportAudioInventory
                 || (request.preferredAudioTrack(in: request.decoderIndexedAudioTracks) == nil
                     && (request.rememberedMovieAudio != nil || request.preferredAudioLanguages.contains {
                         $0.contains("-") || $0 == "cmn" || $0 == "yue"

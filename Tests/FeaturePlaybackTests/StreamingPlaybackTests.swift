@@ -2094,6 +2094,43 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testTransportAudioMapsDefaultAndRemembersManualDecoderPick() async throws {
+        let suite = "TransportAudio-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let main = MediaTrack(id: 4, kind: .audio, displayTitle: "Main", codec: "dts", isDefault: true, channels: 8)
+        let dub = MediaTrack(id: 6, kind: .audio, displayTitle: "Dub", codec: "ac3", channels: 6)
+        await provider.setMovieTracks([main, dub], source: .jellyfin, container: "ts")
+        var first = main, second = dub
+        first.id = 1
+        first.isDefault = false
+        first.codec = "dca"
+        second.id = 4
+        for remembered in [false, true] {
+            let engine = QualityEngine()
+            engine.didLoad = { [weak engine] in
+                engine?.audioTracks = [first, second]
+                engine?.currentAudioTrackID = remembered ? first.id : second.id
+            }
+            let model = PlayerViewModel(provider: provider, itemID: "movie",
+                playbackSettings: .init(audioLanguagePreference: .language("en")),
+                streamingOptions: .init(quality: .original),
+                seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults), seriesAccountFallbackID: "test",
+                engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+            await model.load()
+            XCTAssertNil(try XCTUnwrap(engine.loadedRequests.last).preferredAudioTrackID)
+            XCTAssertEqual(engine.currentAudioTrackID, remembered ? second.id : first.id)
+            if !remembered {
+                model.selectAudioOption(id: second.id)
+                engine.onTracksChanged?()
+                XCTAssertEqual(engine.currentAudioTrackID, second.id)
+                XCTAssertEqual(model.continuationForVersionChange().tracks.audio?.id, dub.id)
+            }
+            await model.stop()
+        }
+    }
+
     func testSiloAudioOrdinalsNeverSelectOrRememberAnUnrelatedDecoderStream() async throws {
         let suite = "SiloAudio-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2468,13 +2505,15 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var chapters: [MediaChapter] = []
     private var movieTracks: [MediaTrack]?
     private var movieSource: ProviderKind?
+    private var movieContainer: String?
     private var episodes: [String: (item: MediaItem, tracks: [MediaTrack])] = [:]
     func setEpisode(_ item: MediaItem, tracks: [MediaTrack]) {
         episodes[item.id] = (item, tracks)
     }
-    func setMovieTracks(_ tracks: [MediaTrack], source: ProviderKind? = nil) {
+    func setMovieTracks(_ tracks: [MediaTrack], source: ProviderKind? = nil, container: String? = nil) {
         movieTracks = tracks
         movieSource = source
+        movieContainer = container
     }
     private var gate: QualityDecisionGate?
     init(gate: QualityDecisionGate? = nil) { self.gate = gate }
@@ -2564,6 +2603,11 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
             request.audioSourceID = "cut-A"
             request.audioTracks = tracks
             request.sourceProvider = movieSource
+            if let movieContainer {
+                request.streamURL = URL(string: "https://fixture.test/movie.\(movieContainer)")
+                request.isManifestStream = false
+                request.sourceMetadata = .init(container: movieContainer)
+            }
         }
         return request
     }

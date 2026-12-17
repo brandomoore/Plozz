@@ -59,6 +59,33 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
     }
 
+    func testUntaggedTransportMoviePrefersFirstProgramMixWithoutOverridingKnownTracks() {
+        let first = TrackInfo(id: 1, name: "1", codec: "dca", language: nil, channels: 8, isDefault: false, sampleRate: 48000)
+        let later = TrackInfo(id: 6, name: "6", codec: "dca", language: nil, channels: 6, isDefault: false, sampleRate: 48000)
+        let tracks = [first, later]
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: tracks, override: nil, preferredLanguages: ["ja"],
+                                                    defaultIndex: 6, transportMovie: true), 1)
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: tracks, override: 6, preferredLanguages: ["ja"],
+                                                    defaultIndex: 6, transportMovie: true), 6)
+        XCTAssertNil(AetherEngine.selectAudioIndex(tracks: tracks, override: nil, preferredLanguages: [], defaultIndex: 6))
+        let tagged = TrackInfo(id: 3, name: "3", codec: "ac3", language: "eng", channels: 6, isDefault: true)
+        XCTAssertNil(AetherEngine.selectAudioIndex(tracks: [first, tagged], override: nil, preferredLanguages: ["ja"],
+                                                  defaultIndex: 3, transportMovie: true))
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: [first, tagged], override: nil, preferredLanguages: ["en"],
+                                                    defaultIndex: 3, transportMovie: true), 3)
+    }
+
+    func testBridgedMovieBoostUsesSelectedRemuxEvenForNonSpatialAudio() {
+        for spatial in [false, true] {
+            XCTAssertTrue(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .bridged,
+                                                          codec: "dca", spatial: spatial))
+        }
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: true, delivery: .bridged,
+                                                       codec: "dca", spatial: false))
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .streamCopy,
+                                                       codec: "aac", spatial: false))
+    }
+
     func testStreamingBoostUsesTheSelectedTrackAndPreservesTheSpatialChoice() {
         let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
                               isDefault: true, sampleRate: 48_000, channelLayout: "stereo")

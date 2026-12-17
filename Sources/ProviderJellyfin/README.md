@@ -173,6 +173,10 @@ one badge. Selected audio stream profile, display title, and track title retain
 explicit Atmos/JOC or DTS:X hints. No other track or filename supplies those
 facts, and this does not add probes or requests.
 
+For an original MPEG-TS movie without per-track default flags, the selected
+source's `DefaultAudioStreamIndex` identifies a provider row, not a decoder
+index. Playback verifies the match against the file's audio tracks.
+
 ## Playback chapters
 
 Playback detail's `Chapters` array supplies chapter navigation on both backends.
