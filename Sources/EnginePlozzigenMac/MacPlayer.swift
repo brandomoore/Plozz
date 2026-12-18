@@ -228,10 +228,12 @@ package final class MacPlayer {
 
     private enum Input {
         case url(URL)
-        case networkFile(NetworkFileLocator, any MediaTransportNetworkFileResolving)
+        case share(NetworkFileLocator, any MediaTransportNetworkFileResolving)
     }
     private let input: Input
     @ObservationIgnored private var transportReader: TransportIOReader?
+    @ObservationIgnored private var discReader: TransportDiscDirectoryReader?
+    @ObservationIgnored private var discAdmission: MediaTransportResolvedSource?
     let request: MacPlaybackRequest?
     private let settings: PlaybackSettings
     let subtitles: SubtitleStyleModel?
@@ -454,11 +456,14 @@ package final class MacPlayer {
     }
 
     package convenience init(
-        networkFile: NetworkFileLocator, resolver: any MediaTransportNetworkFileResolving,
-        title: String, request: MacPlaybackRequest? = nil, provider: (any MediaProvider)? = nil, // l10n:content — network file name
+        share: PlaybackRequest, resolver: any MediaTransportNetworkFileResolving,
+        title: String, provider: any MediaProvider, // l10n:content — network file name
         settings: PlaybackSettings = .default, subtitles: SubtitleStyleModel? = nil
     ) throws {
-        try self.init(input: .networkFile(networkFile, resolver), title: title, request: request,
+        guard let anchor = share.playbackSource?.networkFileAnchor, share.discPlayback == .playVideo else {
+            throw AppError.invalidResponse
+        }
+        try self.init(input: .share(anchor, resolver), title: title, request: .video(share),
                       provider: provider, settings: settings, subtitles: subtitles, resolveSubtitle: nil)
     }
 
@@ -645,14 +650,24 @@ package final class MacPlayer {
             case .url(let url):
                 try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition,
                                       options: options, audioSourceStreamIndex: audioIndex)
-            case .networkFile(let locator, let resolver):
+            case .share(let locator, let resolver):
                 let resolved = try await resolver.resolve(locator)
                 guard !stopped, !Task.isCancelled else {
                     await resolved.waitForFinalShutdown()
                     return
                 }
-                let (reader, source) = TransportIOReader.playbackSource(for: locator, resolvedSource: resolved)
-                transportReader = reader
+                let source: MediaSource
+                if case .video(let video) = request, case .networkDisc(let disc) = video.playbackSource {
+                    // One admission spans every clip, title change and independent seek reader.
+                    discAdmission = resolved
+                    let reader = try TransportDiscDirectoryReader.playbackReader(for: disc, resolver: resolver, request: video)
+                    discReader = reader
+                    source = .custom(reader)
+                } else {
+                    let file = TransportIOReader.playbackSource(for: locator, resolvedSource: resolved)
+                    transportReader = file.reader
+                    source = file.source
+                }
                 let position = request?.startPosition ?? 0
                 try await engine.load(source: source, startPosition: position > 0 ? position : nil,
                                       options: options, audioSourceStreamIndex: audioIndex)
@@ -842,6 +857,11 @@ package final class MacPlayer {
         let reader = transportReader
         transportReader = nil
         reader?.closeAllReaders()
+        let disc = discReader
+        let admission = discAdmission
+        discReader = nil
+        discAdmission = nil
+        disc?.closeAllReaders()
         engine.stop()
         if engine.ownsAudioNowPlaying {
             engine.setNowPlayingTrackCommands(next: nil, previous: nil)
@@ -858,12 +878,18 @@ package final class MacPlayer {
                 await request.release(on: provider, reportedStop: reportedStop)
             }
         }
-        if case .networkFile = input {
+        if case .share = input {
             let previous = lastReport
             lastReport = Task {
                 // A resolver may finish after cancellation, before a reader exists.
-                if let reader { await reader.waitForFinalShutdown() }
-                else { await playback?.value }
+                if let reader {
+                    await reader.waitForFinalShutdown()
+                } else if let admission {
+                    await disc?.waitForFinalShutdown()
+                    await admission.waitForFinalShutdown()
+                } else {
+                    await playback?.value
+                }
                 await previous?.value
             }
         }

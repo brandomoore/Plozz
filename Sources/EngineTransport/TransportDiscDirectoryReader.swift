@@ -8,17 +8,17 @@ import os
 
 /// Disc recognition opens files synchronously on the engine's I/O worker. Only
 /// those requested files acquire transport cursors; Stop can interrupt an open.
-final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendable {
+public final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendable {
     private let locator: NetworkDiscLocator
     private let scope: DiscTransportScope
     private let owner = UUID()
     private let closed = OSAllocatedUnfairLock(initialState: false)
-    let preferredPlaylist: String?
-    var discFiles: [(path: String, size: Int64)] {
+    public let preferredPlaylist: String?
+    public var discFiles: [(path: String, size: Int64)] {
         locator.files.map { ($0.path, $0.locator.representation.size) }
     }
 
-    init(locator: NetworkDiscLocator, resolver: any MediaTransportNetworkFileResolving) {
+    public init(locator: NetworkDiscLocator, resolver: any MediaTransportNetworkFileResolving) {
         self.locator = locator
         self.scope = DiscTransportScope(resolver: resolver.withoutPlaybackAdmission())
         self.preferredPlaylist = nil
@@ -32,7 +32,7 @@ final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendab
 
     deinit { close() }
 
-    func openDiscFile(_ path: String) -> IOReader? {
+    public func openDiscFile(_ path: String) -> IOReader? {
         guard !closed.withLock({ $0 }) else {
             HandoffDiagnostics.emit("disc OPEN_REJECTED reason=readerClosed playlist=\(preferredPlaylist ?? "navigation")")
             return nil
@@ -47,24 +47,37 @@ final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendab
         return scope.open(file.locator, owner: owner)
     }
 
-    func read(_ buffer: UnsafeMutablePointer<UInt8>?, size: Int32) -> Int32 { -1 }
-    func seek(offset: Int64, whence: Int32) -> Int64 { -1 }
-    func cancel() { scope.cancel(owner: owner) }
-    func close() {
+    public func read(_ buffer: UnsafeMutablePointer<UInt8>?, size: Int32) -> Int32 { -1 }
+    public func seek(offset: Int64, whence: Int32) -> Int64 { -1 }
+    public func cancel() { scope.cancel(owner: owner) }
+    public func close() {
         closed.withLock { $0 = true }
         scope.close(owner: owner)
     }
-    func makeIndependentReader() -> IOReader? {
+    public func makeIndependentReader() -> IOReader? {
         guard !closed.withLock({ $0 }), !scope.isClosed else { return nil }
         return TransportDiscDirectoryReader(locator: locator, scope: scope, preferredPlaylist: preferredPlaylist)
     }
-    func selectingPlaylist(_ playlist: Int) -> TransportDiscDirectoryReader {
+    package func selectingPlaylist(_ playlist: Int) -> TransportDiscDirectoryReader {
         TransportDiscDirectoryReader(
             locator: locator, scope: scope, preferredPlaylist: String(format: "%05d.mpls", playlist)
         )
     }
-    func closeAllReaders() { scope.closeAll() }
-    func waitForFinalShutdown() async { await scope.drain() }
+    package static func playbackReader(
+        for locator: NetworkDiscLocator, resolver: any MediaTransportNetworkFileResolving, request: PlaybackRequest
+    ) throws -> TransportDiscDirectoryReader {
+        let reader = TransportDiscDirectoryReader(locator: locator, resolver: resolver)
+        guard let playlist = request.discPlaylistOverride else { return reader }
+        defer { reader.close() }
+        let path = String(format: "BDMV/PLAYLIST/%05d.mpls", playlist)
+        guard request.discPlayback == .playVideo, (0...99999).contains(playlist),
+              reader.discFiles.contains(where: { $0.path.caseInsensitiveCompare(path) == .orderedSame }) else {
+            throw MediaTransportError.unsupportedCapability("Invalid disc playlist selection")
+        }
+        return reader.selectingPlaylist(playlist)
+    }
+    package func closeAllReaders() { scope.closeAll() }
+    package func waitForFinalShutdown() async { await scope.drain() }
 }
 
 private final class DiscTransportOpen: @unchecked Sendable {
@@ -130,7 +143,7 @@ private final class DiscTransportScope: @unchecked Sendable {
         let admitted = state.withLock { state in
             guard !state.closed, !state.closedOwners.contains(owner) else { return false }
             state.opening[id] = pending
-            let task = Task.detached { [self] in
+            let task = Task.detached(priority: .userInitiated) { [self] in
                 do {
                     let source = try await resolver.resolve(locator)
                     let reader = TransportIOReader(resolvedSource: source, discImageProbeEnabled: false)

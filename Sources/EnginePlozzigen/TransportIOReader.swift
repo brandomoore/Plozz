@@ -2,6 +2,7 @@
 import EngineTransport
 
 typealias PlozzigenLiveSourceProbe = EngineTransport.PlozzigenLiveSourceProbe
+typealias TransportDiscDirectoryReader = EngineTransport.TransportDiscDirectoryReader
 
 public typealias TransportByteSource = EngineTransport.TransportByteSource
 public typealias TransportIOReader = EngineTransport.TransportIOReader

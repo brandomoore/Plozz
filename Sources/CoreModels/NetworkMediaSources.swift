@@ -654,10 +654,13 @@ public enum PlaybackSource: Hashable, Sendable {
     case networkDisc(NetworkDiscLocator)
     case dlnaResource(DLNAResourceLocator)
 
-    public var requiresNetworkFileResolver: Bool {
+    public var requiresNetworkFileResolver: Bool { networkFileAnchor != nil }
+
+    package var networkFileAnchor: NetworkFileLocator? {
         switch self {
-        case .networkFile, .networkDisc: true
-        default: false
+        case .networkFile(let file): file
+        case .networkDisc(let disc): disc.anchor
+        default: nil
         }
     }
 

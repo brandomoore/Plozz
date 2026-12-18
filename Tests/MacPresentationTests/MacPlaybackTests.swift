@@ -522,35 +522,6 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(closes, 1)
     }
 
-    private nonisolated static func webDAVResponse(
-        _ request: LoopbackHTTPServer.Request, root: String, media: Data
-    ) -> LoopbackHTTPServer.Response {
-        let file = "\(root)/Clip.mp4"
-        let path = request.target
-        let isRoot = path == root || path == "\(root)/"
-        guard isRoot || path == file else { return .init(status: 404) }
-        let etag = "\"clip-1\""
-        if request.method == "PROPFIND" {
-            let directory = """
-            <D:response><D:href>\(root)/</D:href><D:propstat><D:prop>
-            <D:resourcetype><D:collection/></D:resourcetype>
-            </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-            """
-            let video = """
-            <D:response><D:href>\(file)</D:href><D:propstat><D:prop>
-            <D:resourcetype/><D:getcontentlength>\(media.count)</D:getcontentlength>
-            <D:getetag>\(etag)</D:getetag><D:getcontenttype>video/mp4</D:getcontenttype>
-            </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
-            """
-            let entries = isRoot ? directory + (request.headers["depth"] == "1" ? video : "") : video
-            let xml = "<D:multistatus xmlns:D=\"DAV:\">\(entries)</D:multistatus>"
-            return .init(status: 207, headers: ["Content-Type": "application/xml"], body: Data(xml.utf8))
-        }
-        guard path == file else { return .init(status: 405) }
-        if request.method == "GET", request.headers["range"] == nil { return .init(status: 400) }
-        return mediaResponse(request, media: media, type: "video/mp4", etag: etag)
-    }
-
     nonisolated static func mediaResponse(
         _ request: LoopbackHTTPServer.Request, media: Data, type: String, etag: String
     ) -> LoopbackHTTPServer.Response {
@@ -572,11 +543,12 @@ final class MacPlaybackTests: XCTestCase {
 
     func testWebDAVPersonalVideoPlaybackAndProfileResumeIsolation() async throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
-        let media = try Data(contentsOf: fixture)
-        let suite = UUID().uuidString
-        let listener = try LoopbackHTTPServer { request in
-            MacPlaybackTests.webDAVResponse(request, root: "/\(suite)", media: media)
-        }
+        let files = MacShareFixture(files: [
+            "Clip.mp4": try Data(contentsOf: fixture),
+            "Subs/Clip.es.srt": Data("1\n00:00:00,100 --> 00:00:18,000\nFixture\n\n".utf8)
+        ])
+        let suite = files.root
+        let listener = try LoopbackHTTPServer { files.response(to: $0) }
         addTeardownBlock { await listener.stop() }
         let address = try await listener.start().appendingPathComponent(suite, isDirectory: true)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -594,8 +566,8 @@ final class MacPlaybackTests: XCTestCase {
         session.choosingServer = true
         let setup = UnifiedAddShareModel()
         let form = MacShareForm(model: setup) { prepare in try session.connectShare(prepare) }
-        let setupWindow = NSWindow(contentViewController: NSHostingController(rootView: VStack { form }.frame(width: 460)))
-        setupWindow.isReleasedWhenClosed = false
+        let setupWindow = offscreenWindow(size: .init(width: 460, height: 440))
+        setupWindow.contentViewController = NSHostingController(rootView: VStack { form }.frame(width: 460))
         setupWindow.orderFront(nil)
         defer { setupWindow.close() }
         try await eventually("Share form did not open") { setup.step == .connect }
@@ -637,10 +609,19 @@ final class MacPlaybackTests: XCTestCase {
         }
         XCTAssertEqual(locator.accountID, library.account.id)
         XCTAssertEqual(locator.relativePath, "Clip.mp4")
+        guard case .video(let video) = player.request else { return XCTFail("Expected video playback") }
+        let revision = try XCTUnwrap(video.sourceMetadata?.sourceRevision)
+        var stoppedRevision: String?
+        let report = player.onPlaybackReport
+        player.onPlaybackReport = { request, progress, event in
+            if event == .stop { stoppedRevision = progress.measuredFileRevision }
+            report?(request, progress, event)
+        }
         XCTAssertEqual(player.volume, 0)
-        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
-        window.isReleasedWhenClosed = false
-        window.setContentSize(.init(width: 960, height: 540))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        let host = NSHostingView(rootView: MacRootView(session: session).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
         try await eventually("WebDAV video did not render") {
@@ -649,6 +630,10 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         let initial = player.engine.currentTime
         try await eventually("WebDAV clock stalled") { player.engine.currentTime > initial + 0.5 }
+        if let track = player.sidecars.first(where: { $0.language == "es" }) {
+            player.selectMenuTrack(.init(track: track, title: track.displayTitle), secondary: false)
+        }
+        try await eventually("WebDAV sidecar not decoded") { !player.engine.subtitleCues.isEmpty }
         player.toggle()
         try await eventually("Pause failed") { player.state == .paused }
         player.seek(14)
@@ -659,10 +644,12 @@ final class MacPlaybackTests: XCTestCase {
         let position = player.engine.currentTime
         session.closePlayer()
         await player.stop()?.value
+        XCTAssertEqual(stoppedRevision, revision)
         XCTAssertEqual(player.engine.state, .idle)
         XCTAssertNil(session.player)
         let requests = await listener.requests
-        XCTAssertTrue(requests.contains { $0.method == "GET" && $0.headers["range"] != nil })
+        XCTAssertTrue(requests.contains { $0.method == "GET" && $0.target.hasSuffix("/Clip.mp4") && $0.headers["range"] != nil })
+        XCTAssertTrue(requests.contains { $0.method == "GET" && $0.target.hasSuffix("/Subs/Clip.es.srt") })
 
         session.addProfile(named: "Second")
         XCTAssertNotEqual(session.profileID, original)
@@ -683,10 +670,9 @@ final class MacPlaybackTests: XCTestCase {
         try await eventually("The original profile did not recover its Continue Watching card") {
             restored.loaded && restored.continuing.first?.id == resumed.id
         }
-        window.makeKeyAndOrderFront(nil)
-        window.contentView?.layoutSubtreeIfNeeded()
+        host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        try click(window, at: .init(x: 280, y: try XCTUnwrap(window.contentView).bounds.height - 93))
+        try click(window, at: host.convert(.init(x: 320, y: host.isFlipped ? 115 : host.bounds.height - 115), to: nil))
         try await eventually("Clicking Continue Watching did not start playback") { session.busy || session.player != nil }
         try await eventually("WebDAV resume negotiation stalled") { !session.busy }
         let replay = try XCTUnwrap(session.player)
