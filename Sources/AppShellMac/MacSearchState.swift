@@ -96,56 +96,32 @@ final class MacSearchState {
         let previous = results(for: request, in: library)
         guard previous.loading || previous.failure != nil else { return }
         snapshot = (request, Results(sections: previous.sections))
-        do {
-            try await Task.sleep(for: .milliseconds(120))
+        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        guard isCurrent() else { return }
+        let accounts = library.customRowAccounts
+        let eligible = ([library] + library.additional).filter { $0.provider.kind != .subsonic }
+        let model = SearchViewModel(
+            accounts: accounts, limit: 100, debounceMilliseconds: 0,
+            disabledLibraryKeys: { library.home.visibility.disabledKeys },
+            libraryIsCurrent: { isCurrent() && accounts.allSatisfy { library.source($0.account.id)?.authorized == true } }
+        )
+        model.query = request.term
+        let titles = library.visibleSearchItems(library.recent + library.continuing)
+        await model.search(knownTitles: titles) { sections in
             guard isCurrent() else { return }
-            let query = LibrarySearchQuery(request.term)
-            let people = PersonMatches()
-            let response = try await library.combined(onResults: { matches in
-                guard isCurrent() else { return }
-                self.snapshot = (request, Results(sections: [.init(kind: .topResults, items: matches)]))
-            }) { provider, id in
-                let page = try await SearchViewModel.libraryPage(
-                    query: query, accountID: id, provider: provider, scope: request.scope, limit: 100,
-                    current: { isCurrent() && library.source(id)?.authorized == true }
-                )
-                try Task.checkCancellation()
-                await people.add(page, account: id, scope: request.scope)
-                return page.items
-            }
-            guard isCurrent() else { return }
-            let owners = ([library] + library.additional).filter(\.authorized).map(\.account.id)
-            let titles = library.visibleSearchItems(response.value)
-            let ranked = await people.ranked(term: request.term, owners: owners, titles: titles)
-            guard isCurrent() else { return }
-            snapshot = (request, Results(sections: ranked, loading: false,
-                                         failure: response.failures.isEmpty ? nil : "Some servers couldn’t be searched."))
-        } catch {
-            guard isCurrent() else { return }
-            snapshot = (request, Results(loading: false, failure: (error as? AppError)?.userMessage ?? "Search failed."))
+            self.snapshot = (request, Results(sections: sections))
         }
-    }
-
-    private actor PersonMatches {
-        private var candidates: [String: [SearchPerson]] = [:]
-
-        func add(_ page: MediaSearchPage, account: String, scope: LibraryMatchScope) {
-            guard !page.people.isEmpty else { return }
-            var admitted = page
-            admitted.items = page.items.filter {
-                scope.allows(accountID: account, libraryID: $0.libraryID)
-                    && MacPlayerShelves.belongs($0, to: account)
-            }
-            let visible = Set(admitted.items.flatMap(\.people).map(\.id))
-            admitted.people.removeAll { !visible.contains($0.id) && page.omittedCreditWorkIDs[$0.id]?.isEmpty != false }
-            candidates[account] = SearchPerson.candidates(in: admitted, accountID: account)
+        guard isCurrent() else { return }
+        let incomplete = accounts.count != eligible.count || library.unavailableSource || model.hasSourceFailures
+        var results = Results(loading: false)
+        switch model.state {
+        case .loaded(let sections): results.sections = sections
+        case .failed(let error): results.failure = error.userMessage
+        case .empty: break
+        case .idle, .loading: results.failure = "Search failed."
         }
-
-        func ranked(term: String, owners: [String], titles: [MediaItem]) -> [SearchSection] {
-            let query = LibrarySearchQuery(term)
-            let people = SearchPerson.matches(owners.flatMap { candidates[$0] ?? [] }, query: query, limit: 100)
-            return SearchSection.rankedSections(library: titles, discovery: [], query: query, limit: 100, people: people)
-        }
+        if incomplete, results.failure == nil { results.failure = "Some servers couldn’t be searched." }
+        snapshot = (request, results)
     }
 }
 #endif

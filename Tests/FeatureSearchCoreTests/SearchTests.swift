@@ -383,6 +383,68 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testProgressUsesSharedRankingAndWaitsForOtherOwnersBeforeRecovery() async {
+        for person in [false, true] {
+            let fast = SearchStubProvider(results: [.init(id: "weak", title: "Ironman Triathlon", kind: .series)])
+            let slow = SearchStubProvider(results: [], accountID: "slow")
+            let release = AsyncStream<Void>.makeStream()
+            defer { release.continuation.finish() }
+            slow.onSearch = {
+                for await _ in release.stream {}
+                if person {
+                    return [.init(id: "work", title: "Coast", kind: .movie,
+                                  people: [.init(id: "cast", name: "Alex Ironman")])]
+                }
+                return [.init(id: "exact", title: "Ironman", kind: .movie)]
+            }
+            let model = makeVM(fast, slow)
+            model.query = "ironman"
+            let hint = MediaItem(id: "hint", title: "Iron Man", kind: .movie).taggingSource(fast.accountID)
+            let partial = expectation(description: "Ranked results from first server")
+            let task = Task {
+                await model.search(knownTitles: [hint]) { sections in
+                    XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows])
+                    XCTAssertEqual(sections.first?.items.map(\.id), ["weak"])
+                    partial.fulfill()
+                }
+            }
+            await fulfillment(of: [partial], timeout: 5)
+            release.continuation.finish()
+            await task.value
+            XCTAssertEqual([fast.callCount, slow.callCount], [1, 1])
+            XCTAssertEqual(model.state.value?.first?.items.map(\.id), [person ? "work" : "exact", "weak"])
+            XCTAssertEqual(model.state.value?.first?.people.map(\.person.id), person ? ["cast"] : [])
+        }
+    }
+
+    func testOnlySuccessfulOwnersRetryAndDeniedCorrectionsCannotRejoinThroughTheIndex() async {
+        let failed = SearchStubProvider(results: [], error: .serverUnreachable, accountID: "failed")
+        let forbidden = StudioSearchStub(results: [], accountID: "forbidden")
+        forbidden.beforeLookup = { throw AppError.accessRestricted }
+        let revoked = SearchStubProvider(results: [], accountID: "revoked")
+        revoked.onSearch = {
+            if revoked.lastQuery == "halloween" { throw AppError.accessRestricted }
+            return []
+        }
+        let healthy = SearchStubProvider(results: [], accountID: "healthy")
+        healthy.onSearch = {
+            healthy.lastQuery == "halloween" ? [.init(id: "film", title: "Halloween", kind: .movie)] : []
+        }
+        defer { revoked.onSearch = nil; healthy.onSearch = nil }
+        let accounts = [failed, forbidden, revoked, healthy].map {
+            ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0)
+        }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, identitySources: { _ in
+            accounts.map { MediaSourceRef(accountID: $0.account.id, itemID: "film", libraryID: "films", kind: .movie) }
+        }, spellingCorrection: { _ in "halloween" }, disabledLibraryKeys: { ["forbidden:hidden"] })
+        model.query = "hallwoeen"
+        await model.search()
+        XCTAssertTrue(model.hasSourceFailures)
+        XCTAssertEqual([failed.callCount, forbidden.callCount, revoked.callCount, healthy.callCount], [1, 1, 2, 2])
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film"])
+        XCTAssertEqual(model.state.value?.first?.items.first?.sources.map(\.accountID), ["healthy"])
+    }
+
     func testDunePublishesOneCombinedRankingAcrossLibraries() async {
         let shows = SearchStubProvider(results: [.init(id: "show", title: "Dune: Prophecy", kind: .series)])
         let films = SearchStubProvider(results: [.init(id: "film", title: "Dune", kind: .movie)], accountID: "films")

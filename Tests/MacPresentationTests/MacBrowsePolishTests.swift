@@ -1123,6 +1123,86 @@ final class MacBrowsePolishTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("Ids=sun") && authenticated($0) })
     }
 
+    func testSearchRecoversOnlyProviderConfirmedTitlesAndDiscardsLateRetries() async throws {
+        let lateQuery = AsyncStream<Void>.makeStream()
+        let lateViewer = AsyncStream<Void>.makeStream()
+        defer { lateQuery.continuation.finish(); lateViewer.continuation.finish() }
+        let server = try LoopbackHTTPServer { request in
+            let parameters = URLComponents(string: request.target)?.queryItems ?? []
+            let term = parameters.first { $0.name == "searchTerm" }?.value
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Movies","CollectionType":"movies"}]}"#)
+            }
+            switch term {
+            case "new york city":
+                return .json(#"{"Items":[{"Id":"nyc","Name":"New York City","Type":"Movie"},{"Id":"other","Name":"New York City Nights","Type":"Movie"}]}"#)
+            case "beetlejuice":
+                return .json(#"{"Items":[{"Id":"film","Name":"Beetlejuice","Type":"Movie"},{"Id":"sequel","Name":"Beetlejuice Beetlejuice","Type":"Movie"}]}"#)
+            case "night shift":
+                for await _ in lateQuery.stream { break }
+                return .json(#"{"Items":[{"Id":"old","Name":"Night Shift","Type":"Movie"}]}"#)
+            case "halloween":
+                for await _ in lateViewer.stream { break }
+                return .json(#"{"Items":[{"Id":"private","Name":"Halloween","Type":"Movie"}]}"#)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let media = MediaServer(id: "s", name: "Cinema", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: media, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.home.setEnabled(false, for: "\(library.account.id):hidden")
+        library.recent = ["New York City", "Beetlejuice", "Night Shift", "Halloween", "Iron Man"].map {
+            MediaItem(id: "hint-\($0)", title: $0, kind: .movie, sourceAccountID: library.account.id,
+                      libraryID: $0 == "Iron Man" ? "hidden" : "films")
+        }
+        let search = MacSearchState()
+        search.query = "ironman"
+        let hidden = search.request(in: library)
+        await search.load(hidden, in: library)
+        XCTAssertTrue(search.results(for: hidden, in: library).items.isEmpty)
+        search.query = "nightshift"
+        let old = search.request(in: library)
+        let pending = Task { await search.load(old, in: library) }
+        defer { pending.cancel() }
+        try await waitFor("No pending spaced title") {
+            await server.requests.contains { $0.target.removingPercentEncoding?.contains("searchTerm=night shift") == true }
+        }
+        for (term, id) in [("newyorkcity", "nyc"), ("beatlejuice", "film")] {
+            search.query = term
+            let request = search.request(in: library)
+            await search.load(request, in: library)
+            lateQuery.continuation.finish()
+            await pending.value
+            let result = search.results(for: request, in: library)
+            XCTAssertNil(result.failure)
+            XCTAssertEqual(result.items.map(\.id), [id])
+            XCTAssertEqual(result.items.first?.sourceAccountID, library.account.id)
+            XCTAssertEqual(search.query, term)
+        }
+        search.query = "hallwoeen"
+        let prior = search.request(in: library)
+        let switching = Task { await search.load(prior, in: library) }
+        defer { switching.cancel() }
+        try await waitFor("No pending spelling correction") {
+            await server.requests.contains { $0.target.contains("searchTerm=halloween") }
+        }
+        session.addProfile(named: "Other")
+        lateViewer.continuation.finish()
+        await switching.value
+        XCTAssertTrue(search.results(for: prior, in: library).items.isEmpty)
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.removingPercentEncoding?.contains("searchTerm=iron man") == true })
+        XCTAssertFalse(requests.contains { $0.target.contains("ParentId=hidden") })
+    }
+
     func testLateAndCancelledSearchCannotReplaceNewResultsOrRestoreRevokedAccess() async throws {
         let (gate, release) = AsyncStream<Void>.makeStream()
         let (interrupted, resume) = AsyncStream<Void>.makeStream()

@@ -2,23 +2,44 @@ import CoreModels
 import Foundation
 #if canImport(UIKit)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 enum SearchSpelling {
     @MainActor static func correction(_ typo: SearchTitleTypo) -> String? {
+        #if canImport(UIKit) || os(macOS)
         #if canImport(UIKit)
         let languages = UITextChecker.availableLanguages
+        let checker = UITextChecker()
+        #else
+        let checker = NSSpellChecker.shared
+        let languages = checker.availableLanguages
+        let document = NSSpellChecker.uniqueSpellDocumentTag()
+        defer { checker.closeSpellDocument(withTag: document) }
+        #endif
         let locale = Locale.current
         guard let language = languages.first(where: { Locale(identifier: $0).identifier == locale.identifier })
             ?? languages.first(where: { Locale(identifier: $0).language.languageCode == locale.language.languageCode }) else { return nil }
-        let checker = UITextChecker()
         var candidate: String?
         for (index, word) in typo.words.enumerated() where SearchTitleTypo.editable(word) {
             let range = NSRange(word.startIndex..., in: word)
-            guard checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language) == range else { continue }
+            #if canImport(UIKit)
+            let misspelled = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language)
+            #else
+            let misspelled = checker.checkSpelling(of: word, startingAt: 0, language: language, wrap: false,
+                                                   inSpellDocumentWithTag: document, wordCount: nil)
+            #endif
+            guard misspelled == range else { continue }
             guard candidate == nil else { return nil }
             func alternatives(for spelling: String) -> [String: Int] {
-                let guesses = checker.guesses(forWordRange: NSRange(spelling.startIndex..., in: spelling), in: spelling, language: language) ?? []
+                let span = NSRange(spelling.startIndex..., in: spelling)
+                #if canImport(UIKit)
+                let guesses = checker.guesses(forWordRange: span, in: spelling, language: language) ?? []
+                #else
+                let guesses = checker.guesses(forWordRange: span, in: spelling, language: language,
+                                              inSpellDocumentWithTag: document) ?? []
+                #endif
                 var options: [String: Int] = [:]
                 for guess in guesses.prefix(6) {
                     var words = typo.words

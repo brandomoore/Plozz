@@ -189,8 +189,8 @@ and requested edition are both missing. Only exact title or original-title
 matches with the requested year are added. Finding `Blade Runner 2049` on the
 first request therefore does not trigger a second search for `Blade Runner`.
 
-For a single compact word with no whole movie/show or person hit from an
-account, Search can recover an indexed spelling such as `iron man` even when
+For a single compact word with no whole movie/show or person hit from any
+source, Search can recover an indexed spelling such as `iron man` even when
 the server returned weaker results. It checks up to three missing spaces and
 256 index records, skips ambiguous or disabled-library spellings, and retries
 only that account. The provider must return the whole title again; the index
@@ -207,7 +207,7 @@ results regardless of which search engine an individual server uses.
 
 ### Misspellings
 
-Only when **all literal results are empty** does the shared Apple TV/iPhone/iPad
+Only when **all literal results are empty** does the shared Apple TV/iPhone/iPad/Mac
 search try a spelling correction. Even a provider's alias or metadata hit keeps
 its place; typo results are never mixed into a successful search. The fallback
 accepts one inserted, missing, substituted or transposed letter in one word of
@@ -215,7 +215,8 @@ at least six letters. Its first two letters and all other words must match.
 Years, numbers, short titles and sequel markers are not spelling guesses.
 
 On a miss, Search can consult the current profile's on-device movie/series
-membership index. The spelling lookup is built lazily off the main actor per
+membership index. Mac supplies already-loaded, visible Home titles to the
+same lookup instead of scanning the catalog. The spelling lookup is built lazily off the main actor per
 snapshot; it checks at most 256 records across three length buckets, restricted
 to one account and its enabled libraries. Ambiguous indexed spellings are not
 retried. If no indexed title is known, the device spelling dictionary may
