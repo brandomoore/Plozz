@@ -84,7 +84,7 @@ struct MacOfflineBrowser: View {
                             Label { section.displayName } icon: { Image(systemName: section.kind == .series ? "tv" : "film") }
                                 .tag(Destination.library(source.account.id, section.id))
                         }
-                    } header: { Text(verbatim: source.account.server.name) }
+                    } header: { Text(verbatim: library.source(source.account.id)?.sourceName ?? source.account.server.name) }
                 }
             }
             .safeAreaInset(edge: .bottom) {

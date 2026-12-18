@@ -29,6 +29,7 @@ public enum HomeLiveTVCatalogProjection {
         model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
         profileID: String, authorization: LiveTVSourceAuthorization,
         serverAuthorizationID: String?,
+        serverDisplayName: (LiveTVServerSource) -> String = { $0.name },
         serverProvider: LiveTVServerProviderResolver
     ) -> HomeLiveTVSnapshot {
         guard authorization.profileID == profileID, model.preferencesIssue == nil else { return .empty }
@@ -52,7 +53,7 @@ public enum HomeLiveTVCatalogProjection {
                       let provider = serverProvider(source.accountID),
                       provider.accountID == source.accountID,
                       provider.authorizationID == reference.authorizationID else { return nil }
-                sourceName = source.name
+                sourceName = serverDisplayName(source)
                 accountID = source.accountID
                 // Independently activated servers can retire without invalidating other accounts.
                 routeAuthorizationID = serverAuthorizationID ?? reference.authorizationID

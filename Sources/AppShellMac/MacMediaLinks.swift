@@ -230,7 +230,7 @@ struct MacMediaLinkPresentation: View {
                             if let year = item.productionYear { Text(verbatim: String(year)) }
                             Spacer()
                             if let source = session.library?.source(item.sourceAccountID) {
-                                Text(verbatim: source.account.server.name)
+                                Text(verbatim: source.sourceName)
                             }
                         }.contentShape(.rect)
                     }.buttonStyle(.plain)

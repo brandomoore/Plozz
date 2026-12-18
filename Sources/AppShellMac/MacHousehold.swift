@@ -80,6 +80,14 @@ final class MacHousehold {
         _ = try confirmedModel(in: session)
     }
 
+    func renameSource(_ account: Account, to name: String, in session: MacSession) throws {
+        guard managesHousehold, accounts.contains(account),
+              session.library?.source(account.id)?.account == account else { throw AppError.accessRestricted }
+        let model = try confirmedModel(in: session)
+        try model.setSourceName(name, accountID: account.id, for: viewer.profileID)
+        try session.finishProfileEdit(model, reactivate: false)
+    }
+
     private func confirmedModel(in session: MacSession) throws -> ProfilesModel {
         guard session.viewer === viewer, session.accounts == accounts, session.canManageProfiles == managesHousehold
         else { throw AppError.accessRestricted }

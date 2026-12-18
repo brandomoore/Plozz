@@ -323,12 +323,23 @@ struct MacProviderMark: View {
 struct MacLibraryChoices: View {
     let library: MacLibrary
     var onboarding = false
+    var canRename = true
+    var rename: ((MacLibrary) -> Void)?
 
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
-            if onboarding && !owner.accountLibraries.isEmpty {
+            if let rename {
+                LabeledContent {
+                    Button("Rename source", systemImage: "pencil") { rename(owner) }
+                        .accessibilityHint(Text(verbatim: owner.sourceLabel))
+                        .disabled(!canRename)
+                } label: {
+                    Text(verbatim: owner.sourceName).font(.headline)
+                    Text(verbatim: "\(owner.account.server.provider.displayName) · \(owner.account.userName)")
+                }
+            } else if onboarding && !owner.accountLibraries.isEmpty {
                 HStack {
-                    Label { Text(verbatim: owner.account.server.name) } icon: { Image(systemName: "server.rack") }
+                    Label { Text(verbatim: owner.sourceName) } icon: { Image(systemName: "server.rack") }
                         .font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text(verbatim: owner.account.server.provider.displayName)
@@ -336,7 +347,7 @@ struct MacLibraryChoices: View {
                 }
                 Divider()
             } else if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
-                Text(owner.account.server.name).font(.headline)
+                Text(verbatim: owner.sourceLabel).font(.headline)
             }
             ForEach(owner.accountLibraries) { entry in
                 let section = entry.library
@@ -361,6 +372,7 @@ struct MacLibraryChoices: View {
 @MainActor @Observable
 final class MacViewer {
     let profileID: String
+    let sourceProfile: () -> Profile?
     let defaults: UserDefaults
     let namespace: String?
     var step: ProfileSetupCheckpoint?
@@ -398,8 +410,9 @@ final class MacViewer {
     let liveTVPreferences: LiveTVPreferencesStore
 
     init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil,
-         ownsRoot: Bool? = nil) {
+         ownsRoot: Bool? = nil, sourceProfile: @escaping () -> Profile? = { nil }) {
         self.profileID = profileID
+        self.sourceProfile = sourceProfile
         self.defaults = defaults
         let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
         self.namespace = namespace
@@ -525,7 +538,7 @@ struct MacFirstRun: View {
                     MacWelcomeHeader(compact: compact)
                     MacPendingServers(session: session)
                     if let library = session.library {
-                        Label { Text(verbatim: library.account.server.name) } icon: { Image(systemName: "checkmark.circle") }
+                        Label { Text(verbatim: library.sourceName) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)
                     }
                     MacProviderChoices { provider in

@@ -70,7 +70,7 @@ struct MacNavigationPlan {
             let live = library.liveTVAccounts
             add(Key.liveTVKey, Text("Live TV"), "antenna.radiowaves.left.and.right", live.map { owner in
                 Row(id: .live(owner.account.id), title: live.count > 1
-                    ? Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)") : nil)
+                    ? Text(verbatim: owner.sourceLabel) : nil)
             })
         }
         func row(_ entry: AggregatedLibrary, title: Text? = nil) -> Row {

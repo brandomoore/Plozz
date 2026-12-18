@@ -84,6 +84,16 @@ final class MacLibrary {
     }
     let provider: any MediaProvider
     let viewer: MacViewer
+    var sourceName: String {
+        sourceDisplayName(enrolledName: discoveredSource?.name)
+    }
+    func sourceDisplayName(enrolledName: String?) -> String {
+        guard active, let profile = viewer.sourceProfile(), profile.id == profileID else {
+            return enrolledName ?? account.server.name
+        }
+        return profile.sourceDisplayName(for: account, enrolledName: enrolledName)
+    }
+    var sourceLabel: String { "\(sourceName) · \(account.userName)" }
     var trackers: MacTrackerRuntime? { viewer.trackers }
     var universal: MacTrackerRuntime? {
         guard let trackers, trackers.runtimeFeatureFlags.isEnabled(.universalWatchlist) else { return nil }
@@ -1152,7 +1162,8 @@ public final class MacSession {
             guard try profiles.readProfiles() == current else { throw AppError.invalidResponse }
         }
         let viewer = MacViewer(profileID: id, defaults: defaults, liveTVStorage: liveTVStorage,
-                               ownsRoot: profiles.rootNamespaceOwnerID().map { $0 == id })
+                               ownsRoot: profiles.rootNamespaceOwnerID().map { $0 == id },
+                               sourceProfile: { [weak self] in self?.activeProfile })
         viewer.hero.setDiscoveryPolicy { [kids = target.isKids] in !kids }
         viewer.navigation.setDiscoveryPolicy { [kids = target.isKids] in !kids }
         let shareIDs = Set(members.filter { $0.server.provider == .mediaShare }.map(\.id))
@@ -3354,17 +3365,37 @@ private struct MacScreenPreferences: View {
     }
 }
 
-private struct MacLibrarySettings: View {
+struct MacLibrarySettings: View {
     let session: MacSession
     let library: MacLibrary
     let live: Bool
+    @State private var rename: Rename?
+    @State private var failed = false
+
+    private struct Rename: Identifiable {
+        let household: MacHousehold
+        let account: Account
+        let name: String
+        var id: String { account.id }
+    }
 
     var body: some View {
-        let hasLibraries = !live && ([library] + library.additional).contains { !$0.libraries.isEmpty }
         Form {
-            if hasLibraries {
+            if !live, session.library === library, session.canManageProfiles {
                 MacSettingsSection(title: "Included libraries", systemImage: "rectangle.stack") {
-                    MacLibraryChoices(library: library)
+                    let canRename = !session.busy && session.player == nil && !session.choosingServer &&
+                        !session.importing && !session.cloud.status.isRecovering
+                    MacLibraryChoices(library: library, canRename: canRename) { owner in
+                        do {
+                            guard session.library === library, library.source(owner.account.id) === owner else {
+                                throw AppError.accessRestricted
+                            }
+                            rename = Rename(household: try MacHousehold(session: session), account: owner.account,
+                                            name: owner.sourceName)
+                            failed = false
+                        } catch { failed = true }
+                    }
+                    if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
                 }
                 .macSetting("profile-library-inclusion")
             }
@@ -3375,7 +3406,7 @@ private struct MacLibrarySettings: View {
                             do { try library.showLiveTV(enabled, on: owner) }
                             catch { session.failure = "Couldn’t save Live TV sources." }
                         })) {
-                            Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)")
+                            Text(verbatim: owner.sourceLabel)
                         }.disabled(session.player?.isLive == true || session.busy)
                     }
                     if library.liveTVDiscoveryFailed {
@@ -3397,11 +3428,40 @@ private struct MacLibrarySettings: View {
                 }
             }
         }
-        .overlay {
-            if !hasLibraries && !live {
-                ContentUnavailableView("No libraries available.", systemImage: "rectangle.stack")
+        .sheet(item: $rename) { edit in
+            MacSourceNameEditor(name: edit.name) { name in
+                try edit.household.renameSource(edit.account, to: name, in: session)
             }
         }
+    }
+}
+
+private struct MacSourceNameEditor: View {
+    @State var name: String
+    let save: (String) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+
+    var body: some View {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Rename source").font(.title2.bold())
+            TextField("Source name", text: $name)
+            if failed { Text("Couldn’t update this source. Reopen Sources and try again.") }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    do {
+                        try save(cleaned)
+                        dismiss()
+                    } catch { failed = true }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(cleaned.isEmpty || cleaned.utf8.count > 512)
+            }
+        }
+        .padding(20).frame(width: 400)
     }
 }
 

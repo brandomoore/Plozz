@@ -92,8 +92,8 @@ private struct MacDownloadSection: View {
     var body: some View {
         let records = downloads.records
         VStack(alignment: .leading, spacing: 0) {
-            if multiple {
-                Text(verbatim: "\(downloads.account.server.name) · \(downloads.account.userName)").font(.headline)
+            if multiple, let owner = session.library?.source(downloads.account.id) {
+                Text(verbatim: owner.sourceLabel).font(.headline)
             }
             HStack {
                 Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }

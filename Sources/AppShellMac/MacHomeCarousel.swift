@@ -10,7 +10,7 @@ import SwiftUI
 extension MacLibrary {
     var accountLibraries: [AggregatedLibrary] {
         libraries.map {
-            AggregatedLibrary(accountID: account.id, accountName: account.userName, serverName: account.server.name,
+            AggregatedLibrary(accountID: account.id, accountName: account.userName, serverName: sourceName,
                               providerKind: provider.kind, library: $0)
         }
     }

@@ -76,13 +76,14 @@ struct MacNewProfile: View {
 
 private struct MacProfileAccounts: View {
     let accounts: [Account]
+    var profile: Profile?
     @Binding var selected: Set<String>
 
     var body: some View {
         ForEach(accounts) { account in
             Toggle(isOn: Binding(get: { selected.contains(account.id) }, set: { enabled in
                 if enabled { selected.insert(account.id) } else { selected.remove(account.id) }
-            })) { Text(verbatim: "\(account.server.name) · \(account.userName)") }
+            })) { Text(verbatim: "\(profile?.sourceDisplayName(for: account) ?? account.server.name) · \(account.userName)") }
         }
     }
 }
@@ -139,7 +140,7 @@ struct MacProfileManagement: View {
                             ForEach(sources) { account in
                                 LabeledContent {
                                     Button("Add Profile") { plex = account }
-                                } label: { Text(verbatim: account.server.name) }
+                                } label: { Text(verbatim: session.activeProfile?.sourceDisplayName(for: account) ?? account.server.name) }
                             }
                         }
                     }
@@ -253,9 +254,9 @@ private struct MacProfileDraft: View {
                     ForEach(accounts.filter { selected.contains($0.id) && edit.isMapped($0) }) { account in
                         LabeledContent {
                             Text(verbatim: edit.profile.homeUserBinding(forPlexAccount: account.id)?.name ?? edit.profile.name)
-                        } label: { Label(account.server.name, systemImage: "lock") }
+                        } label: { Label(edit.profile.sourceDisplayName(for: account), systemImage: "lock") }
                     }
-                    MacProfileAccounts(accounts: accounts.filter { !edit.isMapped($0) }, selected: $selected)
+                    MacProfileAccounts(accounts: accounts.filter { !edit.isMapped($0) }, profile: edit.profile, selected: $selected)
                 }
             }
             if let access {
@@ -339,7 +340,7 @@ private struct MacProfileLibraries: View {
                             entry.library.displayName
                         }
                     }
-                } header: { Text(verbatim: account.server.name) }
+                } header: { Text(verbatim: edit.profile.sourceDisplayName(for: account)) }
             }
         }
     }

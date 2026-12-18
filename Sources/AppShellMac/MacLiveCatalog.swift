@@ -220,7 +220,9 @@ final class MacLiveCatalog {
 
     var snapshot: HomeLiveTVSnapshot {
         HomeLiveTVCatalogProjection.snapshot(model: model, imports: imports, profileID: authorization.profileID,
-            authorization: authorization, serverAuthorizationID: nil, serverProvider: { self.displayProvider($0) })
+            authorization: authorization, serverAuthorizationID: nil, serverDisplayName: { source in
+                root?.source(source.accountID)?.sourceDisplayName(enrolledName: source.name) ?? source.name
+            }, serverProvider: { self.displayProvider($0) })
     }
 
     func route(for id: String) -> HomeLiveTVRoute? {

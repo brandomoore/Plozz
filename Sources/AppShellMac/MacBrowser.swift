@@ -155,7 +155,9 @@ struct MacBrowser: View {
                         session.select(profile: session.profileID, account: $0)
                     })) {
                         ForEach(session.accounts, id: \.id) { account in
-                            Text(verbatim: "\(account.server.name) · \(account.userName)").tag(account.id)
+                            if let owner = library.source(account.id) {
+                                Text(verbatim: owner.sourceLabel).tag(account.id)
+                            }
                         }
                     }.disabled(session.player != nil)
                     if session.canManageProfiles {
@@ -587,7 +589,7 @@ private struct MacLiveTV: View {
         let loading = refreshing || (channels.sourceID != nil && matches == nil && failure == nil)
         let loadingGuide = owner.liveTV?.supportsGuide == true && !request.ids.isEmpty
             && displayedGuide != request && !guideFailure && failure == nil
-        let source = Text(verbatim: "\(owner.account.server.name) · \(owner.account.userName)")
+        let source = Text(verbatim: owner.sourceLabel)
         List(selection: $selection) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1213,7 +1215,8 @@ struct MacHome: View {
                                                 (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
                                                     .font(.subheadline).foregroundStyle(.secondary)
                                             } else if let row = choice.serverRow {
-                                                Text(verbatim: row.serverName).font(.subheadline).foregroundStyle(.secondary)
+                                                Text(verbatim: library?.source(row.accountID)?.sourceName ?? row.serverName)
+                                                    .font(.subheadline).foregroundStyle(.secondary)
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                     }.toggleStyle(MacSettingsSwitchStyle())
@@ -1243,7 +1246,7 @@ struct MacHome: View {
                                     VStack(alignment: .leading) {
                                         ForEach(serverFailures.keys.sorted(), id: \.self) { id in
                                             if let owner = library?.source(id), let error = serverFailures[id], error != .cancelled {
-                                                HomeSectionCatalogModel.failureMessage(server: owner.account.server.name, error: error)
+                                                HomeSectionCatalogModel.failureMessage(server: owner.sourceName, error: error)
                                             }
                                         }
                                     }
@@ -2647,8 +2650,8 @@ struct MacGrid: View {
     private func caption(for item: MediaItem) -> String? {
         if captionView == .search, let status = item.macDiscoveryStatus { return String(localized: status) }
         if let library, !library.additional.isEmpty, let id = item.sourceAccountID,
-           let account = library.source(id)?.account {
-            return "\(account.server.name) · \(account.userName)"
+           let owner = library.source(id) {
+            return owner.sourceLabel
         }
         let facts = item.metadataComponents(maxGenres: 0)
         if let episode = item.seasonEpisodeLabel { return episode }
@@ -3020,7 +3023,7 @@ struct MacSearchLanding: View {
                         Text(verbatim: label).foregroundStyle(.secondary)
                     }
                     if !library.additional.isEmpty, let owner = library.source(item.sourceAccountID) {
-                        Text(verbatim: owner.account.server.name).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: owner.sourceName).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -3161,8 +3164,8 @@ struct MacSourceDetail: View {
                 if copies.count > 1, let preferred {
                     Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
                         ForEach(copies) { copy in
-                            if let account = root.source(copy.accountID)?.account {
-                                Text(verbatim: "\(account.server.name) · \(account.userName)").tag(copy.id)
+                            if let source = root.source(copy.accountID) {
+                                Text(verbatim: source.sourceLabel).tag(copy.id)
                             }
                         }
                     }.frame(maxWidth: 220).help("Choose server")

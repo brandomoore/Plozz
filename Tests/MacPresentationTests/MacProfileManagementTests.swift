@@ -1,6 +1,8 @@
+import AppKit
 import CoreModels
 import FeatureAuthCore
 import ProviderPlex
+import SwiftUI
 import XCTest
 @testable import AppShellMac
 
@@ -20,6 +22,102 @@ final class MacProfileManagementTests: XCTestCase {
                                  provider: provider)
         return try store.registerAuthenticatedSession(.init(server: server, userID: "owner", userName: "Owner",
                                                             deviceID: "test", accessToken: "fixture")).account
+    }
+
+    func testRenameSourceUpdatesOnlyTheSelectedAccountAndSurvivesRelaunch() async throws {
+        let (session, store, profiles) = try household()
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        let accounts = try ["East", "West"].map { user in
+            try store.registerAuthenticatedSession(.init(server: server, userID: user, userName: user,
+                                                         deviceID: "test", accessToken: "fixture")).account
+        }
+        let original = Profile(id: ProfileStore.defaultProfileID, name: "Owner")
+        let guest = Profile(name: "Guest")
+        profiles.saveProfiles([original, guest])
+        let ids = accounts.map(\.id)
+        profiles.setActiveAccountIDs(ids + ["offline"], forProfile: original.id)
+        profiles.setActiveAccountIDs(ids, forProfile: guest.id)
+        profiles.setActiveProfileID(original.id)
+        session.restore { store }
+        defer { session.library?.deactivate() }
+        let root = try XCTUnwrap(session.library)
+        let peer = try XCTUnwrap(root.additional.first)
+        let ownerID = root.account.id
+        let peerID = peer.account.id
+        XCTAssertNotEqual(ownerID, peerID)
+        XCTAssertEqual(root.sourceName, peer.sourceName)
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["mac-rename-source"], .libraries)
+        let host = NSHostingView(rootView: MacLibrarySettings(session: session, library: root, live: false)
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 560, height: 400))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        try click(window, at: .init(x: 478, y: 400 - 68))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !(window.attachedSheet?.firstResponder is NSTextView), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "Cinema")
+        editor.insertText("  Harbor  ", replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        await Task.yield()
+        try click(sheet, at: .init(x: 340, y: 30))
+        await Task.yield()
+        XCTAssertTrue(session.library === root)
+        XCTAssertEqual(root.sourceName, "Harbor")
+        XCTAssertEqual(peer.sourceName, "Cinema")
+        XCTAssertEqual(session.activeProfile?.sourceNames, [ownerID: "Harbor"])
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: original.id), ids + ["offline"])
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: guest.id), ids)
+        XCTAssertTrue(store.loadAccounts().allSatisfy { $0.server.name == "Cinema" })
+        for owner in [root, peer] { owner.libraries = [.init(id: "films", title: "Movies", kind: .movie)] }
+        let plan = MacNavigationPlan(library: root)
+        XCTAssertEqual(plan.shortcuts["\(ownerID):films"]?.rows.first?.source, "Harbor · \(root.account.userName)")
+        XCTAssertEqual(plan.shortcuts["\(peerID):films"]?.rows.first?.source, "Cinema · \(peer.account.userName)")
+        XCTAssertEqual(root.homeLibraries.map(\.serverName), ["Harbor", "Cinema"])
+
+        let restored = MacSession(defaults: session.cloud.defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        XCTAssertEqual(restored.library?.source(ownerID)?.sourceName, "Harbor")
+        restored.select(profile: guest.id)
+        XCTAssertEqual(restored.library?.source(ownerID)?.sourceName, "Cinema")
+        XCTAssertEqual(restored.library?.source(peerID)?.sourceName, "Cinema")
+    }
+
+    func testSourceRenameRejectsInvalidNamesAndStaleEditors() throws {
+        let (session, store, profiles) = try household()
+        let source = try account("cinema", provider: .emby, in: store)
+        let owner = Profile(id: ProfileStore.defaultProfileID, name: "Owner")
+        let guest = Profile(name: "Guest")
+        profiles.saveProfiles([owner, guest])
+        for profile in [owner, guest] { profiles.setActiveAccountIDs([source.id], forProfile: profile.id) }
+        profiles.setActiveProfileID(owner.id)
+        session.restore { store }
+        defer { session.library?.deactivate() }
+        let first = try MacHousehold(session: session)
+        XCTAssertThrowsError(try first.renameSource(source, to: "  \n ", in: session))
+        XCTAssertThrowsError(try first.renameSource(source, to: String(repeating: "é", count: 257), in: session))
+        session.select(profile: guest.id)
+        XCTAssertThrowsError(try first.renameSource(source, to: "Wrong viewer", in: session))
+        session.select(profile: owner.id)
+        XCTAssertThrowsError(try first.renameSource(source, to: "Retired", in: session))
+        let stale = try MacHousehold(session: session)
+        try MacHousehold(session: session).renameSource(source, to: "Current", in: session)
+        XCTAssertThrowsError(try stale.renameSource(source, to: "Outdated", in: session))
+        let revoked = try MacHousehold(session: session)
+        profiles.setActiveAccountIDs([], forProfile: owner.id)
+        XCTAssertThrowsError(try revoked.renameSource(source, to: "Removed", in: session))
+        XCTAssertEqual(try profiles.readProfiles().first?.sourceNames, [source.id: "Current"])
+        XCTAssertNil(try profiles.readProfiles().last?.sourceNames)
+        XCTAssertEqual(try profiles.readActiveAccountIDs(forProfile: owner.id), [])
     }
 
     func testLegacyMembershipFreezesOnceWithoutReplacingEmptySelectionsOrExistingSettings() throws {
@@ -90,6 +188,8 @@ final class MacProfileManagementTests: XCTestCase {
         XCTAssertFalse(session.canOpenFile)
         let own = try MacHousehold(session: session)
         XCTAssertEqual(own.profiles, [renamed])
+        XCTAssertThrowsError(try own.renameSource(library.account, to: "Restricted", in: session))
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["mac-rename-source"])
         XCTAssertThrowsError(try own.edit(adult))
         let cosmetics = try own.edit(renamed)
         let selected: Set<String> = [source.id, "offline", family.id]

@@ -378,7 +378,10 @@ floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
 this profile on this Mac. Rows still show a quarter of the next card.
 Screens & Navigation > Libraries edits Browse and supported Playlist labels.
-Sources controls library inclusion. Profiles and iCloud Sync have separate pages.
+Settings > Sources lists connected accounts and their included libraries.
+**Rename source** changes the name for the current profile, even before
+libraries load. It doesn't rename the server, change access or override a
+custom sidebar shortcut. Profiles and iCloud Sync have separate pages.
 Click anywhere on **Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 

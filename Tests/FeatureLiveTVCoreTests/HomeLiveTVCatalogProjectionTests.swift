@@ -135,6 +135,13 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             serverAuthorizationID: "servers", serverProvider: { _ in context }
         )
         let card = try XCTUnwrap(snapshot.channels.first)
+        let renamed = HomeLiveTVCatalogProjection.snapshot(
+            model: model, imports: imports, profileID: fixture.profile.id, authorization: auth,
+            serverAuthorizationID: "servers", serverDisplayName: { _ in "Personal TV" }, serverProvider: { _ in context }
+        )
+        XCTAssertEqual(renamed.channels.first?.sourceName, "Personal TV")
+        XCTAssertEqual(renamed.channels.first?.route, card.route)
+        XCTAssertEqual(card.sourceName, source.name)
         let independent = HomeLiveTVCatalogProjection.snapshot(
             model: model, imports: imports, profileID: fixture.profile.id, authorization: auth,
             serverAuthorizationID: nil, serverProvider: { _ in context }

@@ -11,8 +11,8 @@ extension HomeContentSource {
         let accounts = accounts ?? library.customRowAccounts
         guard library.supportsCustomRowSource(self, accounts: accounts) else { return Text("Unavailable source") }
         guard let account = accounts.first(where: matches) else { return nil }
-        let owner = account.provider.session
-        let context = Text(verbatim: "\(owner.server.name) · \(owner.userName)")
+        guard let owner = library.source(account.account.id) else { return Text("Unavailable source") }
+        let context = Text(verbatim: owner.sourceLabel)
         if case .library = feed { return context }
         if let entry = library.homeLibraries.first(where: { $0.key == libraryKey }) {
             return entry.library.displayName + Text(verbatim: " · ") + context
@@ -114,7 +114,8 @@ struct MacRowSourceCatalog {
                 Directory(kind: kind, accountID: id, serverUserID: viewer,
                           credential: account.credentialRevision, libraryID: libraryID, root: ObjectIdentifier(library))
             }
-            let owner = Text(verbatim: "\(session.server.name) · \(session.userName)")
+            guard let source = library.source(id) else { continue }
+            let owner = Text(verbatim: source.sourceLabel)
             let server = collectionsOnly ? [] : (choices[nil] ?? []).filter {
                 $0.matches(account) && library.supportsCustomRowSource($0, accounts: accounts)
             }

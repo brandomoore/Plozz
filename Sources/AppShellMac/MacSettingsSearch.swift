@@ -188,9 +188,13 @@ struct MacSettingsCatalog {
                     add(.home, ["hero-all-libraries"])
                 }
             }
-            if canManage,
-               ([library] + library.additional).contains(where: { !$0.accountLibraries.isEmpty }) {
-                add(.libraries, ["profile-library-inclusion"])
+            if canManage {
+                add(.libraries, ["mac-rename-source"])
+                nativeEntries.append(.init("mac-rename-source", page: .accountLibraries, title: "Rename source",
+                                           keywords: "server account profile name", anchorID: "profile-library-inclusion"))
+                if ([library] + library.additional).contains(where: { !$0.accountLibraries.isEmpty }) {
+                    add(.libraries, ["profile-library-inclusion"])
+                }
             }
         }
         let titles: [String: LocalizedStringResource] = [

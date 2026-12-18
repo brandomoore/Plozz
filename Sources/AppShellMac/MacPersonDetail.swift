@@ -190,7 +190,7 @@ struct MacSearchPeople: View {
                                     Text(verbatim: title).foregroundStyle(.secondary)
                                 }
                                 if !library.additional.isEmpty {
-                                    Text(verbatim: owner.account.server.name).font(.caption).foregroundStyle(.secondary)
+                                    Text(verbatim: owner.sourceName).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.lineLimit(1)
                             Spacer()

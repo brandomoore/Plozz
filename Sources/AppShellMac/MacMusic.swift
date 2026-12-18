@@ -67,8 +67,8 @@ private struct MacMusicSource: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        if let library = session.library, !library.additional.isEmpty, let account = library.source(accountID)?.account {
-            Text(verbatim: "\(account.server.name) · \(account.userName)")
+        if let library = session.library, !library.additional.isEmpty, let owner = library.source(accountID) {
+            Text(verbatim: owner.sourceLabel)
                 .font(.subheadline).foregroundStyle(.secondary)
         }
     }
