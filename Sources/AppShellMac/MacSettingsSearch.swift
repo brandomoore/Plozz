@@ -47,6 +47,18 @@ struct MacSettingsCatalog {
             for id in ids { routes[id] = page }
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
+        if let sources = library?.downloadSources, !sources.isEmpty {
+            add(.downloads, ["downloads-confirm", "downloads-cellular", "downloads-low-data", "downloads-speed",
+                             "downloads-notify-one", "downloads-notify-batch", "downloads-notify-failure"])
+            if OfflineMode.shared.isAvailable { add(.downloads, ["offline-mode"]) }
+            if sources.contains(where: { $0.account.server.provider != .mediaShare }) {
+                add(.downloads, ["downloads-quality"])
+                if case .constrained = viewer.downloadSettings.policy.quality {
+                    add(.downloads, ["downloads-resolution", "downloads-bitrate"])
+                }
+            }
+            if viewer.downloadSettings.policy.maximumBytesPerSecond != nil { add(.downloads, ["downloads-custom-speed"]) }
+        }
         if canManage && !profile.isKids {
             add(.profiles, ["manage-profiles", "add-profile"])
             nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))
@@ -132,6 +144,7 @@ struct MacSettingsCatalog {
             }
         }
         let titles: [String: LocalizedStringResource] = [
+            "downloads-cellular": "Use Metered Networks", "downloads-speed": "Limit Download Speed",
             "card-labels": "Card labels",
             "spoiler-treatment": "Episode artwork",
             "spoilers": "Hide spoilers for unwatched episodes",
@@ -142,7 +155,7 @@ struct MacSettingsCatalog {
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
-                  entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
+                  entry.platform == nil || route == .trackers || route == .downloads, !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"

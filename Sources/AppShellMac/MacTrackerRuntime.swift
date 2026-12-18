@@ -295,6 +295,11 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         return scope.accounts.map(\.accountID)
     }
 
+    private func updateDownloads(_ mutation: WatchMutation) async {
+        guard let root, !retired, isCurrent(), !trackerWatchHistory.enabled else { return }
+        for source in root.downloadSources { await source.apply(mutation) }
+    }
+
     func setPlayed(_ played: Bool, item: MediaItem) async throws {
         try await WatchMutationDeliveryAuthorization.check()
         let action: MediaItemAction = played ? .markWatched : .markUnwatched
@@ -306,6 +311,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                 crossServerSync: playback.settings.syncWatchAcrossServers && !trackerWatchHistory.enabled
               )?.bindingServerScope(watchMutationServerScope) else { throw AppError.accessRestricted }
         guard await reconciler.enqueue(reconciler.preparingSourceDelivery(mutation)) else { throw AppError.invalidResponse }
+        await updateDownloads(mutation)
         await reconciler.drain()
     }
 
@@ -318,11 +324,17 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                 crossServerSync: playback.settings.syncWatchAcrossServers
               )?.bindingServerScope(watchMutationServerScope) else { throw AppError.accessRestricted }
         guard await reconciler.enqueue(mutation) else { throw AppError.invalidResponse }
+        await updateDownloads(mutation)
         await reconciler.drain()
     }
 
-    func reporter(for owner: MacLibrary) -> MacPlayer.PlaybackReport {
-        let scope = watchMutationServerScope
+    private func reportingScope(downloaded: Bool) -> WatchMutationServerScope? {
+        guard !retired, isCurrent(), let root, downloaded || !OfflineMode.shared.isEnabled else { return nil }
+        return .init(profileID: historyProfile.id, resolvedAccounts: ([root] + root.additional).filter(\.authorized).map(\.resolvedAccount))
+    }
+
+    func reporter(for owner: MacLibrary, downloaded: Bool = false) -> MacPlayer.PlaybackReport {
+        guard let scope = reportingScope(downloaded: downloaded) else { return { _, _, _ in } }
         let id = owner.account.id
         let sessionID = UUID()
         let video = VideoTrackerDelivery(services: services)
@@ -331,7 +343,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         let musicConnection = services.lastfm?.historyConnectionID
         var started: Date?
         return { [weak self, weak owner] request, progress, event in
-            guard let self, let owner, owner.authorized, authorized, scope == watchMutationServerScope,
+            guard let self, let owner, owner.authorized, scope == reportingScope(downloaded: downloaded),
                   progress.positionSeconds.isFinite, progress.positionSeconds >= 0 else { return }
             let now = Date()
             if event == .start { started = now }
@@ -340,7 +352,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
             let sync = playback.settings.syncWatchAcrossServers && !trackerOnly
             reports = Task { [weak self, previous = reports] in
                 await previous?.value
-                guard let self, authorized, owner.authorized, scope == watchMutationServerScope else { return }
+                guard let self, owner.authorized, scope == reportingScope(downloaded: downloaded) else { return }
                 switch request {
                 case .live: return
                 case .audio(let audio):
@@ -357,10 +369,10 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                     let duration = progress.durationSeconds ?? 0
                     let position = progress.positionSeconds
                     let percent = WatchProgressMath.watchedPercent(position: position, engineDuration: duration, itemRuntime: nil)
-                    if event == .start {
+                    if event == .start, !downloaded {
                         await reconciler.beginLiveSession(accountID: id, itemID: item.id, serverScope: scope)
                     }
-                    guard authorized, owner.authorized else { return }
+                    guard owner.authorized, scope == reportingScope(downloaded: downloaded) else { return }
                     if event == .progress || event == .stop {
                         if !targets.isEmpty, position > 1, duration.isFinite, duration > 0 {
                             do {
@@ -369,18 +381,27 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                                 await targets.enqueue(sample, scope: scope, on: reconciler)
                             } catch { PlozzLog.playback.error("Invalid Mac tracker playback sample") }
                         }
-                        guard authorized, owner.authorized else { return }
+                        guard owner.authorized, scope == reportingScope(downloaded: downloaded) else { return }
                         let mutation = WatchMutationFactory.playbackStop(
-                            item: item, position: position, watchedPercent: percent, primaryAccountID: id,
+                            item: item, position: position, watchedPercent: downloaded && event != .stop ? 0 : percent, primaryAccountID: id,
                             additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),
                             crossServerSync: sync, capturedAt: now
                         )?.bindingServerScope(scope)
                         let admitted = mutation.map { self.reconciler.preparingSourceDelivery($0, trackerOnly: trackerOnly) }
-                        if event == .stop {
-                            await reconciler.finishLiveSession(accountID: id, itemID: item.id, mutation: admitted,
-                                                               serverScope: scope, trackerAdmissions: admissions)
-                        } else {
+                        if downloaded {
+                            // Offline playback has no live server session. Persist while disconnected;
+                            // ordinary foreground/connectivity retries own eventual delivery.
                             if let admitted { await reconciler.enqueue(admitted, trackerAdmissions: admissions) }
+                            if event == .stop, authorized { await reconciler.drain() }
+                        } else if event == .stop {
+                            await reconciler.finishLiveSession(accountID: id, itemID: item.id, mutation: admitted,
+                                                               serverScope: scope, trackerAdmissions: admissions) { [weak self] in
+                                if let admitted { Task { @MainActor in await self?.updateDownloads(admitted) } }
+                            }
+                        } else {
+                            if let admitted, await reconciler.enqueue(admitted, trackerAdmissions: admissions) {
+                                await updateDownloads(admitted)
+                            }
                             await reconciler.drain()
                         }
                     }

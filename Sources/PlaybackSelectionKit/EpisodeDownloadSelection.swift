@@ -1,7 +1,7 @@
 import CoreModels
 import Foundation
 
-/// A download choice is a physical file; an episode row may contain several choices.
+/// A download choice is a physical file; a movie or episode row may contain several choices.
 /// Grouping does not assert that equal-sized files contain identical bytes.
 public struct EpisodeDownloadSelection: Sendable {
     public struct Option: Identifiable, Sendable {

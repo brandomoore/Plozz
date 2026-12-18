@@ -365,6 +365,7 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     private(set) var appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
+    let downloadSettings: MacDownloadSettings
     var trackers: MacTrackerRuntime?
     private(set) var audioPolicy: AudioPolicyModel
     let trackStore: SeriesTrackPreferenceStore
@@ -392,6 +393,7 @@ final class MacViewer {
         self.namespace = namespace
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        downloadSettings = MacDownloadSettings(defaults: defaults, profileID: profileID)
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
         trackStore = SeriesTrackPreferenceStore(defaults: defaults, namespace: namespace)
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)

@@ -90,7 +90,7 @@ struct MacBrowser: View {
                 if library.provider.kind != .subsonic || !library.additional.isEmpty {
                     Label("Home", systemImage: "house").tag(Destination.home)
                     Label("Search", systemImage: "magnifyingglass").tag(Destination.search)
-                    if library.downloads != nil {
+                    if !library.downloadSources.isEmpty {
                         Label("Downloads", systemImage: "arrow.down.circle").tag(Destination.downloads)
                     }
                     if library.hasWatchlist {
@@ -204,6 +204,10 @@ struct MacBrowser: View {
                             set: { playback.settings.setSkipMarkersEnabled($0) }
                         ))
                     }
+                    if !library.downloadSources.isEmpty && OfflineMode.shared.isAvailable {
+                        Button("Offline Mode", systemImage: "wifi.slash") { session.setOfflineMode(true) }
+                            .disabled(session.player != nil || session.busy)
+                    }
                     SettingsLink()
                     if session.canManageProfiles {
                         Divider()
@@ -294,7 +298,7 @@ struct MacBrowser: View {
                     case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
-                        if let downloads = library.downloads { MacDownloadsView(downloads: downloads) }
+                        if let downloads = library.downloadSources.first { MacDownloadsView(downloads: downloads) }
                     case .live(let accountID):
                         if let owner = library.source(accountID), let source = owner.provider as? any ServerLiveTVProviding,
                            owner.liveTV?.supportsPlayback == true {
@@ -1716,7 +1720,7 @@ private struct MacHeroWordmark: View {
     }
 }
 
-private struct MacHeroButton: ViewModifier {
+struct MacHeroButton: ViewModifier {
     var primary = false
     var circular = false
     @Environment(\.themePalette) private var palette
@@ -2940,10 +2944,10 @@ struct MacDetailActions: View {
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
         }
-        if let downloads = library.downloads, canPlay, [.movie, .episode].contains(item.kind) {
-            icon("Download Original", symbol: "arrow.down.circle") {
-                Task { await downloads.save(item, version: downloadVersion) }
-            }
+        if let downloads = library.downloads, canPlay, downloads.canSave,
+           downloads.eligible(item, version: downloadVersion) || item.kind == .series || item.kind == .season {
+            MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
+                .id(downloadVersion?.id ?? item.stablePresentationID)
         }
         if item.kind == .episode, item.watchlistSubject.kind == .series {
             NavigationLink(value: MacTitleRoute(item: item.watchlistSubject)) {

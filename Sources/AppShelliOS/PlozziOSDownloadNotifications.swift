@@ -161,43 +161,4 @@ final class PlozziOSDownloadNotifications {
         PlozzLog.app.error("Download notification \(operation) failed: \(failure.domain) (\(failure.code))")
     }
 }
-
-struct PlozziOSDownloadPreferences: Codable {
-    var asksBeforeDownloading: Bool
-    var notifiesOnStandaloneCompletion: Bool
-    var notifiesOnBatchCompletion: Bool
-    var notifiesOnFailure: Bool
-
-    static let `default` = PlozziOSDownloadPreferences(
-        asksBeforeDownloading: true,
-        notifiesOnStandaloneCompletion: true,
-        notifiesOnBatchCompletion: true,
-        notifiesOnFailure: false
-    )
-
-    var notificationsEnabled: Bool {
-        notifiesOnStandaloneCompletion || notifiesOnBatchCompletion || notifiesOnFailure
-    }
-
-    func allows(_ kind: DownloadNotification.Kind) -> Bool {
-        switch kind {
-        case .completed: notifiesOnStandaloneCompletion
-        case .batchCompleted: notifiesOnBatchCompletion
-        case .failed: notifiesOnFailure
-        }
-    }
-
-    static func load(key: String, defaults: UserDefaults = .standard) -> Self {
-        guard let data = defaults.data(forKey: key) else { return .default }
-        do {
-            return try JSONDecoder().decode(Self.self, from: data)
-        } catch {
-            PlozzLog.app.error("Download notification preferences could not be decoded; notifications remain disabled")
-            return Self(
-                asksBeforeDownloading: true, notifiesOnStandaloneCompletion: false,
-                notifiesOnBatchCompletion: false, notifiesOnFailure: false
-            )
-        }
-    }
-}
 #endif

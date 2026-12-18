@@ -135,7 +135,7 @@ Burned-in and system-rendered captions cannot be restyled by the overlay.
 | Music | Search for artists, albums, playlists and songs. **Continue Searching** loads more pages. Playlists may be account-wide. Right-click a song to play it alone, play it next or add it to the current account’s queue without interrupting playback. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
-| Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Stopped and interrupted files restart from the beginning. Offline progress stays local. |
+| Downloads | Save movies, episodes, seasons and shows from eligible accounts. Choose individual files and supported quality, pause, resume, retry, or remove selections. Offline Mode browses local titles without a server fallback. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
 Settings > Live TV controls Live TV sources per profile. Enable **Live TV**
@@ -210,7 +210,10 @@ Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before
 switching. Cancelling discards the pending approvals. Unresolved identity
-setup remains blocked. Downloads are unavailable to Kids and Plex Home viewers.
+setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
+Home viewers. Other Plex Home viewers need a fresh verified server grant on
+activation, including after relaunch. A saved file cannot bypass a PIN or
+authorize opening an arbitrary local file.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
 
@@ -470,8 +473,22 @@ downloads show progress when the server supplies a length. Downloaded episodes
 follow spoiler changes during playback. With tracker-only history on, a download
 uses the current profile's matching tracker progress or starts at the beginning.
 Turning it off restores the saved local position. Resume rewind applies after
-that choice. With local history active, finishing a download offline clears
-its local resume point and marks it watched, not the server copy.
+that choice. With local history active, finishing a download clears its local
+resume point and marks it watched. The current viewer's durable watch queue
+reconciles playback with eligible sources and trackers when online; a local
+write does not confirm delivery. Autoplay from a download stays in the same
+account's downloaded episodes, skips missing files and alternative versions,
+and never falls back to streaming.
+
+**Settings → Downloads** controls confirmation, quality, metered connections,
+Low Data Mode, speed and notifications for the current profile. Speed limits
+apply per account. Mac file transfers can continue while the window is inactive.
+After a pause or relaunch, HTTP files resume only when the server validates the
+saved representation and byte range. Otherwise the transfer must restart.
+Network shares use the transport cursor and support Original only. Managed
+servers use the [shared quality and track rules](../MediaDownloads/README.md#download-quality-and-tracks).
+Offline Mode is device-local. It pauses transfers and sync and limits browsing,
+search and playback to completed local files. **Go Online** restores server access.
 
 The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run

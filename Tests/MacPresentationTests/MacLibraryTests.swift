@@ -566,7 +566,8 @@ final class MacLibraryTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
         session.restore { store }
         session.choosingServer = true
         let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
@@ -597,6 +598,7 @@ final class MacLibraryTests: XCTestCase {
         let child = try XCTUnwrap(session.library)
         XCTAssertFalse(owner.active)
         XCTAssertEqual(child.resolvedAccount.plexHomeUserID, "kid")
+        XCTAssertNil(child.downloads)
         XCTAssertEqual(child.provider.session.userID, "kid")
         XCTAssertTrue(child.provider.session.accessToken == "server-fixture")
         XCTAssertNotEqual(child.account.credentialRevision, source.credentialRevision)
@@ -619,6 +621,53 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(restored.plexHome.pending)
         session.lockCurrentProfile()
         XCTAssertFalse(child.authorized)
+        XCTAssertNil(session.library)
+    }
+
+    func testDownloadsRequireVerifiedPlexHomeViewerAndRejectRevokedMembership() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state)
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "fixture"))
+        let source = try XCTUnwrap(session.accounts.first)
+        let owner = try XCTUnwrap(session.library?.downloads)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"adult","title":"Adult","restricted":false,"protected":true}]}"#)
+        http.stub(pathSuffix: "/api/v2/home/users/adult/switch", json: #"{"authToken":"cloud-fixture"}"#)
+        http.stub(pathSuffix: "/api/v2/resources", json: #"[{"clientIdentifier":"\#(suite)","provides":"server","accessToken":"server-fixture"}]"#)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
+        try session.addPlexProfile(.init(id: "adult", name: "Adult", requiresPIN: true), from: source)
+        let pending = try XCTUnwrap(session.plexHome.pending)
+        XCTAssertFalse(owner.available)
+        let challenge = try await session.advancePlexSwitch(pending, challenge: nil, pin: "")
+        _ = try await session.advancePlexSwitch(pending, challenge: challenge, pin: "1234")
+        let downloads = try XCTUnwrap(session.library?.downloads)
+        XCTAssertTrue(downloads.available)
+        XCTAssertEqual(downloads.account.userID, "adult")
+        XCTAssertFalse(session.canOpenFile)
+        XCTAssertFalse(owner.available)
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: source.id)
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID(item.id), sourceKind: .managedHTTP, status: .paused,
+            managedHTTPSource: .init(provider: .plex, accountID: source.id, itemID: item.id),
+            localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: "owner")
+        )
+        _ = try await downloads.registry.beginDownload(record)
+        await downloads.reload()
+        XCTAssertTrue(downloads.records.isEmpty)
+        ProfileStore(defaults: defaults).setActiveAccountIDs([], forProfile: session.profileID)
+        XCTAssertFalse(downloads.available)
+        do {
+            _ = try await downloads.offline.latest(limit: 1)
+            XCTFail("A revoked grant could still read the catalog")
+        } catch AppError.accessRestricted {}
+        session.lockCurrentProfile()
         XCTAssertNil(session.library)
     }
 

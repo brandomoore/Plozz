@@ -365,9 +365,10 @@ final class MacLibrary {
     }
     private(set) var downloads: MacDownloads?
 
-    func enableDownloads(profileID: String, store: DurableLocalStateStore) throws {
-        guard [.jellyfin, .emby, .plex].contains(provider.kind) else { return }
-        downloads = try MacDownloads(library: self, profileID: profileID, store: store)
+    func enableDownloads(profileID: String, store: DurableLocalStateStore,
+                         isCurrent: @escaping @MainActor () -> Bool = { true }) throws {
+        guard [.jellyfin, .emby, .plex, .silo, .mediaShare].contains(provider.kind) else { return }
+        downloads = try MacDownloads(library: self, profileID: profileID, store: store, isCurrent: isCurrent)
     }
 
     let supportsEpisodeDismissal: Bool
@@ -884,6 +885,9 @@ public final class MacSession {
         didSet { LivePlaybackBufferStore(defaults: defaults).save(liveBuffer) }
     }
     @ObservationIgnored private var episode: MediaItem?
+    @ObservationIgnored private var playingDownload: MacDownloads?
+    private let offline: MacOfflineMode
+    var offlineMode: Bool { offline.enabled }
     private(set) var videoPlaylist: VideoPlaylistPlaybackContext?
     @ObservationIgnored private var episodeQuality: StreamingQuality = .original
     var busy = false
@@ -902,6 +906,7 @@ public final class MacSession {
         self.publishesSystemPlayback = publishesSystemPlayback
         self.trackerFactory = trackerFactory
         self.trackerDirectory = trackerDirectory
+        offline = MacOfflineMode(defaults: defaults)
         cloud = MacCloudSync(defaults: defaults, directory: trackerDirectory)
         self.homeCacheDirectory = homeCacheDirectory
         self.defaults = defaults
@@ -920,7 +925,7 @@ public final class MacSession {
         let accounts = root.customRowAccounts
         guard !accounts.isEmpty else { return nil }
         let audience = RecentSearchStore.Audience(accounts: accounts, hiddenLibraries: root.home.visibility.disabledKeys,
-                                                  kids: profile.isKids, offline: false, discover: false, server: nil, user: nil)
+                                                  kids: profile.isKids, offline: offlineMode, discover: false, server: nil, user: nil)
         let namespace = root.viewer.namespace
         return (audience, RecentSearchStore(namespace: namespace, audience: audience, accounts: accounts, defaults: defaults))
     }
@@ -1097,9 +1102,20 @@ public final class MacSession {
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
                       playlistDirectory: playlistDirectory, grants: grants)
         next?.feeds.cacheDirectory = homeCacheDirectory
-        if let localState, !target.isKids, grants.isEmpty {
-            do { try next?.enableDownloads(profileID: id, store: localState) }
-            catch { failure = "Couldn’t open downloads for this profile." }
+        if let next, let localState, !target.isKids, !grants.values.contains(where: { $0.user.isRestricted }) {
+            for owner in [next] + next.additional {
+                do {
+                    try owner.enableDownloads(profileID: id, store: localState) { [weak self, weak next, weak owner] in
+                        guard let self, let next, let owner, self.authorizesLinks(to: next),
+                              next.source(owner.account.id) === owner, let profile = self.activeProfile,
+                              !profile.isKids, !self.needsUnlock else { return false }
+                        guard owner.provider.kind == .plex else { return true }
+                        let binding = profile.homeUserBinding(forPlexAccount: owner.account.id)
+                        return binding?.homeUserID == owner.plexGrant?.user.id &&
+                            (owner.plexGrant == nil || owner.plexGrant?.user.pinRequirementVerified == true)
+                    }
+                } catch { failure = "Couldn’t open downloads for this profile." }
+            }
         }
         cancelPreparation()
         closePlayer()
@@ -1114,7 +1130,7 @@ public final class MacSession {
         if let accountID { profiles.setActiveAccountIDs([accountID] + ids.filter { $0 != accountID }, forProfile: id) }
         library = next
         shares?.root = next
-        shares?.scope(.init(profileID: id, accountKeys: shareIDs))
+        shares?.scope(offlineMode ? .paused : .init(profileID: id, accountKeys: shareIDs))
         let saved = checkpoints.firstUnfinished(for: id)
         let unfinished = saved != nil || !profiles.firstRunProfileSetupComplete()
         let step: ProfileSetupCheckpoint?
@@ -1605,6 +1621,7 @@ public final class MacSession {
             closing = preparing
             closingMusicReports = false
         }
+
         self.preparing = nil
         musicCursor.preparing = nil
         busy = false
@@ -1614,10 +1631,37 @@ public final class MacSession {
         }
     }
 
+    func setOfflineMode(_ enabled: Bool) {
+        guard OfflineMode.shared.isAvailable, enabled != offlineMode, player == nil, !busy,
+              !enabled || (library?.downloadSources.contains(where: \.available) == true && !switchingProfile) else { return }
+        cancelPreparation()
+        resetMusicQueue()
+        offline.set(enabled, sources: library?.downloadSources ?? [])
+        let ids = Set(accounts.filter { $0.server.provider == .mediaShare }.map(\.id))
+        shares?.scope(enabled ? .paused : .init(profileID: profileID, accountKeys: ids))
+        library?.revision = UUID()
+        cloud.viewerChanged()
+    }
+
     var spoilers: SpoilerSettings { viewer?.spoilers.settings ?? .default }
 
     func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false,
               playlistOrigin: VideoPlaylistPlaybackOrigin? = nil) {
+        if offlineMode {
+            guard let downloads = library?.source(item.sourceAccountID)?.downloads else {
+                failure = "This title isn’t downloaded."
+                return
+            }
+            Task {
+                guard let saved = await downloads.playable(itemID: version?.sourceItemID ?? item.id,
+                                                          version: version?.id ?? item.selectedVersionID) else {
+                    if downloads.available { failure = "This title isn’t downloaded." }
+                    return
+                }
+                if offlineMode { await downloads.play(saved, session: self, restart: restart) }
+            }
+            return
+        }
         var playlist: VideoPlaylistPlaybackContext?
         if let origin = playlistOrigin, origin.containsSelection(item) {
             guard let owner = library?.source(origin.accountID), owner.authorized,
@@ -1784,6 +1828,7 @@ public final class MacSession {
     func finished(_ finished: MacPlayer) {
         guard player === finished else { return }
         let current = episode
+        let download = playingDownload
         let playlist = videoPlaylist
         closePlayer()
         if let playlist {
@@ -1801,6 +1846,14 @@ public final class MacSession {
             do {
                 await previous?.value
                 try Task.checkCancellation()
+                if let download {
+                    let next = await download.next(after: current)
+                    try Task.checkCancellation()
+                    busy = false
+                    preparing = nil
+                    if let next { await download.play(next, session: self) }
+                    return
+                }
                 let next = try await library.followingEpisode(after: current)
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library else { return }
@@ -2290,12 +2343,26 @@ public final class MacSession {
         }
     }
 
-    func open(_ url: URL, title: String? = nil, offline: (PlaybackRequest, any MediaProvider)? = nil) { // l10n:content — file or download name
+    func open(_ url: URL, title: String? = nil) { // l10n:content — file name
         guard canOpenFile else { failure = AppError.accessRestricted.userMessage; return }
+        openLocal(url, title: title, playback: nil)
+    }
+
+    func openDownload(_ playback: MacDownloadPlayback) {
+        guard !switchingProfile, !choosingServer, !needsUnlock, activeProfile?.isKids == false,
+              let owner = playback.downloads.owner, library?.source(owner.account.id) === owner,
+              let url = playback.request.streamURL, url.isFileURL else {
+            failure = AppError.accessRestricted.userMessage
+            return
+        }
+        openLocal(url, title: playback.request.item.title, playback: playback)
+    }
+
+    private func openLocal(_ url: URL, title: String?, playback: MacDownloadPlayback?) { // l10n:content — file or download name
         guard url.isFileURL, !busy || musicCursor.preparing != nil, player == nil || player?.isMusic == true else { return }
         suspendMusic()
         do {
-            var video = offline?.0
+            var video = playback?.request
             if var request = video, let viewer {
                 let memory = viewer.trackMemory(accountID: request.item.sourceAccountID)
                 request.preferredAudioLanguages = memory.preferredAudioLanguages(
@@ -2305,9 +2372,15 @@ public final class MacSession {
                 video = request
             }
             let player = try MacPlayer(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
-                                       request: video.map(MacPlaybackRequest.video), provider: offline?.1,
+                                       request: video.map(MacPlaybackRequest.video), provider: playback?.downloads.offline,
                                        settings: viewer?.playback.settings ?? .default, subtitles: viewer?.subtitles)
-            present(player, selectedItem: offline?.0.item)
+            present(player, selectedItem: video?.item)
+            if let download = playback?.downloads, let owner = download.owner, let item = video?.item {
+                playingDownload = download
+                episode = item.kind == .episode ? item : nil
+                player.onPlaybackReport = trackers?.reporter(for: owner, downloaded: true)
+                player.permitsPlaybackReport = { [weak download] in download?.available == true }
+            }
         }
         catch { failure = "Couldn’t open the player." }
     }
@@ -2334,6 +2407,7 @@ public final class MacSession {
         playingLiveRoute = nil
         volume = player.volume
         episode = nil
+        playingDownload = nil
         if player.isMusic && musicCursor.suspended == nil && !replacingSong { resetMusicQueue() }
         closing = player.stop()
         closingMusicReports = player.isMusic
@@ -2368,18 +2442,19 @@ public struct MacRootView: View {
                 Group {
                     if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {
                         MacFirstRun(viewer: viewer, profile: profile)
+                    } else if session.offlineMode {
+                        MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
                             .id(ObjectIdentifier(library))
                     }
                 }
-                    .task(id: library.homeRequest) { await library.refresh() }
-                    .task(id: library.serverHomeRequest) { await library.shelves.loadServerRows(for: library) }
-                    .onChange(of: session.musicLibrariesAvailable) { session.retireUnavailableMusic() }
-                    .task { await library.downloads?.observe() }
-                    .onChange(of: library.downloads?.failure) { _, error in
-                        if let error { session.failure = error; library.downloads?.failure = nil }
+                    .task(id: library.homeRequest) { if !session.offlineMode { await library.refresh() } }
+                    .task(id: library.serverHomeRequest) {
+                        if !session.offlineMode { await library.shelves.loadServerRows(for: library) }
                     }
+                    .onChange(of: session.musicLibrariesAvailable) { session.retireUnavailableMusic() }
+                    .background { MacDownloadObservers(library: library) }
                     .id(ObjectIdentifier(library))
                     .disabled(session.player?.isMusic == false || session.musicPanel != nil || (session.busy && !session.preparingMusic))
                     .accessibilityHidden(session.player?.isMusic == false || session.musicPanel != nil)
@@ -2418,6 +2493,11 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
+        .safeAreaInset(edge: .top) {
+            if session.offlineMode && (session.library == nil || session.needsSetup) {
+                Button("Go Online") { session.setOfflineMode(false) }.padding(8)
+            }
+        }
         .environment(\.familyGuidanceProvider, session.switchingProfile ? nil : session.library)
         .environment(\.musicDockGeometry, musicDock)
         .background {
@@ -2428,9 +2508,10 @@ public struct MacRootView: View {
         }
         .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)
-        .task(id: session.trackers.map(ObjectIdentifier.init)) {
+        .task(id: session.offlineMode ? nil : session.trackers.map(ObjectIdentifier.init)) {
             guard let trackers = session.trackers else { return }
-            trackers.foreground(NSApp.isActive)
+            trackers.foreground(NSApp.isActive && !session.offlineMode)
+            guard !session.offlineMode else { return }
             await trackers.start()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -2458,7 +2539,7 @@ public struct MacRootView: View {
         .task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
-        .onOpenURL { session.mediaLinks.receive($0, in: session) }
+        .onOpenURL { if !session.offlineMode { session.mediaLinks.receive($0, in: session) } }
         .onChange(of: session.mediaLinks.active ? session.linkContext : nil) { _, _ in
             session.mediaLinks.update(in: session)
         }
@@ -2744,7 +2825,7 @@ public struct MacMediaCommands: Commands {
 public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: String, CaseIterable {
-        case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV
+        case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, downloads
         case allScreens, home, libraryPresentation, detail, profiles, sync
 
         static let screens: [Page] = [.allScreens, .home, .libraryPresentation, .detail]
@@ -2789,6 +2870,7 @@ public struct MacPlaybackSettings: View {
         let pages = Page.allCases.filter {
             switch $0 {
             case .appearance, .playback: true
+            case .downloads: session.library?.downloadSources.isEmpty == false && !session.switchingProfile
             case .home, .libraries: session.library != nil && session.canManageProfiles
             case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
             case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
@@ -2819,6 +2901,10 @@ public struct MacPlaybackSettings: View {
         switch page {
         case .profiles:
             MacProfilesSettings(session: session)
+        case .downloads:
+            if let viewer = session.viewer {
+                MacDownloadPreferences(settings: viewer.downloadSettings, session: session)
+            }
         case .sync:
             MacSyncSettings(session: session)
         case .appearance:

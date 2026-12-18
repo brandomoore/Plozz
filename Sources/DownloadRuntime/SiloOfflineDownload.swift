@@ -1,24 +1,24 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import Foundation
 import CoreModels
 import MediaDownloads
 import ProviderSilo
 
-enum SiloOfflineDownload {
-    static func preset(_ quality: DownloadQuality) throws -> (name: String, height: Int?) {
+package enum SiloOfflineDownload {
+    package static func preset(_ quality: DownloadQuality) throws -> (name: String, height: Int?) {
         guard case .constrained(let constraint) = quality else { return ("original", nil) }
         let choices = [(20_000_000, "20mbps"), (10_000_000, "10mbps"), (5_000_000, "5mbps"),
                        (2_000_000, "2mbps"), (1_000_000, "1mbps")]
         guard let match = choices.first(where: { $0.0 <= constraint.maximumVideoBitrateBps }) else {
-            throw PlozziOSDownloadError.nativeServer("Silo cannot prepare a download at this bitrate.")
+            throw ProviderDownloadError.nativeServer("Silo cannot prepare a download at this bitrate.")
         }
         return (match.1, constraint.maximumHeight)
     }
 
-    static func prepare(
+    package static func prepare(
         provider: SiloProvider, source: ManagedHTTPDownloadSource,
-        updateSource: @escaping PlozziOSBackgroundHTTPDownloadEngine.SourceUpdater
-    ) async throws -> PlozziOSBackgroundHTTPDownloadEngine.Resolution {
+        updateSource: @escaping ManagedDownloadEngine.SourceUpdater
+    ) async throws -> ManagedDownloadEngine.Resolution {
         let preset = try preset(source.quality)
         guard let fileID = source.mediaSourceID else { throw AppError.invalidResponse }
         let reference: SiloDownloadReference?

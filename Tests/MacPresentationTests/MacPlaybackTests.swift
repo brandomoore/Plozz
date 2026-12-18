@@ -1,8 +1,9 @@
 import AppKit
 import AVKit
 import CoreModels
+import DownloadRuntime
 import FeatureAuthCore
-import MediaDownloads
+@testable import MediaDownloads
 import FeatureShareOnboarding
 import SwiftUI
 import XCTest
@@ -396,6 +397,124 @@ final class MacPlaybackTests: XCTestCase {
             default: return .init(status: 404)
             }
         }
+    }
+
+    func testUnverifiedHTTPPartialsRestartAndWrongRangesCannotComplete() async throws {
+        let payload = Data("new media bytes".utf8)
+        let server = try LoopbackHTTPServer { request in
+            var headers = ["Content-Type": "application/octet-stream", "ETag": "\"same\""]
+            if request.headers["range"] != nil {
+                headers["Content-Range"] = "bytes 0-\(payload.count - 1)/\(payload.count)"
+                return .init(status: 206, headers: headers, body: payload)
+            }
+            return .init(headers: headers, body: payload)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("media.mp4")
+        let validator = file.appendingPathExtension("source")
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        let engine = ManagedDownloadEngine(profileID: UUID().uuidString, registry: registry) { _, _, _, _ in
+            .init(url: address, expectedDuration: nil, cleanupURL: nil)
+        }
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID("movie"), sourceKind: .managedHTTP, status: .downloading,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: "test", itemID: "movie"),
+            localFileName: file.lastPathComponent, totalBytes: Int64(payload.count),
+            snapshot: .init(title: "Movie", kind: .movie))
+        let partial = Data("old".utf8)
+        try partial.write(to: file)
+        try JSONEncoder().encode(["eTag": "\"same\""]).write(to: validator)
+        do {
+            _ = try await engine.download(record: record, to: file) { _, _ in }
+            XCTFail("Mismatched range was accepted")
+        } catch MediaDownloadError.cannotOpenSource {}
+        XCTAssertEqual(try Data(contentsOf: file), partial)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: validator.path))
+        _ = try await engine.download(record: record, to: file) { _, _ in }
+        let requests = await server.requests
+        XCTAssertEqual(requests.map { $0.headers["range"] }, ["bytes=3-", nil])
+        XCTAssertEqual(try Data(contentsOf: file), payload)
+    }
+
+    func testManualPauseResumesValidatedBytesAfterRelaunch() async throws {
+        let bytes = Data((0..<(512 * 1024)).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 8)) })
+        let endpoint = OriginalFixture()
+        let listener = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/Videos/fixture/stream.mp4") else {
+                return await endpoint.response(request, media: bytes)
+            }
+            let offset = request.headers["range"].flatMap { Int($0.dropFirst(6).dropLast()) } ?? 0
+            guard bytes.indices.contains(offset) else { return .init(status: 416) }
+            var headers = ["Content-Type": "video/mp4", "ETag": "\"fixture-one\""]
+            if offset > 0 { headers["Content-Range"] = "bytes \(offset)-\(bytes.count - 1)/\(bytes.count)" }
+            return .init(status: offset == 0 ? 200 : 206, headers: headers, body: Data(bytes.dropFirst(offset)))
+        }
+        addTeardownBlock { await listener.stop() }
+        let suite = UUID().uuidString
+        let directory = DownloadTestFactory.tempDirectory()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Local", baseURL: try await listener.start(), provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "fixture", userName: "Fixture", deviceID: suite, accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let storage = TemporaryStorage(root: directory)
+        library.viewer.downloadSettings.policy.maximumBytesPerSecond = 128 * 1024
+        let restored = MacDownloadSettings(defaults: defaults, profileID: library.profileID)
+        XCTAssertEqual(restored.policy.maximumBytesPerSecond, 128 * 1024)
+        XCTAssertNil(MacDownloadSettings(defaults: defaults, profileID: "other").policy.maximumBytesPerSecond)
+        func makeDownloads() throws -> MacDownloads {
+            try MacDownloads(library: library, profileID: session.profileID, store: state, storageOverride: storage,
+                             observer: StaticDownloadNetworkObserver())
+        }
+        let first = try makeDownloads()
+        defer { first.retire(); library.deactivate() }
+        let item = MediaItem(id: "fixture", title: "Fixture", kind: .movie)
+        XCTAssertFalse(first.eligible(item.taggingSource("another-account"), version: nil))
+        await first.save(item, version: nil)
+        let deadline = ContinuousClock.now + .seconds(8)
+        while await first.registry.all().first?.bytesDownloaded == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let active = await first.registry.all().first
+        let record = try XCTUnwrap(active)
+        XCTAssertEqual(record.status, .downloading)
+        await first.pause(record)
+        await first.queue.drainForTesting()
+        let file = try storage.pinnedFileURL(for: record)
+        let offset = try Data(contentsOf: file).count
+        XCTAssertGreaterThan(offset, 0)
+        XCTAssertLessThan(offset, bytes.count)
+        first.retire()
+        let second = try makeDownloads()
+        defer { second.retire() }
+        await second.queue.resumeInterrupted()
+        let paused = await second.registry.all().first
+        XCTAssertEqual(paused?.pauseReason, .manual)
+        await second.resume(try XCTUnwrap(paused))
+        await second.queue.drainForTesting()
+        let saved = await second.registry.all().first
+        XCTAssertEqual(saved?.status, .completed)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        let transfers = await listener.requests.filter { $0.target.hasPrefix("/Videos/fixture/stream.mp4") }
+        XCTAssertEqual(transfers.count, 2)
+        XCTAssertEqual(transfers.last?.headers["range"], "bytes=\(offset)-")
+        XCTAssertEqual(transfers.last?.headers["if-range"], "\"fixture-one\"")
+        try store.remove(id: library.account.id)
+        await second.play(try XCTUnwrap(saved), session: session)
+        XCTAssertNil(session.player)
+        await second.reload()
+        XCTAssertTrue(second.records.isEmpty)
     }
 
     func testInterruptedDownloadRestartOfflinePlaybackAndRemoval() async throws {

@@ -19,8 +19,8 @@ final class MacMediaPolishTests: XCTestCase {
         window.animationBehavior = .none
         defer { window.close() }
         let cases: [(DownloadStatus, [String])] = [
-            (.downloading, ["Stop", "Remove"]), (.paused, ["Restart", "Remove"]),
-            (.failed, ["Restart", "Remove"]), (.completed, ["Play", "Remove"])
+            (.downloading, ["Pause", "Remove"]), (.paused, ["Resume", "Remove"]),
+            (.failed, ["Retry", "Remove"]), (.completed, ["Play", "Remove"])
         ]
         for (status, actions) in cases {
             let record = DownloadedMediaRecord(
@@ -34,9 +34,9 @@ final class MacMediaPolishTests: XCTestCase {
             let host = NSHostingView(rootView: MacDownloadRow(record: record, label: label) {
                 invoked.append("Play")
             } pause: {
-                invoked.append("Stop")
+                invoked.append("Pause")
             } restart: {
-                invoked.append("Restart")
+                invoked.append(status == .paused ? "Resume" : "Retry")
             } remove: {
                 invoked.append("Remove")
             })

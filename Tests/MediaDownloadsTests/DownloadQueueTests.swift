@@ -192,6 +192,27 @@ private struct SubtitleStatusRejectingStore: DownloadedMediaStoring {
 }
 
 final class DownloadQueueTests: XCTestCase {
+    func testSpeedAndRemainingTimeResetAfterPauseAndReplacement() throws {
+        var record = try DownloadTestFactory.record(status: .downloading, totalBytes: 3_000)
+        let start = record.createdAt
+        var sampler = DownloadTransferSampler()
+        sampler.update([record], now: start)
+        record.bytesDownloaded = 1_000
+        sampler.update([record], now: start.addingTimeInterval(1))
+        let progress = try XCTUnwrap(sampler.metrics[record.identityKey])
+        XCTAssertEqual(progress.bytesPerSecond, 1_000)
+        XCTAssertEqual(progress.estimatedTimeRemaining, 2)
+        record.createdAt = start.addingTimeInterval(2)
+        sampler.update([record], now: record.createdAt)
+        XCTAssertTrue(sampler.metrics.isEmpty)
+        record.bytesDownloaded = 2_000
+        sampler.update([record], now: start.addingTimeInterval(3))
+        XCTAssertNotNil(sampler.metrics[record.identityKey])
+        record.status = .paused
+        sampler.update([record], now: start.addingTimeInterval(4))
+        XCTAssertTrue(sampler.metrics.isEmpty)
+    }
+
     func testSubtitleCompletionWaitIsScopedToTrackedCompletedGenerations() async throws {
         let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
         let directory = DownloadTestFactory.tempDirectory()
