@@ -288,6 +288,11 @@ final class MacLibrary {
         liveTVRevision = UUID()
     }
     let feeds = MacHomeFeeds()
+    let upcoming: UpcomingFeedModel
+    var releaseRequests: MacHomeReleaseRequests? {
+        didSet { hero.setSeerrConnection { [weak self] in self?.releaseRequests != nil } }
+    }
+    let homePresentation: LibraryPresentationSettingsModel
     var recent: [MediaItem] {
         get { feeds.recent }
         set { feeds.recent = newValue }
@@ -394,6 +399,10 @@ final class MacLibrary {
         guard viewer == nil || viewer?.profileID == profileID else { throw AppError.accessRestricted }
         self.viewer = viewer ?? MacViewer(profileID: profileID)
         let namespace = self.viewer.namespace
+        upcoming = UpcomingFeedModel(defaults: self.viewer.defaults, cache: .shared)
+        homePresentation = LibraryPresentationSettingsModel(
+            store: LibraryPresentationSettingsStore(defaults: self.viewer.defaults, namespace: namespace)
+        )
         let history = self.viewer.playback.trackerWatchHistory
         let session = try plexGrant?.session ?? Self.session(for: account, store: store)
         switch account.server.provider {
@@ -456,6 +465,7 @@ final class MacLibrary {
     func deactivate() {
         active = false
         feeds.retire()
+        upcoming.retire()
         liveTV = nil
         shelves.retire()
         invalidateWatchlist()
@@ -546,6 +556,12 @@ final class MacLibrary {
             guard universal.authorized, universal.universalWatchlistMembership(item) else { throw AppError.accessRestricted }
             return item
         }
+        if item.sourceAccountID == nil, !item.locallyValidatedPlayableSource {
+            // Catalog IDs are not item IDs on the primary server.
+            guard hero.allowsDiscovery, item.watchlistAliasID == nil,
+                  [.movie, .series].contains(item.kind) else { throw AppError.accessRestricted }
+            return item
+        }
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
         try Task.checkCancellation()
         guard authorized else { throw AppError.accessRestricted }
@@ -619,12 +635,16 @@ final class MacLibrary {
 
     private func ownsWatchlistSubject(_ item: MediaItem) -> Bool {
         if item.sourceAccountID == account.id { return true }
+        if item.sourceAccountID == nil, !item.locallyValidatedPlayableSource, item.watchlistAliasID == nil {
+            return hero.allowsDiscovery && universal?.authorized == true && MediaItemIdentity.hasStrongRetargetIdentity(item)
+        }
         return item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && item.watchlistAliasID != nil
             && universal?.universalWatchlistMembership(item) == true
     }
 
     func canToggleFavorite(_ item: MediaItem) -> Bool {
         guard supportsFavorites else { return false }
+        if item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && !ownsWatchlistSubject(item) { return false }
         if let universal { return universal.authorized && [.movie, .series].contains(item.kind) }
         guard provider.kind == .plex else { return true }
         guard let guid = item.providerIDs["PlexGuid"], [.movie, .series].contains(item.kind) else { return false }
@@ -2474,6 +2494,7 @@ public struct MacRootView: View {
                     } else {
                         MacBrowser(library: library)
                             .modifier(MacAmbientScope(session: session, library: library))
+                            .modifier(MacHomeReleaseLifecycle(library: library))
                             .id(ObjectIdentifier(library))
                     }
                 }
@@ -3117,7 +3138,7 @@ struct MacCardLabels: View {
     }
 }
 
-private struct MacCaptionPicker: View {
+struct MacCaptionPicker: View {
     let cards: CardStyleSettingsModel
     let view: CardCaptionView
 

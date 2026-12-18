@@ -150,6 +150,7 @@ targets:
       - path: Tests/CoreModelsTests/SubtitlePolicyTests.swift
       - path: Tests/CoreModelsTests/StreamingQualityTests.swift
       - path: Tests/FeaturePlaybackTests/SkipPresentationDecisionTests.swift
+      - path: Tests/CoreModelsTests/HomeRowCustomizationTests.swift
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

@@ -2,6 +2,20 @@ import XCTest
 @testable import CoreModels
 
 final class HomeRowCustomizationTests: XCTestCase {
+    func testReleaseSourceDraftDistinguishesNewCopiesFromSavedMediaLayouts() throws {
+        var row = CollectionSection(sources: [.init(home: .upcoming)], cardStyle: .landscape, query: .init(media: .movies))
+        XCTAssertTrue(row.createsUpcomingRow(isNew: true))
+        let saved = try JSONDecoder().decode(CollectionSection.self, from: JSONEncoder().encode(row))
+        XCTAssertFalse(saved.createsUpcomingRow(isNew: false))
+        XCTAssertEqual(saved.query.media, .movies)
+        row.sources.append(.init(home: .comingSoon))
+        XCTAssertFalse(row.createsUpcomingRow(isNew: true))
+        XCTAssertTrue(row.canSaveSources { $0.home == .comingSoon })
+        XCTAssertFalse(row.canSaveSources { _ in false })
+        row.sources.append(.init(home: .upcoming))
+        XCTAssertFalse(row.canSaveSources { _ in true })
+    }
+
     func testUpcomingDefaultsOnWithoutReplacingSavedOrderOrExplicitHide() {
         let order: [HomeRowID] = [.global(.watchlist), .global(.continueWatching)]
         for preset: HomeRowCustomization.Defaults in [.combined, .provider, .legacy, .custom, .matchServer] {

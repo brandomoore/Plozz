@@ -81,7 +81,7 @@ final class MacCinemaPreviews {
             }
             let clip: MacPlayer
             do {
-                clip = try await makePlayer(item, owner: owner, trailer: preview.isTrailer)
+                clip = try await makePlayer(item, owner: owner, session: session, trailer: preview.isTrailer)
             } catch {
                 try Task.checkCancellation()
                 guard isCurrent() else { throw AppError.accessRestricted }
@@ -120,7 +120,7 @@ final class MacCinemaPreviews {
         }
     }
 
-    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, trailer: Bool) async throws -> MacPlayer {
+    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, trailer: Bool) async throws -> MacPlayer {
         let provider = owner.provider
         var request: PlaybackRequest
         if let streaming = provider as? any StreamingQualityProviding {
@@ -146,11 +146,8 @@ final class MacCinemaPreviews {
                   request.item.sourceAccountID.map({ $0 == owner.account.id }) != false else { throw AppError.accessRestricted }
             let url: URL
             switch request.playbackSource {
-            case .networkFile(let file):
-                guard let shares = owner.shares, file.accountID == owner.account.id,
-                      file.credentialRevision == owner.account.credentialRevision else { throw AppError.accessRestricted }
-                return try MacPlayer(networkFile: file, resolver: shares.resolver, title: clip.title, request: playback,
-                                     provider: provider, settings: settings, subtitles: owner.subtitles)
+            case .networkFile:
+                return try session.sharePlayer(for: request, title: clip.title, owner: owner)
             case .authenticatedHTTP(let locator):
                 guard locator.accountID == owner.account.id else { throw AppError.accessRestricted }
                 url = try await owner.resolver.resolve(locator)

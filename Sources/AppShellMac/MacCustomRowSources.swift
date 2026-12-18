@@ -95,12 +95,15 @@ struct MacRowSourceCatalog {
     let groups: [Group]
 
     @MainActor
-    init(library: MacLibrary, accounts: [ResolvedAccount]) {
-        shared = HomeGlobalRow.selectable.map(HomeContentSource.init(home:)).filter {
+    init(library: MacLibrary, accounts: [ResolvedAccount], serverRows: [HomeServerRowDefinition] = [],
+         collectionsOnly: Bool = false) {
+        shared = collectionsOnly ? [] : HomeGlobalRow.selectable.map(HomeContentSource.init(home:)).filter {
             library.supportsCustomRowSource($0, accounts: accounts)
         }
         let entries = library.homeLibraries
-        let choices = Dictionary(grouping: library.shelves.catalog(for: entries).choices, by: \.id.libraryKey)
+        let catalog = library.shelves.catalog(for: entries, serverRows: serverRows + library.homeCatalog.choices.compactMap(\.serverRow))
+        let choices = Dictionary(grouping: catalog.choices.compactMap { HomeContentSource(choice: $0, accounts: accounts) },
+                                 by: \.libraryKey)
         var groups: [Group] = []
         for account in accounts {
             let id = account.account.id
@@ -112,26 +115,27 @@ struct MacRowSourceCatalog {
                           credential: account.credentialRevision, libraryID: libraryID, root: ObjectIdentifier(library))
             }
             let owner = Text(verbatim: "\(session.server.name) · \(session.userName)")
-            if capabilities.contains(.personalCollections) {
-                groups.append(Group(id: id, title: owner, feeds: [], directories: [directory(.personal, nil)]))
+            let server = collectionsOnly ? [] : (choices[nil] ?? []).filter {
+                $0.matches(account) && library.supportsCustomRowSource($0, accounts: accounts)
+            }
+            let personal = capabilities.contains(.personalCollections) ? [directory(.personal, nil)] : []
+            if !personal.isEmpty || !server.isEmpty {
+                groups.append(Group(id: id, title: owner, feeds: server, directories: personal))
             }
             for entry in entries where entry.accountID == id {
                 let media = entry.library
                 guard media.kind != .collection, media.kind != .playlist else { continue }
                 var feeds = [HomeContentSource(feed: .library(media.kind), accountID: id, serverUserID: viewer,
                                                libraryID: media.id, title: media.title)]
-                for choice in choices[entry.key] ?? [] {
-                    guard case let .library(_, section) = choice.id else { continue }
-                    feeds.append(.init(feed: .recommendation(sectionID: section, kind: media.kind),
-                                       accountID: id, serverUserID: viewer, libraryID: media.id, title: choice.title))
-                }
+                feeds += choices[entry.key] ?? []
                 var directories: [Directory] = []
                 if media.kind == .movie || media.kind == .series {
                     if capabilities.contains(.libraryCollections) { directories.append(directory(.collections, media.id)) }
-                    if capabilities.contains(.videoPlaylists) { directories.append(directory(.playlists, media.id)) }
+                    if !collectionsOnly && capabilities.contains(.videoPlaylists) { directories.append(directory(.playlists, media.id)) }
                 }
+                if collectionsOnly && directories.isEmpty { continue }
                 groups.append(Group(id: entry.key, title: media.displayName + Text(verbatim: " · ") + owner,
-                                    feeds: feeds.filter { library.supportsCustomRowSource($0, accounts: accounts) },
+                                    feeds: collectionsOnly ? [] : feeds.filter { library.supportsCustomRowSource($0, accounts: accounts) },
                                     directories: directories))
             }
         }
@@ -142,13 +146,15 @@ struct MacRowSourceCatalog {
 struct MacCustomRowSources: View {
     let library: MacLibrary
     @Binding var sources: [HomeContentSource]
+    var serverRows: [HomeServerRowDefinition] = []
+    var collectionsOnly = false
     @Environment(MacSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.themePalette) private var palette
     @State private var directory: MacRowSourceCatalog.Directory?
 
     private var isCurrent: Bool {
-        session.library === library && session.viewer?.profileID == library.profileID
+        session.canManageProfiles && session.library === library && session.viewer?.profileID == library.profileID
             && session.unlockRequest == nil && library.active
     }
 
@@ -156,7 +162,8 @@ struct MacCustomRowSources: View {
         VStack {
             if isCurrent {
                 let accounts = library.customRowAccounts
-                let catalog = MacRowSourceCatalog(library: library, accounts: accounts)
+                let catalog = MacRowSourceCatalog(library: library, accounts: accounts, serverRows: serverRows,
+                                                  collectionsOnly: collectionsOnly)
                 if let directory, let group = catalog.groups.first(where: { $0.directories.contains(directory) }) {
                     HStack {
                         Button("Back", systemImage: "chevron.backward") { self.directory = nil }
@@ -167,7 +174,7 @@ struct MacCustomRowSources: View {
                                         sources: $sources, select: select)
                         .id(directory)
                 } else {
-                    Text("Content").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    (collectionsOnly ? Text("Collections") : Text("Content")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     MacRowSourceList(library: library, accounts: accounts, catalog: catalog, sources: $sources,
                                      directory: $directory, select: select)
                 }

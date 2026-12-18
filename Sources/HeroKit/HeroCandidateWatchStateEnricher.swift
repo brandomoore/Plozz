@@ -22,9 +22,7 @@ public enum HeroCandidatePool {
 /// Bounded item-detail fetches supply current profile watch state without allowing
 /// multi-server setups to flood networking.
 ///
-/// Pure domain logic: it takes injected `sourceRefs`/`fetch` closures and touches
-/// no provider or app-shell types, so it lives beside `HeroCurator` in FeatureHomeCore
-/// rather than in the composition root.
+/// The caller supplies identity references and live provider lookups.
 public enum HeroCandidateWatchStateEnricher {
     private struct Job: Sendable {
         let itemIndex: Int

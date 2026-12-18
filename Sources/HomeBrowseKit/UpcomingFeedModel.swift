@@ -123,7 +123,7 @@ public final class UpcomingFeedModel {
 
     /// Called while SwiftUI may be building the replacement Home. Fence work
     /// immediately but don't publish empty rows into the outgoing view graph.
-    func retire() {
+    package func retire() {
         isRetired = true
         cancelRefresh()
     }

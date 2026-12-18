@@ -271,6 +271,18 @@ credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Screens & Navigation > Home controls featured titles separately from the rows below.
+Choose specific libraries for Random, or select one or more collections.
+Watchlist rotation can favor less recently shown titles. Discovery sources and
+provider labels are available outside Kids profiles. A catalog title needs
+a verified server copy to play.
+
+The **Upcoming** row shows the next matching release per title. Select its
+heading chevron or the calendar in the Home toolbar to browse dates, filter
+the agenda, or restore hidden titles. Edit the row to choose movies, series
+premieres, season premieres or other episodes. Adding Upcoming alone creates
+an independent row with its own categories, name and layout. Existing custom
+rows using Upcoming or Coming Soon retain their media cards and saved filters.
+
 Open **Customize Home** from the Home toolbar or Screens & Navigation > Home. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
@@ -285,13 +297,17 @@ or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
 Default to restore the original presentation. Continue Watching has its own
 artwork controls. Optional recommendations
-are discovered when the editor opens. Turning off **Include Next Up** in
+are discovered when the editor opens. A missing section keeps its saved
+position. Retry an unavailable source, or dismiss an empty message without
+hiding future titles. Restore the message in Customize Home.
+Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
 Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
-playlists, recommendations, Continue Watching, Watchlist and Recently Added.
+playlists, server recommendations, Continue Watching, Watchlist, Upcoming
+and Recently Added.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
 the draft; Save adds it to this profile. Use the pencil to edit, arrows to
@@ -300,6 +316,7 @@ Server sources stay tied to their original account and viewer.
 In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
 A sorted or filtered row waits for every source before showing results.
+Changing the sort or filters in See All doesn't edit the saved row.
 
 Screens & Navigation > Home and the Continue Watching row editor use the shared
 iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes apply

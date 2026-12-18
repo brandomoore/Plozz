@@ -145,7 +145,8 @@ struct MacSettingsCatalog {
                 if canManage { add(.liveTV, ["live-buffer"]) }
                 add(.subtitles, ["live-subtitle-style"])
             }
-            add(.home, ["home-row-arrangement", "continue-artwork-layout", "continue-playback-details",
+            add(.home, ["home-row-arrangement", "home-labels", "home-hide-watched-recently-added",
+                        "continue-artwork-layout", "continue-playback-details",
                         "continue-labels", "continue-action", "hero-enabled"])
             if library.home.isGlobalRowEnabled(.continueWatching),
                library.homeLibraries.contains(where: { LibraryHomeRowKind.available(for: $0).contains(.nextUp) }) {
@@ -159,6 +160,12 @@ struct MacSettingsCatalog {
                 }
                 if library.hero.settings.autoAdvance { add(.home, ["hero-advance-seconds"]) }
                 add(.home, library.macFeaturedSources.map { "hero-source-\($0.rawValue)" })
+                let settings = library.hero.effectiveSettings
+                if settings.isEnabled(.featured) {
+                    add(.home, ["hero-provider-labels"] + HeroDiscoverySource.allCases.map { "hero-discovery-\($0.rawValue)" })
+                }
+                if settings.isEnabled(.collection) { add(.home, ["hero-choose-collections"]) }
+                if settings.isEnabled(.watchlist), library.hasWatchlist { add(.home, ["hero-watchlist-rotation"]) }
                 if library.hero.settings.isEnabled(.randomFromLibrary), !library.heroLibraries.isEmpty {
                     add(.home, ["hero-all-libraries"])
                 }
@@ -173,6 +180,7 @@ struct MacSettingsCatalog {
             "spoiler-treatment": "Episode artwork",
             "spoilers": "Hide spoilers for unwatched episodes",
             "hero-hide-watched": "Hide watched titles",
+            "home-hide-watched-recently-added": "Hide watched in Recently Added",
             "home-row-arrangement": "Customize Home", "window-enabled": "Show background",
             "window-padding-x": "Horizontal padding", "window-padding-y": "Vertical padding"
         ]

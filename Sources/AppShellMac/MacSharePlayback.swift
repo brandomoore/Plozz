@@ -47,8 +47,10 @@ extension MacSession {
         }
         guard let anchor = video.playbackSource?.networkFileAnchor, resolver.owns(anchor),
               resolver.isCurrent() else { throw AppError.accessRestricted }
+        var settings = owner.playback.settings
+        if video.suppressOrdinaryWatchReporting { settings.identifySongs = false }
         let player = try MacPlayer(share: video, resolver: resolver, title: title, provider: owner.provider,
-                                   settings: owner.playback.settings, subtitles: owner.subtitles)
+                                   settings: settings, subtitles: owner.subtitles)
         player.permitsPlaybackReport = resolver.isCurrent
         return player
     }

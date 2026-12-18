@@ -2,6 +2,7 @@
 import CoreModels
 import CryptoKit
 import Foundation
+import HeroKit
 import HomeBrowseKit
 import Observation
 
@@ -16,6 +17,32 @@ final class MacHomeFeeds {
     @ObservationIgnored private var watchlistRevision: UUID?
     private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     private(set) var snapshotRevision = UUID()
+    var releaseRevision = UUID()
+    private(set) var loadingRows = Set<HomeRowKind>()
+    private(set) var heroMutations: [MediaItemMutation] = []
+    private(set) var heroFreshness: HeroFreshnessSnapshot?
+    let heroRefresh = HeroFreshnessRefreshDriver()
+    @ObservationIgnored private var exposureStore: HomeContentStore?
+    @ObservationIgnored private var preparedRevision: Int?
+
+    func prepareExposureHistory(in root: MacLibrary) async {
+        let revision = heroRefresh.revision
+        guard root.active, preparedRevision != revision else { return }
+        let store = HomeContentStore(namespace: root.viewer.namespace, directory: cacheDirectory)
+        let history = await HomeContentPrewarmer.shared.exposureHistory(for: store)
+        guard root.active, !Task.isCancelled, preparedRevision != revision, heroRefresh.revision == revision else { return }
+        preparedRevision = revision
+        exposureStore = store
+        // Freeze ranking between refreshes; showing a slide must not move it.
+        let seed = heroFreshness?.sessionSeed ?? .random(in: .min ... .max)
+        heroFreshness = HeroFreshnessSnapshot(history: history, sessionSeed: seed)
+    }
+
+    func recordExposure(_ item: MediaItem) async {
+        guard let exposureStore else { return }
+        await HomeContentPrewarmer.shared.recordExposure(item, in: exposureStore)
+    }
+
     private var generation: UUID?
     var refreshing: Bool { generation != nil }
     @ObservationIgnored var cacheDirectory: URL?
@@ -24,6 +51,7 @@ final class MacHomeFeeds {
 
     func invalidateHistory() {
         generation = nil
+        heroMutations = []
         previousHistory = [:]
         continuing = []
         recent = []
@@ -38,6 +66,8 @@ final class MacHomeFeeds {
 
     func retire() {
         generation = nil
+        exposureStore = nil
+        heroFreshness = nil
         previousHistory = [:]
         recent = []
         continuing = []
@@ -86,12 +116,19 @@ final class MacHomeFeeds {
         let revision = root.revision
         let result = await aggregator([kind], accounts: accounts, viewer: root.viewer)
             .feeds(from: accounts, visibility: visibility)
+        let mutations = kind == .continueWatching ? await root.trackers?.pendingHomeMutations() ?? [] : []
         try Task.checkCancellation()
         guard root.active, root.revision == revision, accounts.allSatisfy({ root.source($0.account.id)?.authorized == true })
         else { throw AppError.accessRestricted }
-        let items = kind == .continueWatching ? result.content.continueWatching
+        let items = kind == .continueWatching ? reconciled(result.content.continueWatching, with: mutations)
             : result.content.recentlyAddedCandidates ?? result.content.latest
         return FanoutResult(value: items, failures: result.sourceFailures[kind] ?? [:], pending: [])
+    }
+
+    private func reconciled(_ items: [MediaItem], with mutations: [WatchMutation]) -> [MediaItem] {
+        guard !mutations.isEmpty else { return items }
+        let history = HomePendingHistory(mutations)
+        return HomeAggregator.sortedByRecency(items.compactMap(history.resume).filter(ContinueWatchingPolicy.admits))
     }
 
     func refresh(_ root: MacLibrary) async {
@@ -113,6 +150,10 @@ final class MacHomeFeeds {
         }
         let store = completeRoster && !root.playback.trackerWatchHistory.enabled
             ? launchStore(root, accounts: accounts, request: request) : nil
+        if root.hero.effectiveSettings.isActive, heroFreshness == nil {
+            await prepareExposureHistory(in: root)
+            guard isCurrent(id, root, request) else { return }
+        }
         root.failure = nil
         var rows: Set<HomeRowKind> = [.libraries]
         if request.history { rows.insert(.continueWatching) }
@@ -120,6 +161,8 @@ final class MacHomeFeeds {
         if request.recent { rows.insert(.recentlyAdded) }
         else { recent = [] }
         var loader = aggregator(rows, accounts: accounts, viewer: root.viewer)
+        loadingRows = root.loaded ? [] : rows
+        defer { if generation == id { loadingRows = [] } }
         if lastVisibility == visibility { loader.previousHistory = previousHistory }
         if !root.loaded, let store {
             let cached = await HomeContentPrewarmer.shared.rows(from: store)
@@ -155,8 +198,12 @@ final class MacHomeFeeds {
         !Task.isCancelled && generation == id && root.active && root.homeRequest == request
     }
 
-    private func publish(_ update: HomeAggregator.Progress, id: UUID, root: MacLibrary, request: MacLibrary.HomeRequest) {
+    private func publish(_ update: HomeAggregator.Progress, id: UUID, root: MacLibrary, request: MacLibrary.HomeRequest) async {
         guard isCurrent(id, root, request) else { return }
+        let mutations = await root.trackers?.pendingHomeMutations() ?? []
+        guard isCurrent(id, root, request) else { return }
+        heroMutations = mutations.sorted { $0.capturedAt < $1.capturedAt }.compactMap(MediaItemMutation.init(watchMutation:))
+        loadingRows.formIntersection(update.loadingRows)
         let denied = Set(update.sourceFailures.values.flatMap { $0.compactMap { $0.value.deniesLibraryAccess ? $0.key : nil } })
         var allowed = Set<String>()
         for owner in [root] + root.additional {
@@ -168,7 +215,8 @@ final class MacHomeFeeds {
             } else if update.sourceFailures[.libraries]?[key] != nil { owner.libraries = [] }
         }
         if request.history, update.sourceHistory != nil || !update.loadingRows.contains(.continueWatching) || !denied.isEmpty {
-            continuing = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
+            let items = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
+            continuing = reconciled(items, with: mutations)
         }
         let candidates = update.content.recentlyAddedCandidates ?? update.content.latest
         if request.recent, !candidates.isEmpty || !update.loadingRows.contains(.recentlyAdded) || !denied.isEmpty {

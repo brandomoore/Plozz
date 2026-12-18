@@ -195,8 +195,8 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             row.definition = definition
             row = row.resolving(home: [
                 .continueWatching: content.continueWatching,
-                .comingSoon: upcoming.comingSoon.map(\.item),
-                .upcoming: upcoming.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item),
+                .comingSoon: upcoming.sourceItems(for: .comingSoon, visibility: visibility),
+                .upcoming: upcoming.sourceItems(for: .upcoming, visibility: visibility),
                 .watchlist: content.watchlist,
                 .recentlyAdded: HomeRecentlyAddedPolicy.items(
                     content.recentlyAddedCandidates ?? content.latest,

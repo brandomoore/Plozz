@@ -2,8 +2,9 @@
 
 Home rows, item detail, series/season experience, and online-trailer fallback.
 This module owns TV presentation. [`HomeBrowseKit`](../HomeBrowseKit) shares
-feed aggregation, row models, persistence and browsing across TV, mobile and
-Mac. [`HeroKit`](../HeroKit) shares hero presentation, episode selection and
+feed aggregation, row models, upcoming releases, discovery verification,
+pending watch history, persistence and browsing across TV, mobile and Mac.
+[`HeroKit`](../HeroKit) shares hero presentation, collection sampling, episode selection and
 live verification of catalog titles against accessible library copies.
 [`FeatureHomeCore`](../FeatureHomeCore) coordinates TV and mobile features;
 [`AppShelliOS`](../AppShelliOS) and [`AppShellMac`](../AppShellMac) own their native views.

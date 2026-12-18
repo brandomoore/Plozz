@@ -521,7 +521,7 @@ let package = Package(
         ),
         .target(
             name: "HomeBrowseKit",
-            dependencies: ["CoreModels", "CoreNetworking", "HeroKit"]
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "HeroKit", "MetadataKit"]
         ),
         .target(
             name: "DiscoveryBrowseKit",
@@ -949,6 +949,7 @@ let package = Package(
             dependencies: [
                 "PlaybackSelectionKit",
                 "DiscoveryBrowseKit",
+                "HomeBrowseKit",
                 "CloudSyncRuntime",
                 "TrackerRuntime",
                 "ShareRuntimeCore",

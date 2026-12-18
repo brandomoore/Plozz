@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import FeatureHomeCore
 
 /// A retained browsing-session clock, independent of Home's content task keys.
 @MainActor
