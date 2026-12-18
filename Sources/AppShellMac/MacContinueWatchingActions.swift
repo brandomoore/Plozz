@@ -45,16 +45,19 @@ struct MacContinueWatchingActions: View {
                 }
                 .accessibilityIdentifier("continue-watching-watchlist")
             }
-            ForEach(target.actions) { action in
-                if action.isSetApartInMenu { Divider() }
-                Button {
-                    perform(.action(action), on: target)
-                } label: {
-                    actionLabel(action)
-                }
-                .accessibilityIdentifier(action.id)
+            let actions = target.actions
+            ForEach(actions.filter { !$0.isSetApartInMenu }) { actionButton($0, on: target) }
+            MacProviderActions(item: item)
+            ForEach(actions.filter(\.isSetApartInMenu)) { action in
+                Divider()
+                actionButton(action, on: target)
             }
         }
+    }
+
+    private func actionButton(_ action: MediaItemAction, on target: MacContinueWatchingTarget) -> some View {
+        Button { perform(.action(action), on: target) } label: { actionLabel(action) }
+            .accessibilityIdentifier(action.id)
     }
 
     private func actionLabel(_ action: MediaItemAction) -> some View {

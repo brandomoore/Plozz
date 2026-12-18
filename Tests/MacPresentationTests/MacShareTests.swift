@@ -62,6 +62,8 @@ final class MacShareTests: XCTestCase {
         let nested = try await owner.provider.items(in: folder.id, kind: .folder, page: .init())
         XCTAssertEqual(nested.items.map(\.kind), [.video])
         let item = try await owner.detail(for: XCTUnwrap(nested.items.first))
+        let menu = try XCTUnwrap(MacProviderActionTarget(item: item, root: owner) { true })
+        XCTAssertFalse(menu.actions.contains(.refreshMetadata))
         session.play(item)
         try await waitFor { !session.busy }
         let player = try XCTUnwrap(session.player)

@@ -122,6 +122,7 @@ final class MacSeriesEpisodes {
                 return nil
             }
             item.seriesID = item.seriesID ?? seriesID
+            if item.libraryID == nil { item.libraryID = LibraryMatchScope.unrestricted.linkedChild(child, of: subject)?.libraryID }
             return seen.insert(item.stablePresentationID).inserted ? item : nil
         }
     }
@@ -183,10 +184,13 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                 case .loaded(let episodes):
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(episodes, id: \.stablePresentationID) { episode in
-                            MacSeriesEpisodeRow(episode: episode, destination: route(episode), spoilers: session.spoilers) { restart in
-                                guard request.generation == model.generation, request.revision == session.library?.revision,
-                                      session.library?.source(episode.sourceAccountID) === library,
-                                      session.profileID == library.profileID, library.authorized else {
+                            let isCurrent = { @MainActor in
+                                request.generation == model.generation && request.revision == session.library?.revision &&
+                                    session.library?.source(episode.sourceAccountID) === library && session.profileID == library.profileID
+                            }
+                            MacSeriesEpisodeRow(episode: episode, destination: route(episode), spoilers: session.spoilers,
+                                                siblings: episodes, isCurrent: isCurrent) { restart in
+                                guard isCurrent(), library.authorized else {
                                     session.failure = AppError.accessRestricted.userMessage
                                     return
                                 }
@@ -216,6 +220,8 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
     let episode: MediaItem
     let destination: Route
     let spoilers: SpoilerSettings
+    let siblings: [MediaItem]
+    let isCurrent: @MainActor () -> Bool
     let play: (_ restart: Bool) -> Void
 
     var body: some View {
@@ -230,10 +236,6 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
             .buttonStyle(.plain)
             .help(action)
             .accessibilityLabel(action)
-            .contextMenu {
-                Button { play(false) } label: { Label { action } icon: { Image(systemName: "play.fill") } }
-                if resumable { Button("Start Over", systemImage: "arrow.counterclockwise") { play(true) } }
-            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     if let number = episode.seasonEpisodeLabel { Text(verbatim: number) }
@@ -270,6 +272,11 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
             .labelStyle(.iconOnly)
             .accessibilityLabel("Details for \(subtitle)")
             .help("Episode Details")
+        }
+        .contextMenu {
+            Button { play(false) } label: { Label { action } icon: { Image(systemName: "play.fill") } }
+            if resumable { Button("Start Over", systemImage: "arrow.counterclockwise") { play(true) } }
+            MacProviderActions(item: episode, context: .init(orderedSiblings: siblings), isCurrent: isCurrent)
         }
     }
 

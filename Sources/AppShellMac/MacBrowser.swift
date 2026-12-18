@@ -2427,6 +2427,7 @@ struct MacPoster: View {
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityValue(Text(verbatim: source ?? ""))
         .help([title, source].compactMap { $0 }.joined(separator: " · "))
+        .contextMenu { MacProviderActions(item: item) }
     }
 }
 
@@ -3340,6 +3341,14 @@ struct MacDetail: View {
             VStack(alignment: .leading, spacing: 16) {
                 MacHero(item: heroItem, detail: true, version: selectedVersion, quality: quality, detailActions: actions,
                         ambientEnabled: resolved != nil)
+                    .contextMenu {
+                        if let resolved {
+                            let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
+                            MacProviderActions(item: resolved.taggingLibrary(resolved.libraryID ?? origin)) {
+                                session.library?.source(resolved.sourceAccountID) === library
+                            }
+                        }
+                    }
                     .disabled(updating || (resolved == nil && item.explicitSourceSelection))
                     .task(id: loadingVersions) {
                         guard loadingVersions, let resolved else { return }

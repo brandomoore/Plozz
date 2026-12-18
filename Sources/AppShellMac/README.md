@@ -418,7 +418,12 @@ without repeating the search. Select a portrait in Search or on a detail page to
 server's own person IDs, not a name-only match across accounts.
 A series opens on the season from Continue Watching
 when available. Choose a season in place, open episode details, or click the
-thumbnail to play. The Watchlist remembers its sort order and media filter
+thumbnail to play. Right-click an episode for **Mark Watched Up to Here**.
+This updates unwatched episodes through that row on the selected server only.
+It isn't available with tracker-only history. **Refresh Metadata** queues a
+server refresh from the context menu of a supported library title or episode.
+
+The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
 Settings keeps available pages in the left sidebar. Control-Tab and

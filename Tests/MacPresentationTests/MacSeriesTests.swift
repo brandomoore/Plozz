@@ -130,6 +130,8 @@ final class MacSeriesTests: XCTestCase {
             case "/Users/viewer/Items" where request.target.contains("Ids=coast"):
                 return .json(#"{"Items":[\#(episode)]}"#)
             case "/Users/viewer/Items/coast": return .json(episode)
+            case "/Items/coast/Refresh": return .init(status: 204)
+            case "/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future": return .json("{}")
             case "/Items/coast/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"coast-hd","Container":"mp4","SupportsDirectPlay":true,
@@ -190,6 +192,7 @@ final class MacSeriesTests: XCTestCase {
             return nil
         }
 
+        var placeholderPoint: CGPoint?
         func rendered(_ name: String, expectsPlaceholder: Bool = false, matching: (NSColor) -> Bool) async throws -> CGPoint {
             let deadline = ContinuousClock.now + .seconds(6)
             while ContinuousClock.now < deadline {
@@ -203,6 +206,9 @@ final class MacSeriesTests: XCTestCase {
                     guard let color = bitmap.colorAt(x: 55 * scale, y: y * scale)?.usingColorSpace(.sRGB) else { continue }
                     if episodeY == nil, matching(color) { episodeY = y }
                     guard let episodeY, !expectsPlaceholder || color.blueComponent > color.redComponent + 0.4 else { continue }
+                    if expectsPlaceholder {
+                        placeholderPoint = CGPoint(x: 55, y: host.bounds.height - CGFloat(y + 20))
+                    }
                     let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
                     let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
                     attachment.name = "\(name)-dark-\(Int(host.bounds.width))"
@@ -228,7 +234,32 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
         XCTAssertFalse(requests.contains { $0.target.contains("/future/Images/") || $0.target.contains("PlaybackInfo") })
         XCTAssertNil(session.player)
-        try click(window, at: target)
+        func openMenu(at point: CGPoint) throws {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+        }
+        try await choose("Refresh Metadata", inspect: { menu in
+            XCTAssertNil(menu.item(withTitle: "Mark Watched Up to Here"))
+            XCTAssertNotNil(menu.item(withTitle: "Start Over"))
+        }) { try openMenu(at: target) }
+        let refreshDeadline = ContinuousClock.now + .seconds(4)
+        while await !listener.requests.contains(where: { $0.method == "POST" && $0.target.hasPrefix("/Items/coast/Refresh?") }) {
+            guard ContinuousClock.now < refreshDeadline else { return XCTFail("Missing episode refresh") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let revision = root.revision
+        try await choose("Mark Watched Up to Here") { try openMenu(at: XCTUnwrap(placeholderPoint)) }
+        let writeDeadline = ContinuousClock.now + .seconds(4)
+        while root.revision == revision {
+            guard ContinuousClock.now < writeDeadline else { return XCTFail("Missing episode batch refresh") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let writes = await listener.requests.filter { $0.method == "POST" && $0.target.contains("/PlayedItems/") }
+        XCTAssertEqual(writes.map { String($0.target.prefix { $0 != "?" }) },
+                       ["/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future"])
+        let reloaded = try await rendered("Series-Reloaded", expectsPlaceholder: true, matching: orange)
+        try click(window, at: reloaded)
         let deadline = ContinuousClock.now + .seconds(8)
         while session.player == nil, session.failure == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
