@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import AVKit
 import Combine
 import CoreImage
 import CoreModels
@@ -111,6 +112,14 @@ extension XCTestCase {
 
 @MainActor
 final class MacSetupPresentationTests: XCTestCase {
+    private final class RoutePresentation: NSObject, AVRoutePickerViewDelegate {
+        var opened = false
+
+        func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            opened = true
+        }
+    }
+
     private lazy var bitmapWindow: NSPanel = {
         let panel = offscreenWindow(size: .zero)
         addTeardownBlock { @MainActor in panel.close() }
@@ -896,6 +905,23 @@ final class MacSetupPresentationTests: XCTestCase {
             defer { window.orderOut(nil); window.contentView = nil }
             try await waitFor("Audio did not start") { player.state == .playing && player.engine.currentTime > 0.1 }
             XCTAssertEqual(session.queueIndex, index)
+            let native = try XCTUnwrap(player.engine.nativeAudioOnlyPlayer)
+            try await waitFor("AirPlay was not bound to the playing song") {
+                firstView(AVRoutePickerView.self, in: host)?.player === native
+            }
+            let picker = try XCTUnwrap(firstView(AVRoutePickerView.self, in: host))
+            XCTAssertEqual(picker.convert(picker.bounds, to: nil).midX, control(in: window, offset: -63).x, accuracy: 1)
+            XCTAssertTrue(native.allowsExternalPlayback)
+            XCTAssertFalse(picker.isRoutePickerButtonBordered)
+            if step == 1 {
+                let presentation = RoutePresentation()
+                picker.delegate = presentation
+                defer { picker.delegate = nil }
+                try click(window, at: control(in: window, offset: -63))
+                try await waitFor("Clicking AirPlay didn't open the native picker") { presentation.opened }
+                window.orderOut(nil)
+                window.orderFront(nil)
+            }
             let slider = try XCTUnwrap(firstView(NSSlider.self, in: host))
             XCTAssertEqual(slider.maxValue, 20, accuracy: 0.5)
             if step < 2 {
@@ -941,6 +967,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     return slider.bounds.width >= 180 && slider.bounds.width < 230
                 }
                 try attach(renderedShelf(host), name: "Mini-narrow-459")
+                XCTAssertTrue(firstView(AVRoutePickerView.self, in: host)?.player === native)
                 XCTAssertEqual(player.state, .paused)
                 try await choose("Repeat all", in: "Repeat", inspect: { choices in
                     XCTAssertNotNil(choices.item(withTitle: "Repeat one"))
@@ -951,7 +978,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     XCTAssertTrue(menu.item(withTitle: "Clear Up Next")?.isEnabled == true)
                     XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Jump back") || $0.title.hasPrefix("Jump forward") })
                 }) {
-                    try queueClick(window, at: control(in: window, offset: -90))
+                    try queueClick(window, at: control(in: window, offset: -126))
                 }
                 try await waitFor("Compact player didn't enable repeat") { session.repeatMode == .all }
                 try click(window, at: control(in: window, offset: 58))
@@ -1016,7 +1043,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: control(in: window, offset: 154))
                 try await waitFor("Repeat button did not disable") { session.repeatMode == .off }
                 let tracks = session.queue
-                try click(window, at: control(in: window, offset: -63))
+                try await choose("Close player") {
+                    try queueClick(window, at: control(in: window, offset: -179))
+                }
                 try await waitFor("Close left the music queue active") { session.player == nil && session.queue.isEmpty }
                 session.playTracks(tracks, startingAt: 1)
             default:
@@ -1351,6 +1380,9 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertTrue(session.player === player)
         let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let firstPicker = try XCTUnwrap(firstView(AVRoutePickerView.self, in: host))
+        let firstNative = try XCTUnwrap(player.engine.nativeAudioOnlyPlayer)
+        XCTAssertTrue(firstPicker.player === firstNative)
         let bar = mini.convert(mini.bounds, to: nil)
         func captureTravel(_ name: String) async throws {
             guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -1548,6 +1580,10 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let next = try XCTUnwrap(session.player)
         XCTAssertEqual(next.engine.volume, 0)
+        let nextNative = try XCTUnwrap(next.engine.nativeAudioOnlyPlayer)
+        try await waitFor("AirPlay still targets the previous song") {
+            firstView(AVRoutePickerView.self, in: host)?.player === nextNative && firstPicker.player !== firstNative
+        }
         try await waitFor("Missing playlist artwork from playback details") {
             guard let image = session.playingTrack?.artworkURL else { return false }
             return root.artwork.cachedBitmap(image, maxPixels: 560, blurred: false) != nil
@@ -2061,7 +2097,9 @@ final class MacSetupPresentationTests: XCTestCase {
         window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
         host.layoutSubtreeIfNeeded()
-        try click(window, at: CGPoint(x: 704, y: 38))
+        try await choose("Close player") {
+            try queueClick(window, at: CGPoint(x: 704, y: 38))
+        }
         try await waitFor("Close kept the parked queue") { session.musicReturn == nil && session.queue.isEmpty }
         session.resumeMusic(closed.id)
         XCTAssertFalse(session.busy)

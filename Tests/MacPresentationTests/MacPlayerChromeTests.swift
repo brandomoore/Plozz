@@ -73,7 +73,7 @@ final class MacPlayerChromeTests: XCTestCase {
         return view.subviews.flatMap(areas)
     }
 
-    func testMusicHoverKeepsIconCentersAndUsesRoundTargets() async throws {
+    func testMusicTransportShowsRoundFeedbackOnlyOnPress() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -114,34 +114,44 @@ final class MacPlayerChromeTests: XCTestCase {
             window.orderFront(nil)
             defer { window.close() }
             let rest = try capture(host, name: "NowPlaying-Rest-\(Int(width))")
-            let buttons = areas(host).sorted { $0.convert($0.bounds, to: host).midX < $1.convert($1.bounds, to: host).midX }
+            XCTAssertTrue(areas(host).isEmpty, "Transport buttons should not install hover tracking")
             let inset: CGFloat = dock ? 13 : 15
             let centers = [inset, width / 2 - pitch, width / 2, width / 2 + pitch, width - inset]
-            guard buttons.count == centers.count else { return XCTFail("Expected five transport buttons") }
             let scale = CGFloat(rest.pixelsWide) / host.bounds.width
-            for (index, button) in buttons.enumerated() {
-                let frame = button.convert(button.bounds, to: host)
-                XCTAssertEqual(frame.midX, centers[index] + 16, accuracy: 0.5)
-                XCTAssertEqual(frame.midY, 32, accuracy: 0.5)
+            for (index, center) in centers.enumerated() {
+                let point = CGPoint(x: center + 16, y: 32)
                 let radius = diameters[index] / 2
+                func mouse(_ type: NSEvent.EventType, at location: CGPoint) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: type == .mouseMoved ? 0 : 1,
+                        pressure: type == .leftMouseDown ? 1 : 0))
+                }
                 func highlighted(_ image: NSBitmapImageRep, _ dx: CGFloat, _ dy: CGFloat) -> Bool {
-                    let color = image.colorAt(x: Int((frame.midX + dx) * scale), y: Int((frame.midY + dy) * scale))
+                    let color = image.colorAt(x: Int((point.x + dx) * scale), y: Int((point.y + dy) * scale))
                     guard let red = color?.usingColorSpace(.sRGB)?.redComponent else { return false }
                     return dock ? red < 0.37 : red > 0.08
                 }
-                button.changed?(true)
-                try await waitFor("Missing highlight for control \(index)") {
-                    guard let image = try? renderedShelf(host) else { return false }
-                    return highlighted(image, 0, 2 - radius)
-                }
-                let image = try capture(host, name: "NowPlaying-Hover-\(Int(width))-\(index)")
+                window.sendEvent(try mouse(.mouseMoved, at: point))
                 let edge = radius - 2
+                let hover = try renderedShelf(host)
+                XCTAssertFalse(highlighted(hover, 0, edge))
+                // Cancel other presses so that Next doesn't replace the fixture's player.
+                let drag = try mouse(.leftMouseDragged, at: .zero)
+                let up = try mouse(.leftMouseUp, at: index == 4 ? point : .zero)
+                window.sendEvent(try mouse(.leftMouseDown, at: point))
+                defer {
+                    if index != 4 { window.sendEvent(drag) }
+                    window.sendEvent(up)
+                }
+                let image = try capture(host, name: "NowPlaying-Pressed-\(Int(width))-\(index)")
                 XCTAssertTrue(highlighted(image, edge, 0) && highlighted(image, -edge, 0) && highlighted(image, 0, edge))
                 XCTAssertFalse(highlighted(image, edge, edge) || highlighted(image, 0, radius + 1) || highlighted(image, radius + 1, 0))
+                guard dock, (1...3).contains(index) else { continue }
                 func glyphBounds(_ bitmap: NSBitmapImageRep) -> CGSize {
                     var bounds = CGRect.null
-                    for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
-                        for y in Int(frame.minY * scale)..<Int(frame.maxY * scale) {
+                    for x in Int((point.x - radius) * scale)..<Int((point.x + radius) * scale) {
+                        for y in Int((point.y - radius) * scale)..<Int((point.y + radius) * scale) {
                             if let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.greenComponent > 0.56 {
                                 bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
                             }
@@ -149,39 +159,39 @@ final class MacPlayerChromeTests: XCTestCase {
                     }
                     return CGSize(width: bounds.width / scale, height: bounds.height / scale)
                 }
-                if dock && (index == 1 || index == 3) {
-                    XCTAssertEqual(glyphBounds(rest).width, 21, accuracy: 1)
-                    XCTAssertEqual(glyphBounds(image).width, 18.5, accuracy: 0.5)
-                }
-                if dock && (index == 2 || index == 3) {
-                    let rect = button.convert(button.bounds, to: nil)
-                    func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-                        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: rect.midX, y: rect.midY),
-                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                            windowNumber: window.windowNumber, context: nil, eventNumber: 1,
-                            clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-                    }
-                    let up = try mouse(.leftMouseUp)
-                    window.sendEvent(try mouse(.leftMouseDown))
-                    defer { window.sendEvent(up) }
-                    let x = Int(frame.midX * scale)
-                    let y = Int((frame.midY - edge) * scale)
-                    let hoverRed = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).redComponent
-                    let held = try capture(host, name: "NowPlaying-Pressed-\(index)")
-                    let pixel = held.colorAt(x: x, y: y)
-                    XCTAssertLessThan(try XCTUnwrap(pixel?.usingColorSpace(.sRGB)).redComponent, hoverRed - 0.04)
-                    let glyph = glyphBounds(held)
-                    XCTAssertEqual(glyph.width, index == 2 ? 11 : 18.5, accuracy: 0.5)
-                    XCTAssertEqual(glyph.height, index == 2 ? 15.5 : 11, accuracy: 0.5)
-                }
-                button.changed?(false)
+                XCTAssertEqual(glyphBounds(rest), glyphBounds(hover))
+                let glyph = glyphBounds(image)
+                XCTAssertEqual(glyph.width, index == 2 ? 11 : 18.5, accuracy: 0.5)
+                XCTAssertEqual(glyph.height, index == 2 ? 15.5 : 11, accuracy: 0.5)
             }
-            if dock { continue }
-            let repeatButton = try XCTUnwrap(buttons.last)
-            let rect = repeatButton.convert(repeatButton.bounds, to: nil)
-            try click(window, at: CGPoint(x: rect.maxX - 2, y: rect.midY))
-            XCTAssertEqual(session.repeatMode, .one, "The outer edge of the highlight should be clickable")
+            try await waitFor("Repeat didn't activate on release") { session.repeatMode == .one }
         }
+    }
+
+    func testQuickMusicClickReleasesUnderStationaryPointer() async throws {
+        var actions = 0
+        let host = NSHostingView(rootView: Button { actions += 1 } label: {
+            Image(systemName: "pause.fill").frame(width: 48, height: 48)
+        }
+        .buttonStyle(MacVideoButtonStyle(.circle(48)))
+        .frame(width: 64, height: 64).background(.black)
+        .environment(\.colorScheme, .dark).environment(\.appearsActive, true)
+        .environment(\._accessibilityReduceMotion, false))
+        let window = offscreenWindow(size: .init(width: 64, height: 64))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        func brightness() -> CGFloat {
+            guard let image = try? renderedShelf(host) else { return -1 }
+            return image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 4)?
+                .usingColorSpace(.sRGB)?.brightnessComponent ?? -1
+        }
+        XCTAssertEqual(brightness(), 0, accuracy: 0.02)
+        try click(window, at: CGPoint(x: 32, y: 32))
+        XCTAssertEqual(actions, 1)
+        try await waitFor("Quick click never showed feedback") { brightness() > 0.1 }
+        try await waitFor("Click feedback got stuck") { (0...0.02).contains(brightness()) }
+        XCTAssertEqual(actions, 1)
     }
 
     func testPlayerButtonsHighlightOnHoverWithoutActivation() async throws {

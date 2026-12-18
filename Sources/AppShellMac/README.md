@@ -370,17 +370,20 @@ The shared Music landing model also loads Playlists, Albums and Artists.
 The other tabs open the full catalog, and Search stays scoped to this library.
 
 The music player floats above the bottom of the content pane, clear of the
-sidebar. Dock icons shrink slightly on hover or press without moving their
-click targets. Hover over the thin line below the song or focus it with the keyboard
+sidebar. Playback buttons respond to a press, not a hover, using the iPad
+player's spring animation. Hover over the thin line below the song or focus it with the keyboard
 to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Previous restarts the current song after three seconds; earlier it steps back
 without wrapping past the first song. Repeat cycles through All, One and Off.
 Repeat One replays the same song when it ends but still allows manual skips.
 Repeat All starts a fresh pass at the end, reshuffling if Shuffle is on.
-Click the speaker for volume or **Playback options** (the ellipsis) to open
-the linked album or artist or clear upcoming songs. Interval jumps remain available for video.
-In narrow windows, Shuffle, Repeat, Lyrics and Close player move into that menu.
+Click the speaker for volume or
+**AirPlay** beside it to choose an output in the macOS route picker. For songs
+that use the software decoder, select the Mac's output in Control Center > Sound.
+**Playback options** (the ellipsis) lets you open the linked album or artist,
+clear upcoming songs or close the player. Interval skips remain available for video.
+In narrow windows, Shuffle, Repeat and Lyrics move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
 server provides those links. Browsing does not interrupt playback.
@@ -411,7 +414,7 @@ the previous one immediately and replaces the pending request. The dock stays in
 place, slides changed metadata into view and keeps the last cover from the same
 account until the new artwork resolves. If a playlist omits a cover, the player
 checks the song's playback details. The cover and background share that image.
-The X cancels a pending selection.
+Use **Playback options > Cancel** to cancel a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
 to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape

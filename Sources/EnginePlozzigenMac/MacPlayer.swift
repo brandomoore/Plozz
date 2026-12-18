@@ -380,10 +380,16 @@ package final class MacPlayer {
     private(set) var controls = true
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
+    package enum MusicOutput {
+        case native(AVPlayer)
+        case system
+    }
+
     private struct TimelineInteraction {
         var scrubbing = false
         var expanded = false
         var restartsSong = false
+        var output: MusicOutput?
     }
     private var timeline = TimelineInteraction()
     @ObservationIgnored private var musicRestartObserver: AnyCancellable?
@@ -396,6 +402,7 @@ package final class MacPlayer {
         get { timeline.expanded }
         set { timeline.expanded = newValue }
     }
+    package var musicOutput: MusicOutput? { timeline.output }
     var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
@@ -635,6 +642,9 @@ package final class MacPlayer {
                 try await engine.load(source: source, startPosition: position > 0 ? position : nil,
                                       options: options, audioSourceStreamIndex: audioIndex)
             }
+            if isMusic, !stopped, !Task.isCancelled {
+                timeline.output = engine.nativeAudioOnlyPlayer.map(MusicOutput.native) ?? .system
+            }
         } catch {
             guard !stopped, !Task.isCancelled else { return }
             failed = true
@@ -776,6 +786,7 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        timeline.output = nil
         songs.stop()
         panel = nil
         panelContent = nil
@@ -1117,55 +1128,28 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
 
 struct MacPlayerRollover: ViewModifier {
     var pressed = false
-    var face: MacVideoButtonStyle.Face = .pill
+    var artwork = false
     var artworkAspect: CGFloat = 16 / 9
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func body(content: Content) -> some View {
         let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
-        let active = enabled && (pressed || hovered)
-        label(content, active: active)
+        content
             .overlay(alignment: .top) {
-                switch face {
-                case .artwork:
+                if artwork {
                     let shape = CardGeometry.card
                     shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
                         .aspectRatio(artworkAspect, contentMode: .fit)
                         .allowsHitTesting(false)
-                case .icon, .pill:
+                } else {
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
-                case .circle, .musicDock:
-                    EmptyView()
-                }
-            }
-            .background {
-                if case .musicDock(let control) = face {
-                    Circle().fill(scheme == .dark ? Color.black : Color.white)
-                        .opacity(active ? (pressed ? 0.5 : 0.32) : 0)
-                        .frame(width: control.diameter, height: control.diameter)
-                        .allowsHitTesting(false)
-                } else if case .circle(let diameter) = face {
-                    Circle().fill(.primary.opacity(intensity))
-                        .frame(width: diameter, height: diameter)
-                        .allowsHitTesting(false)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
-    }
-
-    @ViewBuilder private func label(_ content: Content, active: Bool) -> some View {
-        if case .musicDock(let control) = face {
-            content
-                .foregroundStyle(scheme == .dark ? Color.white : Color.black)
-                .scaleEffect(active ? control.scale : CGSize(width: 1, height: 1), anchor: control.anchor)
-        } else {
-            content
-        }
     }
 }
 
@@ -1205,6 +1189,7 @@ package struct MacVideoButtonStyle: ButtonStyle {
     private let face: Face
     private let artworkAspect: CGFloat
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
 
     package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9) {
         self.face = face
@@ -1212,12 +1197,30 @@ package struct MacVideoButtonStyle: ButtonStyle {
     }
 
     package func makeBody(configuration: Configuration) -> some View {
-        let size = face == .icon ? MacVideoLayout.button : nil
-        configuration.label
-            .frame(width: size, height: size)
-            .modifier(MacPlayerRollover(pressed: configuration.isPressed, face: face, artworkAspect: artworkAspect))
+        feedback(configuration)
             .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
             .opacity(enabled ? 1 : 0.6)
+    }
+
+    @ViewBuilder private func feedback(_ configuration: Configuration) -> some View {
+        switch face {
+        case .musicDock(let control):
+            configuration.label
+                .foregroundStyle(scheme == .dark ? Color.white : Color.black)
+                .modifier(MusicButtonPress(pressed: configuration.isPressed, scale: control.scale,
+                                           anchor: control.anchor, wash: (scheme == .dark ? Color.black : .white).opacity(0.5),
+                                           diameter: control.diameter))
+        case .circle(let diameter):
+            configuration.label
+                .modifier(MusicButtonPress(pressed: configuration.isPressed, wash: .primary.opacity(0.28),
+                                           diameter: diameter))
+        case .icon, .pill, .artwork:
+            let size = face == .icon ? MacVideoLayout.button : nil
+            configuration.label
+                .frame(width: size, height: size)
+                .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
+                                            artworkAspect: artworkAspect))
+        }
     }
 }
 
