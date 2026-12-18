@@ -300,19 +300,81 @@ final class MacSettingsPolishTests: XCTestCase {
         return view.subviews.flatMap { switches(in: $0) }
     }
 
-    private func selectMenuItem(_ title: String, replacing previous: String, in window: NSWindow, at point: CGPoint,
-                                choices: [String]? = nil) async throws {
-        try await choose(title, inspect: { menu in
+    private func selectMenuItem(_ title: String, replacing previous: String?, in window: NSWindow, at point: CGPoint,
+                                choices: [String]? = nil, submenu: String? = nil) async throws {
+        try await choose(title, in: submenu, inspect: { menu in
             if let choices {
                 let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
                 XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
             }
-            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [previous])
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
         }) { try click(window, at: point) }
         // Leave AppKit's menu tracking loop before sending the next click.
         await withCheckedContinuation { continuation in
             RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
         }
+    }
+
+    func testSubtitleFontMenuFollowsProfileAndRestoresOnRelaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = try playbackSession(defaults: defaults, store: store)
+        defer { session.library?.deactivate() }
+        func settings(_ session: MacSession) -> some View {
+            MacPlaybackSettings(session: session, page: .subtitles)
+                .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+                .transaction { $0.disablesAnimations = true }
+        }
+        let host = NSHostingView(rootView: settings(session))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 940))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func fontPoint() async throws -> CGPoint {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let frames = switches(in: host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
+            // Font is the first row below Remember subtitles per series.
+            let remember = try XCTUnwrap(frames.dropFirst().first)
+            return .init(x: remember.midX, y: remember.midY - 38)
+        }
+        let choices = SubtitleFontFamily.allCases.map(\.displayName) + ["System Fonts"]
+        let menlo = try XCTUnwrap(NSFontManager.shared.font(withFamily: "Menlo", traits: [], weight: 5,
+                                                           size: NSFont.systemFontSize))
+        let viewer = try XCTUnwrap(session.viewer)
+        try await selectMenuItem("Lexend", replacing: "Atkinson Hyperlegible", in: window, at: fontPoint(),
+                                 choices: choices)
+        XCTAssertEqual(viewer.subtitles.style.fontFamily, .lexend)
+        try await selectMenuItem("Menlo", replacing: nil, in: window, at: fontPoint(), submenu: "System Fonts")
+        XCTAssertEqual(viewer.subtitles.style.systemFont, .named(menlo.fontName))
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, viewer.profileID)
+        XCTAssertNil(guest.subtitles.style.systemFont)
+        try await selectMenuItem("Roboto", replacing: "Atkinson Hyperlegible", in: window, at: fontPoint(), choices: choices)
+        XCTAssertEqual(guest.subtitles.style.fontFamily, .roboto)
+
+        session.select(profile: viewer.profileID)
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        host.rootView = settings(restored)
+        let saved = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(saved.profileID, viewer.profileID)
+        XCTAssertEqual(saved.subtitles.style.systemFont, .named(menlo.fontName))
+        try await selectMenuItem("Menlo", replacing: "Menlo", in: window, at: fontPoint(), submenu: "System Fonts")
+        try await selectMenuItem("Lexend", replacing: "Menlo", in: window, at: fontPoint(), choices: choices + ["Menlo"])
+        XCTAssertNil(saved.subtitles.style.systemFont)
+        XCTAssertNil(saved.subtitles.style.fontDescriptor)
+        XCTAssertEqual(saved.subtitles.style.fontFamily, .lexend)
+        restored.select(profile: guest.profileID)
+        try await selectMenuItem("Roboto", replacing: "Roboto", in: window, at: fontPoint(), choices: choices)
+        restored.select(profile: viewer.profileID)
+        try await selectMenuItem("Lexend", replacing: "Lexend", in: window, at: fontPoint(), choices: choices)
     }
 
     func testStreamingControlsFollowProfileAndRestoreOnRelaunch() async throws {

@@ -161,7 +161,11 @@ struct MacSubtitleSettings: View {
                 Divider()
                 Menu("System Fonts") {
                     ForEach(Self.systemFonts, id: \.fontName) { font in
-                        Button { style.wrappedValue.systemFont = .named(font.fontName) } label: {
+                        let selection = SubtitleSystemFont.named(font.fontName)
+                        Toggle(isOn: Binding(
+                            get: { style.wrappedValue.systemFont == selection },
+                            set: { if $0 { style.wrappedValue.systemFont = selection } }
+                        )) {
                             Text(verbatim: font.familyName ?? font.fontName).font(Font(font))
                         }
                     }
@@ -169,6 +173,8 @@ struct MacSubtitleSettings: View {
             } label: {
                 Text(verbatim: fontName(style.wrappedValue))
             }
+            // The form's switch style hides inline picker items in native menus.
+            .toggleStyle(.automatic)
         }.macSetting("subtitle-font")
         let weights = style.wrappedValue.availableFontWeights
         Picker("Weight", selection: Binding(get: { style.wrappedValue.fontWeight.snapped(to: weights) },

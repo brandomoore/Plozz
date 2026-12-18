@@ -145,7 +145,9 @@ subtitles does not replace the primary choice.
 
 **Subtitles > Customize subtitle style** edits the active profile while the
 video continues playing or stays paused. Settings > Subtitles uses the same
-editor and preview. Live TV edits create or update a separate appearance.
+editor and preview. **Font** lists the built-in choices and **System Fonts**
+lists installed families. Selecting a built-in font replaces the installed
+font choice for that profile. Live TV edits create or update a separate appearance.
 Image subtitles retain their original artwork and offer positioning only.
 Burned-in and system-rendered captions cannot be restyled by the overlay.
 
