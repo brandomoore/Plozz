@@ -3,12 +3,12 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
-    func testEditHomeOpensRowAndAddSheetsAndRestoresTheRemovedRow() {
+    private func openEditor() -> (XCUIApplication, (String) -> Void) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        defer { app.terminate() }
+        addTeardownBlock { @MainActor in app.terminate() }
         func tap(_ identifier: String) {
             let button = app.buttons[identifier].firstMatch
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
@@ -17,18 +17,60 @@ final class HomeScrollGestureTests: XCTestCase {
         tap("home-profile-menu")
         XCTAssertTrue(app.buttons["home-profile-settings"].waitForExistence(timeout: 5))
         tap("home-profile-edit")
-        XCTAssertTrue(app.buttons["home-edit-add"].waitForExistence(timeout: 5))
+        return (app, tap)
+    }
+
+    func testEditHomeAddsCustomAndExistingRowsFromLeadingToolbarMenu() {
+        let (app, tap) = openEditor()
+        let add = app.navigationBars.buttons["home-edit-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(add.label, "Add row")
+        XCTAssertGreaterThan(add.frame.width, app.buttons["home-edit-options"].frame.width + 30,
+                             "The toolbar must show the Add row text, not just a plus.")
+        XCTAssertLessThan(add.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(app.buttons["home-edit-options"].frame.midX, app.frame.midX)
+        XCTAssertLessThan(app.buttons["home-edit-options"].frame.midX, app.buttons["home-edit-done"].frame.midX)
         XCTAssertFalse(app.buttons["home-edit-hero"].exists, "A disabled hero must not reserve an editor slot.")
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-"))
         let first = rows.firstMatch
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let frame = first.frame
+        XCTAssertEqual(frame.minX, 20, accuracy: 2)
+        XCTAssertEqual(app.frame.maxX - frame.maxX, 20, accuracy: 2)
+        XCTAssertEqual(rows.element(boundBy: 1).frame.minY - frame.maxY, 24, accuracy: 4)
         let id = first.identifier
+        let restoreID = id.replacingOccurrences(of: "home-edit-", with: "home-add-")
         tap(id)
         tap("home-edit-close")
         tap(id.replacingOccurrences(of: "home-edit-", with: "home-remove-"))
         XCTAssertTrue(app.buttons[id].waitForNonExistence(timeout: 5))
         tap("home-edit-undo")
         XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        tap(id.replacingOccurrences(of: "home-edit-", with: "home-remove-"))
+        tap("home-edit-add")
+        XCTAssertTrue(app.buttons["home-add-collection"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["home-add-hero"].exists)
+        XCTAssertFalse(app.navigationBars["Add row"].exists)
+        tap("home-add-existing")
+        tap(restoreID)
+        XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap("home-edit-add")
+        tap("home-add-collection")
+        XCTAssertTrue(app.navigationBars["Choose a source"].waitForExistence(timeout: 5))
+        tap("home-content-choice-watchlist")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["collection-section-display"].exists)
+        tap("collection-section-save")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForNonExistence(timeout: 5))
+        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
+        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Watchlist"))
+        tap("home-edit-done")
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
+    }
+
+    func testEditHomeOptionsAndHeroRestoration() {
+        let (app, tap) = openEditor()
         tap("home-edit-options")
         XCTAssertTrue(app.buttons["home-options-order"].waitForExistence(timeout: 5))
         tap("home-options-hero")
@@ -42,16 +84,10 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["home-edit-hero"].waitForNonExistence(timeout: 5))
         tap("home-edit-undo")
         XCTAssertTrue(app.buttons["home-edit-hero"].waitForExistence(timeout: 5))
+        tap("home-remove-hero")
         tap("home-edit-add")
-        tap("home-add-collection")
-        tap("home-content-choice-watchlist")
-        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["collection-section-display"].exists)
-        tap("collection-section-save")
-        XCTAssertTrue(app.navigationBars["Create row"].waitForNonExistence(timeout: 5))
-        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
-        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
-        XCTAssertTrue(added.label.contains("Watchlist"))
+        tap("home-add-hero")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForExistence(timeout: 5))
         tap("home-edit-done")
         XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
     }

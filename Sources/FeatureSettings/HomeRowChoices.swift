@@ -170,6 +170,8 @@ struct HomeExistingRowsView: View {
                 }
             } else if !inventory.isLoading && !search.isEmpty {
                 Text("No matching rows.").settingsHelperText()
+            } else if !inventory.isLoading && inventory.libraryFailures.isEmpty && inventory.serverFailures.isEmpty {
+                Text("All available rows are on Home.").settingsHelperText()
             }
             HomeCatalogStatus(inventory: inventory, accounts: accounts, libraries: libraries) { revision += 1 }
             if settings.mergesNextUpRows {

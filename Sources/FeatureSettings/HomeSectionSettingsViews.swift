@@ -681,7 +681,52 @@ private struct ContinueWatchingPlaybackDetailsControl: View {
     }
 }
 
-public struct HomeAddSectionView: View {
+package struct HomeAddRowDestination: View {
+    package enum Kind: Hashable {
+        case custom, existing
+    }
+
+    let kind: Kind
+    let inventory: HomeSectionCatalogModel
+    let visibility: HomeLibraryVisibilityModel
+    let libraries: [AggregatedLibrary]
+    let accounts: [ResolvedAccount]
+    let spoilerSettings: SpoilerSettings
+    let onAdded: (HomeRowID) -> Void
+    @Environment(CardStyleSettingsModel.self) private var cards
+
+    package init(
+        _ kind: Kind, inventory: HomeSectionCatalogModel, visibility: HomeLibraryVisibilityModel,
+        libraries: [AggregatedLibrary], accounts: [ResolvedAccount], spoilerSettings: SpoilerSettings,
+        onAdded: @escaping (HomeRowID) -> Void
+    ) {
+        self.kind = kind
+        self.inventory = inventory
+        self.visibility = visibility
+        self.libraries = libraries
+        self.accounts = accounts
+        self.spoilerSettings = spoilerSettings
+        self.onAdded = onAdded
+    }
+
+    package var body: some View {
+        switch kind {
+        case .custom:
+            HomeContentPickerView(
+                selections: .constant([]), inventory: inventory, visibility: visibility,
+                libraries: libraries, accounts: accounts,
+                creation: .init(spoilers: spoilerSettings, cards: cards, onAdded: onAdded)
+            )
+        case .existing:
+            HomeExistingRowsView(
+                inventory: inventory, visibility: visibility, libraries: libraries, accounts: accounts,
+                onAdded: onAdded
+            )
+        }
+    }
+}
+
+struct HomeAddSectionView: View {
     let inventory: HomeSectionCatalogModel
     let visibility: HomeLibraryVisibilityModel
     let libraries: [AggregatedLibrary]
@@ -689,7 +734,6 @@ public struct HomeAddSectionView: View {
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     let spoilerSettings: SpoilerSettings
     let onAdded: ((HomeRowID) -> Void)?
-    let onExpand: (() -> Void)?
     #if os(tvOS)
     @Environment(\.settingsPageContext) private var context
     #endif
@@ -697,11 +741,10 @@ public struct HomeAddSectionView: View {
     @SettingsPageDismiss private var dismiss
     @State private var reloadRevision = 0
 
-    public init(
+    init(
         inventory: HomeSectionCatalogModel, visibility: HomeLibraryVisibilityModel,
         libraries: [AggregatedLibrary], accounts: [ResolvedAccount],
-        spoilerSettings: SpoilerSettings = .default, onAdded: ((HomeRowID) -> Void)? = nil,
-        onExpand: (() -> Void)? = nil
+        spoilerSettings: SpoilerSettings = .default, onAdded: ((HomeRowID) -> Void)? = nil
     ) {
         self.inventory = inventory
         self.visibility = visibility
@@ -709,7 +752,6 @@ public struct HomeAddSectionView: View {
         self.accounts = accounts
         self.spoilerSettings = spoilerSettings
         self.onAdded = onAdded
-        self.onExpand = onExpand
     }
 
     private func finish(_ id: HomeRowID) {
@@ -720,17 +762,20 @@ public struct HomeAddSectionView: View {
         dismiss()
     }
 
-    public var body: some View {
+    private func destination(_ kind: HomeAddRowDestination.Kind) -> some View {
+        HomeAddRowDestination(
+            kind, inventory: inventory, visibility: visibility, libraries: libraries,
+            accounts: accounts, spoilerSettings: spoilerSettings, onAdded: finish
+        )
+        .environment(cards)
+    }
+
+    var body: some View {
         let catalog = inventory.currentCatalog(libraries: libraries, accounts: accounts, visibility: visibility)
         let choices = catalog.rowsToAdd(in: visibility.visibility)
         HomeEditorPage(title: Text("Add row"), showsHeader: true) {
             SettingsPageLink {
-                HomeContentPickerView(
-                    selections: .constant([]), inventory: inventory, visibility: visibility,
-                    libraries: libraries, accounts: accounts,
-                    creation: .init(spoilers: spoilerSettings, cards: cards, onAdded: finish)
-                )
-                .onAppear { onExpand?() }
+                destination(.custom)
             } label: {
                 HomeRowFanLabel(visibility: visibility.visibility)
             }
@@ -746,11 +791,7 @@ public struct HomeAddSectionView: View {
             #endif
             if !choices.isEmpty {
                 SettingsPageLink {
-                    HomeExistingRowsView(
-                        inventory: inventory, visibility: visibility, libraries: libraries, accounts: accounts,
-                        onAdded: finish
-                    )
-                    .onAppear { onExpand?() }
+                    destination(.existing)
                 } label: {
                     HomeExistingRowLabel(choices: choices, accounts: accounts, settings: visibility.visibility)
                         .padding(.horizontal, 20)

@@ -10,6 +10,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     let moving: Bool
     var pinned = false
     var rotating = false
+    var arriving = false
     let edit: () -> Void
     let remove: () -> Void
     @ViewBuilder let preview: (Text) -> Preview
@@ -18,10 +19,12 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var tilted = false
+    @State private var lifted = false
 
     var body: some View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
-        let animates = moving && !reduceMotion && scenePhase == .active
+        let animates = moving && !arriving && !reduceMotion && scenePhase == .active
+        let direction = animates ? (tilted ? 1.0 : -1.0) : 0
         preview(heading)
             .homePreviewPresentation(isShowcase: false)
             .allowsHitTesting(false)
@@ -50,19 +53,25 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Remove \(title) from Home"))
                 .accessibilityIdentifier("home-remove-\(identifier)")
-                .padding(.leading, -side / 2)
-                .padding(.top, -side / 2)
+                .padding(.leading, -PlozzTheme.Spacing.medium)
+                .padding(.top, -PlozzTheme.Spacing.medium)
             }
-            .rotationEffect(.degrees(animates ? (tilted ? 0.4 : -0.4) : 0))
+            .visualEffect { effect, geometry in
+                // Keep the edges moving about 1.4 points even on wide iPad rows.
+                effect.rotationEffect(.radians(direction * atan(2.8 / max(1, geometry.size.width))))
+            }
+            .offset(y: animates ? (lifted ? -0.4 : 0.4) : 0)
             .onChange(of: animates, initial: true) { _, active in
-                withAnimation(active ? .easeInOut(duration: 0.31).repeatForever() : nil) { tilted = active }
+                let phase = identifier.hashValue.magnitude
+                let tilt = Animation.easeInOut(duration: 0.128).repeatForever().delay(Double(phase % 256) / 1000)
+                let lift = Animation.easeInOut(duration: 0.142).repeatForever().delay(Double((phase >> 8) % 284) / 1000)
+                withAnimation(active ? tilt : nil) { tilted = active }
+                withAnimation(active ? lift : nil) { lifted = active }
             }
-            .padding(.horizontal, side / 2)
-            .padding(.top, side / 2)
-            .padding(.bottom, PlozzTheme.Spacing.small)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .opacity(arriving && !reduceMotion ? 0 : 1)
+            .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+            .padding(.top, PlozzTheme.Spacing.medium)
+            .padding(.bottom, PlozzTheme.Spacing.xSmall)
     }
 
     private var heading: Text {
@@ -82,6 +91,44 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
         case (true, false): Text("Pinned")
         case (false, true): Text("Rotates daily")
         case (false, false): Text(verbatim: "")
+        }
+    }
+}
+
+/// The native list clips its cells, so the incoming card travels above the list
+/// until it reaches the real row. The preview keeps loading in its final slot.
+struct HomeRowLanding: View {
+    let frame: CGRect
+    let onLanded: () -> Void
+    @Environment(\.themePalette) private var palette
+    @State private var settled = false
+
+    var body: some View {
+        let radius = MobileSettingsMetrics.groupCornerRadius
+        let width = max(0, frame.width - 2 * PlozziOSPageHeaderLayout.horizontalInset)
+        let height = max(0, frame.height - PlozzTheme.Spacing.medium - PlozzTheme.Spacing.xSmall)
+        VStack(alignment: .leading, spacing: 7) {
+            Capsule().frame(width: width * 0.32, height: 8)
+            Capsule().frame(width: width * 0.44, height: 6)
+        }
+        .foregroundStyle(palette.primaryText.opacity(0.16))
+        .padding(.leading, PlozziOSPageHeaderLayout.horizontalInset)
+        .frame(width: width, height: height, alignment: .leading)
+        .background(palette.backgroundBase, in: RoundedRectangle(cornerRadius: radius))
+        .settingsGroupSurface(cornerRadius: radius)
+        .shadow(color: .black.opacity(settled ? 0 : 0.22), radius: 18, y: 8)
+        .scaleEffect(settled ? 1 : 1.16)
+        .position(x: frame.midX, y: frame.minY + PlozzTheme.Spacing.medium + height / 2)
+        .offset(y: settled ? 0 : max(180, height))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .transition(.opacity)
+        .onAppear {
+            withAnimation(.spring(duration: 0.48, bounce: 0.1), completionCriteria: .logicallyComplete) {
+                settled = true
+            } completion: {
+                withAnimation(.easeOut(duration: 0.15)) { onLanded() }
+            }
         }
     }
 }

@@ -607,8 +607,11 @@ server addresses, credentials, media IDs/titles or response bodies.
   **Edit Home**. **Settings** still opens the whole app’s settings. Tap a preview
   to configure it, hold and drag a row to reorder it, or use the accessibility
   actions to move it up or down. The minus removes a row or the fixed hero;
-  **Undo** restores the last removal. Reduce Motion disables the row wiggle.
-  **Add row** opens a sheet and returns to the new row. **Home options** links
+  **Undo** restores the last removal. Each movable row rocks independently.
+  The top-left **Add row** menu opens **Custom row** or **Existing row** directly
+  and can restore a hidden Hero. The editor scrolls to the new row as the sheet
+  closes, then the card settles into its slot. Reduce Motion skips both the
+  rocking and the arrival animation. **Home options** links
   to Row order, Manage rows (including presets), Hero, Card labels and Filtering.
   A hidden hero can be turned back on there. Editing uses the saved order even
   when Home shuffles daily. **Done** returns to the same row when it has content.

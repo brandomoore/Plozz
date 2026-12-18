@@ -1172,8 +1172,9 @@ watch history and planning-list behavior are documented in
   with a trailing native menu capsule and a divider, not another section card.
   It scrolls with the content and stacks at large text sizes when needed.
   In Settings, **Add row** sits above the editable rows. On iPhone and iPad,
-  **Edit Home** also offers a bottom action that opens the same choices in a sheet.
-  The sheet expands when entering a picker and closes after adding the row.
+  **Edit Home** puts **Add row** in the leading toolbar menu. Choose **Custom row**
+  or **Existing row** to open the corresponding picker directly. A hidden Hero
+  can also be restored here. The picker closes after adding the row.
   Hero and Row style remain separate Home settings.
   Mobile uses the shared page inset without extra gutters.
   **Upcoming** includes movies, series premieres, season premieres, and other

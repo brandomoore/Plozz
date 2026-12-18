@@ -65,7 +65,7 @@ struct PlozziOSHomeEditor: View {
     let done: (HomeRowID?) -> Void
 
     private enum Sheet: Hashable, Identifiable {
-        case options, add, hero, row(HomeRowID)
+        case options, add(HomeAddRowDestination.Kind), hero, row(HomeRowID)
         var id: Self { self }
     }
 
@@ -84,16 +84,19 @@ struct PlozziOSHomeEditor: View {
     @State private var inventory = HomeSectionCatalogModel()
     @State private var viewport = PlozziOSHomeEditViewport()
     @State private var sheet: Sheet?
-    @State private var addDetent = PresentationDetent.medium
     @State private var removal: Removal?
     @State private var addedRow: HomeRowID?
-    @State private var pendingAddition: HomeRowID?
+    @State private var landingRow: HomeRowID?
+    @State private var landingFrame: CGRect = .zero
     @State private var revealRow: HomeRowID?
     @State private var didPosition = false
 
     private var visibility: HomeLibraryVisibilityModel { session.settings.homeVisibility }
     private var hero: HeroSettingsModel { session.settings.hero }
     private var spoilers: SpoilerSettings { session.settings.spoilers.settings }
+    private var visibleLanding: HomeRowID? {
+        !reduceMotion && !landingFrame.isEmpty && revealRow == nil ? landingRow : nil
+    }
 
     var body: some View {
         let accounts = session.accounts
@@ -111,6 +114,12 @@ struct PlozziOSHomeEditor: View {
             visibility: visibility.visibility, removedChoice: removal?.choice
         )
         positionedEditor(rows)
+        .task(id: HomeSectionCatalogModel.loadID(libraries: libraries, accounts: accounts, visibility: visibility)) {
+            await inventory.load(
+                libraries: libraries, accounts: accounts, visibility: visibility,
+                recommendationScope: viewModel.recommendationScope
+            )
+        }
         .onChange(of: hero.settings.isEnabled) { _, enabled in
             if !enabled { removal = .hero }
             else if case .hero = removal { removal = nil }
@@ -119,6 +128,39 @@ struct PlozziOSHomeEditor: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
+                let hasExisting = !rows.sections.disabled.isEmpty || inventory.isLoading
+                    || !inventory.libraryFailures.isEmpty || !inventory.serverFailures.isEmpty
+                let addLabel = HStack(spacing: 6) {
+                    Image(systemName: "plus").accessibilityHidden(true)
+                    Text("Add row")
+                }
+                .font(.body.weight(.medium))
+                Group {
+                    if hasExisting || !hero.settings.isEnabled {
+                        Menu {
+                            Button("Custom row", systemImage: "rectangle.split.3x1") { sheet = .add(.custom) }
+                                .accessibilityIdentifier("home-add-collection")
+                            if hasExisting {
+                                Button("Existing row", systemImage: "list.bullet") { sheet = .add(.existing) }
+                                    .accessibilityIdentifier("home-add-existing")
+                            }
+                            if !hero.settings.isEnabled {
+                                Button("Hero", systemImage: "plus") {
+                                    withAnimation(reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.1)) {
+                                        hero.settings.isEnabled = true
+                                    }
+                                }
+                                .accessibilityIdentifier("home-add-hero")
+                            }
+                        } label: { addLabel }
+                        .menuOrder(.fixed)
+                    } else {
+                        Button { sheet = .add(.custom) } label: { addLabel }
+                    }
+                }
+                .accessibilityIdentifier("home-edit-add")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Home options", systemImage: "slider.horizontal.3") { sheet = .options }
                     .accessibilityIdentifier("home-edit-options")
             }
@@ -130,35 +172,21 @@ struct PlozziOSHomeEditor: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: PlozzTheme.Spacing.small) {
-                if let removal {
-                    HStack {
-                        Text(removalTitle(removal)).font(.subheadline)
-                        Spacer()
-                        Button("Undo") { undo(removal, rows: rows) }
-                            .plozzInlineActionButton()
-                            .accessibilityIdentifier("home-edit-undo")
-                    }
+            if let removal {
+                HStack {
+                    Text(removalTitle(removal)).font(.subheadline)
+                    Spacer()
+                    Button("Undo") { undo(removal, rows: rows) }
+                        .plozzInlineActionButton()
+                        .accessibilityIdentifier("home-edit-undo")
                 }
-                Button {
-                    addDetent = .medium
-                    sheet = .add
-                } label: {
-                    Label("Add row", systemImage: "plus").plozzPageActionLabel()
-                }
-                .plozzPageActionButton()
-                .accessibilityIdentifier("home-edit-add")
+                .padding(.horizontal, MobileSettingsMetrics.pageInset)
+                .padding(.vertical, PlozzTheme.Spacing.small)
+                .background(palette.backgroundBase)
             }
-            .padding(.horizontal, MobileSettingsMetrics.pageInset)
-            .padding(.vertical, PlozzTheme.Spacing.small)
-            .background(palette.backgroundBase)
         }
         .tint(palette.primaryText)
-        .plozzSheet(item: $sheet, onDismiss: {
-            guard let pendingAddition else { return }
-            revealRow = pendingAddition
-            self.pendingAddition = nil
-        }) { destination in
+        .plozzSheet(item: $sheet) { destination in
             NavigationStack {
                 page(destination, rows: rows, libraries: libraries, accounts: accounts)
                     .navigationBarTitleDisplayMode(.inline)
@@ -169,8 +197,6 @@ struct PlozziOSHomeEditor: View {
                         }
                     }
             }
-            .presentationDetents(destination == .add ? [.medium, .large] : [.large],
-                                 selection: destination == .add ? $addDetent : .constant(.large))
             .environment(session.settings.cardStyle)
             .environment(session.settings.libraryPresentation)
             .environment(session.settings.themeMusic)
@@ -187,6 +213,23 @@ struct PlozziOSHomeEditor: View {
         let target = revealRow.flatMap { rows.sections.enabled.contains($0) ? $0 : nil }
         return ScrollViewReader { scroll in
             editor(rows)
+                .overlay {
+                    if let landingRow = visibleLanding {
+                        GeometryReader { viewport in
+                            let origin = viewport.frame(in: .global).origin
+                            HomeRowLanding(frame: landingFrame.offsetBy(dx: -origin.x, dy: -origin.y)) {
+                                guard self.landingRow == landingRow else { return }
+                                self.landingRow = nil
+                            }
+                            .id(landingRow)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                .onChange(of: addedRow) { _, id in
+                    if id == nil { landingRow = nil }
+                }
+                .onChange(of: reduceMotion) { _, _ in landingRow = nil }
                 .onAppear {
                     guard !didPosition else { return }
                     didPosition = true
@@ -236,15 +279,19 @@ struct PlozziOSHomeEditor: View {
                     PlozziOSHomeHeroPreview(item: heroItem, spoilers: spoilers)
                 } actions: { EmptyView() }
                 .moveDisabled(true)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             ForEach(rows) { choice in
                 let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
                     ?? byID[choice.id]?.choice.displayName ?? choice.displayName
                 let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
                 let rotating = choice.collectionSection?.rotatesDaily == true
+                let arriving = landingRow == choice.id
                 PlozziOSHomeEditCard(
                     title: title, identifier: choice.id.presentationID, moving: sheet == nil && rows.count > 1,
-                    pinned: pinned, rotating: rotating
+                    pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id
                 ) {
                     sheet = .row(choice.id)
                 } remove: {
@@ -270,9 +317,17 @@ struct PlozziOSHomeEditor: View {
                 }
                 .moveDisabled(rows.count < 2)
                 .modifier(PlozziOSHomeRowAnchor(id: choice.id, viewport: viewport))
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                .onGeometryChange(for: CGRect?.self) { geometry in
+                    arriving ? geometry.frame(in: .global) : nil
+                } action: { frame in
+                    if let frame, landingRow == choice.id { landingFrame = frame }
+                }
+                .onScrollVisibilityChange(threshold: 0.25) { visible in
                     if visible, revealRow == choice.id { revealRow = nil }
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             .onMove { offsets, destination in
                 addedRow = nil
@@ -283,6 +338,8 @@ struct PlozziOSHomeEditor: View {
             }
         }
         .listStyle(.plain)
+        .listRowSpacing(0)
+        .contentMargins(.horizontal, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .onScrollGeometryChange(for: Bool.self) {
             $0.contentOffset.y + $0.contentInsets.top <= PlozziOSPageHeaderLayout.actionDiameter
@@ -300,15 +357,17 @@ struct PlozziOSHomeEditor: View {
         case .options:
             HomeOptionsView(inventory: inventory, visibility: visibility, libraries: libraries,
                             accounts: accounts, spoilerSettings: spoilers)
-        case .add:
-            HomeAddSectionView(
-                inventory: inventory, visibility: visibility, libraries: libraries, accounts: accounts,
-                spoilerSettings: spoilers, onAdded: { id in
-                    addedRow = id
-                    pendingAddition = id
-                    sheet = nil
-                }, onExpand: { addDetent = .large }
-            )
+        case let .add(kind):
+            HomeAddRowDestination(
+                kind, inventory: inventory, visibility: visibility, libraries: libraries,
+                accounts: accounts, spoilerSettings: spoilers
+            ) { id in
+                landingFrame = .zero
+                landingRow = reduceMotion ? nil : id
+                addedRow = id
+                revealRow = id
+                sheet = nil
+            }
         case .hero:
             HomeHeroSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
         case let .row(id):

@@ -573,7 +573,7 @@ struct PlozziOSHomeView: View {
             guard heroFreshnessRunKey else { return }
             await heroFreshnessRefresh.runWhileVisible()
         }
-        .navigationTitle(isEditing ? Text("Edit Home") : Text(verbatim: ""))
+        .navigationTitle(Text(verbatim: ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(isEditing ? .automatic : .hidden, for: .navigationBar)
         .toolbar(
