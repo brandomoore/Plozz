@@ -48,6 +48,35 @@ public struct RatingAvailability: Sendable {
 
     public init() {}
 
+    public func providers(for category: RatingCategory, settings: DetailPageSettings) -> [RatingProviderID] {
+        let known = settings.orderedSources.filter {
+            $0 != .provider && (!$0.isAnimeOnly || category == .anime)
+        }.map { RatingProviderID($0) }
+        return known + names.keys.filter { $0.source == .provider }.sorted { $0.key < $1.key }
+    }
+
+    public func found(_ id: RatingProviderID, category: RatingCategory, online: Set<RatingSource>) -> Bool {
+        online.contains(id.source) || coverage[category]?[id] != nil
+    }
+
+    public static func preview(_ ids: [RatingProviderID], names: [RatingProviderID: String]) -> [ExternalRating] {
+        ids.enumerated().map { index, id in
+            var rating = ExternalRating(source: id.source, value: 8, scale: .outOfTen)
+            switch id.source {
+            case .rottenTomatoes, .rottenTomatoesAudience, .critic, .anilist:
+                rating = .init(source: id.source, value: 80, scale: .percent)
+            case .metacritic:
+                rating = .init(source: id.source, value: 80, scale: .outOfHundred)
+            case .letterboxd:
+                rating = .init(source: id.source, value: 4, scale: .outOfFive)
+            case .provider:
+                rating.providerDisplay = .init(sourceID: id.key, name: names[id] ?? id.source.displayName, value: "8", order: index)
+            default: break
+            }
+            return rating
+        }
+    }
+
     mutating func record(_ ratings: [ExternalRating], category: RatingCategory, server: String) {
         servers[category, default: []].insert(server)
         for rating in ratings {

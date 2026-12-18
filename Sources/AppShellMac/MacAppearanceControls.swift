@@ -8,6 +8,7 @@ private enum MacAppearanceMetrics {
     static let inset: CGFloat = 6
     static let compactHeight: CGFloat = 55
     static let regularHeight: CGFloat = 76
+    static let cardHeight: CGFloat = 128
 }
 
 struct MacThemeControls: View {
@@ -30,6 +31,58 @@ struct MacThemeControls: View {
         .toggleStyle(MacSettingsSwitchStyle())
         .accessibilityIdentifier("gradient-backgrounds")
         .macSetting("gradient-backgrounds")
+    }
+}
+
+struct MacTransparencyControl: View {
+    @Bindable var model: TransparencyPreferenceModel
+
+    var body: some View {
+        Picker("Liquid Glass", selection: $model.preference) {
+            ForEach(TransparencyPreference.allCases) { preference in
+                Text(preference == .system ? "System" : preference.displayName).tag(preference)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("liquid-glass")
+        .macSetting("liquid-glass")
+    }
+}
+
+struct MacCardStyleControl: View {
+    @Bindable var cards: CardStyleSettingsModel
+    let watchStatus: WatchStatusIndicatorSettingsModel
+
+    var body: some View {
+        MacPreviewPicker(options: CardStyle.allCases, selection: $cards.style, title: \.displayName,
+                         identifier: "card-style", detail: \.detail) { style in
+            MacAppearanceCardPreview(style: style, showsCaptions: cards.captions.showsLabels(in: .home),
+                                     showsProgress: watchStatus.showsProgressBars)
+        }
+        .accessibilityLabel("Card style")
+        .macSetting("card-style")
+    }
+}
+
+private struct MacAppearanceCardPreview: View {
+    let style: CardStyle
+    let showsCaptions: Bool
+    let showsProgress: Bool
+    @Environment(\.macReduceTransparency) private var opaque
+
+    var body: some View {
+        ContinueWatchingPreview(
+            style: .portraitPosters, cornerRadius: CardGeometry.contentRadius, playbackDetails: .progressOnly,
+            showsCaptions: showsCaptions, reduceTransparency: opaque,
+            sizeForStyle: { _ in CGSize(width: 2, height: 3) }
+        ) { width, height, _ in
+            if showsProgress {
+                ResumeProgressCapsule(progress: 0.5, onLight: false, width: width * 0.8, height: height * 0.035)
+                    .frame(height: height * 0.85, alignment: .bottom)
+            }
+        }
+        .macCardPresentation(style)
+        .frame(width: MacAppearanceMetrics.cardHeight * 2 / 3, height: MacAppearanceMetrics.cardHeight)
     }
 }
 

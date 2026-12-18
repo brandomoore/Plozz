@@ -191,7 +191,7 @@ struct MacLogo: View {
 
 struct MacProviderChoices: View {
     let select: (ProviderKind) -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
 
     private static let servers: [ProviderKind] = [.jellyfin, .plex, .emby, .silo]
     private static var otherSources: [ProviderKind] {
@@ -224,7 +224,7 @@ private struct MacSourceGroup: View {
     let providers: [ProviderKind]
     let select: (ProviderKind) -> Void
     @Environment(\.themePalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .headline) private var minimumTileWidth: CGFloat = 184
 
     var body: some View {
@@ -364,6 +364,10 @@ final class MacViewer {
     let namespace: String?
     var step: ProfileSetupCheckpoint?
     private(set) var appearance: ThemeSettingsModel
+    private(set) var navigation: NavigationStyleSettingsModel
+    private(set) var appLanguage: AppLanguageSettingsModel
+    private(set) var transparency: TransparencyPreferenceModel
+    let nightShift: NightShiftSettingsModel
     let playback: PlaybackSettingsModel
     var trackers: MacTrackerRuntime?
     private(set) var audioPolicy: AudioPolicyModel
@@ -391,6 +395,13 @@ final class MacViewer {
         let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
         self.namespace = namespace
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
+        navigation = NavigationStyleSettingsModel(
+            store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
+            layoutStore: NavigationLibraryLayoutStore(defaults: defaults, namespace: namespace)
+        )
+        appLanguage = AppLanguageSettingsModel(store: AppLanguageSettingsStore(defaults: defaults, namespace: namespace))
+        transparency = TransparencyPreferenceModel(store: TransparencyPreferenceStore(defaults: defaults, namespace: namespace))
+        nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
         trackStore = SeriesTrackPreferenceStore(defaults: defaults, namespace: namespace)
@@ -426,7 +437,11 @@ final class MacViewer {
         let fresh = MacViewer(profileID: profileID, defaults: defaults, ownsRoot: namespace == nil)
         let allowed = hero.allowsDiscovery
         fresh.hero.setDiscoveryPolicy { allowed }
+        fresh.navigation.setDiscoveryPolicy { allowed }
         appearance = fresh.appearance
+        navigation = fresh.navigation
+        appLanguage = fresh.appLanguage
+        transparency = fresh.transparency
         audioPolicy = fresh.audioPolicy
         home = fresh.home
         watchlistBrowse = fresh.watchlistBrowse

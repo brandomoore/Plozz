@@ -350,13 +350,12 @@ final class MacSettingsPolishTests: XCTestCase {
         try capture("Default")
         try click(window, at: .init(x: 410, y: 720 - 66))
         try click(window, at: .init(x: 296, y: 720 - 104))
-        try click(window, at: .init(x: 504, y: 720 - 267))
-        try click(window, at: .init(x: 402, y: 720 - 355))
+        try click(window, at: .init(x: 512, y: 720 - 392))
         try await waitForEdits()
         func waitForEdits() async throws {
             let deadline = ContinuousClock.now + .seconds(3)
             while model.settings.logoSize.scale <= 1 || model.settings.textSize.scale >= 1
-                    || model.settings.enabledRatingSources.contains(.imdb) {
+                    || model.settings.isEnabled(.init(.imdb), for: .movies) {
                 guard ContinuousClock.now < deadline else { return XCTFail("The header controls didn't finish editing") }
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -365,8 +364,9 @@ final class MacSettingsPolishTests: XCTestCase {
         let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)
         XCTAssertGreaterThan(restored.detailPage.settings.logoSize.scale, 1)
         XCTAssertLessThan(restored.detailPage.settings.textSize.scale, 1)
-        XCTAssertFalse(restored.detailPage.settings.enabledRatingSources.contains(.imdb))
-        XCTAssertEqual(restored.detailPage.settings.orderedSources.first, .rottenTomatoes)
+        XCTAssertFalse(restored.detailPage.settings.isEnabled(.init(.imdb), for: .movies))
+        XCTAssertTrue(restored.detailPage.settings.isEnabled(.init(.imdb), for: .shows))
+        XCTAssertTrue(restored.detailPage.settings.isEnabled(.init(.imdb), for: .anime))
         XCTAssertEqual(restored.hero.settings, home)
         XCTAssertEqual(MacViewer(profileID: "Guest", defaults: defaults).detailPage.settings, .default)
     }
@@ -414,7 +414,7 @@ final class MacSettingsPolishTests: XCTestCase {
                 add(attachment)
             }
             await Task.yield()
-            try click(window, at: .init(x: 272, y: 580 - 130))
+            try click(window, at: .init(x: 272, y: 580 - 168))
             let deadline = ContinuousClock.now + .seconds(3)
             var blended = false
             while true {

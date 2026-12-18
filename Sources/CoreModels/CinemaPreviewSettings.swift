@@ -82,3 +82,79 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
         )
     }
 }
+
+/// Only the active profile's video libraries contribute choices. A live-only
+/// IPTV account must not look like a movie library while discovery is pending.
+public struct CinemaPreviewSettingsSupport: Equatable, Sendable {
+    package let hasPlexMovies: Bool
+    package let hasEpisodeServer: Bool
+    package let trailerLibraries: [AggregatedLibrary]
+    package var hasServer: Bool { hasPlexMovies || hasEpisodeServer }
+
+    public init?(
+        isKids: Bool, accounts: [Account], libraries: LoadState<[AggregatedLibrary]>, disabledLibraryKeys: Set<String>
+    ) {
+        guard !isKids, libraries != .empty else { return nil }
+        let inventory = Dictionary(grouping: libraries.value ?? [], by: \.accountID)
+        var hasVideo = false
+        var plexMovies = false
+        var episodeServer = false
+        var choices: [AggregatedLibrary] = []
+        for account in accounts {
+            let provider = account.server.provider
+            guard provider != .subsonic else { continue }
+            let video = inventory[account.id]?.filter {
+                !$0.library.isMusic && !$0.library.isServerCollectionDirectory && !disabledLibraryKeys.contains($0.key)
+            }
+            if let video {
+                guard !video.isEmpty else { continue }
+                choices += video.filter {
+                    $0.providerKind == provider && CinemaPreviewSettings.offersTrailers($0.library, on: provider)
+                }
+            } else if provider == .iptv {
+                continue
+            }
+            hasVideo = true
+            if provider == .plex, video?.allSatisfy({ [.series, .season, .episode].contains($0.library.kind) }) != true {
+                plexMovies = true
+            }
+            if provider.usesMediaBrowserAPI { episodeServer = true }
+        }
+        guard hasVideo else { return nil }
+        hasPlexMovies = plexMovies
+        hasEpisodeServer = episodeServer
+        trailerLibraries = choices
+    }
+
+    package func isEnabled(_ settings: CinemaPreviewSettings) -> Bool {
+        settings.isEnabled && (settings.source != .server || hasEpisodeServer
+            || (hasPlexMovies && settings.playBefore != .episodes))
+    }
+
+    package func showsTrailerCount(_ settings: CinemaPreviewSettings) -> Bool {
+        settings.source != .server || (hasPlexMovies && settings.playBefore != .episodes)
+    }
+
+    package func showsWatchedFilters(_ settings: CinemaPreviewSettings) -> Bool {
+        settings.source != .server || hasEpisodeServer || settings.trailerCount > 0
+    }
+
+    package func showsLibraryEditor(_ settings: CinemaPreviewSettings) -> Bool {
+        isEnabled(settings) && settings.source != .server && (
+            trailerLibraries.count > 1 || trailerLibraries.contains { settings.libraries.hidden.contains($0.key) }
+        )
+    }
+
+    /// Switching accounts must not silently opt a server-only viewer into Plozz trailers.
+    /// Resolve unsupported choices only on an explicit enable or source change.
+    package func enabling(_ settings: CinemaPreviewSettings, from source: CinemaPreviewSettings.Source) -> CinemaPreviewSettings {
+        var result = settings
+        result.source = hasServer ? source : .plozz
+        if result.source == .server && !hasEpisodeServer { result.playBefore = .movies }
+        if result.source != .server, result.libraries.order.isEmpty, trailerLibraries.count > 1 {
+            result.libraries.order = trailerLibraries.map(\.key)
+        }
+        result.isEnabled = true
+        return result
+    }
+}

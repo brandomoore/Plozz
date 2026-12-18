@@ -84,7 +84,7 @@ private struct MacResumeArtworkPreview: View {
     let style: ContinueWatchingArtworkStyle
     let details: ContinueWatchingPlaybackDetails
     let showsCaption: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ContinueWatchingPreview(

@@ -28,13 +28,17 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class MacShares {
-    let catalog = ShareCatalogCoordinator(initialWorkScope: .paused)
+    let catalog: ShareCatalogCoordinator
     let transport: MediaShareTransportComposition
     let resolver: MediaTransportNetworkFileResolver
     private var revision: UInt64 = 0
     weak var root: MacLibrary?
 
-    init(store: AccountStore) {
+    init(store: AccountStore, metadata: MacMetadataRuntime? = nil) {
+        catalog = ShareCatalogCoordinator(artworkCacheLifecycle: NoopShareLocalArtworkCacheLifecycle(),
+                                          metadataComposition: metadata?.shareComposition ?? .init(),
+                                          initialWorkScope: .paused)
+        metadata?.catalog = catalog
         transport = .make(accountStore: store)
         resolver = transport.makeResolver(coordinator: catalog)
         var reporter = ShareScanReporter.noop
@@ -97,7 +101,7 @@ final class MacLibrary {
     var playback: PlaybackSettingsModel { viewer.playback }
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
-    let artwork = MacArtworkCache()
+    let artwork: MacArtworkCache
     var musicHistoryRevision = 0
     var libraries: [MediaLibrary] = []
     var liveTV: ServerLiveTVAvailability? {
@@ -316,7 +320,7 @@ final class MacLibrary {
             do {
                 additional.append(try MacLibrary(account: account, store: store, profileID: profileID, localState: localState,
                                                  playlistDirectory: playlistDirectory, viewer: viewer, shares: shares,
-                                                 plexGrant: grants[account.id]))
+                                                 plexGrant: grants[account.id], artworkMemory: artwork.memory))
             } catch { unavailableSource = true }
         }
     }
@@ -375,7 +379,8 @@ final class MacLibrary {
     init(account: Account, store: AccountStore, http: any HTTPClient = URLSessionHTTPClient(),
          profileID: String = ProfileStore.defaultProfileID, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, viewer: MacViewer? = nil, shares: MacShares? = nil,
-         plexGrant: MacPlexGrant? = nil) throws {
+         plexGrant: MacPlexGrant? = nil, artworkMemory: MacArtworkMemory? = nil) throws {
+        artwork = MacArtworkCache(memory: artworkMemory)
         if let plexGrant {
             guard plexGrant.source == account, account.server.provider == .plex else { throw AppError.accessRestricted }
         }
@@ -737,7 +742,8 @@ extension MacLibrary: FamilyGuidanceLoading {
 public final class MacSession {
     @ObservationIgnored private var shares: MacShares?
     private(set) var store: AccountStore?
-    private let profiles: ProfileStore
+    let profiles: ProfileStore
+    let metadata: MacMetadataRuntime
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
@@ -789,6 +795,7 @@ public final class MacSession {
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
     let versionChoice = PlaybackVersionChoiceModel()
+    let cinema = MacCinemaPreviews()
     private var playingLiveRoute: HomeLiveTVRoute?
     var failure: LocalizedStringResource?
     var importing = false
@@ -803,7 +810,7 @@ public final class MacSession {
 
     var linkContext: MediaLinkInbox.Context {
         let ready = viewer != nil && !needsSetup && !switchingProfile && !choosingServer &&
-            !importing && !busy && player?.isMusic != false && musicPanel == nil
+            !importing && !busy && player?.isLive != true && musicPanel == nil
         let scope = !switchingProfile ? library.map {
             MediaLinkRequest.Scope(authorization: $0.contextID, identity: $0.profileID,
                                    hiddenLibraries: $0.home.visibility.disabledKeys)
@@ -816,7 +823,7 @@ public final class MacSession {
         guard library === root, root.authorized, let store, viewer === root.viewer else { return false }
         do {
             try validate(profiles.readProfiles())
-            let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs()
+            let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
             return hasCurrentMembership(ids, store: store)
         } catch { return false }
     }
@@ -892,13 +899,15 @@ public final class MacSession {
     public convenience init() {
         self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
                   trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
-                  trackerFactory: { TrackerServices(namespace: $0, music: true) })
+                  trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live())
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil,
          publishesSystemPlayback: Bool = false,
-         trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil) {
+         trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil,
+         metadata: MacMetadataRuntime? = nil) {
+        self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         self.publishesSystemPlayback = publishesSystemPlayback
         self.trackerFactory = trackerFactory
         self.trackerDirectory = trackerDirectory
@@ -957,6 +966,7 @@ public final class MacSession {
                       try profiles.readProfiles() == roster else { throw AppError.invalidResponse }
                 profiles.setActiveAccountIDs([], forProfile: ProfileStore.defaultProfileID)
             }
+            try prepareHouseholdMemberships(using: store)
             try cloud.attach(to: self, store: store, profiles: profiles)
             roster = try profiles.readProfiles()
             guard !selectableProfiles.isEmpty else { throw AppError.accessRestricted }
@@ -973,7 +983,7 @@ public final class MacSession {
         }
     }
 
-    private static func supports(_ profile: Profile) -> Bool {
+    static func supports(_ profile: Profile) -> Bool {
         guard !profile.needsSetup, profile.pendingSyncedDeletion != true,
               !profile.playsAsPINProtectedPlexUser || profile.plexHomeUserID != nil || profile.plexHomeUserBindings?.isEmpty == false,
               (profile.plexHomeUserID == nil) == (profile.plexHomeUserAccountID == nil) else { return false }
@@ -985,14 +995,14 @@ public final class MacSession {
               current.dropFirst().allSatisfy({ $0.parentalPIN == nil }) else { throw AppError.accessRestricted }
     }
 
-    private func requiresExplicitMembership(_ current: [Profile]) throws -> Bool {
+    func requiresExplicitMembership(_ current: [Profile]) throws -> Bool {
         try profiles.householdPIN(in: current) != nil || current.contains {
             !Self.supports($0) || $0.isLocked || $0.isKids || $0.plexHomeUserID != nil ||
                 $0.plexHomeUserBindings?.isEmpty == false || $0.plexHomeImportIdentity != nil || !$0.pendingIdentityAccountIDs.isEmpty
         }
     }
 
-    private func validate(_ current: [Profile]) throws {
+    func validate(_ current: [Profile]) throws {
         try validateHousehold(current)
         guard viewer?.profileID == profileID, !switchingProfile,
               profiles.activeProfileID(in: current) == profileID,
@@ -1039,7 +1049,7 @@ public final class MacSession {
             unlockRequest = UnlockRequest(selection: selection, parental: false)
             return
         }
-        let ids = membership ?? (cloud.enabled || target.excludesLegacySourceInheritance == true ? [] : store.activeAccountIDs())
+        let ids = membership ?? []
         let stored = try store.confirmedSyncAccounts()
         let removed = RemovedAccountsStore(defaults: defaults).removedIDs
         var seen = Set<String>()
@@ -1088,11 +1098,13 @@ public final class MacSession {
         let viewer = MacViewer(profileID: id, defaults: defaults, liveTVStorage: liveTVStorage,
                                ownsRoot: profiles.rootNamespaceOwnerID().map { $0 == id })
         viewer.hero.setDiscoveryPolicy { [kids = target.isKids] in !kids }
+        viewer.navigation.setDiscoveryPolicy { [kids = target.isKids] in !kids }
         let shareIDs = Set(members.filter { $0.server.provider == .mediaShare }.map(\.id))
-        if !shareIDs.isEmpty, shares == nil { shares = MacShares(store: store) }
+        if !shareIDs.isEmpty, shares == nil { shares = MacShares(store: store, metadata: metadata) }
         let next = try members.first.map {
             try MacLibrary(account: $0, store: store, profileID: id, localState: localState,
-                           playlistDirectory: playlistDirectory, viewer: viewer, shares: shares, plexGrant: grants[$0.id])
+                           playlistDirectory: playlistDirectory, viewer: viewer, shares: shares, plexGrant: grants[$0.id],
+                           artworkMemory: metadata.artworkMemory)
         }
         next?.include(members.dropFirst(), store: store, profileID: id, localState: localState,
                       playlistDirectory: playlistDirectory, grants: grants)
@@ -1111,6 +1123,7 @@ public final class MacSession {
         profileID = id
         accounts = members.map { grants[$0.id]?.viewerAccount ?? $0 }
         profiles.setActiveProfileID(id)
+        profiles.markProfileUsed(id, at: Date())
         if let accountID { profiles.setActiveAccountIDs([accountID] + ids.filter { $0 != accountID }, forProfile: id) }
         library = next
         shares?.root = next
@@ -1145,7 +1158,7 @@ public final class MacSession {
                       !switchingProfile, profileID == viewer.profileID, let store else { return false }
                 do {
                     try validate(profiles.readProfiles())
-                    let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs()
+                    let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
                     return hasCurrentMembership(ids, store: store)
                 } catch { return false }
             }
@@ -1182,7 +1195,7 @@ public final class MacSession {
             }
             let membership = try profiles.readActiveAccountIDs(forProfile: profileID)
             if membership == nil, try requiresExplicitMembership(current) { throw AppError.accessRestricted }
-            guard (membership ?? store.activeAccountIDs()).contains(photo.id) else { throw AppError.accessRestricted }
+            guard membership?.contains(photo.id) == true else { throw AppError.accessRestricted }
         }
         current[index].name = trimmed
         avatar?.apply(to: &current[index])
@@ -1411,7 +1424,7 @@ public final class MacSession {
         let current = try profiles.readProfiles()
         try validate(current)
         guard current == roster,
-              hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs(), store: store),
+              hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? [], store: store),
               accounts.allSatisfy({ library?.source($0.id)?.authorized == true }) else { throw AppError.accessRestricted }
         let model = try ProfilesModel(preparingForLaunch: profiles)
         guard !model.managementRequiresParentalPIN else { throw AppError.accessRestricted }
@@ -1449,42 +1462,23 @@ public final class MacSession {
         ))
     }
 
-    func saveAccess(_ original: Profile, membership: [String], selected: Set<String>, kids: Bool,
-                    libraryChanges: [String: Bool] = [:]) throws {
-        let model = try managementModel()
-        let available = Set(accounts.filter { selected.contains($0.id) }.flatMap {
-            library?.source($0.id)?.accountLibraries.map(\.key) ?? []
-        })
-        guard model.profiles.contains(original), original.id == profileID || !original.isLocked,
-              Set(libraryChanges.keys).isSubset(of: available),
-              !original.needsSetup, original.pendingIdentityAccountIDs.isEmpty,
-              original.plexHomeUserID == nil, original.plexHomeUserBindings?.isEmpty != false,
-              try profiles.readActiveAccountIDs(forProfile: original.id) == membership,
-              selected.subtracting(membership).isSubset(of: Set(accounts.map(\.id))),
-              !kids || model.profiles.contains(where: { $0.id != original.id && !$0.isKids && Self.supports($0) })
-        else { throw AppError.accessRestricted }
-        var profile = original
-        if kids != original.isKids { profile.replaceKidsProfile(with: kids) }
-        let ids = membership.filter(selected.contains) + accounts.map(\.id).filter { selected.contains($0) && !membership.contains($0) }
-        if ids != membership {
-            model.setActiveAccountIDs(ids, for: original.id)
-            guard try profiles.readActiveAccountIDs(forProfile: original.id) == ids else { throw AppError.invalidResponse }
-        }
-        if profile != original {
-            model.update(profile)
-            try model.confirmPersistedProfile(profile)
-        }
-        if !libraryChanges.isEmpty {
-            let home = libraryAccess(for: profile)
-            for (key, enabled) in libraryChanges { home.setEnabled(enabled, for: key) }
-        }
+    func finishProfileEdit(_ model: ProfilesModel, reactivate: Bool, removedID: String? = nil) throws {
+        try validateHousehold(model.profiles)
         roster = model.profiles
-        if original.id == profileID {
-            do { try activate(profileID) }
-            catch {
-                retireViewer()
-                throw error
-            }
+        if let removedID {
+            checkpoints.clear(for: removedID)
+            cloud.removeMedia(profileID: removedID)
+        }
+        cloud.schedulePublish()
+        guard reactivate else { cloud.viewerChanged(); return }
+        if removedID == profileID {
+            suspendCloudViewer()
+            profileID = model.activeProfileID
+        }
+        do { try activate(profileID) }
+        catch {
+            suspendCloudViewer()
+            throw error
         }
     }
 
@@ -1540,7 +1534,7 @@ public final class MacSession {
               viewer?.profileID == profileID else { throw AppError.unauthorized }
         let current = try profiles.readProfiles()
         try validate(current)
-        let membership = try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs()
+        let membership = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
         guard current == roster, profiles.activeProfileID(in: current) == profileID,
               hasCurrentMembership(membership, store: store) else {
             throw AppError.accessRestricted
@@ -1597,6 +1591,8 @@ public final class MacSession {
 
     func cancelPreparation() {
         guard let preparing else { return }
+        mediaLinks.finishPreparation()
+        cinema.cancel()
         preparing.cancel()
         versionChoice.cancel()
         // A pending song lookup owns no tuner or video lease. Keep the
@@ -1633,7 +1629,8 @@ public final class MacSession {
 
     private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original,
                            restart: Bool = false, continuation: MacPlayer.StreamContinuation? = nil,
-                           playlist: VideoPlaylistPlaybackContext?, slot: Int? = nil, replacing current: MacPlayer? = nil) {
+                           playlist: VideoPlaylistPlaybackContext?, slot: Int? = nil, replacing current: MacPlayer? = nil,
+                           initialPresentation: Bool = true) {
         guard !busy || musicCursor.preparing != nil, !switchingProfile,
               player === current || (current == nil && player?.isMusic == true) else { return }
         guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
@@ -1681,7 +1678,7 @@ public final class MacSession {
                         return self.viewer === viewer && self.library?.source(library.account.id) === library && library.authorized
                     }
                 )
-                try Task.checkCancellation()
+                try self.mediaLinks.checkPreparation(in: self, source: library)
                 guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
                       selected.sourceAccountID == library.account.id, !selected.opensExternalSource,
                       selected.locallyValidatedPlayableSource else { throw AppError.accessRestricted }
@@ -1693,13 +1690,18 @@ public final class MacSession {
                 id = item.id
                 source = nil
             }
+            if initialPresentation, continuation == nil, current == nil, slot == nil {
+                try await self.cinema.run(before: versionItem, startPosition: restart ? 0 : resume ?? 0,
+                                          session: self, volume: self.volume)
+                try self.mediaLinks.checkPreparation(in: self, source: library)
+            }
             let memory = viewer.trackMemory(accountID: library.account.id)
             let policy = viewer.audioPolicy.resolvedPolicy(settings: viewer.playback.settings)
             let continuing = continuation?.audio
             let original = continuing == nil && library.provider.kind != .mediaShare
                 ? await memory.resolvedOriginalAudioLanguage(for: versionItem, policy: policy)
                 : ContentClassifier.originalAudioLanguage(for: versionItem)
-            try Task.checkCancellation()
+            try self.mediaLinks.checkPreparation(in: self, source: library)
             guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
                   self.unlockRequest == nil else { throw AppError.accessRestricted }
             let languages = continuing?.language.map { [$0] }
@@ -1807,7 +1809,7 @@ public final class MacSession {
                 busy = false
                 preparing = nil
                 if let next, next.kind == .episode, !next.isMetadataOnlyEpisode, next.locallyValidatedPlayableSource, !next.opensExternalSource {
-                    play(next.taggingSource(library.account.id), quality: episodeQuality)
+                    playVideo(next.taggingSource(library.account.id), quality: episodeQuality, playlist: nil, initialPresentation: false)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -2204,6 +2206,7 @@ public final class MacSession {
         preparing = Task {
             defer {
                 if !Task.isCancelled {
+                    self.mediaLinks.finishPreparation()
                     busy = false
                     preparing = nil
                     musicCursor.preparing = nil
@@ -2216,18 +2219,18 @@ public final class MacSession {
             var pending: MacPlaybackRequest?
             do {
                 await previous?.value
-                try Task.checkCancellation()
+                try mediaLinks.checkPreparation(in: self, source: library)
                 guard library.authorized else { throw AppError.unauthorized }
                 let request = try await negotiate(library)
                 pending = request
-                try Task.checkCancellation()
+                try mediaLinks.checkPreparation(in: self, source: library)
                 // Keep the current player, drawer and slot intact through the version sheet.
                 if let current {
                     guard player === current, current.canChangeStream, self.library?.source(library.account.id) === library,
                           library.authorized, self.unlockRequest == nil else { throw AppError.accessRestricted }
                     stopPlayer()
                     await closing?.value
-                    try Task.checkCancellation()
+                    try mediaLinks.checkPreparation(in: self, source: library)
                 }
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
@@ -2261,6 +2264,7 @@ public final class MacSession {
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
                 }
+                try mediaLinks.checkPreparation(in: self, source: library)
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles,
                                            previousMusicReports: previousReports) { [weak owner = library] locator in
@@ -2313,6 +2317,7 @@ public final class MacSession {
     }
 
     func closePlayer() {
+        if cinema.player != nil { cancelPreparation(); return }
         guard let player else {
             if musicCursor.preparing != nil { cancelPreparation() }
             if musicCursor.suspended != nil { resetMusicQueue() }
@@ -2394,7 +2399,11 @@ public struct MacRootView: View {
                session.player?.isMusic == true || session.preparingMusic {
                 MacMusicPresentation(dock: musicDock).ignoresSafeArea()
             }
-            if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
+            if let clip = session.cinema.player {
+                MacCinemaPresentation(session: session, clip: clip)
+                    .id(ObjectIdentifier(clip))
+                    .ignoresSafeArea()
+            } else if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
                 VStack {
                     ProgressView()
                     Button("Cancel", action: session.cancelPreparation)
@@ -2416,6 +2425,7 @@ public struct MacRootView: View {
                     .id(ObjectIdentifier(player))
                     .ignoresSafeArea()
             }
+            MacMediaLinkPresentation(session: session)
         }
         .environment(session)
         .environment(\.familyGuidanceProvider, session.switchingProfile ? nil : session.library)
@@ -2469,6 +2479,7 @@ public struct MacRootView: View {
         )) {
             MacVersionChoice(session: session)
                 .macAppearance(session.appearance)
+                .macAppearancePreferences(session.viewer)
                 .interactiveDismissDisabled()
         }
         .sheet(item: Binding(get: { session.unlockRequest }, set: { request in
@@ -2510,6 +2521,8 @@ public struct MacRootView: View {
             if let failure = session.failure { Text(failure) }
         }
         .macAppearance(session.appearance)
+        .macAppearancePreferences(session.viewer)
+        .macAppLanguage(session.viewer?.appLanguage)
         .background(MacPlaybackWindow(session: session, hideBrowserToolbar: session.player?.isMusic == false || musicDock.presented != nil))
         .windowToolbarFullScreenVisibility(.onHover)
     }
@@ -2745,16 +2758,19 @@ public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: String, CaseIterable {
         case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV
-        case allScreens, home, libraryPresentation, detail, profiles, sync
+        case navigation, allScreens, home, libraryPresentation, detail, profiles, sync, language, metadata, support
 
-        static let screens: [Page] = [.allScreens, .home, .libraryPresentation, .detail]
+        static let screens: [Page] = [.navigation, .allScreens, .home, .libraryPresentation, .detail]
         static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) }
-            + screens + [.profiles, .sync]
+            + screens + [.profiles, .sync, .metadata, .support]
 
         var section: Page { Self.screens.contains(self) ? .screensNavigation : self }
 
         var title: LocalizedStringResource {
             switch self {
+            case .navigation: "App navigation"
+            case .support: "Help & Diagnostics"
+            case .metadata: "Metadata Providers"
             case .allScreens: "All screens"
             case .home: "Home"
             case .libraryPresentation: SettingsCopy.libraries
@@ -2766,6 +2782,9 @@ public struct MacPlaybackSettings: View {
 
         var icon: String {
             switch self {
+            case .navigation: "sidebar.left"
+            case .support: "questionmark.circle"
+            case .metadata: SettingsSearchPage.metadata.symbol
             case .allScreens: "rectangle.on.rectangle"
             case .home: "house"
             case .libraryPresentation: "books.vertical"
@@ -2789,13 +2808,17 @@ public struct MacPlaybackSettings: View {
         let pages = Page.allCases.filter {
             switch $0 {
             case .appearance, .playback: true
+            case .navigation: MacNavigationSettings.canEdit(session)
+            case .language: session.viewer != nil && !session.switchingProfile
+            case .support: session.canManageProfiles && session.activeProfile?.isKids == false
             case .home, .libraries: session.library != nil && session.canManageProfiles
             case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
             case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
                 session.library?.liveTVDiscoveryFailed == true)
             case .screensNavigation, .allScreens, .detail, .subtitles: session.viewer != nil && !session.switchingProfile
             case .trackers: session.trackers != nil && !session.switchingProfile
-            case .profiles: session.canManageProfiles && session.activeProfile?.isKids == false
+            case .profiles: (session.canManageProfiles && session.activeProfile?.isKids == false) || session.canEditOwnPlexAppearance
+            case .metadata: MacMetadataSettings.canEdit(session)
             case .sync: session.canManageSync
             }
         }
@@ -2812,22 +2835,36 @@ public struct MacPlaybackSettings: View {
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
         .macAppearance(session.appearance)
+        .macAppearancePreferences(session.viewer)
+        .macAppLanguage(session.viewer?.appLanguage)
     }
 
     @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>,
                                        selection: Binding<Page?>, pages: [Page]) -> some View {
         switch page {
+        case .language:
+            if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
+        case .support:
+            MacSupportSettings()
+        case .metadata:
+            MacMetadataSettings(session: session)
+        case .navigation:
+            MacNavigationSettings(session: session)
         case .profiles:
             MacProfilesSettings(session: session)
         case .sync:
             MacSyncSettings(session: session)
         case .appearance:
-            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil)
+            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil,
+                                  artworkExpanded: target?.id.hasPrefix("artwork-view-") == true)
         case .screensNavigation:
             Form {
-                Section { screenLink(.allScreens, selection: selection) }
                 Section {
-                    ForEach(Page.screens.filter { $0 != .allScreens && pages.contains($0) }, id: \.self) { child in
+                    if pages.contains(.navigation) { screenLink(.navigation, selection: selection) }
+                    screenLink(.allScreens, selection: selection)
+                }
+                Section {
+                    ForEach(Page.screens.filter { $0 != .allScreens && $0 != .navigation && pages.contains($0) }, id: \.self) { child in
                         screenLink(child, selection: selection)
                     }
                 }
@@ -2850,6 +2887,9 @@ public struct MacPlaybackSettings: View {
                     Picker("Trailers", selection: $background.settings.trailerSources) {
                         ForEach(TrailerSourcePolicy.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }.macSetting("trailer-sources")
+                    if let support = session.cinemaSupport {
+                        MacCinemaSettings(model: viewer.playback, support: support)
+                    }
                 }
             }
         case .playback: MacPlayerSettings(session: session)
@@ -2983,6 +3023,7 @@ private struct MacCaptionPicker: View {
 private struct MacAppearanceSettings: View {
     let session: MacSession
     @State var labelsExpanded: Bool
+    let artworkExpanded: Bool
 
     var body: some View {
         Form {
@@ -2997,7 +3038,13 @@ private struct MacAppearanceSettings: View {
                     Toggle("Show progress bars", isOn: $watchStatus.showsProgressBars)
                         .macSetting("progress-bars")
                     MacCardLabels(cards: viewer.cards, expanded: $labelsExpanded)
+                    MacCardStyleControl(cards: viewer.cards, watchStatus: watchStatus)
                 }
+                MacSettingsSection(title: "Liquid Glass", systemImage: "drop") {
+                    MacTransparencyControl(model: viewer.transparency)
+                }
+                MacCircadianSettings(model: viewer.nightShift)
+                MacArtworkPreferences(cards: viewer.cards, expanded: artworkExpanded)
             }
             MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker().macSetting("plozz-logo") }
         }
@@ -3022,7 +3069,7 @@ private struct MacScreenPreferences: View {
                 @Bindable var detail = viewer.detailPage
                 MacSettingsSection(title: "Header", systemImage: "film") {
                     MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
-                                      ratings: $detail.settings, expanded: ratingsExpanded)
+                                      ratings: $detail.settings, expanded: ratingsExpanded, library: session.library)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
                 }
             } else {

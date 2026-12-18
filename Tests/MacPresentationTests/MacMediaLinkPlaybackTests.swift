@@ -1,0 +1,283 @@
+import AppKit
+import CoreModels
+import CoreSecureStore
+import FeatureAuthCore
+import SwiftUI
+import XCTest
+@testable import AppShellMac
+@testable import EnginePlozzigenMac
+
+@MainActor
+final class MacMediaLinkPlaybackTests: XCTestCase {
+    func testMountedVideoReplacedByLatestLinkAndSameTitleCanPlayAgain() async throws {
+        let session = try await makeSession()
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 960, height: 540))
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close() }
+        session.open(try movieURL())
+        let first = try XCTUnwrap(session.player)
+        try await wait("Local video never rendered") { first.engine.hasFirstFrameReadyForDisplay && first.state == .playing }
+        XCTAssertEqual(first.engine.volume, 0)
+        let links = session.mediaLinks
+        let direct = try link("direct", in: session, file: "hd")
+        links.receive(try link("resume", in: session), in: session)
+        links.receive(direct, in: session)
+        var previous = first
+        for attempt in 1...2 {
+            if attempt == 2 { links.receive(direct, in: session) }
+            try await wait("Linked video \(attempt) never rendered") {
+                guard let player = session.player, player !== previous, case .video(let video) = player.request else {
+                    return false
+                }
+                return video.item.id == "direct" && player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+            }
+            XCTAssertEqual(previous.engine.state, .idle)
+            previous = try XCTUnwrap(session.player)
+            XCTAssertEqual(previous.engine.volume, 0)
+            XCTAssertFalse(links.active)
+        }
+        links.receive(try link("resume", in: session, play: false), in: session)
+        try await wait("A details link stayed behind video") { !links.active && session.player == nil }
+        XCTAssertEqual(previous.engine.state, .idle)
+        XCTAssertNil(session.failure)
+    }
+
+    func testResumeRechecksItsSessionAndLibraryScopeThroughNegotiation() async throws {
+        let session = try await makeSession()
+        let other = try await makeSession()
+        let root = try XCTUnwrap(session.library)
+        let links = session.mediaLinks
+        links.receive(try link("resume", in: session, file: "hd"), in: session)
+        await links.resolve(in: session) { _ in }
+        let prompt = try XCTUnwrap(links.resume)
+        links.choose(prompt, restart: false, in: other)
+        XCTAssertEqual(links.resume?.id, prompt.id)
+        XCTAssertFalse(other.busy)
+        links.choose(prompt, restart: false, in: session)
+        XCTAssertTrue(session.busy)
+        root.home.setEnabled(false, for: "\(root.account.id):private")
+        try await wait("Revoked link retained preparation") { !session.busy }
+        XCTAssertNil(session.player)
+        XCTAssertFalse(links.active)
+    }
+
+    func testResumeAndStartOverKeepTheExactFileAndDoNotReplayStaleChoices() async throws {
+        let session = try await makeSession()
+        let links = session.mediaLinks
+        let url = try link("resume", in: session, file: "hd")
+        var opened: [String] = []
+        for restart in [false, true] {
+            links.receive(url, in: session)
+            await links.resolve(in: session) { opened.append($0.id) }
+            let prompt = try XCTUnwrap(links.resume)
+            XCTAssertEqual(prompt.item.resumePosition, 15)
+            XCTAssertEqual(prompt.item.selectedVersionID, "hd")
+            XCTAssertTrue(prompt.item.explicitSourceSelection && prompt.item.explicitVersionSelection)
+            XCTAssertNil(session.player)
+            XCTAssertFalse(session.busy)
+            links.choose(prompt, restart: restart, in: session)
+            try await wait("Resume choice did not finish preparation") { !session.busy }
+            guard case .video(let video) = session.player?.request else { return XCTFail("Expected linked video") }
+            XCTAssertEqual(video.startPosition, restart ? 0 : 10)
+            guard case .authenticatedHTTP(let source) = video.playbackSource else { return XCTFail("Expected managed video") }
+            XCTAssertEqual(source.mediaSourceID, "hd")
+            links.choose(prompt, restart: !restart, in: session)
+            XCTAssertFalse(links.active)
+        }
+        XCTAssertEqual(opened, ["resume", "resume"])
+    }
+
+    func testNewLinkSupersedesResumeAndOutstandingVersionChoice() async throws {
+        let session = try await makeSession()
+        session.viewer?.playback.settings.versionSelectionMode = .askEveryTime
+        let links = session.mediaLinks
+        links.receive(try link("resume", in: session), in: session)
+        await links.resolve(in: session) { _ in }
+        let stale = try XCTUnwrap(links.resume)
+        links.receive(try link("direct", in: session), in: session)
+        links.choose(stale, restart: true, in: session)
+        XCTAssertFalse(session.busy)
+        await links.resolve(in: session) { XCTAssertEqual($0.id, "direct") }
+        try await wait("Version choice was not presented") { session.versionChoice.prompt != nil }
+        links.receive(try link("resume", in: session, file: "hd"), in: session)
+        XCTAssertFalse(session.busy)
+        XCTAssertNil(session.versionChoice.prompt)
+        await links.resolve(in: session) { XCTAssertEqual($0.id, "resume") }
+        let latest = try XCTUnwrap(links.resume)
+        links.choose(stale, restart: false, in: session)
+        XCTAssertEqual(links.resume?.id, latest.id)
+        links.cancel()
+        links.choose(latest, restart: false, in: session)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+    }
+
+    func testPINAdmissionAndChangesOfViewerOrVisibleLibrariesInvalidateResume() async throws {
+        let session = try await makeSession()
+        let links = session.mediaLinks
+        let url = try link("resume", in: session)
+        try await session.setProfilePIN("4567")
+        session.lockCurrentProfile()
+        session.select(profile: session.profileID)
+        let unlock = try XCTUnwrap(session.unlockRequest)
+        links.receive(url, in: session)
+        do {
+            try await session.unlock(unlock, pin: "1111")
+            XCTFail("Wrong PIN admitted the viewer")
+        } catch AppError.accessRestricted {}
+        links.update(in: session)
+        XCTAssertNil(links.request)
+        XCTAssertNil(links.resume)
+        try await session.unlock(unlock, pin: "4567")
+        links.update(in: session)
+        await links.resolve(in: session) { XCTAssertEqual($0.id, "resume") }
+        let first = try XCTUnwrap(links.resume)
+        let root = try XCTUnwrap(session.library)
+        root.home.setEnabled(false, for: "\(root.account.id):private")
+        links.choose(first, restart: true, in: session)
+        XCTAssertFalse(session.busy)
+        root.home.setEnabled(true, for: "\(root.account.id):private")
+        links.receive(url, in: session)
+        await links.resolve(in: session) { _ in }
+        let second = try XCTUnwrap(links.resume)
+        session.lockCurrentProfile()
+        links.choose(second, restart: false, in: session)
+        XCTAssertFalse(links.active)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+    }
+
+    func testUnresolvableAndStaleRequestsCannotCloseAnotherPlayer() async throws {
+        let session = try await makeSession()
+        let links = session.mediaLinks
+        session.open(try movieURL())
+        let player = try XCTUnwrap(session.player)
+        links.receive(try link("direct", in: session, file: "absent"), in: session)
+        await links.resolve(in: session) { _ in XCTFail("Unmatched version fell back to a different file") }
+        XCTAssertNotNil(session.failure)
+        XCTAssertTrue(session.player === player)
+        session.failure = nil
+        links.receive(try link("direct", in: session), in: session)
+        session.closePlayer()
+        session.open(try movieURL())
+        let replacement = try XCTUnwrap(session.player)
+        await links.resolve(in: session) { _ in XCTFail("Old link replaced a new player") }
+        XCTAssertTrue(session.player === replacement)
+        XCTAssertNil(session.failure)
+        XCTAssertFalse(links.active)
+        links.receive(try link("resume", in: session), in: session)
+        await links.resolve(in: session) { _ in }
+        let prompt = try XCTUnwrap(links.resume)
+        XCTAssertNil(session.player)
+        links.cancel()
+        links.choose(prompt, restart: false, in: session)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+    }
+
+    private func movieURL() throws -> URL {
+        try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+    }
+
+    private func link(_ id: String, in session: MacSession, file: String? = nil, play: Bool = true) throws -> URL {
+        let owner = try XCTUnwrap(session.library).account.mediaLinkSourceID
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: owner, itemID: id, versionID: file))
+        return try XCTUnwrap(URL(string: url.absoluteString + (play ? "?play" : "")))
+    }
+
+    func testPreviewSkipsToFeatureWithoutHistoryAndCancelNeverStartsFeature() async throws {
+        let session = try await makeSession(previews: true)
+        let root = try XCTUnwrap(session.library)
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        root.playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server)
+        session.play(movie)
+        try await wait("Missing server intro") { session.cinema.player != nil }
+        let intro = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(intro.volume, 0)
+        XCTAssertNil(intro.request?.reportingIdentity)
+        XCTAssertNil(session.player)
+        session.cancelPreparation()
+        try await wait("Cancelled intro was not retired") { session.cinema.player == nil }
+        XCTAssertNil(session.player)
+        session.play(movie)
+        try await wait("Missing second intro") { session.cinema.player != nil }
+        let next = try XCTUnwrap(session.cinema.player)
+        session.cinema.finished(intro)
+        XCTAssertTrue(session.cinema.player === next)
+        session.cinema.playFeature(next)
+        try await wait("Skip did not start the feature") { session.player != nil }
+        XCTAssertEqual(session.player?.request?.reportingIdentity?.0, movie.id)
+        XCTAssertNil(session.cinema.player)
+    }
+
+    private func makeSession(previews: Bool = false) async throws -> MacSession {
+        let movie = try Data(contentsOf: movieURL())
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if previews, path == "/Items/direct/Intros" {
+                return .json(#"{"Items":[{"Id":"intro","Type":"Video","Name":"Opening"}]}"#)
+            }
+            for id in ["direct", "resume", "intro"] {
+                let item = """
+                {"Id":"\(id)","Type":"\(id == "intro" ? "Video" : "Movie")","Name":"\(id)","RunTimeTicks":350000000,
+                 "UserData":{"PlaybackPositionTicks":\(id == "resume" ? 150000000 : 0)}}
+                """
+                if path == "/Users/viewer/Items", request.target.contains("Ids=\(id)") {
+                    return .json(#"{"Items":[\#(item)],"TotalRecordCount":1}"#)
+                }
+                if path == "/Users/viewer/Items/\(id)" { return .json(item) }
+                if path == "/Items/\(id)/PlaybackInfo" {
+                    return .json("""
+                    {"MediaSources":[
+                     {"Id":"sd","Name":"SD","Container":"mp4","SupportsDirectPlay":true,
+                      "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":720,"Height":480}]},
+                     {"Id":"hd","Name":"HD","Container":"mp4","SupportsDirectPlay":true,
+                      "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                    """)
+                }
+                if path == "/Videos/\(id)/stream.mp4" {
+                    return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: id)
+                }
+            }
+            if path.hasPrefix("/Sessions/Playing") { return .init(status: 204) }
+            return .json(path.hasSuffix("/Latest") ? "[]" : #"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        addTeardownBlock {
+            await MainActor.run {
+                session.mediaLinks.cancel()
+                session.cancelPreparation()
+                session.closePlayer()
+                session.library?.deactivate()
+                UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            }
+            await listener.stop()
+        }
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        viewer.playback.settings.askBeforeResuming = true
+        viewer.playback.settings.resumeRewindInterval = .five
+        viewer.playback.settings.versionSelectionMode = .serverOrder
+        return session
+    }
+
+    private func wait(_ message: String, until condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(12)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail(message)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}

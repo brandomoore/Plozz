@@ -50,6 +50,7 @@ final class MacTrackerTests: XCTestCase {
                                      provider: .jellyfin)
             login = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture")
             http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"Viewer"}}"#)
+            http.stub(pathSuffix: "/lists", json: #"{"items":[],"total":0,"page":1,"perPage":1,"totalPages":0}"#)
             simkl.stub(pathSuffix: "/users/settings", json: #"{"account":{"id":1},"user":{"name":"Viewer"}}"#)
             for path in ["/scrobble/start", "/scrobble/pause", "/scrobble/stop", "/sync/history"] {
                 http.stub(pathSuffix: path, json: "{}")
@@ -94,6 +95,24 @@ final class MacTrackerTests: XCTestCase {
         func close(_ session: MacSession) {
             session.trackers?.retire()
             session.library?.deactivate()
+        }
+
+        func videoReporter(in session: MacSession) async throws -> (MacTrackerRuntime, MacPlayer.PlaybackReport) {
+            let runtime = try XCTUnwrap(session.trackers)
+            runtime.playback.settings.trackerOnlyWatchHistory = true
+            await runtime.services.refresh(.trakt)
+            let service = runtime.services.publicMetaDB
+            await service.connect(key: "pm-" + String(repeating: "B", count: 60))
+            _ = try XCTUnwrap(service.playbackConnectionID)
+            let report = runtime.reporter(for: try XCTUnwrap(session.library))
+            // Keep any clock evidence in the isolated outbox for inspection.
+            try service.setTrackerEnabled(false)
+            return (runtime, report)
+        }
+
+        func traktProgress(_ path: String) throws -> Double {
+            struct Body: Decodable { let progress: Double }
+            return try JSONDecoder().decode(Body.self, from: XCTUnwrap(http.sentBodies[path])).progress
         }
     }
 
@@ -166,10 +185,12 @@ final class MacTrackerTests: XCTestCase {
         }
         host.layoutSubtreeIfNeeded()
         let list = try XCTUnwrap(sidebar(in: host))
-        let sidebarPages: [MacPlaybackSettings.Page] = [
+        var sidebarPages: [MacPlaybackSettings.Page] = [
             .playback, .subtitles, .trailersAndMusic, .libraries, .appearance,
-            .screensNavigation, .trackers, .profiles, .sync
+            .screensNavigation, .trackers, .language, .profiles, .sync
         ]
+        if let metadata = MacPlaybackSettings.Page(rawValue: "metadata") { sidebarPages.append(metadata) }
+        sidebarPages.append(.support)
         XCTAssertEqual(list.numberOfRows, sidebarPages.count)
         XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
         let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
@@ -273,6 +294,142 @@ final class MacTrackerTests: XCTestCase {
         stale(request, progress, .start)
         await restored.reports?.value
         XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/start" }.count, 1)
+    }
+
+    func testStopRetainsLastMeasuredClockAndDeliversCompletionOnce() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, runtime: 300, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 20, isPaused: false, durationSeconds: 200)
+        report(request, progress, .start)
+        progress.positionSeconds = 50
+        progress.durationSeconds = 100
+        report(request, progress, .pause)
+        progress.positionSeconds = 90
+        progress.durationSeconds = 0
+        report(request, progress, .stop)
+        report(request, progress, .stop)
+        report(request, progress, .unpause)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertEqual(receipts.count, 1)
+        let sample = try XCTUnwrap(receipts.first?.sample)
+        XCTAssertTrue(sample.isFinal && sample.isComplete)
+        XCTAssertEqual(sample.duration, 100)
+        XCTAssertEqual(sample.position, 90)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") },
+                       ["/scrobble/start", "/scrobble/pause", "/scrobble/stop"])
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/start"), 10)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/pause"), 50)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 100)
+    }
+
+    func testMetadataSupportsOrdinaryPercentButNeverSuppliesClockEvidence() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, runtime: 200, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 0, isPaused: false)
+        report(request, progress, .start)
+        progress.positionSeconds = 30
+        progress.durationSeconds = .nan
+        report(request, progress, .progress)
+        progress.positionSeconds = 80
+        progress.durationSeconds = nil
+        report(request, progress, .stop)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertTrue(receipts.isEmpty)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 40)
+    }
+
+    func testRejectsMismatchedMediaAndInvalidClocksBeforeTheyCanChangeTheViewing() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"])
+        let video = PlaybackRequest(item: item, streamURL: fixture.login.server.baseURL, playSessionID: "viewing")
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: video.playSessionID, positionSeconds: 20,
+                                        isPaused: false, durationSeconds: 100)
+        let owner = try XCTUnwrap(session.library)
+        let detached = try MacLibrary(account: owner.account, store: fixture.store, http: StubHTTPClient(), viewer: owner.viewer)
+        defer { detached.deactivate() }
+        XCTAssertTrue(detached.authorized)
+        runtime.reporter(for: detached)(.video(video), progress, .start)
+        var foreign = video
+        foreign.item = item.taggingSource("another-account")
+        report(.video(foreign), progress, .start)
+        var suppressed = video
+        suppressed.suppressOrdinaryWatchReporting = true
+        report(.video(suppressed), progress, .start)
+        report(.video(video), progress, .stop)
+        XCTAssertNil(runtime.reports)
+
+        report(.video(video), progress, .start)
+        var wrong = progress
+        wrong.durationSeconds = 10
+        wrong.itemID = "other"
+        report(.video(video), wrong, .stop)
+        var other = video
+        other.item = MediaItem(id: wrong.itemID, title: "Other", kind: .movie, providerIDs: ["Tmdb": "456"])
+        report(.video(other), wrong, .start)
+        report(.video(other), wrong, .stop)
+        wrong.itemID = item.id
+        wrong.playSessionID = "replacement"
+        report(.video(video), wrong, .stop)
+        other = video
+        other.playSessionID = wrong.playSessionID
+        report(.video(other), wrong, .stop)
+        wrong.playSessionID = video.playSessionID
+        other = video
+        other.sourceMetadata = .init(sourceRevision: "replacement")
+        report(.video(other), wrong, .stop)
+        wrong.positionSeconds = .infinity
+        report(.video(video), wrong, .progress)
+        progress.durationSeconds = nil
+        report(.video(video), progress, .stop)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertEqual(receipts.map(\.sample.duration), [100])
+        XCTAssertEqual(receipts.first?.sample.providerIDs, item.providerIDs)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") }, ["/scrobble/start", "/scrobble/stop"])
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 20)
+    }
+
+    func testViewerSwitchRejectsQueuedAndLateStopWithRetainedDuration() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 0, isPaused: false, durationSeconds: 100)
+        report(request, progress, .start)
+        await runtime.reports?.value
+        progress.positionSeconds = 95
+        progress.durationSeconds = nil
+        report(request, progress, .stop)
+        session.addProfile(named: "Other")
+        XCTAssertFalse(runtime.authorized)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+
+        let outbox = await runtime.reconciler.snapshot()
+        XCTAssertTrue(outbox.trackerPlayback.isEmpty && outbox.pending.isEmpty)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") }, ["/scrobble/start"])
     }
 
     func testDownloadResumeUsesCurrentViewerTrackerProgressBeforeRewind() async throws {
@@ -432,7 +589,6 @@ final class MacTrackerTests: XCTestCase {
         defer { fixture.close(session) }
         let runtime = try XCTUnwrap(session.trackers)
         let service = runtime.services.publicMetaDB
-        fixture.http.stub(pathSuffix: "/lists", json: #"{"items":[],"total":0,"page":1,"perPage":1,"totalPages":0}"#)
         await service.connect(key: "pm-" + String(repeating: "B", count: 60))
         XCTAssertEqual(service.phase, .connected)
         XCTAssertThrowsError(try service.makeHistoryExportSession())

@@ -67,6 +67,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+      - path: App/Resources/ReleaseNotes.json
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: Sources/CoreUI/Resources/RatingAssets.xcassets

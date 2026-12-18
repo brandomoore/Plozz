@@ -139,9 +139,9 @@ struct MacSyncSettings: View {
             }
             if cloud.setup != nil {
                 Section("Device Setup") {
-                    Button("Set Up From Another Device") { pair(receiving: true) }
+                    Button("Import Setup", systemImage: "qrcode") { pair(receiving: true) }
                     if !session.accounts.isEmpty {
-                        Button("Set Up Another Device") { pair(receiving: false) }
+                        Button("Send Setup", systemImage: "square.and.arrow.up") { pair(receiving: false) }
                     }
                     ForEach(cloud.offers) { offer in
                         LabeledContent {
@@ -207,9 +207,13 @@ struct MacSyncSettings: View {
                         do { inventory = try await service.dataInventory(); loadFailed = false }
                         catch { inventory = nil; loadFailed = true }
                     }
-                    Button("Reload From iCloud") { Task { await cloud.recover(.reload) } }.disabled(!cloud.enabled)
-                    Button("Reset Sync", role: .destructive) { reset = true }.disabled(!cloud.enabled)
-                    Button("Erase Sync Data", role: .destructive) { reviewingErasure = true }
+                    Button("Reload From iCloud", systemImage: "arrow.down.circle") {
+                        Task { await cloud.recover(.reload) }
+                    }.disabled(!cloud.enabled)
+                    Button("Reset Sync", systemImage: "arrow.counterclockwise.icloud", role: .destructive) {
+                        reset = true
+                    }.disabled(!cloud.enabled)
+                    Button("Erase Sync Data", systemImage: "trash", role: .destructive) { reviewingErasure = true }
                 }.disabled(busy || session.player != nil || session.busy)
             }
         }
@@ -291,7 +295,7 @@ struct MacSyncSettings: View {
                             Button("Send") { Task { await model.adopt(offer) } }
                                 .disabled(!cloud.offers.contains(offer))
                         } else {
-                            Text("Set Up Another Device").font(.title2.bold())
+                            Text("Send Setup").font(.title2.bold())
                             Text("Send profiles, settings, and supported sign-ins to your other device.")
                             if model.discoveryDenied {
                                 Text("Allow Local Network access in System Settings, then try again.")

@@ -285,6 +285,8 @@ package final class MacPlayer {
         return false
     }
     package var musicPaused: Bool { isMusic && state == .paused }
+    package var previewPosition: TimeInterval { engine.currentTime }
+    package var previewIsPaused: Bool { state == .paused || pendingPosition != nil }
 
     package func enableSystemPlayback(acceptsCommands: @escaping @MainActor () -> Bool) {
         // Mac uses the engine's own surface, not AVPlayerViewController. Keep exactly
@@ -365,6 +367,8 @@ package final class MacPlayer {
         set { seekPosition.send(newValue) }
     }
     @ObservationIgnored private var lastReport: Task<Void, Never>?
+    @ObservationIgnored private var reportDuration = WatchProgressDuration()
+    @ObservationIgnored private var lastReportPosition: TimeInterval?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var started = false
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
@@ -763,14 +767,23 @@ package final class MacPlayer {
             return
         }
         guard let provider, let request, let (itemID, sessionID) = request.reportingIdentity else { return }
-        let progress = PlaybackProgress(itemID: itemID, playSessionID: sessionID,
-                                        positionSeconds: state == .ended ? engine.duration : engine.currentTime,
-                                        isPaused: state == .paused, durationSeconds: engine.duration)
+        let video: PlaybackRequest? = if case .video(let video) = request { video } else { nil }
+        reportDuration.capture(engineDuration: engine.duration, request: video)
+        if engine.currentTime.isFinite, engine.currentTime > 0 || engine.currentTime == 0 && state != .ended {
+            lastReportPosition = engine.currentTime
+        }
+        let position = (state == .ended ? reportDuration.measured : nil) ?? lastReportPosition ?? request.startPosition
+        let measured = PlaybackProgress(itemID: itemID, playSessionID: sessionID, positionSeconds: position,
+                                        isPaused: state == .paused, durationSeconds: reportDuration.measured,
+                                        measuredFileRevision: reportDuration.measuredFile?.revision)
+        var sourceProgress = measured
+        sourceProgress.durationSeconds = reportDuration.knownDuration(itemRuntime: video?.item.runtime)
+        let progress = sourceProgress
         let previous = lastReport
         let music = isMusic
         let refreshHistory = event == .stop ? onMusicStopReport : nil
         let permitsHistory = !panelSettings.trackerOnlyWatchHistory
-        onPlaybackReport?(request, progress, event)
+        onPlaybackReport?(request, measured, event)
         lastReport = Task { [permitsPlaybackReport, preferences] in
             await previous?.value
             do {

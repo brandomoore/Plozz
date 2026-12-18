@@ -2,7 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// A bounded, read-only probe. In particular, never open a playback session
+/// A bounded, read-only probe. Never open a playback session
 /// just to find out whether a candidate has a trailer.
 actor CinemaPreviewCatalog {
     static let width = 3

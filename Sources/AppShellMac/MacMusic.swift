@@ -1404,7 +1404,8 @@ private struct MacMusicTrackRow: View {
 @MainActor
 final class MacArtworkCache {
     let id = UUID()
-    private let images = NSCache<NSString, CGImage>()
+    let memory: MacArtworkMemory
+    private let images: MacArtworkMemory.Partition
     private let fallbackChoices = NSCache<NSArray, NSURL>()
     private let slots = ConcurrencyLimiter(limit: 6)
     private let collageSlots = ConcurrencyLimiter(limit: 2)
@@ -1422,8 +1423,9 @@ final class MacArtworkCache {
     private(set) var joins = 0
     #endif
 
-    init() {
-        images.totalCostLimit = 128 << 20
+    init(memory: MacArtworkMemory? = nil) {
+        self.memory = memory ?? MacArtworkMemory()
+        images = MacArtworkMemory.Partition(self.memory)
         fallbackChoices.countLimit = 256
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -1690,12 +1692,12 @@ struct MacArtwork<Content: View>: View {
         self.fadeIn = fadeIn
     }
 
-    init(candidates: [URL], maxPixels: Int = 560, blurred: Bool = false,
+    init(candidates: [URL], maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
          @ViewBuilder content: @escaping (CGImage?, URL?, Bool) -> Content) {
         self.urls = candidates
         self.maxPixels = maxPixels
         self.blurred = blurred
-        self.fadeIn = false
+        self.fadeIn = fadeIn
         self.content = content
     }
 

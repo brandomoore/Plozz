@@ -47,7 +47,17 @@ struct MacSettingsCatalog {
             for id in ids { routes[id] = page }
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
+        add(.language, ["language"])
+        add(.appearance, MacAppearanceSearch.targets(for: viewer))
+        add(.appearance, ["artwork-preset"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
+        if MacNavigationSettings.canEdit(session) { add(.navigation, ["navigation-order"]) }
+        if MacMetadataSettings.canEdit(session) {
+            add(.metadata, MacMetadataSettings.searchIDs)
+            nativeEntries += MacMetadataSettings.searchEntries
+        }
         if canManage && !profile.isKids {
+            add(.support, MacSupportSettings.searchEntries.map(\.id))
+            nativeEntries += MacSupportSettings.searchEntries
             add(.profiles, ["manage-profiles", "add-profile"])
             nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))
             nativeEntries.append(.init("add-profile", page: .profiles, title: "Add Profile", keywords: "new viewer"))
@@ -60,10 +70,8 @@ struct MacSettingsCatalog {
             }
         }
         func addRatings(_ page: Page, prefix: String, section: SettingsSearchPage) {
-            add(page, ["\(prefix)-rating-count", "\(prefix)-rating-sources"])
-            nativeEntries.append(.init("\(prefix)-rating-sources", page: section, title: "Rating sources & order",
-                                       keywords: "review scores priority reorder"))
-            for source in RatingSource.allCases {
+            add(page, ["\(prefix)-rating-count"])
+            for source in RatingSource.allCases where source != .provider {
                 let id = "\(prefix)-rating-source-\(source.rawValue)"
                 routes[id] = page
                 nativeEntries.append(.init(id, page: section, title: source.macSettingsLabel,
@@ -94,6 +102,7 @@ struct MacSettingsCatalog {
         if let library, library.active, library.profileID == viewer.profileID {
             add(.libraryPresentation, Self.libraryCaptions(session).map { "card-label-view-\($0.rawValue)" })
             add(.trailersAndMusic, ["trailer-sources"])
+            if session.cinemaSupport != nil { add(.trailersAndMusic, ["cinema-previews"]) }
             add(.subtitles, ["subtitle-remember"])
             if viewer.hero.allowsDiscovery { add(.detail, ["mac-related"]) }
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
@@ -142,7 +151,8 @@ struct MacSettingsCatalog {
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
-                  entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
+                  entry.platform == nil || route == .trackers || entry.id == "circadian-schedule-mobile",
+                  !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"
@@ -162,6 +172,8 @@ struct MacSettingsCatalog {
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil
+        case .artwork: section = "Artwork"
+        case .circadian: section = "Circadian Mode"
         case .playerTabs: section = "Player tabs"
         case .continueWatching: section = "Continue Watching"
         case .heroContent: section = "Hero content sources"

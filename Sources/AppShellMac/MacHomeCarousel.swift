@@ -126,7 +126,7 @@ struct MacHomeSettings: View {
                         .macSetting("hero-ratings")
                     MacHeaderControls(logo: $hero.settings.logoSize, text: $hero.settings.textSize,
                                       ratings: $hero.settings.ratingPreferences, homeRatings: hero.settings.showsRatings,
-                                      expanded: ratingsExpanded)
+                                      expanded: ratingsExpanded, library: library)
                 }
                 MacSettingsSection(title: "Hero content sources", systemImage: "square.stack") {
                     ForEach(library.macFeaturedSources) { source in
@@ -422,7 +422,7 @@ struct MacHomeCarousel: View {
             let emphasized: Bool
             @Environment(\.themePalette) private var palette
             @Environment(\.colorSchemeContrast) private var contrast
-            @Environment(\.accessibilityReduceTransparency) private var opaque
+            @Environment(\.macReduceTransparency) private var opaque
             @Environment(\.legibilityWeight) private var weight
             @Environment(\.isEnabled) private var enabled
 

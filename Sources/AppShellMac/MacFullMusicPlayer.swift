@@ -209,7 +209,7 @@ private struct MacFullMusicPlayer: View, Animatable {
 
     private struct MacMusicBackdrop: View {
         let track: MusicTrack
-        @Environment(\.accessibilityReduceTransparency) private var opaque
+        @Environment(\.macReduceTransparency) private var opaque
 
         var body: some View {
             Color(nsColor: .windowBackgroundColor)
@@ -345,7 +345,7 @@ private struct MacLyricLines: View {
     let lyrics: Lyrics
     @Environment(MacSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var active: Int?
     @State private var hovered: Int?

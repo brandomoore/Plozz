@@ -60,7 +60,7 @@ button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
 **Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
-age guidance, rating count, sources and order. The featured area has its own
+age guidance and rating sources for movies, shows and anime. The featured area has its own
 controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Screens & Navigation > All screens > Show content ratings** controls classifications
@@ -194,13 +194,20 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
-Use **Device Setup** to transfer setup directly over the local network. Compare
+In **Device Setup**, choose **Import Setup** to receive settings on this Mac
+or **Send Setup** to configure another device over the local network. Compare
 codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
 that still need access appear under **Servers to Set Up**. **Sync Now** fetches
 before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
 replaces cloud data from this device. **Erase Sync Data** deletes shared data
 and resets local accounts and profiles. Builds without the entitlement and
 hosted tests never construct a CloudKit container.
+
+**Appearance** stores artwork overrides, card presentation and Circadian Mode
+per profile. **Metadata Providers** controls household provider order, the
+optional Keychain-backed TMDB key and cache budgets. Library artwork remains
+the fallback when an online lookup fails. **App Navigation** changes sidebar
+visibility and order without granting library access.
 
 Not all mobile customization and discovery surfaces are implemented. The Mac
 honors the trailer source setting for manual playback, not background autoplay

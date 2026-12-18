@@ -350,7 +350,7 @@ let package = Package(
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
                 "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
-                "FeatureWatchlistCore", "CloudSyncRuntime", "FeatureSyncCloud", "FeatureSyncSetup"
+                "FeatureWatchlistCore", "CloudSyncRuntime", "FeatureSyncCloud", "FeatureSyncSetup", "RatingsService"
             ]
         ),
         .target(
@@ -940,6 +940,7 @@ let package = Package(
         .target(
             name: "AppRuntime",
             dependencies: [
+                "PlaybackSelectionKit",
                 "CloudSyncRuntime",
                 "TrackerRuntime",
                 "ShareRuntimeCore",

@@ -2,7 +2,7 @@ import CoreModels
 import CryptoKit
 import Foundation
 
-/// Device-local completions. A clip ID can be a share path, so persist only
+/// Device-local trailer completions. A clip ID can be a share path, so persist only
 /// digests. Adding or removing another account must not reset this viewer.
 @MainActor
 struct CinemaPreviewHistory {

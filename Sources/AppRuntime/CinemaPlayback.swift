@@ -2,6 +2,7 @@
 import CoreModels
 import CoreNetworking
 import FeaturePlayback
+@_exported import PlaybackSelectionKit
 import SwiftUI
 
 public extension CinemaPreviewSession {

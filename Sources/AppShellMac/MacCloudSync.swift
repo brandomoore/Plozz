@@ -389,7 +389,7 @@ final class MacCloudSync {
         }
     }
 
-    private func removeMedia(profileID: String) {
+    func removeMedia(profileID: String) {
         do {
             try liveTV?.removeProfile(profileID)
             try watchlist.removeProfile(profileID)

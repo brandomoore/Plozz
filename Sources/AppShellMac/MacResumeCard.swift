@@ -104,7 +104,9 @@ struct MacResumeCardFace: View {
                 .aspectRatio(style.macCardAspect, contentMode: .fit)
                 .fixedSize(horizontal: false, vertical: true)
                 .overlay {
-                    MacArtwork(candidates: source.artwork, blurred: source.blurred) { image, url, unavailable in
+                    MacPreferredArtwork(item: item, area: .continueWatching, placements: placements,
+                                        local: source.artwork) { urls in
+                      MacArtwork(candidates: urls, blurred: source.blurred) { image, url, unavailable in
                         let carriesTitle = !unavailable && url.map { item.titleBearingArtwork.contains(.remote($0)) } == true
                         MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
                             MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
@@ -112,6 +114,7 @@ struct MacResumeCardFace: View {
                                              carriesTitle: carriesTitle, hidePlayback: hidden,
                                              missingArtwork: unavailable, download: download)
                         }
+                      }
                     }
                     .id(source)
                     .transition(.identity)
@@ -132,6 +135,14 @@ struct MacResumeCardFace: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(.rect)
+    }
+
+    private var placements: [ArtworkPlacement] {
+        switch style {
+        case .logoAndArtwork: [.detailBackdrop]
+        case .portraitPosters: [item.kind == .episode ? .seriesPoster : .poster]
+        case .thumbnail: [item.kind == .episode ? .episodeThumbnail : .landscapeCard]
+        }
     }
 
     private var download: MediaDownloadBadgeState? {
@@ -166,7 +177,7 @@ struct MacResumeArtwork: View {
     var hidePlayback = false
     var missingArtwork = false
     var download: MediaDownloadBadgeState?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
 
     private var portraitBand: Bool { style == .portraitPosters && details == .detailed && !hidePlayback }
 

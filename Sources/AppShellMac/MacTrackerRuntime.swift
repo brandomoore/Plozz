@@ -75,7 +75,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         self.isCurrent = isCurrent
         self.runtimeFeatureFlags = flags
         self.playback = viewer.playback
-        metadata = MetadataProviderSettingsStore(defaults: viewer.defaults, namespace: viewer.namespace)
+        metadata = MetadataProviderSettingsStore(defaults: viewer.defaults)
         transient = directory == nil
         universalWatchlistStorageDirectory = directory?.appendingPathComponent("Watchlist", isDirectory: true)
         self.cloud = cloud
@@ -321,6 +321,40 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         await reconciler.drain()
     }
 
+    private enum ReportMedia: Equatable {
+        case video(id: String, kind: MediaItemKind, session: String?, source: PlaybackSource?, version: String?, revision: String?)
+        case audio(id: String, session: String?)
+
+        init?(_ request: MacPlaybackRequest, progress: PlaybackProgress, accountID: String) {
+            guard !progress.itemID.isEmpty, progress.positionSeconds.isFinite, progress.positionSeconds >= 0 else { return nil }
+            switch request {
+            case .live: return nil
+            case .audio(let audio):
+                guard progress.itemID == audio.track.id, progress.playSessionID == audio.playSessionID,
+                      audio.track.sourceAccountID == nil || audio.track.sourceAccountID == accountID else { return nil }
+                self = .audio(id: audio.track.id, session: audio.playSessionID)
+            case .video(let video):
+                let item = video.item
+                guard !video.suppressOrdinaryWatchReporting, !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
+                      item.kind == .movie || item.kind == .episode,
+                      progress.itemID == item.id, progress.playSessionID == video.playSessionID,
+                      item.sourceAccountID == nil || item.sourceAccountID == accountID,
+                      item.selectedSourceAccountID == nil || item.selectedSourceAccountID == accountID else { return nil }
+                if case .authenticatedHTTP(let locator) = video.playbackSource {
+                    guard locator.accountID == accountID, locator.itemID == item.id else { return nil }
+                }
+                if case .networkFile(let locator) = video.playbackSource, locator.accountID != accountID { return nil }
+                self = .video(id: item.id, kind: item.kind, session: video.playSessionID, source: video.playbackSource,
+                              version: item.selectedVersionID, revision: video.sourceMetadata?.sourceRevision)
+            }
+        }
+    }
+
+    private func canReport(for owner: MacLibrary, scope: WatchMutationServerScope) -> Bool {
+        authorized && root?.source(owner.account.id) === owner && owner.playback === playback
+            && owner.authorized && scope == watchMutationServerScope
+    }
+
     func reporter(for owner: MacLibrary) -> MacPlayer.PlaybackReport {
         let scope = watchMutationServerScope
         let id = owner.account.id
@@ -330,17 +364,30 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         let targets = services.playbackTargets(namespace: playback.namespace)
         let musicConnection = services.lastfm?.historyConnectionID
         var started: Date?
+        var media: ReportMedia?
+        var duration = WatchProgressDuration()
         return { [weak self, weak owner] request, progress, event in
-            guard let self, let owner, owner.authorized, authorized, scope == watchMutationServerScope,
-                  progress.positionSeconds.isFinite, progress.positionSeconds >= 0 else { return }
+            guard let self, let owner, canReport(for: owner, scope: scope),
+                  let identity = ReportMedia(request, progress: progress, accountID: id) else { return }
             let now = Date()
-            if event == .start { started = now }
-            guard let started else { return }
+            // A Mac player owns one immutable request. Bind before queuing so a
+            // late callback cannot change the clock evidence of an earlier event.
+            if event == .start {
+                guard started == nil else { return }
+                started = now
+                media = identity
+            }
+            guard let started, media == identity else { return }
+            if event == .stop { media = nil }
+            if case .video(let video) = request {
+                // This callback receives clock duration, not the provider's metadata fallback.
+                duration.capture(engineDuration: progress.durationSeconds, request: video)
+            }
             let trackerOnly = trackerWatchHistory.enabled
             let sync = playback.settings.syncWatchAcrossServers && !trackerOnly
-            reports = Task { [weak self, previous = reports] in
+            reports = Task { [weak self, previous = reports, duration] in
                 await previous?.value
-                guard let self, authorized, owner.authorized, scope == watchMutationServerScope else { return }
+                guard let self, canReport(for: owner, scope: scope) else { return }
                 switch request {
                 case .live: return
                 case .audio(let audio):
@@ -352,24 +399,22 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                     }
                 case .video(let request):
                     let item = request.item.taggingSource(id)
-                    guard !request.suppressOrdinaryWatchReporting, !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
-                          item.kind == .movie || item.kind == .episode else { return }
-                    let duration = progress.durationSeconds ?? 0
+                    let knownDuration = duration.knownDuration(itemRuntime: item.runtime)
                     let position = progress.positionSeconds
-                    let percent = WatchProgressMath.watchedPercent(position: position, engineDuration: duration, itemRuntime: nil)
+                    let percent = WatchProgressMath.watchedPercent(position: position, engineDuration: knownDuration ?? 0, itemRuntime: nil)
                     if event == .start {
                         await reconciler.beginLiveSession(accountID: id, itemID: item.id, serverScope: scope)
+                        guard canReport(for: owner, scope: scope) else { return }
                     }
-                    guard authorized, owner.authorized else { return }
                     if event == .progress || event == .stop {
-                        if !targets.isEmpty, position > 1, duration.isFinite, duration > 0 {
+                        if !targets.isEmpty, position > 1, let measured = duration.measured {
                             do {
                                 let sample = try TrackerPlaybackSample(sessionID: sessionID, startedAt: started, capturedAt: now,
-                                                                       item: item, position: position, duration: duration, isFinal: event == .stop)
+                                                                       item: item, position: position, duration: measured, isFinal: event == .stop)
                                 await targets.enqueue(sample, scope: scope, on: reconciler)
+                                guard canReport(for: owner, scope: scope) else { return }
                             } catch { PlozzLog.playback.error("Invalid Mac tracker playback sample") }
                         }
-                        guard authorized, owner.authorized else { return }
                         let mutation = WatchMutationFactory.playbackStop(
                             item: item, position: position, watchedPercent: percent, primaryAccountID: id,
                             additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),
@@ -381,12 +426,14 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
                                                                serverScope: scope, trackerAdmissions: admissions)
                         } else {
                             if let admitted { await reconciler.enqueue(admitted, trackerAdmissions: admissions) }
+                            guard canReport(for: owner, scope: scope) else { return }
                             await reconciler.drain()
+                            return
                         }
+                        guard canReport(for: owner, scope: scope) else { return }
                     }
-                    guard authorized, owner.authorized, event != .progress else { return }
                     await TrackerActivationStore.$capturedAdmissions.withValue(admissions) {
-                        if event == .stop && progress.reachedFinishedThreshold {
+                        if event == .stop && percent >= WatchMutationFactory.finishedThreshold {
                             // The durable stop already owns completions; WeTrakr also closes its live session.
                             await video.endLiveWatch(item: item, progress: percent)
                         } else {

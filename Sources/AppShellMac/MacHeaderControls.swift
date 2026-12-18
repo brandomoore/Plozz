@@ -1,5 +1,7 @@
 #if os(macOS)
 import CoreModels
+import RatingsService
+import SharedRendering
 import SwiftUI
 
 extension RatingSource {
@@ -19,6 +21,8 @@ struct MacHeaderControls: View {
     @Binding var ratings: DetailPageSettings
     var homeRatings: Bool?
     @State var expanded = false
+    var library: MacLibrary?
+    @Environment(\.macSettingsTarget) private var target
     private var prefix: String { homeRatings == nil ? "detail" : "hero" }
 
     var body: some View {
@@ -32,42 +36,15 @@ struct MacHeaderControls: View {
             Toggle("Show ratings", isOn: $ratings.showsHeaderRatings).macSetting("detail-ratings")
         }
         if homeRatings ?? ratings.showsHeaderRatings {
-            Picker("Maximum ratings shown", selection: $ratings.maxHeaderRatings) {
-                ForEach(Array(DetailPageSettings.headerRatingCountRange), id: \.self) { count in
-                    Text(count, format: .number).tag(count)
+            DisclosureGroup("Rating sources", isExpanded: $expanded) {
+                if expanded {
+                    MacRatingSources(settings: $ratings, prefix: prefix, library: library,
+                                     category: target?.hasSuffix("-anilist") == true ? .anime : .movies)
+                        .id(SampleScope(activation: library?.contextID, hidden: library?.home.visibility.disabledKeys,
+                                        offline: OfflineMode.shared.isEnabled))
                 }
             }
             .macSetting("\(prefix)-rating-count")
-            DisclosureGroup("Rating sources & order", isExpanded: $expanded) {
-                let order = ratings.orderedSources
-                ForEach(order, id: \.self) { source in
-                    let label = sourceLabel(source)
-                    HStack(spacing: 10) {
-                        Toggle(isOn: Binding(
-                            get: { ratings.enabledRatingSources.contains(source) },
-                            set: { enabled in
-                                if enabled { ratings.enabledRatingSources.insert(source) }
-                                else { ratings.enabledRatingSources.remove(source) }
-                            }
-                        )) { label.frame(maxWidth: .infinity, alignment: .leading) }
-                        Button("Move Up", systemImage: "chevron.up") {
-                            ratings.ratingSourceOrder = OrderedVisibilityList.moved(source, by: -1, in: order)
-                        }
-                        .disabled(source == order.first).help("Move Up").accessibilityHint(label)
-                        Button("Move Down", systemImage: "chevron.down") {
-                            ratings.ratingSourceOrder = OrderedVisibilityList.moved(source, by: 1, in: order)
-                        }
-                        .disabled(source == order.last).help("Move Down").accessibilityHint(label)
-                    }
-                    .labelStyle(.iconOnly)
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 6)
-                    .macSetting("\(prefix)-rating-source-\(source.rawValue)")
-                }
-                Text("Server-defined scores keep their original order.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .macSetting("\(prefix)-rating-sources")
         }
         if homeRatings != false {
             Toggle("Show Common Sense age", isOn: $ratings.showsHeaderFamilyGuidance)
@@ -75,11 +52,10 @@ struct MacHeaderControls: View {
         }
     }
 
-    private func sourceLabel(_ source: RatingSource) -> Text {
-        switch source.macSettingsLabel {
-        case .localized(let title): Text(title)
-        case .verbatim(let title): Text(verbatim: title)
-        }
+    private struct SampleScope: Hashable {
+        let activation: String?
+        let hidden: Set<String>?
+        let offline: Bool
     }
 
     private func sizeControl(_ label: LocalizedStringResource, scale: Double, position: Binding<Double>,
@@ -92,6 +68,73 @@ struct MacHeaderControls: View {
         } label: {
             Text(label)
         }
+    }
+}
+
+private struct MacRatingSources: View {
+    @Binding var settings: DetailPageSettings
+    let prefix: String
+    let library: MacLibrary?
+    @State var category: RatingCategory
+    @State private var sample = RatingAvailability()
+    @State private var checking = false
+
+    var body: some View {
+        let ids = sample.providers(for: category, settings: settings)
+        let online = OfflineMode.shared.isEnabled ? [] : RatingsServiceConfig.resolved().availableRatingSources
+        let selected = ids.filter { settings.isEnabled($0, for: category) }
+        Picker("Show for", selection: $category) {
+            Text("Movies").tag(RatingCategory.movies)
+            Text("TV Shows").tag(RatingCategory.shows)
+            Text("Anime").tag(RatingCategory.anime)
+        }.pickerStyle(.segmented)
+        if selected.isEmpty {
+            Text("No ratings selected").foregroundStyle(.secondary)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(RatingAvailability.preview(selected, names: sample.names)) { MacHeroScore(score: $0, scale: 1) }
+                }
+            }.scrollBounceBehavior(.basedOnSize).accessibilityLabel("Preview")
+        }
+        if checking { ProgressView("Checking ratings…") }
+        if sample.incomplete { Text("Some ratings couldn’t be checked. Reopen this page to try again.") }
+        ForEach(ids, id: \.self) { id in
+            let count = sample.coverage[category]?[id]?.count ?? 0
+            let total = sample.servers[category]?.count ?? 0
+            Toggle(isOn: Binding(get: { settings.isEnabled(id, for: category) },
+                                 set: { settings.setEnabled($0, provider: id, for: category) })) {
+                HStack {
+                    if let name = sample.names[id], id.source == .provider { Text(verbatim: name) }
+                    else {
+                        switch id.source.macSettingsLabel {
+                        case .localized(let title): Text(title)
+                        case .verbatim(let title): Text(verbatim: title)
+                        }
+                    }
+                    Spacer()
+                    if !checking && !sample.incomplete && total > 0 && !sample.found(id, category: category, online: online) {
+                        Text("Not in sample").foregroundStyle(.secondary)
+                    } else if count > 0 && count < total && !online.contains(id.source) {
+                        Text("\(count) of \(total)").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .macSetting("\(prefix)-rating-source-\(id.key)")
+        }
+        Text("Based on a sample of recent titles. Selected ratings appear when available.")
+            .font(.callout).foregroundStyle(.secondary)
+            .task {
+                guard let library, library.authorized, !OfflineMode.shared.isEnabled else { return }
+                let accounts = library.customRowAccounts
+                let scope = library.discoveryScope
+                checking = true
+                defer { checking = false }
+                guard let result = await RatingAvailability.sample(accounts: accounts, disabledLibraries: library.home.visibility.disabledKeys),
+                      !Task.isCancelled, library.active, library.discoveryScope == scope,
+                      accounts.allSatisfy({ library.source($0.account.id)?.authorized == true }) else { return }
+                sample = result
+            }
     }
 }
 #endif
