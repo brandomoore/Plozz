@@ -93,6 +93,57 @@ def related(build, name, included):
     return included[(reference["type"], reference["id"])]["attributes"]
 
 
+def app_store_builds(apple, *, with_notes=False):
+    apps, _ = apple_collection(apple, "/apps", {"filter[bundleId]": BUNDLE, "limit": 200})
+    app = only(apps, "Plozz App Store Connect app")
+    versions, included = apple_collection(
+        apple, f"/apps/{quote(app['id'], safe='')}/appStoreVersions",
+        {"include": "build", "limit": 200},
+    )
+    current = {}
+    for version in versions:
+        attributes = version["attributes"]
+        platform = attributes["platform"]
+        if platform not in PLATFORMS:
+            continue
+        # Both Apple API spellings are explicit distribution states, not approval,
+        # preorder, phased-release progress, or pending developer release.
+        state = attributes.get("appVersionState") or attributes.get("appStoreState")
+        if state not in ("READY_FOR_DISTRIBUTION", "READY_FOR_SALE"):
+            continue
+        number = NOTES.version_parts(attributes["versionString"], (3,))
+        previous = current.get(platform)
+        if previous:
+            previous_number = NOTES.version_parts(previous["attributes"]["versionString"], (3,))
+            if number == previous_number:
+                raise Error("Duplicate distributed App Store versions exist for one platform.")
+            if number < previous_number:
+                continue
+        # Apple can retain the distribution state on superseded versions.
+        current[platform] = version
+    releases = []
+    for platform, version in current.items():
+        attributes = version["attributes"]
+        build = related(version, "build", included)
+        if build.get("processingState") != "VALID":
+            raise Error("A live App Store version has an unverified build.")
+        NOTES.build_parts(build["version"])
+        release = {
+            "marketing": attributes["versionString"], "build": build["version"],
+            "platforms": {platform},
+        }
+        if with_notes:
+            localizations, _ = apple_collection(
+                apple, f"/appStoreVersions/{quote(version['id'], safe='')}/appStoreVersionLocalizations",
+                {"filter[locale]": "en-US", "limit": 200},
+            )
+            localization = only([loc for loc in localizations if loc["attributes"]["locale"] == "en-US"],
+                                "English App Store localization")
+            release["notes"] = localization["attributes"].get("whatsNew") or ""
+        releases.append(release)
+    return releases
+
+
 def available_builds(apple, minimum):
     apps, _ = apple_collection(apple, "/apps", {"filter[bundleId]": BUNDLE, "limit": 200})
     app = only(apps, "Plozz App Store Connect app")

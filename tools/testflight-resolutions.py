@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
+from functools import cache
 import importlib.util
 import json
 import os
@@ -26,6 +27,11 @@ Error = BRIDGE.BridgeError
 AWAITING_LABEL = "awaiting release"
 PLATFORMS = {"tvOS": "TV_OS", "iOS": "IOS"}
 NAMES = {"tvOS": "Apple TV", "iOS": "iPhone and iPad"}
+# Reviewed historical implementations without a fixing-commit trailer. These
+# inform existing Discord cards only; never close issues or create receipts.
+HISTORICAL_IMPLEMENTATIONS = {
+    568: ("4208ceb0d8097330ed7c2ee23654177470669bd3", ("tvOS", "iOS")),
+}
 DECLARATION_KEYS = ("TestFlight-Issue:", "TestFlight-Fix:")
 TRAILER = re.compile(
     r"(?:TestFlight-Issue: |TestFlight-Fix: #)([1-9][0-9]*) \[(tvOS|iOS|tvOS, *iOS|iOS, *tvOS)\]"
@@ -170,6 +176,34 @@ def delivered_releases(apple, github, minimum):
             continue
         result.append(verified_release_source(release))
     return result
+
+
+def forum_availability(github, fixes, beta, store):
+    """Return current build evidence, or invalidate a superseded implementation."""
+    implementations = HISTORICAL_IMPLEMENTATIONS | {
+        fix["issue"]: (fix["commit"], fix["platforms"]) for fix in fixes
+    }
+
+    @cache
+    def lookup(number):
+        if number not in implementations:
+            return None
+        commit, platforms = implementations[number]
+        declared = datetime.fromisoformat(git("show", "-s", "--format=%cI", commit))
+        if was_reopened(github, number, declared) or reverted(commit, "HEAD"):
+            return BRIDGE.WITHDRAWN
+        lines = []
+        for platform in platforms:
+            # External builds are in ascending version/build order. Don't fall
+            # back to an older beta if the latest one withdrew the change.
+            for channel, releases in (("App Store", store), ("TestFlight", beta)):
+                release = next((r for r in reversed(releases) if PLATFORMS[platform] in r["platforms"]), None)
+                if release and ancestor(commit, release["source"]) and not reverted(commit, release["source"]):
+                    lines.append(f"**{NAMES[platform]}:** {channel} {release['version']} (build {release['build']})")
+                    break
+        return "\n".join(lines)
+
+    return lookup
 
 
 def resolution_body(receipt, *, on_main=False, delivery_known=True):
@@ -342,10 +376,11 @@ def synchronize(publish):
     github = BRIDGE.API("GitHub", os.environ.get("GITHUB_TOKEN"), write=publish)
     failures = []
     releases = []
+    availability = None
     try:
+        apple = BRIDGE.API("App Store Connect", ANNOUNCEMENTS.apple_token())
         releases = delivered_releases(
-            BRIDGE.API("App Store Connect", ANNOUNCEMENTS.apple_token()), github,
-            NOTES.build_parts(os.environ.get("TESTFLIGHT_DISCORD_MIN_BUILD", "")),
+            apple, github, NOTES.build_parts(os.environ.get("TESTFLIGHT_DISCORD_MIN_BUILD", "")),
         )
     except CHECK_ERRORS as error:
         failures.append((error, str(error) if isinstance(error, Error) else "External release verification failed."))
@@ -359,13 +394,21 @@ def synchronize(publish):
     except CHECK_ERRORS as error:
         failures.append((error, str(error) if isinstance(error, Error) else "Invalid release metadata or source history."))
     if os.environ.get("DISCORD_BRIDGE_ENABLED") == "true":
+        if not failures:
+            try:
+                published = github.pages(f"/repos/{BRIDGE.REPO}/releases")
+                store = [verified_release_source(row) for row in ANNOUNCEMENTS.app_store_builds(apple)
+                         if ANNOUNCEMENTS.published_release(row["build"], published) is not None]
+                availability = forum_availability(github, fixes, releases, store)
+            except CHECK_ERRORS as error:
+                failures.append((error, str(error) if isinstance(error, Error) else "App Store verification failed."))
         try:
             BRIDGE.sync_release_resolutions(
                 BRIDGE.API("Discord", os.environ.get("DISCORD_BOT_TOKEN"), write=publish),
-                github, publish=publish,
+                github, publish=publish, availability=availability,
             )
-        except Error as error:
-            failures.append((error, str(error)))
+        except CHECK_ERRORS as error:
+            failures.append((error, str(error) if isinstance(error, Error) else "Forum delivery verification failed."))
     else:
         print("Discord issue mirroring is disabled; no Discord posts changed.")
     BRIDGE.raise_sync_failures(failures)

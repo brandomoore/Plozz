@@ -500,6 +500,31 @@ class SourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not in the catalog"):
             APP.delivered_releases(Apple(build(number="57")), github, (56, 0, 0))
 
+    def test_forum_uses_the_best_verified_channel_per_platform(self):
+        before = self.run_git("rev-parse", "HEAD")
+        commit = self.commit("Row layouts")
+        github = Mock()
+        github.pages.return_value = []
+        store = [{**release(), "source": commit, "platforms": {"IOS"}}]
+        beta = [{**release(), "source": commit, "build": "60"}]
+        with patch.object(APP, "HISTORICAL_IMPLEMENTATIONS", {568: (commit, ("tvOS", "iOS"))}):
+            status = APP.forum_availability(github, [], beta, store)
+            self.assertIsNone(status(111))
+            self.assertIn("**iPhone and iPad:** App Store", status(568))
+            self.assertIn("**Apple TV:** TestFlight", status(568))
+            github.pages.assert_called_once()
+
+            # A newer beta without the implementation cannot borrow the older one's status.
+            beta.append({**release(), "source": before, "build": "61"})
+            status = APP.forum_availability(github, [], beta, store)
+            self.assertNotIn("Apple TV", status(568))
+            self.assertNotIn("TestFlight", status(568))
+            github.pages.return_value = [{"event": "reopened", "created_at": "2099-01-01T00:00:00Z"}]
+            self.assertIs(APP.forum_availability(github, [], beta, store)(568), BRIDGE.WITHDRAWN)
+            github.pages.return_value = []
+            self.commit(f"Undo layouts\n\nThis reverts commit {commit}.")
+            self.assertIs(APP.forum_availability(github, [], beta, store)(568), BRIDGE.WITHDRAWN)
+
 
 class DiscordResolutionTests(unittest.TestCase):
     def setUp(self):
@@ -548,6 +573,91 @@ class DiscordResolutionTests(unittest.TestCase):
         self.sync()
         self.assertEqual(len(self.discord.writes), count)
         self.assertFalse(any("locked" in data for _, _, data in self.discord.writes))
+
+    def test_historical_delivery_edits_existing_cards_and_survives_normal_sync(self):
+        self.github.issues[0].update(state="closed", state_reason="completed")
+        self.github.writes.clear()
+        self.discord.writes.clear()
+        channels = {identifier: {"id": identifier, "topic": BRIDGE.PUBLIC_NOTICE} for identifier in BRIDGE.FORUMS}
+        status = "**iPhone and iPad:** App Store 2026.12.11 (build 77.0)"
+        with (patch.object(BRIDGE, "inspect_discord", return_value=channels),
+              patch.object(BRIDGE, "require_channel_permissions"), redirect_stdout(io.StringIO())):
+            BRIDGE.sync_release_resolutions(self.discord, self.github, publish=True, availability=lambda _: status)
+            synchronize(self.discord, self.github)
+            self.assertEqual([method for method, _, _ in self.discord.writes], ["PATCH", "PATCH"])
+            for identifier in (THREAD, SECOND):
+                card, = BRIDGE.discord_records(self.discord.messages[identifier], "issue:1")
+                self.assertEqual(card["embeds"][0]["fields"], [{"name": "Verified availability", "value": status}])
+            self.assertFalse(self.github.writes)
+            BRIDGE.sync_release_resolutions(self.discord, self.github, publish=True, availability=lambda _: "")
+            self.assertEqual(card["embeds"][0]["fields"], [])
+            self.github.issues[0].update(state="open", state_reason="reopened")
+            synchronize(self.discord, self.github)
+            self.assertEqual(card["embeds"][0]["title"], "Reopened on GitHub")
+
+    def test_store_status_does_not_replay_or_erase_testflight_milestones(self):
+        self.github.issues[0].update(state="closed", state_reason="completed")
+        self.receipt(delivered=False)
+        self.sync()
+        self.discord.writes.clear()
+        status = "**Apple TV:** App Store 2026.12.13 (build 78.1)"
+        index = BRIDGE.GitHubIndex(self.github)
+        for linked in self.discord.threads:
+            BRIDGE.sync_issue_to_discord(self.discord, linked, copy.deepcopy(self.discord.messages[linked["id"]]),
+                                         index, self.number, availability=status)
+        self.sync()
+        self.assertEqual([method for method, _, _ in self.discord.writes], ["PATCH", "PATCH"])
+        self.github.comments.pop()
+        self.receipt(delivered=True)
+        self.sync()
+        self.sync()
+        for identifier in (THREAD, SECOND):
+            messages = self.discord.messages[identifier]
+            for phase in ("awaiting_release", "delivered"):
+                self.assertEqual(len(BRIDGE.discord_records(messages, f"resolution:1:{FIX['commit']}:{phase}")), 1)
+
+    def test_withdrawn_delivery_cannot_reappear_on_the_next_forum_scan(self):
+        self.github.issues[0].update(state="closed", state_reason="completed")
+        self.receipt()
+        self.discord.writes.clear()
+        index = BRIDGE.GitHubIndex(self.github)
+        for linked in self.discord.threads:
+            BRIDGE.sync_issue_to_discord(self.discord, linked, copy.deepcopy(self.discord.messages[linked["id"]]),
+                                         index, self.number, availability=BRIDGE.WITHDRAWN)
+        self.sync()
+        self.assertEqual([method for method, _, _ in self.discord.writes], ["PATCH", "PATCH"])
+        for linked in self.discord.threads:
+            card, = BRIDGE.discord_records(self.discord.messages[linked["id"]], "issue:1")
+            self.assertIn("No current build verified", str(card["embeds"]))
+            self.assertNotIn("Available in TestFlight", str(card["embeds"]))
+            self.assertFalse(linked["thread_metadata"].get("archived", False))
+
+    def test_watcher_refreshes_a_manual_closure_without_enrolling_it(self):
+        self.github.issues[0].update(state="closed", state_reason="completed")
+        self.github.writes.clear()
+        self.discord.writes.clear()
+        channels = {identifier: {"id": identifier, "topic": BRIDGE.PUBLIC_NOTICE} for identifier in BRIDGE.FORUMS}
+        store = release("77.0", ("IOS",))
+        apple = Mock()
+        with (patch.dict("os.environ", {"TESTFLIGHT_RESOLUTION_ENABLED": "true", "DISCORD_BRIDGE_ENABLED": "true",
+                                        "TESTFLIGHT_DISCORD_MIN_BUILD": "56"}),
+              patch.object(APP, "HISTORICAL_IMPLEMENTATIONS", {1: (FIX["commit"], ("iOS",))}),
+              patch.object(BRIDGE, "API", side_effect=[self.github, apple, self.discord]),
+              patch.object(BRIDGE, "inspect_discord", return_value=channels),
+              patch.object(BRIDGE, "require_channel_permissions"),
+              patch.object(APP.ANNOUNCEMENTS, "apple_token"),
+              patch.object(APP.ANNOUNCEMENTS, "app_store_builds", return_value=[store]),
+              patch.object(APP.ANNOUNCEMENTS, "published_release", return_value={"draft": False}),
+              patch.object(APP, "verified_release_source", return_value=store),
+              patch.object(APP, "delivered_releases", return_value=[]),
+              patch.object(APP, "declared_fixes", return_value=([], [])),
+              patch.object(APP, "git", return_value="2026-10-20T00:00:00+00:00"),
+              patch.object(APP, "ancestor", return_value=True), patch.object(APP, "reverted", return_value=False),
+              redirect_stdout(io.StringIO())):
+            APP.synchronize(True)
+        self.assertFalse(self.github.writes)
+        self.assertEqual([method for method, _, _ in self.discord.writes], ["PATCH", "PATCH"])
+        self.assertIn("App Store 2026.10.21 (build 77.0)", str(self.discord.writes))
 
     def test_implementation_and_delivery_each_get_one_message_despite_edits(self):
         self.receipt(delivered=False)
