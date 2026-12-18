@@ -1996,18 +1996,18 @@ final class NativeSettingsToggleTests: XCTestCase {
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.colorScheme, .dark))
             try await settle(window)
-            XCTAssertEqual(listedSwitches(in: window).count, 2)
+            XCTAssertEqual(switches(in: window).count, 2)
             let trailers = try captureText(window, name: "hero-trailers-mobile-\(Int(width))")
-            XCTAssertTrue(trailers.contains("Autoplay on Home"), trailers)
+            XCTAssertTrue(trailers.contains("Autoplay in Home hero"), trailers)
             XCTAssertTrue(trailers.contains("Start muted"), trailers)
-            let playTrailer = try XCTUnwrap(listedSwitches(in: window).min {
+            let playTrailer = try XCTUnwrap(switches(in: window).min {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
             })
             playTrailer.setOn(false, animated: false)
             playTrailer.sendActions(for: .valueChanged)
             try await settle(window)
             XCTAssertFalse(background.settings.homeTrailerEnabled)
-            XCTAssertEqual(listedSwitches(in: window).count, 1)
+            XCTAssertEqual(switches(in: window).count, 1)
         }
     }
 

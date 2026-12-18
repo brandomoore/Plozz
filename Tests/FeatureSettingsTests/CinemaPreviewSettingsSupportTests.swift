@@ -12,7 +12,7 @@ final class CinemaPreviewSettingsSupportTests: XCTestCase {
             XCTAssertFalse(available.isEnabled(saved))
             let enabled = available.enabling(saved, from: saved.source)
             XCTAssertEqual(enabled.source, .plozz)
-            XCTAssertEqual(enabled.trailerCount, 1)
+            XCTAssertEqual(enabled.trailerCount, 2)
             XCTAssertTrue(available.isEnabled(enabled))
         }
     }

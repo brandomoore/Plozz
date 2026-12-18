@@ -97,7 +97,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .hero: ["Screens & Navigation", "Home", "Hero"]
         case .heroContent: ["Screens & Navigation", "Home", "Hero", "Hero content sources"]
         case .heroRatings: ["Screens & Navigation", "Home", "Hero", "Ratings"]
-        case .heroTrailers: ["Trailers & music"]
+        case .heroTrailers: ["Trailers & theme music"]
         case .heroDiscovery: ["Screens & Navigation", "Home", "Hero", "Discovery providers"]
         case .heroLibraries: ["Screens & Navigation", "Home", "Hero", "Random libraries"]
         case .heroCollections: ["Screens & Navigation", "Home", "Hero", "Collections"]
@@ -476,7 +476,7 @@ public enum SettingsSearchCatalog {
         .init("skip-intros", page: .playback, title: "Skip intros, credits & more",
               keywords: "opening ending credits recap automatically skip intro markers"),
         .init("cinema-previews", page: .heroTrailers, title: CinemaPreviewSettings.title,
-              keywords: "cinema trailers intros pre-roll before movies episodes watched libraries order", requiresAdultProfile: true),
+              keywords: "cinema trailers intros pre-roll pre-rolls server before movies episodes watched libraries order", requiresAdultProfile: true),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
         .init("background-audio", page: .playback, title: "Background Audio",
@@ -551,8 +551,8 @@ public enum SettingsSearchCatalog {
         .init("hero-enabled", page: .hero, title: "Show hero",
               keywords: "home hero carousel spotlight banner featured showcase enable disable turn on off hide",
               preferredQueries: ["hero", "home banner", "spotlight"]),
-        .init("detail-background", page: .heroTrailers, title: "Detail background",
-              keywords: "movie show details hero trailer theme music behind artwork"),
+        .init("detail-background", page: .heroTrailers, title: "Autoplay on detail pages",
+              keywords: "movie show details hero trailer theme music behind artwork detail background"),
         .init("detail-size", page: .detail, title: "Logo & text size",
               keywords: "movie show details title logo synopsis description bigger larger smaller"),
         .init("detail-ratings", page: .detail, title: "Show ratings",
@@ -658,8 +658,8 @@ public enum SettingsSearchCatalog {
               keywords: "hero review scores providers IMDb TMDB anime"),
         .init("trailer-sources", page: .heroTrailers, title: "Trailer sources",
               keywords: "trailers music youtube server only off disable manual button sources"),
-        .init("hero-trailers", page: .heroTrailers, title: "Autoplay on Home",
-              keywords: "hero background video preview motion autoplay"),
+        .init("hero-trailers", page: .heroTrailers, title: "Autoplay in Home hero",
+              keywords: "hero background video preview motion autoplay on home trailer"),
         .init("hero-trailers-muted", page: .heroTrailers, title: "Start muted",
               keywords: "hero trailer sound audio silent background"),
         .init("hero-content", page: .hero, title: "Hero content sources",

@@ -9,6 +9,8 @@ and the diagnostics overlay.
 The initial player presentation resolves the feature's source and version
 before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
 external handoff or in-player transition does not start a new pre-show.
+By default, only the movie's own server can supply previews. An empty queue
+starts the movie without library picks. Plex promotional trailers are opt-in.
 In [Automatic](../FeatureSettings/README.md), an eligible server queue wins,
 including a single custom pre-roll. An empty queue falls back to library
 trailers; an authorization failure or cancellation does not. The managed

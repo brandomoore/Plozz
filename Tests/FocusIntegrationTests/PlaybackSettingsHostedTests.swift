@@ -387,12 +387,10 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
         let frame = try XCTUnwrap(nativeFocusFrame(focused, in: window))
         XCTAssertEqual(frame.midY, try XCTUnwrap(profileFocusFrames(in: window).dropFirst().first).midY, accuracy: 1)
-        playback.settings.cinemaPreviews = .init(isEnabled: true)
-        try await checkFocusTargets(4)
         navigation.push(.trailersAndMusic)
-        try await checkFocusTargets(7) // One library disclosure, not a target per library.
-        playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server, trailerCount: 0)
         try await checkFocusTargets(3) // Enable, source and Plex trailer count.
+        playback.settings.cinemaPreviews.source = .automatic
+        try await checkFocusTargets(7) // One library disclosure, not a target per library.
         playback.settings.cinemaPreviews.source = .plozz
         try await checkFocusTargets(7)
     }

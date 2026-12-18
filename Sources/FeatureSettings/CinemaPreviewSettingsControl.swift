@@ -161,7 +161,11 @@ private struct CinemaPreviewSettingsControl: View {
                 else { settings.isEnabled = false }
             }
         )) {
-            Text("Play trailers")
+            if support.hasServer {
+                Text("Play trailers & pre-rolls")
+            } else {
+                Text("Play trailers")
+            }
         }
         .accessibilityIdentifier("cinema-previews-enabled")
         if support.isEnabled(settings) {
@@ -218,7 +222,7 @@ private struct CinemaPreviewSettingsControl: View {
     private var sourceNote: LocalizedStringResource {
         switch settings.source {
         case .automatic: "If the server has no trailers or pre-rolls, Plozz picks trailers from your libraries."
-        case .server: "Only play trailers and pre-rolls from the server you’re watching."
+        case .server: "Play trailers and pre-rolls provided by your media server."
         case .plozz: "Plozz picks movie trailers from your libraries instead of using server pre-rolls."
         }
     }
@@ -233,7 +237,7 @@ private struct CinemaPreviewSettingsControl: View {
     private func sourceLabel(_ source: CinemaPreviewSettings.Source) -> Text {
         switch source {
         case .automatic: Text("Automatic")
-        case .server: Text("Server only")
+        case .server: Text("Server")
         case .plozz: Text(verbatim: "Plozz")
         }
     }

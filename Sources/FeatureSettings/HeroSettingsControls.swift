@@ -15,7 +15,7 @@ public enum HeroSettingsPage: String, CaseIterable {
             "Hero content sources"
             #endif
         case .ratings: "Ratings"
-        case .trailers: "Trailers & music"
+        case .trailers: SettingsCopy.trailersAndThemeMusic
         case .discovery: "Discovery"
         case .libraries: "Random libraries"
         case .collections: "Collections"
@@ -191,7 +191,8 @@ public struct TrailersAndMusicSettingsView: View {
     public var body: some View {
         let showsPlayback = playback != nil && cinemaSupport != nil
         ViewCustomizationList(
-            title: "Trailers & music", initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
+            title: SettingsCopy.trailersAndThemeMusic,
+            initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
             backIdentifier: backIdentifier,
             sectionSpacing: SettingsRowMetrics.formSectionSpacing, hasGroupedContent: true
         ) {
@@ -202,7 +203,9 @@ public struct TrailersAndMusicSettingsView: View {
                     } label: {
                         TrailerSettingsDisclosure(
                             title: CinemaPreviewSettings.title,
-                            detail: "Play movie trailers before starting a movie or episode.",
+                            detail: cinemaSupport.hasServer
+                                ? "Play trailers and pre-rolls before a movie or episode."
+                                : "Play movie trailers before starting a movie or episode.",
                             value: cinemaSupport.isEnabled(playback.settings.cinemaPreviews) ? Text("On") : Text("Off")
                         )
                     }
@@ -212,11 +215,7 @@ public struct TrailersAndMusicSettingsView: View {
                     .settingsSearchAnchor("cinema-previews")
                 }
             }
-            HeroSettingsGroup(
-                title: "Home & details",
-                searchTargets: ["trailer-sources", "hero-trailers", "hero-trailers-muted",
-                                "detail-background", "detail-trailer-muted", "theme-music-volume"]
-            ) {
+            TrailerAutoplayGroups {
                 sourcePicker
                     .accessibilityIdentifier("trailer-sources")
                     .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
@@ -225,7 +224,8 @@ public struct TrailersAndMusicSettingsView: View {
                         fallbackFor: background.settings.trailerSources.allowsServerTrailers
                             ? [] : ["hero-trailers", "hero-trailers-muted"]
                     )
-                Toggle("Autoplay on Home", isOn: Binding(
+            } home: {
+                Toggle("Autoplay in Home hero", isOn: Binding(
                     get: { background.settings.homeTrailerPlaybackEnabled },
                     set: { background.settings.homeTrailerEnabled = $0 }
                 ))
@@ -243,6 +243,7 @@ public struct TrailersAndMusicSettingsView: View {
                         .modifier(ViewCustomizationRowFocus(id: "hero-trailers-muted"))
                         .settingsSearchAnchor("hero-trailers-muted")
                 }
+            } details: {
                 detailPicker
                     .accessibilityIdentifier("detail-background")
                     .modifier(ViewCustomizationRowFocus(id: "detail-background"))
@@ -254,6 +255,7 @@ public struct TrailersAndMusicSettingsView: View {
                 if background.settings.detailTrailerEnabled {
                     Toggle("Start muted", isOn: $background.settings.detailTrailerMuted)
                         .accessibilityLabel("Start muted on detail pages")
+                        .accessibilityIdentifier("detail-trailer-muted")
                         .modifier(ViewCustomizationRowFocus(id: "detail-trailer-muted"))
                         .settingsSearchAnchor("detail-trailer-muted")
                 }
@@ -279,7 +281,7 @@ public struct TrailersAndMusicSettingsView: View {
     }
 
     private var detailPicker: some View {
-        let picker = Picker("Detail background", selection: Binding(
+        let picker = Picker("Autoplay on detail pages", selection: Binding(
             get: { background.settings.effectiveDetailMode },
             set: { background.settings.detailMode = $0 }
         )) {
@@ -287,9 +289,42 @@ public struct TrailersAndMusicSettingsView: View {
                 Text($0.displayName).tag($0)
             }
         }
-        return SettingsMenuRow(title: "Detail background", value: Text(background.settings.effectiveDetailMode.displayName)) {
+        return SettingsMenuRow(title: "Autoplay on detail pages", value: Text(background.settings.effectiveDetailMode.displayName)) {
             picker
         }
+    }
+}
+
+private struct TrailerAutoplayGroups<Sources: View, Home: View, Details: View>: View {
+    @ViewBuilder var sources: () -> Sources
+    @ViewBuilder var home: () -> Home
+    @ViewBuilder var details: () -> Details
+
+    var body: some View {
+        let title: LocalizedStringResource = "Home & details"
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
+            Text(title).settingsSectionHeader()
+                .padding(.horizontal, SettingsFormMetrics.headingInset)
+            SettingsConnectedControlGroups {
+                sources()
+                SettingsControlRows(content: home)
+                SettingsControlRows(content: details)
+            }
+            .buttonStyle(SettingsFormButtonStyle())
+        }
+        #else
+        VStack(spacing: SettingsFormMetrics.connectedGroupSpacing) {
+            SettingsSectionGroup(title, content: sources)
+                .connectedCard(first: true, last: false)
+            SettingsSectionGroup(content: home)
+                .connectedCard(first: false, last: false)
+            SettingsSectionGroup(content: details)
+                .connectedCard(first: false, last: true)
+        }
+        .settingsSearchGroup(["trailer-sources", "hero-trailers", "hero-trailers-muted",
+                              "detail-background", "detail-trailer-muted", "theme-music-volume"])
+        #endif
     }
 }
 

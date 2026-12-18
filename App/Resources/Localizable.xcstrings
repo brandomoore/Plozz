@@ -226942,6 +226942,238 @@
         }
       }
     },
+    "Autoplay in Home hero" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشغيل تلقائي في العرض الرئيسي بالصفحة الرئيسية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматично възпроизвеждане във водещия банер на „Начало“"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "হোমের প্রধান ব্যানারে স্বয়ংক্রিয়ভাবে চালান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproducció automàtica a l'element destacat d'Inici"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaticky přehrávat v hlavním banneru na stránce Domů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspil automatisk i banneret på Hjem"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatische Wiedergabe auf der Titelbühne der Startseite"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αυτόματη αναπαραγωγή στην κεντρική προβολή της Αρχικής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproducción automática en la portada de Inicio"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پخش خودکار در بنر اصلی خانه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaattinen toisto Koti-näkymän nostossa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lecture automatique dans la bannière de l’accueil"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלה אוטומטית בבאנר הראשי במסך הבית"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "होम के मुख्य बैनर में अपने आप चलाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska reprodukcija u istaknutom banneru na Početnoj"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatikus lejátszás a kezdőlap főképén"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar otomatis di banner utama Beranda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riproduzione automatica nella sezione In evidenza della Home"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ホームのメインバナーで自動再生"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "홈 메인 배너에서 자동 재생"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Main automatik pada sorotan utama di Laman Utama"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisk avspilling i banneret på Hjem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisch afspelen in de uitgelichte banner op Start"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odtwarzanie automatyczne w banerze głównym na stronie głównej"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reprodução automática no destaque do Início"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redare automată în bannerul principal de pe pagina Acasă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автовоспроизведение в баннере на главной"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatické prehrávanie v hlavnom banneri na stránke Domov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Samodejno predvajanje v glavnem pasu na strani Domov"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska reprodukcija u istaknutom baneru na početnoj"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spela automatiskt i huvudbilden på Hem"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นอัตโนมัติในแบนเนอร์เด่นบนหน้าแรก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ana Sayfa vitrininde otomatik oynat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автовідтворення в головному банері на Головній"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہوم کے مرکزی بینر میں خود بخود چلائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tự động phát trong mục nổi bật trên Trang chủ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在首页主横幅中自动播放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在首頁焦點橫幅自動播放"
+          }
+        }
+      }
+    },
     "Autoplay next episode" : {
       "localizations" : {
         "ar" : {
@@ -227407,6 +227639,7 @@
       }
     },
     "Autoplay on Home" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -227634,6 +227867,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "在首頁自動播放"
+          }
+        }
+      }
+    },
+    "Autoplay on detail pages" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشغيل تلقائي في صفحات التفاصيل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автоматично възпроизвеждане на страниците с подробности"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "বিস্তারিত পাতায় স্বয়ংক্রিয়ভাবে চালান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproducció automàtica a les pàgines de detalls"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaticky přehrávat na stránkách podrobností"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspil automatisk på detaljesider"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatische Wiedergabe auf Detailseiten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αυτόματη αναπαραγωγή στις σελίδες λεπτομερειών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproducción automática en las páginas de detalles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پخش خودکار در صفحه‌های جزئیات"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automaattinen toisto tietosivuilla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lecture automatique sur les pages de détails"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלה אוטומטית בדפי הפרטים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "विवरण पेजों पर अपने आप चलाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska reprodukcija na stranicama s pojedinostima"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatikus lejátszás a részletes adatlapokon"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar otomatis di halaman detail"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riproduzione automatica nelle pagine dei dettagli"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "詳細ページで自動再生"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "상세 페이지에서 자동 재생"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Main automatik pada halaman butiran"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisk avspilling på detaljsider"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatisch afspelen op detailpagina’s"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odtwarzanie automatyczne na stronach szczegółów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reprodução automática nas páginas de detalhes"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redare automată pe paginile cu detalii"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автовоспроизведение на страницах с информацией"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatické prehrávanie na stránkach s podrobnosťami"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Samodejno predvajanje na straneh s podrobnostmi"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Automatska reprodukcija na stranicama sa detaljima"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spela automatiskt på detaljsidor"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นอัตโนมัติบนหน้ารายละเอียด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ayrıntı sayfalarında otomatik oynat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Автовідтворення на сторінках відомостей"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تفصیلات کے صفحات پر خود بخود چلائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tự động phát trên trang chi tiết"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在详情页面自动播放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在詳細資料頁面自動播放"
           }
         }
       }
@@ -409695,6 +410160,7 @@
       }
     },
     "Detail background" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -745970,6 +746436,7 @@
       }
     },
     "Only play trailers and pre-rolls from the server you’re watching." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -790961,6 +791428,702 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "播放預告片"
+          }
+        }
+      }
+    },
+    "Play trailers & pre-rolls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشغيل المقاطع الدعائية والمقاطع التمهيدية المخصصة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Възпроизвеждане на трейлъри и персонализирани уводни клипове"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্রেলার ও কাস্টম প্রি-রোল ভিডিও চালান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reprodueix tràilers i vídeos previs personalitzats"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přehrávat upoutávky a vlastní úvodní videa"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspil trailere og brugerdefinerede introklip"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer & Intro-Videos abspielen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αναπαραγωγή τρέιλερ και εισαγωγικών βίντεο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproducir tráileres y vídeos de introducción"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پخش تریلرها و ویدیوهای آغازین"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toista trailerit ja alkuvideot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire les bandes-annonces et les vidéos d’introduction"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלת קדימונים וסרטוני פתיחה מותאמים אישית"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ट्रेलर और कस्टम शुरुआती वीडियो चलाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduciraj najave i prilagođene uvodne videozapise"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Előzetesek és egyéni bevezető videók lejátszása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar trailer dan video pembuka kustom"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riproduci trailer e video introduttivi personalizzati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "予告編とプリロール動画を再生"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "예고편 및 프리롤 영상 재생"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mainkan treler & klip pembuka tersuai"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spill av trailere og egendefinerte introklipp"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailers en pre-rollvideo’s afspelen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odtwarzaj zwiastuny i klipy wstępne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduzir trailers e vídeos de abertura"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redă trailere și clipuri introductive"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Воспроизводить трейлеры и вступительные ролики"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prehrávať upútavky a úvodné videá"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predvajaj napovednike in uvodne posnetke"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puštaj trejlere i uvodne video-snimke"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spela trailrar och introduktionsklipp"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นวิดีโอตัวอย่างและคลิปเกริ่นนำ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fragmanları ve giriş kliplerini oynat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Відтворювати трейлери та вступні ролики"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹریلرز اور ابتدائی کلپس چلائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phát trailer và video mở đầu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放预告片与自定义片前视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放預告片與自訂片前影片"
+          }
+        }
+      }
+    },
+    "Play trailers and pre-rolls before a movie or episode." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشغيل المقاطع الدعائية والمقاطع التمهيدية المخصصة قبل بدء فيلم أو حلقة."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Пускане на трейлъри и персонализирани уводни клипове преди филм или епизод."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "চলচ্চিত্র বা পর্ব শুরুর আগে ট্রেলার ও কাস্টম প্রি-রোল ভিডিও চালান।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reprodueix tràilers i vídeos previs personalitzats abans d'una pel·lícula o un episodi."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přehrávat upoutávky a vlastní úvodní videa před spuštěním filmu nebo dílu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspil trailere og brugerdefinerede introklip, før en film eller episode starter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spielt Trailer und Intro-Videos vor einem Film oder einer Folge ab."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αναπαραγωγή τρέιλερ και εισαγωγικών βίντεο πριν από μια ταινία ή ένα επεισόδιο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduce tráileres y vídeos de introducción antes de una película o un episodio."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تریلرها و ویدیوهای آغازین پیش از شروع فیلم یا قسمت پخش می‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toista trailereita ja alkuvideoita ennen elokuvaa tai jaksoa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire les bandes-annonces et les vidéos d’introduction avant un film ou un épisode."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלת קדימונים וסרטוני פתיחה מותאמים אישית לפני סרט או פרק."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "किसी फ़िल्म या एपिसोड से पहले ट्रेलर और कस्टम शुरुआती वीडियो चलाएँ।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduciraj najave i prilagođene uvodne videozapise prije filma ili epizode."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Előzetesek és egyéni bevezető videók lejátszása film vagy epizód előtt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar trailer dan video pembuka kustom sebelum film atau episode."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riproduci trailer e video introduttivi personalizzati prima di un film o di un episodio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画やエピソードの再生前に、予告編とプリロール動画を再生します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화나 에피소드가 시작되기 전에 예고편과 프리롤 영상을 재생합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mainkan treler dan klip pembuka tersuai sebelum filem atau episod bermula."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spill av trailere og egendefinerte introklipp før en film eller episode starter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Speel trailers en pre-rollvideo’s af voordat een film of aflevering begint."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odtwarzaj zwiastuny i klipy wstępne przed rozpoczęciem filmu lub odcinka."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduzir trailers e vídeos de abertura antes de um filme ou episódio."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redă trailere și clipuri introductive înaintea unui film sau episod."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Воспроизводить трейлеры и вступительные ролики перед фильмом или эпизодом."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prehrávať upútavky a úvodné videá pred filmom alebo dielom."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predvajaj napovednike in uvodne posnetke pred filmom ali epizodo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puštaj trejlere i uvodne video-snimke pre filma ili epizode."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spela trailrar och introduktionsklipp innan en film eller ett avsnitt börjar."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นวิดีโอตัวอย่างและคลิปเกริ่นนำก่อนเริ่มเล่นภาพยนตร์หรือตอนของซีรีส์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film veya bölüm başlamadan önce fragmanları ve giriş kliplerini oynat."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Відтворювати трейлери та вступні ролики перед початком фільму чи епізоду."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم یا قسط شروع ہونے سے پہلے ٹریلرز اور ابتدائی کلپس چلائیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phát trailer và video mở đầu trước khi bắt đầu phim lẻ hoặc tập phim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在电影或单集开始前播放预告片和自定义片前视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在電影或單集開始前播放預告片與自訂片前影片。"
+          }
+        }
+      }
+    },
+    "Play trailers and pre-rolls provided by your media server." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشغيل المقاطع الدعائية والمقاطع التمهيدية المخصصة التي يوفرها خادم الوسائط لديك."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Пускане на трейлъри и персонализирани уводни клипове от вашия мултимедиен сървър."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনার মিডিয়া সার্ভারের দেওয়া ট্রেলার ও কাস্টম প্রি-রোল ভিডিও চালান।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reprodueix els tràilers i els vídeos previs personalitzats que proporciona el teu servidor multimèdia."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přehrávat upoutávky a vlastní úvodní videa z vašeho mediálního serveru."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspil trailere og brugerdefinerede introklip fra din medieserver."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spielt Trailer und Intro-Videos von deinem Medienserver ab."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αναπαραγωγή τρέιλερ και εισαγωγικών βίντεο που παρέχει ο διακομιστής πολυμέσων σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduce los tráileres y vídeos de introducción que ofrece tu servidor multimedia."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تریلرها و ویدیوهای آغازینی که سرور رسانهٔ شما ارائه می‌کند پخش می‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toista mediapalvelimesi tarjoamat trailerit ja alkuvideot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lire les bandes-annonces et les vidéos d’introduction fournies par votre serveur multimédia."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הפעלת קדימונים וסרטוני פתיחה מותאמים אישית שמספק שרת המדיה שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपने मीडिया सर्वर से मिले ट्रेलर और कस्टम शुरुआती वीडियो चलाएँ।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduciraj najave i prilagođene uvodne videozapise s medijskog poslužitelja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A médiaszervereden elérhető előzetesek és egyéni bevezető videók lejátszása."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar trailer dan video pembuka kustom dari server media Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Riproduci trailer e video introduttivi personalizzati forniti dal tuo server multimediale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "メディアサーバーが提供する予告編とプリロール動画を再生します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "미디어 서버에서 제공하는 예고편과 프리롤 영상을 재생합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mainkan treler dan klip pembuka tersuai yang disediakan oleh pelayan media anda."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spill av trailere og egendefinerte introklipp fra medieserveren din."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Speel trailers en pre-rollvideo’s af die door je mediaserver worden aangeboden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odtwarzaj zwiastuny i klipy wstępne udostępniane przez Twój serwer multimediów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reproduzir trailers e vídeos de abertura fornecidos pelo seu servidor de mídia."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redă trailere și clipuri introductive oferite de serverul dvs. media."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Воспроизводить трейлеры и вступительные ролики с вашего медиасервера."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prehrávať upútavky a úvodné videá z vášho mediálneho servera."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predvajaj napovednike in uvodne posnetke z vašega medijskega strežnika."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puštaj trejlere i uvodne video-snimke sa vašeg medijskog servera."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spela trailrar och introduktionsklipp från din medieserver."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นวิดีโอตัวอย่างและคลิปเกริ่นนำจากเซิร์ฟเวอร์สื่อของคุณ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Medya sunucunuzun sağladığı fragmanları ve giriş kliplerini oynat."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Відтворювати трейлери та вступні ролики з вашого медіасервера."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اپنے میڈیا سرور کے فراہم کردہ ٹریلرز اور ابتدائی کلپس چلائیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phát trailer và video mở đầu do máy chủ đa phương tiện của bạn cung cấp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放你的媒体服务器提供的预告片和自定义片前视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放你的媒體伺服器提供的預告片與自訂片前影片。"
           }
         }
       }
@@ -1261125,6 +1262288,7 @@
       }
     },
     "Trailers & music" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1261352,6 +1262516,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "預告片與音樂"
+          }
+        }
+      }
+    },
+    "Trailers & theme music" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "المقاطع الدعائية وموسيقى العمل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Трейлъри и тематична музика"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্রেলার ও থিম সংগীত"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tràilers i música temàtica"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Upoutávky a tematická hudba"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailere og temamusik"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer & Titelmusik"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Τρέιλερ και μουσική θέματος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tráileres y música temática"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تریلرها و موسیقی تم"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailerit ja tunnusmusiikki"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bandes-annonces et thème musical"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "קדימונים ומוזיקת נושא"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ट्रेलर और थीम संगीत"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Najave i tematska glazba"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Előzetesek és főcímzene"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer dan musik tema"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer e temi musicali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "予告編とテーマ音楽"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "예고편 및 테마 음악"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Treler & muzik tema"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailere og temamusikk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailers en themamuziek"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zwiastuny i muzyka przewodnia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailers e música-tema"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailere și muzică tematică"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Трейлеры и музыкальные темы"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Upútavky a tematická hudba"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Napovedniki in tematska glasba"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trejleri i tematska muzika"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailrar och temamusik"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "วิดีโอตัวอย่างและเพลงธีม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fragmanlar ve tema müziği"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Трейлери й тематична музика"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹریلرز اور تھیم موسیقی"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer và nhạc chủ đề"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "预告片与主题音乐"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "預告片與主題音樂"
           }
         }
       }
@@ -1393058,6 +1394454,7 @@
       }
     },
     "cinema trailers intros pre-roll before movies episodes watched libraries order" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1393285,6 +1394682,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "影院 預告片 開場短片 自訂片前影片 播放前 電影 單集 已看 媒體庫 順序"
+          }
+        }
+      }
+    },
+    "cinema trailers intros pre-roll pre-rolls server before movies episodes watched libraries order" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سينما مقاطع دعائية مقدمات مقاطع تمهيدية مخصصة خادم قبل أفلام حلقات تمت مشاهدتها مكتبات ترتيب"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "кино трейлъри интро персонализирани уводни клипове сървър преди филми епизоди гледани медиатеки ред"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা ট্রেলার ইন্ট্রো সূচনা কাস্টম প্রি-রোল ভিডিও সার্ভার আগে চলচ্চিত্র পর্ব দেখা লাইব্রেরি ক্রম"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cinema tràilers introduccions vídeos previs personalitzats servidor abans pel·lícules episodis vistos biblioteques ordre"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino upoutávky trailery intra vlastní úvodní videa server před filmy díly zhlédnuté knihovny pořadí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "biograf trailere introer brugerdefinerede introklip server før film episoder sete biblioteker rækkefølge"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kino Trailer Intros Intro-Videos Pre-Roll Pre-Roll-Videos Server-Intros Medienserver vor Filme Folgen gesehen Medienbibliotheken Reihenfolge"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "σινεμά τρέιλερ εισαγωγές εισαγωγικά βίντεο διακομιστής πολυμέσων πριν ταινίες επεισόδια προβεβλημένα βιβλιοθήκες σειρά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cine tráileres intros vídeos de introducción servidor multimedia antes películas episodios vistos bibliotecas multimedia orden"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سینما تریلرها مقدمه ویدیوهای آغازین سرور رسانه پیش از فیلم‌ها قسمت‌ها تماشاشده کتابخانه‌ها ترتیب"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "elokuvateatteri trailerit introt alkuvideot mediapalvelin ennen elokuvat jaksot katsotut kirjastot järjestys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cinéma bandes-annonces intros vidéos d’introduction serveur multimédia avant films épisodes vus bibliothèques ordre"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "קולנוע קדימונים טריילרים פתיחים סרטון פתיחה סרטוני פתיחה מותאמים אישית שרת לפני סרטים פרקים נצפו ספריות סדר"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सिनेमा ट्रेलर इंट्रो कस्टम शुरुआती वीडियो प्री-रोल सर्वर पहले फ़िल्म मूवी एपिसोड देखे गए लाइब्रेरी क्रम"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino filmske najave uvodi uvodni videozapis uvodni videozapisi prilagođeni poslužitelj prije filmovi epizode pogledano knjižnice redoslijed"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mozi előzetesek bevezetők egyéni bevezető videó bevezető videók szerver előtt filmek epizódok megnézett könyvtárak sorrend"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sinema bioskop trailer intro video pembuka kustom server sebelum film episode sudah ditonton pustaka urutan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cinema trailer intro video introduttivo video introduttivi personalizzati server prima film episodi visti librerie ordine"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画館 予告編 トレーラー イントロ プリロール プリロール動画 メディアサーバー 再生前 映画 エピソード 視聴済み ライブラリ 順序"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화관 예고편 트레일러 인트로 프리롤 프리롤 영상 미디어 서버 재생 전 영화 에피소드 시청함 미디어 보관함 순서"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pawagam treler intro klip pembuka tersuai pre-roll pelayan media sebelum filem episod ditonton pustaka susunan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino trailere introer egendefinerte introklipp pre-roll medieserver før filmer episoder sett biblioteker rekkefølge"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bioscoop trailers intro’s introvideo’s pre-roll pre-rollvideo’s mediaserver vóór films afleveringen bekeken bibliotheken volgorde"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino zwiastuny intro klipy wstępne pre-roll serwer multimediów przed filmem filmy odcinki obejrzane biblioteki kolejność"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cinema trailers introduções vídeos de abertura servidor antes filmes episódios assistidos bibliotecas ordem"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cinema trailere introduceri clipuri introductive server înainte filme episoade vizionate biblioteci ordine"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "кино трейлеры заставки вступительные ролики сервер перед фильмы эпизоды просмотренные медиатеки порядок"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino upútavky úvody úvodné videá server pred filmy diely pozreté knižnice poradie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kino napovedniki uvodi uvodni posnetki strežnik pred filmi epizode ogledano knjižnice vrstni red"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bioskop trejleri najave uvodi uvodni video-snimci server pre filmovi epizode odgledano biblioteke redosled"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bio trailrar intron serverns egna introduktionsklipp före filmer avsnitt sedda bibliotek ordning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "โรงภาพยนตร์ วิดีโอตัวอย่าง บทนำ คลิปเกริ่นนำ เซิร์ฟเวอร์ ก่อนเล่น ภาพยนตร์ ตอน ดูแล้ว ไลบรารี ลำดับ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sinema fragmanlar girişler sunucunun özel giriş klipleri oynatma öncesi filmler bölümler izlenen kitaplıklar sıralama"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "кіно трейлери заставки вступні ролики сервера перед відтворенням фільми епізоди переглянуті медіатеки порядок"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سنیما ٹریلرز تعارف سرور کے مخصوص ابتدائی کلپس پہلے فلمیں اقساط دیکھے گئے لائبریریز ترتیب"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "điện ảnh trailer đoạn giới thiệu đoạn mở đầu video mở đầu tùy chỉnh của máy chủ trước phim lẻ tập phim đã xem thư viện thứ tự"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "影院 预告片 开场短片 自定义片前视频 服务器 播放前 电影 单集 已观看 媒体库 顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "影院 預告片 開場短片 自訂片前影片 伺服器 播放前 電影 單集 已看 媒體庫 順序"
           }
         }
       }
@@ -1410297,6 +1411926,7 @@
       }
     },
     "hero background video preview motion autoplay" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1410524,6 +1412154,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "主橫幅 背景影片 預覽 動態 自動播放"
+          }
+        }
+      }
+    },
+    "hero background video preview motion autoplay on home trailer" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "العرض الرئيسي خلفية فيديو معاينة حركة تشغيل تلقائي الصفحة الرئيسية مقطع دعائي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "водещ банер акцентен банер фон видео преглед движение автоматично възпроизвеждане начало трейлър"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "হিরো প্রধান ব্যানার পটভূমি ভিডিও প্রিভিউ নড়াচড়া স্বয়ংক্রিয় চালনা অটোপ্লে হোম ট্রেলার"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "element destacat bàner fons vídeo previsualització moviment reproducció automàtica inici tràiler"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hlavní banner pozadí video náhled pohyb automatické přehrávání domů upoutávka trailer"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner forsidebanner baggrund video forhåndsvisning bevægelse automatisk afspilning hjem trailer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Titelbühne Hero-Hintergrund Hintergrundvideo Vorschau Bewegung automatische Wiedergabe Autoplay Startseite Trailer"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "κεντρική προβολή κύριο περιεχόμενο φόντο βίντεο προεπισκόπηση κίνηση αυτόματη αναπαραγωγή Αρχική τρέιλερ"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "portada cabecera fondo vídeo vista previa movimiento reproducción automática Inicio tráiler"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بنر اصلی محتوای برجسته پس‌زمینه ویدیو پیش‌نمایش حرکت پخش خودکار خانه تریلر"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nosto pääbanneri tausta video esikatselu liike automaattinen toisto Koti kotinäkymä traileri"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bannière vedette arrière-plan vidéo aperçu mouvement lecture automatique accueil bande-annonce"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "באנר ראשי תוכן מובחר רקע וידאו תצוגה מקדימה תנועה הפעלה אוטומטית מסך הבית קדימון טריילר"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "हीरो मुख्य बैनर पृष्ठभूमि बैकग्राउंड वीडियो पूर्वावलोकन प्रीव्यू गति ऑटोप्ले अपने आप होम ट्रेलर"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "istaknuti banner početna pozadina video pretpregled pregled pokret automatska reprodukcija najava"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "főkép kiemelt banner háttér videó előnézet mozgás automatikus lejátszás kezdőlap előzetes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner utama sorotan latar belakang video pratinjau gerak putar otomatis beranda trailer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner in evidenza sfondo video anteprima movimento riproduzione automatica home trailer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ヒーロー バナー 背景 動画 プレビュー モーション 自動再生 ホーム 予告編 トレーラー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "히어로 배너 배경 동영상 미리보기 모션 자동 재생 홈 예고편 트레일러"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sorotan utama sepanduk utama latar video pratonton gerakan main automatik laman utama treler"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner hovedbanner bakgrunnsvideo forhåndsvisning bevegelse automatisk avspilling Hjem trailer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "uitgelichte banner hoofdbanner achtergrondvideo voorbeeld preview beweging automatisch afspelen Start home trailer"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "baner główny tło wideo podgląd ruch odtwarzanie automatyczne autoplay strona główna zwiastun"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "destaque banner principal vídeo de fundo prévia movimento reprodução automática início trailer"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner principal fundal videoclip previzualizare mișcare redare automată acasă trailer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "баннер фон видео предпросмотр движение автовоспроизведение главная трейлер"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hlavný banner pozadie video ukážka náhľad pohyb automatické prehrávanie domov upútavka"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "glavni pas ozadje video predogled gibanje samodejno predvajanje domov napovednik"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "istaknuti baner pozadina video pregled pokret automatska reprodukcija početna trejler najava"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huvudbild huvudvy huvudbanner bakgrund video förhandsvisning rörelse automatisk uppspelning hem trailer"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แบนเนอร์เด่น แบนเนอร์หลัก วิดีโอพื้นหลัง ตัวอย่าง การเคลื่อนไหว เล่นอัตโนมัติ หน้าแรก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vitrin öne çıkan bölüm arka plan videosu önizleme hareket otomatik oynatma ana sayfa fragman"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "головний банер фонове відео попередній перегляд рух автоматичне відтворення головна трейлер"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہیرو مرکزی بینر پس منظر ویڈیو پیش نظارہ حرکت خودکار چلانا خودکار پلے ہوم ٹریلر"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mục nổi bật banner chính video nền xem trước chuyển động tự động phát trang chủ trailer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "主横幅 背景视频 预览 动画 自动播放 首页 预告片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "焦點橫幅 主橫幅 背景影片 預覽 動態 自動播放 首頁 預告片"
           }
         }
       }
@@ -1444046,6 +1445908,7 @@
       }
     },
     "movie show details hero trailer theme music behind artwork" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1444273,6 +1446136,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "電影 節目 詳細資訊 主圖 預告片 主題音樂 背景藝術圖"
+          }
+        }
+      }
+    },
+    "movie show details hero trailer theme music behind artwork detail background" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فيلم مسلسل تفاصيل العرض الرئيسي مقطع دعائي موسيقى العمل موسيقى تصويرية خلف الصورة خلفية صفحة التفاصيل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "филм сериал подробности детайли водещ банер трейлър тематична музика зад изображението фон"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "চলচ্চিত্র সিরিজ বিবরণ বিস্তারিত পাতা প্রধান ব্যানার হিরো ট্রেলার থিম সংগীত আবহসংগীত আর্টওয়ার্কের পেছনে পটভূমি"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pel·lícula sèrie pàgina detalls element destacat tràiler música temàtica darrere de la imatge fons"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál detail podrobnosti hlavní banner upoutávka trailer tematická hudba titulní hudba za obrázkem pozadí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie detaljer detaljesider banner hovedbillede trailer temamusik bag billedet baggrundsgrafik"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film Serie Details Detailseite Titelbühne Trailer Titelmusik hinter dem Titelbild Hintergrundgrafik Hintergrund"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ταινία σειρά σελίδα λεπτομερειών κεντρική προβολή τρέιλερ μουσική θέματος πίσω από την κύρια εικόνα φόντο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "película serie página de detalles portada tráiler música temática detrás de la imagen principal fondo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم مجموعه سریال صفحه جزئیات بنر اصلی تریلر موسیقی تم موسیقی زمینه پشت تصویر اصلی پس‌زمینه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "elokuva sarja tiedot tietosivu nosto traileri tunnusmusiikki pääkuva kuvituksen takana tausta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film série fiche page de détails bannière bande-annonce thème musical derrière les illustrations arrière-plan"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סרט סדרה דף פרטים באנר ראשי קדימון טריילר מוזיקת נושא מאחורי תמונות איורים רקע"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्म मूवी शो विवरण पेज हीरो मुख्य बैनर ट्रेलर थीम म्यूज़िक थीम संगीत कलाकृति के पीछे आर्टवर्क बैकग्राउंड पृष्ठभूमि"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija pojedinosti detalji istaknuti banner najava tematska glazba naslovna glazba iza slike grafika pozadina"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film sorozat részletek adatlap főkép előzetes témazene főcímzene borítókép mögött háttér"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film acara serial halaman detail banner utama trailer musik tema di belakang gambar karya seni latar belakang"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie pagina dei dettagli sezione in evidenza trailer temi musicali musica sigla dietro immagine grafica sfondo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画 番組 詳細ページ ヒーロー メインビジュアル 予告編 トレーラー テーマ音楽 アートワーク 背景 詳細ページの背景"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화 프로그램 상세 페이지 히어로 배너 예고편 테마 음악 아트워크 뒤 상세 페이지 배경"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filem siri rancangan halaman butiran sorotan utama hero treler muzik tema di belakang karya seni latar"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie detaljer detaljside banner bannerbilde trailer temamusikk bak illustrasjon detaljsidebakgrunn"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie details detailpagina uitgelichte banner trailer themamuziek achter artwork achtergrond detailpagina"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial szczegóły baner główny zwiastun muzyka motywu muzyka przewodnia za grafiką tło strony szczegółów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filme série detalhes destaque trailer música-tema trilha temática plano de fundo atrás da arte"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial detalii banner principal trailer muzică tematică în spatele ilustrației fundal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фильм сериал сведения подробности баннер трейлер музыкальная тема тематическая музыка задний план фоновое изображение"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál podrobnosti hlavný banner upútavka trailer tematická hudba za grafikou pozadie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija podrobnosti glavni pas napovednik tematska glasba za sliko ozadje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija detalji istaknuti baner trejler najava tematska muzika iza slike pozadina"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie detaljer huvudbild huvudbanner trailer temamusik bakom omslagsbild detaljsida bakgrundsbild"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพยนตร์ ซีรีส์ รายการ รายละเอียด แบนเนอร์เด่น วิดีโอตัวอย่าง เพลงธีม หลังภาพปก พื้นหลัง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film dizi ayrıntılar ayrıntı sayfası vitrin ana görsel fragman tema müziği kapak görseli görselin arkasında arka plan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фільм серіал подробиці сторінка відомостей головний банер трейлер тематична музика на тлі обкладинки фонове зображення"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم شو تفصیلات مرکزی بینر ہیرو ٹریلر تھیم موسیقی عنوانی موسیقی آرٹ ورک کے پیچھے پس منظر"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "phim phim bộ chương trình chi tiết mục nổi bật ảnh chính trailer đoạn giới thiệu nhạc chủ đề phía sau hình ảnh ảnh nền"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "电影 剧集 详情页面 主横幅 预告片 主题音乐 主视觉背景 背景图 详情页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "電影 影集 詳細資料頁面 焦點橫幅 主橫幅 預告片 主題音樂 主視覺 背景圖 詳細資訊 背景"
           }
         }
       }

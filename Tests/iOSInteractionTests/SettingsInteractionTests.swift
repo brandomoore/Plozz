@@ -454,7 +454,9 @@ final class SettingsInteractionTests: XCTestCase {
                 ))
         }
         background.tap()
-        XCTAssertTrue(app.navigationBars["Movie & show details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Trailers & theme music"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["detail-background"].label, "Autoplay on detail pages")
+        XCTAssertEqual(app.switches["hero-trailers"].label, "Autoplay in Home hero")
         if UIDevice.current.userInterfaceIdiom == .phone { app.buttons["BackButton"].tap() }
         if UIDevice.current.userInterfaceIdiom == .phone {
             app.collectionViews["settings-search-results"].swipeDown()
@@ -1470,7 +1472,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Trailers & music", "Live TV", "Sources", "Downloads", "Appearance",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Sources", "Downloads", "Appearance",
             "Screens & Navigation", "Trackers", "Seerr", "Language"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
@@ -2538,7 +2540,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testSettingsSectionsOpenTheirOwnDestinations() {
         for title in [
-            "Playback", "Subtitles", "Trailers & music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
             "Trackers", "Customize Home", "App navigation", "Detail Page", "Theme", "Spoiler Protection", "Circadian Mode",
             "Profiles", "Sources", "Downloads", "Seerr", "Metadata Providers", "Help & Diagnostics", "Attributions"
         ] {
@@ -3258,16 +3260,46 @@ final class SettingsInteractionTests: XCTestCase {
         capture("continue-watching-grouped-controls")
     }
 
+    func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
+        let sources = app.buttons["trailer-sources"]
+        let home = app.switches["hero-trailers"]
+        let homeMute = app.switches["hero-trailers-muted"]
+        let details = app.buttons["detail-background"]
+        let detailMute = app.switches["detail-trailer-muted"]
+        XCTAssertTrue(detailMute.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(homeMute.frame.minY, home.frame.maxY, accuracy: 1)
+        XCTAssertEqual(detailMute.frame.minY, details.frame.maxY, accuracy: 1)
+        let gap = home.frame.minY - sources.frame.maxY
+        XCTAssertGreaterThan(gap, 1)
+        XCTAssertEqual(details.frame.minY - homeMute.frame.maxY, gap, accuracy: 1)
+        capture("trailer-autoplay-groups")
+
+        let homeValue = homeMute.value as? String
+        let detailValue = detailMute.value as? String
+        tapNativeSwitch(homeMute)
+        XCTAssertNotEqual(homeMute.value as? String, homeValue)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+        tapNativeSwitch(home)
+        XCTAssertFalse(homeMute.exists)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+    }
+
     func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {
-        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
         let playback = app.buttons["cinema-previews"]
         XCTAssertTrue(playback.waitForExistence(timeout: 5), app.debugDescription)
         capture("trailers-and-music")
         playback.tap()
         let enabled = app.switches["cinema-previews-enabled"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(enabled.value as? String, "0")
-        tapNativeSwitch(enabled)
+        XCTAssertEqual(enabled.value as? String, "1")
+        XCTAssertEqual(enabled.label, "Play trailers & pre-rolls")
+        let source = app.buttons["cinema-previews-source"]
+        XCTAssertEqual(source.value as? String, "Server")
+        XCTAssertEqual(app.buttons["cinema-previews-count"].value as? String, "Pre-roll only")
+        capture("trailers-server-default")
+        selectCustomization(source, expecting: "Automatic")
         let libraries = app.buttons["cinema-previews-libraries"]
         reveal(libraries)
         capture("trailers-automatic")
@@ -3301,30 +3333,33 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailerSettingsRetainIndependentChoicesWhenChangingSource() {
-        openSettingsPage("Trailers & music", arguments: ["--trailer-libraries-fixture"])
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
         app.buttons["cinema-previews"].tap()
         let enabled = app.switches["cinema-previews-enabled"]
-        tapNativeSwitch(enabled)
         let source = app.buttons["cinema-previews-source"]
         let scope = app.buttons["cinema-previews-before"]
         let count = app.buttons["cinema-previews-count"]
         let libraries = app.buttons["cinema-previews-libraries"]
         let movies = app.switches["Hide watched movies"]
         let trailers = app.switches["Hide watched trailers"]
-        XCTAssertEqual(source.value as? String, "Automatic")
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertFalse(libraries.exists)
+        XCTAssertFalse(movies.exists)
+        XCTAssertFalse(trailers.exists)
+        selectCustomization(source, expecting: "Automatic")
         XCTAssertEqual(count.value as? String, "2")
         XCTAssertEqual(scope.value as? String, "Movies")
         tapNativeSwitch(movies)
         XCTAssertEqual(trailers.value as? String, "1")
         selectCustomization(scope, expecting: "Episodes")
-        selectCustomization(source, expecting: "Server only")
+        selectCustomization(source, expecting: "Server")
         XCTAssertFalse(libraries.exists)
         XCTAssertFalse(scope.exists)
         selectCustomization(count, expecting: "Pre-roll only")
         XCTAssertFalse(movies.exists)
         XCTAssertFalse(trailers.exists)
         selectCustomization(source, expecting: "Plozz")
-        XCTAssertEqual(count.value as? String, "1")
+        XCTAssertEqual(count.value as? String, "2")
         XCTAssertEqual(scope.value as? String, "Movies")
         XCTAssertEqual(movies.value as? String, "0")
         tapNativeSwitch(trailers)
@@ -3345,7 +3380,7 @@ final class SettingsInteractionTests: XCTestCase {
         app.buttons["home-section-hero"].tap()
         for (page, title, setting) in [
             ("ratings", "Ratings", "hero-ratings"),
-            ("trailers", "Trailers & music", "hero-trailers")
+            ("trailers", "Trailers & theme music", "hero-trailers")
         ] {
             let link = app.buttons["hero-settings-\(page)"]
             reveal(link)
@@ -3855,7 +3890,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     private func categoryButton(_ title: String) -> XCUIElement {
         let identifiers = [
-            "Playback": "playback", "Subtitles": "subtitles", "Trailers & music": "trailersAndMusic", "Live TV": "liveTV",
+            "Playback": "playback", "Subtitles": "subtitles", "Trailers & theme music": "trailersAndMusic", "Live TV": "liveTV",
             "Libraries": "libraries", "Appearance": "appearance",
             "Screens & Navigation": "screensNavigation", "Trackers": "trackers", "Language": "language"
         ]

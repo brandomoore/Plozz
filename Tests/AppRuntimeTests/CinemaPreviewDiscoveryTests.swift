@@ -9,7 +9,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         id: "main", title: "Feature", kind: .movie, providerIDs: ["Tmdb": "90"],
         sourceAccountID: "primary", libraryID: "movies"
     )
-    private let enabled = CinemaPreviewSettings(isEnabled: true, source: .server)
+    private let enabled = CinemaPreviewSettings(isEnabled: true, source: .server, trailerCount: 2)
     private let managed = CinemaPreviewSettings(isEnabled: true, source: .plozz)
 
     private func discovery(
@@ -28,6 +28,32 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
 
     private func trailer(_ id: String, for movie: MediaItem? = nil) -> CinemaPreview {
         CinemaPreview(clip: clip(id), advertised: movie, isTrailer: true)
+    }
+
+    func testDefaultPlaysOnlyTheOriginServersMovieQueueWithoutLibraryFallback() async throws {
+        let settings = PlaybackSettings.default.cinemaPreviews
+        let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, sourceAccountID: "primary")
+        let secondary = PreviewProvider(.plex, id: "other", native: [trailer("other-server")])
+        for kind in [ProviderKind.plex, .emby, .jellyfin, .silo, .mediaShare] {
+            let provider = PreviewProvider(kind, native: [trailer("promo"), .init(clip: clip("intro"))])
+            let service = discovery(settings, [provider.resolved, secondary.resolved])
+            let movieQueue = try await service.previews(for: feature, startPosition: 0)
+            let expected = kind == .plex ? ["intro"] : kind.usesMediaBrowserAPI ? ["promo", "intro"] : []
+            XCTAssertEqual(movieQueue.map(\.clip.id), expected, "\(kind)")
+            let episodeQueue = try await service.previews(for: episode, startPosition: 0)
+            XCTAssertTrue(episodeQueue.isEmpty)
+            let reads = await provider.requests
+            XCTAssertEqual(reads, expected.isEmpty ? [] : ["native:0"])
+
+            let empty = PreviewProvider(kind)
+            let noQueue = try await discovery(settings, [empty.resolved, secondary.resolved])
+                .previews(for: feature, startPosition: 0)
+            XCTAssertTrue(noQueue.isEmpty)
+            let emptyReads = await empty.requests
+            XCTAssertEqual(emptyReads, reads)
+        }
+        let otherReads = await secondary.requests
+        XCTAssertTrue(otherReads.isEmpty)
     }
 
     func testSavedPlaybackScopeAndCountSelectTheRightQueueForEachProvider() async throws {
@@ -114,7 +140,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         var personal = feature
         personal.isPersonalVideo = true
         let skipped = [
-            discovery(.init(), [server.resolved]),
+            discovery(.init(isEnabled: false), [server.resolved]),
             discovery(managed, [server.resolved], kids: true),
             discovery(enabled, [server.resolved], hidden: ["primary:movies"]),
             discovery(managed, [offline.resolved]),
@@ -147,7 +173,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         let origin = PreviewProvider(.emby, native: [.init(clip: clip("welcome"))])
         let other = PreviewProvider(.plex, id: "other", native: [trailer("other-server")])
         let settings = CinemaPreviewSettings(
-            isEnabled: true, libraries: .init(order: ["other:movies"], hidden: ["primary:movies"])
+            source: .automatic, libraries: .init(order: ["other:movies"], hidden: ["primary:movies"])
         )
         let result = try await discovery(settings, [origin.resolved, other.resolved]).previews(for: feature, startPosition: 0)
         XCTAssertEqual(result.map(\.clip.id), ["welcome"])
@@ -169,7 +195,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
             )
             let accounts = [origin.resolved, other.resolved]
             var settings = CinemaPreviewSettings(
-                isEnabled: true, libraries: .init(
+                source: .automatic, libraries: .init(
                     order: ["other:archive", "primary:movies", "other:movies"], hidden: ["other:movies"]
                 )
             )
@@ -202,7 +228,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
                 PreviewProvider(kind, native: [trailer("filtered", for: seen)])
             ] {
                 let accounts = [origin.resolved, other.resolved]
-                let settings = CinemaPreviewSettings(isEnabled: true, libraries: .init(order: ["other:movies"]))
+                let settings = CinemaPreviewSettings(source: .automatic, libraries: .init(order: ["other:movies"]))
                 let picks = try await discovery(settings, accounts).previews(for: feature, startPosition: 0)
                 XCTAssertEqual(picks.map(\.clip.id), ["pick"])
                 let server = discovery(enabled, accounts)
@@ -216,7 +242,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
 
     func testAutomaticDoesNotFallBackAfterAccessDenial() async throws {
         let origin = PreviewProvider(.emby, nativeError: .unauthorized)
-        let service = discovery(.init(isEnabled: true), [origin.resolved])
+        let service = discovery(.init(source: .automatic), [origin.resolved])
         do {
             _ = try await service.previews(for: feature, startPosition: 0)
             XCTFail("Expected the server authorization error")
@@ -425,7 +451,7 @@ final class CinemaPreviewDiscoveryTests: XCTestCase {
         ) -> CinemaPreviewDiscovery {
             let provider = provider ?? origin
             return CinemaPreviewDiscovery(
-                settings: .init(isEnabled: true, hideWatchedTrailers: hide),
+                settings: .init(source: .automatic, hideWatchedTrailers: hide),
                 accounts: [ResolvedAccount(account: provider.account, provider: provider, plexHomeUserID: viewer)],
                 profileID: profile, isKids: false, disabledLibraryKeys: [], defaults: defaults
             )
