@@ -686,14 +686,22 @@ not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
 
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
-on Mac, iOS and tvOS. Each cycle seeks to 11, 3, 24 and 7 seconds. `seek` ends
-at a ready position within half a second of the target; `advancing` measures
-from the same command until the clock advances another quarter second.
-Mac mounts the full player and honors the device's auto-hide delay. Record
-that delay when comparing runs: a seek with hidden controls also reveals them.
-The mobile host seeks through the engine adapter, not the touch transport's
-200 ms coalescing window. Compare first and subsequent starts separately;
-simulator numbers do not represent physical devices.
+on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
+hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.
+For the Mac control, run `testMutedHDPlaybackWithDirectEngineSeeks` in a separate
+test process. Both mount the full player offscreen and log the auto-hide delay;
+only the control bypasses `MacPlayer.seek` and its controls reveal. Mobile uses
+the engine adapter, not the touch transport's 200 ms coalescing window.
+
+Each cycle seeks to 11, 3, 24 and 7 seconds. `PLAYBACK_COMPARE` reports `frame`
+at the first ready decoded picture, `seek` at a decoded picture within half a
+second of the target, and `advancing` from the command through another quarter
+second of decoded video. The transport clock must also land and advance. Native
+samples use AVPlayer video output mapped to source time. Software samples use
+frames queued after the renderer flush and due on the presentation timebase.
+Neither measures physical display latency. Keep first and warm starts separate,
+report unavailable counters as such, and distinguish Designed for iPad on Mac,
+iPad Simulator and physical iPad results.
 
 ### Live Mac playback
 
