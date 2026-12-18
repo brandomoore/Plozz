@@ -606,7 +606,8 @@ server addresses, credentials, media IDs/titles or response bodies.
 - **Edit Home on iPhone and iPad** — Open the profile menu on Home and choose
   **Edit Home**. **Settings** still opens the whole app’s settings. Tap a preview
   to configure it, hold and drag a row to reorder it, or use the accessibility
-  actions to move it up or down. The minus removes a row or the fixed hero;
+  actions to move it up or down. Dragging lifts the rounded card and its minus
+  button without the surrounding list margins. The minus removes a row or the fixed hero;
   **Undo** restores the last removal. Preview cards have 16-point inner insets
   and 20-point gaps matching the page margins. Each movable row tilts and
   drifts on both axes with independent phases. The fixed Hero stays still and
@@ -617,10 +618,12 @@ server addresses, credentials, media IDs/titles or response bodies.
   The top-left **Add row** menu opens **Custom row** or **Existing row** directly
   and can restore a hidden Hero. The editor scrolls to the new row as the sheet
   closes, then the card settles into its slot. Reduce Motion skips the
-  rocking, arrival animation and zoom. **Home options** links
-  to Row order, Manage rows (including presets), Hero, Card labels and Filtering.
-  A hidden hero can be turned back on there. Editing uses the saved order even
-  when Home shuffles daily. **Done** returns to the same row when it has content.
+  rocking, arrival animation and zoom. **Home options** lets you shuffle rows,
+  show or hide the Hero and hide watched content without opening another page.
+  **Pinned rows** appears when shuffle is on. **Manage rows** includes presets;
+  **Customize hero** and **Card labels** open their detailed settings.
+  Editing uses the saved order even when Home shuffles daily. **Done** returns
+  to the same row when it has content.
 - **Home row customization** — Settings > Customize Home on Apple TV and
   Settings > Screens & Navigation > Home > Rows on iPhone and iPad use the
   same arrangement editor. Select a row to configure

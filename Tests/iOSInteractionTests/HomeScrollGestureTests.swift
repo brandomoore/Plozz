@@ -113,14 +113,44 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
     }
 
+    func testEditHomeDragMovesTheCardWithoutOpeningItsSettings() {
+        let (app, tap) = openEditor()
+        let watching = app.buttons["home-edit-home-continueWatching"]
+        let watchlist = app.buttons["home-edit-home-watchlist"]
+        XCTAssertTrue(watchlist.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertLessThan(watching.frame.minY, watchlist.frame.minY)
+        let start = watching.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        let end = watchlist.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85))
+        start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            watching.frame.minY > watchlist.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+        XCTAssertFalse(app.buttons["home-edit-close"].exists)
+        tap("home-edit-done")
+    }
+
     func testEditHomeOptionsAndHeroRestoration() {
         let (app, tap) = openEditor()
         tap("home-edit-options")
-        XCTAssertTrue(app.buttons["home-options-order"].waitForExistence(timeout: 5))
-        tap("home-options-hero")
+        let shuffle = app.switches["home-row-shuffle-daily"]
+        XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
+        XCTAssertEqual(shuffle.label, "Shuffle rows")
+        XCTAssertTrue(app.switches["home-hide-watched-recently-added"].exists)
+        XCTAssertTrue(app.switches["hero-hide-watched"].exists)
+        XCTAssertFalse(app.buttons["home-options-pins"].exists)
+        shuffle.switches.firstMatch.tap()
+        tap("home-options-pins")
+        for row in ["continueWatching", "watchlist", "upcoming"] {
+            let pin = app.switches["home-row-pin-home-\(row)"]
+            XCTAssertTrue(pin.waitForExistence(timeout: 5))
+            XCTAssertEqual(pin.value as? String, "1")
+        }
+        app.navigationBars["Pinned rows"].buttons.firstMatch.tap()
         let enabled = app.switches["hero-enabled"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
-        enabled.tap()
+        enabled.switches.firstMatch.tap()
+        tap("home-options-hero")
         app.navigationBars["Hero"].buttons.firstMatch.tap()
         tap("home-edit-close")
         if !app.buttons["home-remove-hero"].isHittable { app.swipeDown() }

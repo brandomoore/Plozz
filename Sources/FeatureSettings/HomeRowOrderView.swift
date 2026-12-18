@@ -3,34 +3,47 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+struct HomeShuffleToggle: View {
+    let visibility: HomeLibraryVisibilityModel
+    let title: LocalizedStringResource
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { visibility.visibility.shufflesRowsDaily },
+            set: { visibility.setShufflesRowsDaily($0) }
+        )) { Text(title) }
+        .accessibilityIdentifier("home-row-shuffle-daily")
+    }
+}
+
 public struct HomeRowOrderView: View {
     private let visibility: HomeLibraryVisibilityModel
     private let inventory: HomeSectionCatalogModel
     private let libraries: [AggregatedLibrary]
     private let accounts: [ResolvedAccount]
+    private let pinsOnly: Bool
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     @State private var reloadRevision = 0
 
     public init(
         visibility: HomeLibraryVisibilityModel, inventory: HomeSectionCatalogModel,
-        libraries: [AggregatedLibrary], accounts: [ResolvedAccount]
+        libraries: [AggregatedLibrary], accounts: [ResolvedAccount], pinsOnly: Bool = false
     ) {
         self.visibility = visibility
         self.inventory = inventory
         self.libraries = libraries
         self.accounts = accounts
+        self.pinsOnly = pinsOnly
     }
 
     public var body: some View {
-        HomeEditorPage(title: Text("Row order"), showsHeader: true) {
-            SettingsSectionGroup {
-                Toggle("Shuffle daily", isOn: Binding(
-                    get: { visibility.visibility.shufflesRowsDaily },
-                    set: { visibility.setShufflesRowsDaily($0) }
-                ))
-                .accessibilityIdentifier("home-row-shuffle-daily")
-            } footer: {
-                Text("Pinned rows keep their saved positions. Turn off shuffle to restore your order.")
+        HomeEditorPage(title: pinsOnly ? Text("Pinned rows") : Text("Shuffle rows"), showsHeader: true) {
+            if !pinsOnly {
+                SettingsSectionGroup {
+                    HomeShuffleToggle(visibility: visibility, title: "Shuffle daily")
+                } footer: {
+                    Text("Pinned rows keep their saved positions. Turn off shuffle to restore your order.")
+                }
             }
             if visibility.visibility.shufflesRowsDaily {
                 HomeRowPins(

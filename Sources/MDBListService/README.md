@@ -1,10 +1,10 @@
 # MDBList
 
 Optional, profile-scoped MDBList access for Apple TV, iPhone and iPad.
-Connecting allows browsing. It does **not** enable playback tracking or
-Watchlist sync. Each requires a separate opt-in tied to the profile and grant.
-Disabling and re-enabling either creates a new admission, so work from before
-the pause cannot be sent under the new permission.
+Connecting or reconnecting starts playback tracking for that profile and grant.
+Restoring or refreshing credentials preserves the tracking choice. Watchlist sync
+requires separate confirmation. Disabling and re-enabling either creates a new
+admission, so work from before the pause cannot be sent under the new permission.
 
 ## Registration
 
@@ -77,7 +77,7 @@ seek/periodic updates stay below that boundary. The shared player-clock outbox
 owns partial stops and completions. A completion posts its original timestamp
 to `/sync/watched?report_added=true`, never also to `/scrobble/stop`. MDBList
 merges plays within 12 hours, including repeats from another client or plugin.
-Leave tracking off if another integration already reports playback.
+Turn off **Track playback** if another integration already reports playback.
 
 Manual movie/episode watched and unwatched actions use the same scoped outbox;
 unwatch removes watched status, not individual plays. Server imports do not
@@ -112,7 +112,7 @@ pending writes for its old admission.
 | Discovery | Search, public links, owned and liked lists, including authorized private lists | No shared-token links, social feed or dynamic rule editor. Public search requires discovery access. |
 | Lists and scores | Read-only movie/show lists, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. |
 | Library matching | [Home, preview and See All](../../docs/feature-home/library-browsing.md#mdblist-rows) validate playable matches for the active viewer. | Test Jellyfin and Plex separately, including restricted viewers. Silo and network shares depend on indexed identities. |
-| Watch history | Opt-in reporting, reviewed transfers and tracker-based progress using existing rows | Test resuming on another device and duplicate reporting with a server plugin. Ongoing two-way import is limited to eligible media shares. |
+| Watch history | Reporting on connection, reviewed transfers and tracker-based progress using existing rows | Test resuming on another device and duplicate reporting with a server plugin. Ongoing two-way import is limited to eligible media shares. |
 | Profile sync | Home preferences transfer list IDs, titles, filters, rotation, pins and manual order. Credentials use separate coordinated storage. | Verify actual iCloud convergence and account switches on two devices, including older clients. |
 | Reliability | Scoped retries for playback and Watchlist, journal fallback, bounded list cache | Measure the shared account quota under real use. A cached page is not an offline copy of a list. |
 

@@ -238,22 +238,30 @@ private struct HomePreferencesLinks: View {
 
 struct HomeFilteringSettingsView: View {
     let visibility: HomeLibraryVisibilityModel
+
+    var body: some View {
+        HomeEditorPage(title: Text("Filtering"), showsHeader: true) {
+            HomeHideWatchedControls(visibility: visibility)
+        }
+    }
+}
+
+struct HomeHideWatchedControls: View {
+    let visibility: HomeLibraryVisibilityModel
     @Environment(HeroSettingsModel.self) private var hero
 
     var body: some View {
         @Bindable var hero = hero
-        HomeEditorPage(title: Text("Filtering"), showsHeader: true) {
-            SettingsSectionGroup("Hide watched content") {
-                Toggle("Recently Added", isOn: Binding(
-                    get: { visibility.visibility.hideWatchedRecentlyAdded },
-                    set: { visibility.setHideWatchedRecentlyAdded($0) }
-                ))
-                .accessibilityIdentifier("home-hide-watched-recently-added")
-                .settingsSearchAnchor("home-hide-watched-recently-added")
-                Toggle("Hero & discovery", isOn: $hero.settings.hideWatched)
-                    .accessibilityIdentifier("hero-hide-watched")
-                    .settingsSearchAnchor("hero-hide-watched")
-            }
+        SettingsSectionGroup("Hide watched content") {
+            Toggle("Recently Added", isOn: Binding(
+                get: { visibility.visibility.hideWatchedRecentlyAdded },
+                set: { visibility.setHideWatchedRecentlyAdded($0) }
+            ))
+            .accessibilityIdentifier("home-hide-watched-recently-added")
+            .settingsSearchAnchor("home-hide-watched-recently-added")
+            Toggle("Hero & discovery", isOn: $hero.settings.hideWatched)
+                .accessibilityIdentifier("hero-hide-watched")
+                .settingsSearchAnchor("hero-hide-watched")
         }
     }
 }
@@ -514,14 +522,14 @@ struct HomeSectionsSettingsView: View {
     }
 
     private var rowOrderLink: some View {
-        let order = visibility.visibility.shufflesRowsDaily ? Text("Shuffle daily") : Text("Manual")
+        let order = visibility.visibility.shufflesRowsDaily ? Text("Daily") : Text("Off")
         return HomeEditorLink {
             HomeRowOrderView(visibility: visibility, inventory: inventory, libraries: libraries, accounts: accounts)
         } label: {
-            HomeEditorRowLabel(title: Text("Row order"), value: order)
+            HomeEditorRowLabel(title: Text("Shuffle rows"), value: order)
         }
         .disabled(isReordering)
-        .accessibilityLabel(Text("Row order"))
+        .accessibilityLabel(Text("Shuffle rows"))
         .accessibilityValue(order)
         .accessibilityIdentifier("home-row-order")
         .settingsSearchAnchor("home-row-order")

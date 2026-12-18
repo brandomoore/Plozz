@@ -117,7 +117,10 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
     public var rowCustomization: HomeRowCustomization?
     public var collectionSections: [CollectionSection]
     public var shufflesRowsDaily = false
-    private var pinnedRows: Set<HomeRowID> = []
+    private static let defaultPinnedRows: Set<HomeRowID> = [
+        .global(.continueWatching), .global(.watchlist), .global(.upcoming)
+    ]
+    private var pinnedRows = Self.defaultPinnedRows
     private var loadedRowDay: HomeRowDay?
     public var dismissedEmptyHomeRows: Set<HomeRowID>
     /// Profile-owned labels keyed by stable row identity, independent of layout presets.
@@ -612,7 +615,7 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
         }
         self.collectionSections = try container.decodeIfPresent([CollectionSection].self, forKey: .collectionSections) ?? []
         shufflesRowsDaily = try container.decodeIfPresent(Bool.self, forKey: .shufflesRowsDaily) ?? false
-        pinnedRows = try container.decodeIfPresent(Set<HomeRowID>.self, forKey: .pinnedRows) ?? []
+        pinnedRows = try container.decodeIfPresent(Set<HomeRowID>.self, forKey: .pinnedRows) ?? Self.defaultPinnedRows
         self.mergeNextUpIntoContinueWatching = try container.decodeIfPresent(
             Bool.self, forKey: .mergeNextUpIntoContinueWatching
         ) ?? true
@@ -653,7 +656,8 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
         }
         if !collectionSections.isEmpty { try container.encode(collectionSections, forKey: .collectionSections) }
         if shufflesRowsDaily { try container.encode(true, forKey: .shufflesRowsDaily) }
-        if !pinnedRows.isEmpty {
+        // An explicitly empty selection must survive turning shuffle off and back on.
+        if shufflesRowsDaily || pinnedRows != Self.defaultPinnedRows {
             try container.encode(pinnedRows.sorted { $0.presentationID < $1.presentationID }, forKey: .pinnedRows)
         }
         try container.encode(mergeNextUpIntoContinueWatching, forKey: .mergeNextUpIntoContinueWatching)

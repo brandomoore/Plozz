@@ -3,6 +3,26 @@ import XCTest
 
 final class HomeRowCustomizationTests: XCTestCase {
     @MainActor
+    func testShuffleStartsWithPersonalRowsPinnedAndRemembersUnpinningAllOfThem() throws {
+        let suite = "HomePins.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults)
+        store.save(HomeLibraryVisibility.default)
+        let model = HomeLibraryVisibilityModel(store: store)
+        let personal: [HomeRowID] = [.global(.continueWatching), .global(.watchlist), .global(.upcoming)]
+        model.setShufflesRowsDaily(true)
+        XCTAssertTrue(personal.allSatisfy(model.visibility.isRowPinned))
+        XCTAssertFalse(model.visibility.isRowPinned(.global(.recentlyAdded)))
+        XCTAssertFalse(model.visibility.isRowPinned(.upcomingCopy(UUID())))
+        for id in personal { model.setRowPinned(id, pinned: false) }
+        model.setShufflesRowsDaily(false)
+        let restored = HomeLibraryVisibilityModel(store: store)
+        restored.setShufflesRowsDaily(true)
+        XCTAssertFalse(personal.contains(where: restored.visibility.isRowPinned))
+    }
+
+    @MainActor
     func testShufflePreservesPinnedSlotsAndManualOrderUntilNextHomeLoad() async throws {
         let suite = "HomeShuffle.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -17,6 +37,8 @@ final class HomeRowCustomizationTests: XCTestCase {
         model.setRowPinned(.libraries, pinned: true)
         model.setRowPinned(.liveTV, pinned: true)
         model.setShufflesRowsDaily(true)
+        model.setRowPinned(.global(.watchlist), pinned: false)
+        model.setRowPinned(.global(.continueWatching), pinned: false)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
         await model.prepareServerDefaults(accounts: [], now: now, homeLoad: .init())

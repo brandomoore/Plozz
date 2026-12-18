@@ -250,6 +250,7 @@ public final class MDBListService: TrackerHistorySyncReading {
                 if store.load() != nil { try onHistorySyncDisconnect?() }
                 try await coordinator.save(tokens, store: store, context: context)
                 guard accepts(tokens, from: store, version: version) else { return }
+                tracking.didConnect(connectionID(for: tokens.stableAccountIdentity))
                 await finishConnection(tokens, store: store, version: version)
             } catch {
                 guard generation.current == version else { return }
@@ -262,6 +263,10 @@ public final class MDBListService: TrackerHistorySyncReading {
                 }
             }
         }
+    }
+
+    private func connectionID(for identity: String) -> String {
+        WatchlistReconciliationIdentity.credential("mdblist\u{0}\(namespace ?? "")\u{0}\(identity)")
     }
 
     private func finishConnection(
@@ -302,7 +307,6 @@ public final class MDBListService: TrackerHistorySyncReading {
         let changed = connection?.identity != tokens.stableAccountIdentity
         if changed {
             let identity = tokens.stableAccountIdentity
-            let scope = "mdblist\u{0}\(namespace ?? "")\u{0}\(identity)"
             let clientVersion = connection == nil ? version : generation.advance()
             let client = MDBListClient(
                 auth: auth, store: store, coordinator: coordinator,
@@ -310,9 +314,7 @@ public final class MDBListService: TrackerHistorySyncReading {
             ) { [weak self] token in
                 await self?.reject(token, version: clientVersion)
             }
-            connection = Connection(
-                identity: identity, id: WatchlistReconciliationIdentity.credential(scope), client: client
-            )
+            connection = Connection(identity: identity, id: connectionID(for: identity), client: client)
             watchlistCache = nil
             connectionRevision &+= 1
         }

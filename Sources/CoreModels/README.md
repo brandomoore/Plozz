@@ -414,8 +414,10 @@ profile-scoped store and never mutate whole-library availability.
 **Shuffle daily** is off by default. The Home load captures a local calendar
 day, not a timer or a saved permutation. Only presentation shuffles the enabled
 rows, leaving pinned IDs in their manual or preset slots. The editor still
-reads and writes the unshuffled order. Pins and the shuffle preference travel
-with the profile, independently of preset selection.
+reads and writes the unshuffled order. Continue Watching, Watchlist and Upcoming
+start pinned unless the profile already has a saved pin selection. An empty
+selection is explicit too. Pins and the shuffle preference travel with the
+profile, independently of preset selection.
 
 Custom rows combine their sources by default. With daily rotation enabled,
 `CollectionSection.presented` cycles through eligible sources in selection

@@ -25,44 +25,58 @@ public struct HomeOptionsView: View {
     }
 
     public var body: some View {
-        HomeEditorPage(title: Text("Home options")) {
-            HomeEditorLink {
-                HomeRowOrderView(visibility: visibility, inventory: inventory, libraries: libraries, accounts: accounts)
-            } label: {
-                HomeEditorRowLabel(
-                    title: Text("Row order"),
-                    value: visibility.visibility.shufflesRowsDaily ? Text("Shuffle daily") : Text("Manual")
-                )
+        @Bindable var hero = hero
+        SettingsPageScroll {
+            SettingsSectionGroup("Rows") {
+                SettingsPageLink {
+                    HomeSectionsSettingsView(
+                        libraries: libraries, accounts: accounts, visibility: visibility,
+                        inventory: inventory, spoilerSettings: spoilerSettings
+                    )
+                } label: {
+                    SettingsDisclosureLabel { Text("Manage rows") }
+                }
+                .settingsActionRow()
+                .accessibilityIdentifier("home-options-manage")
+                HomeShuffleToggle(visibility: visibility, title: "Shuffle rows")
+                if visibility.visibility.shufflesRowsDaily {
+                    SettingsPageLink {
+                        HomeRowOrderView(
+                            visibility: visibility, inventory: inventory, libraries: libraries, accounts: accounts,
+                            pinsOnly: true
+                        )
+                    } label: {
+                        SettingsDisclosureLabel { Text("Pinned rows") }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("home-options-pins")
+                }
+            } footer: {
+                Text("Unpinned rows shuffle daily.")
             }
-            .accessibilityIdentifier("home-options-order")
-            HomeEditorLink {
-                HomeSectionsSettingsView(
-                    libraries: libraries, accounts: accounts, visibility: visibility,
-                    inventory: inventory, spoilerSettings: spoilerSettings
-                )
-            } label: {
-                HomeEditorRowLabel(title: Text("Manage rows"))
+            SettingsSectionGroup("Appearance") {
+                Toggle("Show hero", isOn: $hero.settings.isEnabled)
+                    .accessibilityIdentifier("hero-enabled")
+                if hero.settings.isEnabled {
+                    SettingsPageLink {
+                        HomeHeroSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
+                    } label: {
+                        SettingsDisclosureLabel { Text("Customize hero") }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("home-options-hero")
+                }
+                SettingsPageLink {
+                    CardCaptionCustomizationView(cards: cards, scope: .home, visibility: visibility)
+                } label: {
+                    SettingsDisclosureLabel { Text("Card labels") }
+                }
+                .settingsActionRow()
+                .accessibilityIdentifier("home-options-labels")
             }
-            .accessibilityIdentifier("home-options-manage")
-            HomeEditorLink {
-                HomeHeroSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
-            } label: {
-                HomeEditorRowLabel(title: Text("Hero"), value: hero.settings.isEnabled ? Text("On") : Text("Off"))
-            }
-            .accessibilityIdentifier("home-options-hero")
-            HomeEditorLink {
-                CardCaptionCustomizationView(cards: cards, scope: .home, visibility: visibility)
-            } label: {
-                HomeEditorRowLabel(title: Text("Card labels"))
-            }
-            .accessibilityIdentifier("home-options-labels")
-            HomeEditorLink {
-                HomeFilteringSettingsView(visibility: visibility)
-            } label: {
-                HomeEditorRowLabel(title: Text("Filtering"))
-            }
-            .accessibilityIdentifier("home-options-filtering")
+            HomeHideWatchedControls(visibility: visibility)
         }
+        .navigationTitle("Home options")
     }
 }
 #endif

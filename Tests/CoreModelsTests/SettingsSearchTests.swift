@@ -212,7 +212,8 @@ final class SettingsSearchTests: XCTestCase {
             let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
             for (query, id, path) in [
                 ("Customize Home", "home-rows", home), ("Add row", "home-row-add", rows),
-                ("Row order", "home-row-order", rows), ("Shuffle daily", "home-row-order", rows),
+                ("Shuffle rows", "home-row-order", rows), ("Shuffle daily", "home-row-order", rows),
+                ("Row order", "home-row-order", rows),
                 ("Row preset", "home-row-preset", rows), ("Hero", "hero-enabled", home + ["Hero"])
             ] {
                 let result = try XCTUnwrap(search.results(for: query).first)

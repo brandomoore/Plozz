@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class MultiSourceRowTests: XCTestCase {
     func testHomePresentationShufflesOnlyVisibleRowsAndKeepsTheEditorOrder() {
-        let manual: [HomeRowID] = [.global(.watchlist), .global(.continueWatching), .libraries]
+        let manual: [HomeRowID] = [.global(.watchlist), .global(.continueWatching), .libraries, .global(.recentlyAdded)]
         var visibility = HomeLibraryVisibility(rowCustomization: .init(
             defaults: .custom, order: manual, hidden: [.global(.upcoming)], shown: Set(manual)
         ))
@@ -20,8 +20,10 @@ final class MultiSourceRowTests: XCTestCase {
         let today = order()
         XCTAssertEqual(order(), today)
         XCTAssertEqual(Set(today), Set(manual))
+        XCTAssertEqual(today.prefix(2), manual.prefix(2))
         visibility.prepareRowDay(day.tomorrow)
         XCTAssertNotEqual(order(), today)
+        XCTAssertEqual(order().prefix(2), manual.prefix(2))
         XCTAssertEqual(HomeSectionCatalog(libraries: []).sections(in: visibility).enabled, manual)
         visibility.shufflesRowsDaily = false
         XCTAssertEqual(order(), manual)

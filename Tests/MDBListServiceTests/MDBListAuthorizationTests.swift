@@ -148,18 +148,22 @@ final class MDBListAuthorizationTests: XCTestCase {
     }
 
     @MainActor
-    func testBrowserGrantChecksCallbackAndUsesPublicPKCEWithoutStartingSync() async throws {
+    func testBrowserGrantChecksCallbackAndStartsPlaybackTrackingWithoutWatchlistSync() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/oauth/token/", json: tokenReply)
         http.stub(pathSuffix: "/user", json: accountReply)
         http.stubEmpty(pathSuffix: "/oauth/revoke_token/", status: 200)
         let tokens = InMemoryTrackerTokenStore()
-        let service = MDBListService(config: config, http: http, tokenStore: tokens, coordinator: .init())
+        let service = MDBListService(config: config, http: http, tokenStore: tokens, coordinator: .init(), defaults: defaults)
         service.connect { _, callback in
             try XCTUnwrap(URL(string: callback.absoluteString + "?state=wrong&code=approved"))
         }
         await service.connectTask?.value
         XCTAssertNil(tokens.load())
+        XCTAssertFalse(service.isTrackingEnabled)
         XCTAssertTrue(http.sent.isEmpty)
         service.connect { url, callback in
             XCTAssertEqual(callback.absoluteString, "https://plozz.app/auth/mdblist/callback")
@@ -185,9 +189,19 @@ final class MDBListAuthorizationTests: XCTestCase {
         XCTAssertEqual(http.sent[1].headers["Authorization"], "Bearer access")
         XCTAssertTrue(http.sent[1].queryItems.isEmpty)
         XCTAssertEqual(service.phase, .connected(username: "viewer"))
-        XCTAssertFalse(service.isTrackingEnabled)
+        XCTAssertTrue(service.isTrackingEnabled)
         XCTAssertFalse(service.isWatchlistEnabled)
-        XCTAssertNotNil(service.client)
+        let scrobbler = try XCTUnwrap(service.playbackScrobbler())
+        http.stub(pathSuffix: "/scrobble/pause", json: #"{"action":"pause"}"#)
+        let movie = MediaItem(id: "movie", title: "Film", kind: .movie, providerIDs: ["Tmdb": "42"])
+        await scrobbler.scrobble(item: movie, progress: 25, event: .pause)
+        XCTAssertEqual(http.sentPaths.last, "/scrobble/pause")
+        XCTAssertNil(service.historyEdit(item: movie, watched: true, at: .distantPast))
+        service.setTrackingEnabled(false)
+        let restored = MDBListService(config: config, http: http, tokenStore: tokens, coordinator: .init(), defaults: defaults)
+        await restored.refreshStatus()
+        XCTAssertNotNil(restored.connectionID)
+        XCTAssertNil(restored.playbackScrobbler(), "Restoring a saved connection must respect a manual pause.")
         await service.disconnect()
         XCTAssertNil(tokens.load())
         XCTAssertNil(service.client)

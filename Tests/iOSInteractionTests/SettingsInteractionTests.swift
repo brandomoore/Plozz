@@ -1434,7 +1434,7 @@ final class SettingsInteractionTests: XCTestCase {
         let alert = app.alerts["Sync watchlist?"]
         tapNativeSwitch(toggle)
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts["Titles you've already saved in Plozz will be added to your MDBList watchlist."].exists)
+        XCTAssertTrue(alert.staticTexts["All titles you’ve added to your watchlist in Plozz will sync with MDBList."].exists)
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Writes: 0"].exists)

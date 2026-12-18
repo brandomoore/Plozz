@@ -71,7 +71,7 @@ struct MDBListWatchlistSettings: View {
             Button("Enable sync") { isEnabled = true }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Titles you've already saved in Plozz will be added to your MDBList watchlist.")
+            Text("All titles you’ve added to your watchlist in Plozz will sync with MDBList.")
         }
     }
 }
@@ -99,7 +99,7 @@ private struct MDBListConnectedSettings: View {
             .settingsSearchAnchor("tracker-enabled-mdblist")
             .accessibilityIdentifier("mdblist.enabled")
         } footer: {
-            Text("Send progress and watched or unwatched changes to MDBList. Plozz marks movies and episodes watched at 90%. Leave this off if a server plugin already reports playback.")
+            Text("Send progress and watched or unwatched changes to MDBList. Plozz marks movies and episodes watched at 90%. Turn this off if a server plugin already reports playback.")
         }
         if service.isTrackingEnabled, let activation = service.historyActivationID {
             if let history {
@@ -232,7 +232,7 @@ private struct MDBListAccountSettings: View {
             }
         } footer: {
             if case .connecting = service.phase {
-                Text("Approving the code gives Plozz read and write access to your MDBList account.")
+                Text("Approving the code gives Plozz read and write access to your MDBList account and starts playback tracking.")
             }
         }
         .disabled(operation != nil)
@@ -240,7 +240,7 @@ private struct MDBListAccountSettings: View {
             Button("Reconnect MDBList", role: .destructive, action: connect)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces the current connection. MDBList grants Plozz read and write access to your account, including lists, ratings, collection and watch history.")
+            Text("Reconnecting starts playback tracking and gives Plozz read and write access to your MDBList account, including lists, ratings, collection and watch history.")
         }
         .confirmationDialog("Disconnect MDBList?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { operation = .disconnect(service.connectionRevision) }

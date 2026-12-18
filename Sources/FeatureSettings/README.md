@@ -1,6 +1,6 @@
 # FeatureSettings
 
-**Tracker v1 exposure:** Except for MDBList, connecting a tracker starts its supported tracking activity.
+**Tracker v1 exposure:** Connecting a tracker starts its supported tracking activity.
 The first switch is named for the service (for example, **Use Trakt**). Turning it off
 pauses tracking without disconnecting. **Watch history** groups 2-way sync, its libraries
 and the last result. An **Experimental** badge appears beside **2-way sync** before and after
@@ -26,13 +26,13 @@ app registration. Apple TV shows a QR code and manual code. iPhone and iPad use
 an ephemeral web session with PKCE when the app has its registered HTTPS callback,
 otherwise a registered device-code client. Like PublicMetaDB, the disconnected
 account shows only its Connect action. Access is explained during authorization,
-including alongside the device code. Connecting alone enables neither playback
-reporting nor bidirectional watchlist sync. **Sync watchlist** asks before adding
-existing Plozz saves to MDBList. Only **Enable sync** starts syncing; canceling
+including alongside the device code. Connecting starts playback reporting but
+does not sync the watchlist. **Sync watchlist** asks before adding all titles
+saved in Plozz to MDBList. Only **Enable sync** starts syncing; canceling
 leaves it off, and switching it off takes effect immediately. Browsing existing lists and using
 **Refresh lists** work without either switch. List editing stays on mdblist.com.
-**Track playback** enables reporting; avoid duplicate reporting from a
-server plugin. Ongoing sync for eligible media shares is a separate choice.
+Turn off **Track playback** to avoid duplicate reporting from a server plugin.
+Ongoing sync for eligible media shares is a separate choice.
 Comparison and export require review before writing and are hidden when using
 only trackers for watch history. Settings search opens the matching control or
 the connection prerequisite, never an authorization request.
@@ -1044,10 +1044,10 @@ watch history and planning-list behavior are documented in
   explanatory copy uses "screen" for destinations and "view" for grid/list presentation.
   The App navigation entry and destination share that title on TV and mobile.
   On TV, **Settings → Customize Home** opens a single column. **Add row** gets
-  entry focus, followed by **Row order** and the current rows. **Home settings**
+  entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
   On mobile, Home keeps separate Hero, Card labels, Rows, and Filtering links.
-  Rows opens the shared editor, including **Row order**. Mobile uses a native
+  Rows opens the shared editor, including **Shuffle rows**. Mobile uses a native
   toolbar editing action; TV places
   the native action inline with the scrolling page title and Back control.
   Editing remains available for one row so it can be removed; movement does not.
@@ -1198,8 +1198,10 @@ watch history and planning-list behavior are documented in
   Watchlist, Continue Watching, Recently Added, and [MDBList](../MDBListService)
   lists for a connected profile. Multiple sources can instead **Rotate daily**;
   previewing another source never changes the rotation or the stored order.
-  **Row order** shuffles rows daily, independently of source rotation. Pinned
-  rows retain their positions, and switching shuffle off restores manual order.
+  **Shuffle rows** changes the order daily, independently of source rotation.
+  Pinned rows retain their positions, and switching shuffle off restores manual
+  order. On mobile, **Home options** exposes shuffle, Hero visibility and both
+  hide-watched switches directly. **Pinned rows** appears when shuffle is on.
   Selection order determines the interleave; duplicate titles retain their
   existing cross-source identity and playback references. Unavailable saved
   sources remain visible and removable. An existing row cannot lose its last

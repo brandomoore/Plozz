@@ -12,6 +12,19 @@ enum HomeEditCardLayout {
     static let bottom = gap - top
 }
 
+private struct HomeEditLiftShape: Shape {
+    let badgeDiameter: CGFloat
+
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
+
+    func path(in rect: CGRect) -> Path {
+        let card = RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius).path(in: rect)
+        let offset = (PlozziOSPageHeaderLayout.actionDiameter - badgeDiameter) / 2 - HomeEditCardLayout.top
+        let badge = CGRect(x: rect.minX + offset, y: rect.minY + offset, width: badgeDiameter, height: badgeDiameter)
+        return card.union(Path(ellipseIn: badge))
+    }
+}
+
 private struct HomeEditJiggle: ViewModifier {
     let active: Bool
     let identifier: String
@@ -63,6 +76,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @ScaledMetric(relativeTo: .title2) private var badgeDiameter: CGFloat = 22
 
     var body: some View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
@@ -89,16 +103,18 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
             .overlay(alignment: .topLeading) {
                 Button(action: remove) {
                     Image(systemName: "minus.circle.fill")
-                        .font(.title2)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: badgeDiameter, height: badgeDiameter)
                         .frame(width: side, height: side)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Remove \(title) from Home"))
                 .accessibilityIdentifier("home-remove-\(identifier)")
-                .padding(.leading, -PlozzTheme.Spacing.medium)
-                .padding(.top, -PlozzTheme.Spacing.medium)
+                .padding([.leading, .top], -HomeEditCardLayout.top)
             }
+            .contentShape(.dragPreview, HomeEditLiftShape(badgeDiameter: badgeDiameter))
             .modifier(HomeEditJiggle(active: animates, identifier: identifier))
             .opacity(arriving && !reduceMotion ? 0 : 1)
             .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)

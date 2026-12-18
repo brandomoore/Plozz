@@ -5349,10 +5349,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         } inspect: { window in
             let controls = try await self.capture(window, name: "Home arranger controls")
             XCTAssertFalse(controls.contains { $0.0.contains("Merge Next Up rows") })
-            XCTAssertGreaterThan(try self.y("Add row", in: controls), try self.y("Row order", in: controls))
+            XCTAssertGreaterThan(try self.y("Add row", in: controls), try self.y("Shuffle rows", in: controls))
             #if os(tvOS)
             XCTAssertTrue(controls.contains { $0.0.contains("Customize Home") }, controls.map(\.0).joined(separator: " "))
-            XCTAssertGreaterThan(try self.y("Row order", in: controls), try self.y("Alpha", in: controls))
+            XCTAssertGreaterThan(try self.y("Shuffle rows", in: controls), try self.y("Alpha", in: controls))
             #else
             XCTAssertTrue(controls.contains { $0.0.contains("Home rows") }, controls.map(\.0).joined(separator: " "))
             XCTAssertFalse(controls.contains { $0.0.contains("Hero") })
