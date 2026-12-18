@@ -3560,7 +3560,7 @@ struct PlozziOSHeroMetadata: View {
         detailPageSettings.headerRatings(
             from: mode == .home ? rootPresentation.ratings
                 : HeroContentPolicy.ratings(focused: presentation, root: rootPresentation),
-            isAnime: rootPresentation.isAnime,
+            kind: rootPresentation.kind, isAnime: rootPresentation.isAnime,
             hidesRatings: hidesRatings
         )
     }

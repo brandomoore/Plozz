@@ -123,7 +123,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .playbackAdvanced: ["Playback", "Advanced"]
         case .streamingAdvanced: ["Playback", "Streaming quality", "Advanced"]
         case .metadataDiagnostics: ["Metadata Providers", "Diagnostics"]
-        case .detailRatingSources: ["Screens & Navigation", "Movie & show details", "Rating sources & order"]
+        case .detailRatingSources: ["Screens & Navigation", "Movie & show details", "Rating sources"]
         case .liveTVGuide: ["Live TV", "Guide preferences"]
         case .liveTVVisibility: ["Live TV", "Channel visibility"]
         case .profileAppearance: ["Profiles", "Appearance"]
@@ -654,8 +654,8 @@ public enum SettingsSearchCatalog {
               keywords: "hero review scores stars ratings"),
         .init("hero-age", page: .heroRatings, title: "Show Common Sense age",
               keywords: "hero family guidance children recommended age"),
-        .init("hero-rating-count", page: .heroRatings, title: "Maximum ratings shown",
-              keywords: "hero review scores number limit"),
+        .init("hero-rating-count", page: .heroRatings, title: "Rating sources",
+              keywords: "hero review scores providers IMDb TMDB anime"),
         .init("trailer-sources", page: .heroTrailers, title: "Trailer sources",
               keywords: "trailers music youtube server only off disable manual button sources"),
         .init("hero-trailers", page: .heroTrailers, title: "Autoplay on Home",
@@ -682,8 +682,8 @@ public enum SettingsSearchCatalog {
               keywords: "showcase row review scores stars ratings", platform: .television),
         .init("showcase-age", page: .homeRowStyle, title: "Show Common Sense age",
               keywords: "showcase row family guidance children recommended age", platform: .television),
-        .init("showcase-rating-count", page: .homeRowStyle, title: "Maximum ratings shown",
-              keywords: "showcase row review scores number limit", platform: .television),
+        .init("showcase-rating-count", page: .homeRowStyle, title: "Rating sources",
+              keywords: "showcase row review scores providers IMDb TMDB anime", platform: .television),
         .init("showcase-discovery-row", page: .homeRowStyle, title: "Discovery row",
               keywords: "showcase discover recommendations suggestions", platform: .television,
               requiresAdultProfile: true),

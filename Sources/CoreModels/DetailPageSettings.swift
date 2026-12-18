@@ -7,13 +7,11 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var textSize: HeroTextSize
     public var showsHeaderRatings: Bool
     public var showsHeaderFamilyGuidance: Bool
-    public var maxHeaderRatings: Int {
-        didSet { maxHeaderRatings = Self.boundedRatingCount(maxHeaderRatings) }
-    }
+    // Sparse overrides inherit pre-existing profile choices, including an empty selection.
+    fileprivate var ratingChoices: [String: [String: Bool]] = [:]
     public var ratingSourceOrder: [RatingSource]
     public var enabledRatingSources: Set<RatingSource>
 
-    public static let headerRatingCountRange = 1...RatingSource.allCases.count
     public static let defaultRatingOrder: [RatingSource] = [
         .rottenTomatoesAudience, .rottenTomatoes, .imdb, .anilist, .tmdb,
         .metacritic, .letterboxd, .community, .critic, .provider
@@ -23,7 +21,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public init(
         showsHeaderRatings: Bool = true,
         showsHeaderFamilyGuidance: Bool = true,
-        maxHeaderRatings: Int = 2,
         ratingSourceOrder: [RatingSource] = defaultRatingOrder,
         enabledRatingSources: Set<RatingSource> = Set(RatingSource.allCases),
         logoSize: HeroLogoSize = .default,
@@ -31,7 +28,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     ) {
         self.showsHeaderRatings = showsHeaderRatings
         self.showsHeaderFamilyGuidance = showsHeaderFamilyGuidance
-        self.maxHeaderRatings = Self.boundedRatingCount(maxHeaderRatings)
         self.ratingSourceOrder = ratingSourceOrder
         self.enabledRatingSources = enabledRatingSources
         self.logoSize = logoSize
@@ -39,7 +35,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showsHeaderRatings, showsHeaderFamilyGuidance, maxHeaderRatings, ratingSourceOrder, enabledRatingSources
+        case showsHeaderRatings, showsHeaderFamilyGuidance, ratingChoices, ratingSourceOrder, enabledRatingSources
         case logoSize, textSize
     }
 
@@ -48,7 +44,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         self.init(
             showsHeaderRatings: try values.decodeIfPresent(Bool.self, forKey: .showsHeaderRatings) ?? true,
             showsHeaderFamilyGuidance: try values.decodeIfPresent(Bool.self, forKey: .showsHeaderFamilyGuidance) ?? true,
-            maxHeaderRatings: try values.decodeIfPresent(Int.self, forKey: .maxHeaderRatings) ?? 2,
             ratingSourceOrder: try values.decodeIfPresent([RatingSource].self, forKey: .ratingSourceOrder)
                 ?? Self.defaultRatingOrder,
             enabledRatingSources: try values.decodeIfPresent(Set<RatingSource>.self, forKey: .enabledRatingSources)
@@ -56,6 +51,7 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             logoSize: try values.decodeIfPresent(HeroLogoSize.self, forKey: .logoSize) ?? .default,
             textSize: try values.decodeIfPresent(HeroTextSize.self, forKey: .textSize) ?? .default
         )
+        ratingChoices = try values.decodeIfPresent([String: [String: Bool]].self, forKey: .ratingChoices) ?? [:]
     }
 
     public var orderedSources: [RatingSource] {
@@ -63,26 +59,29 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         return (ratingSourceOrder + Self.defaultRatingOrder).filter { seen.insert($0).inserted }
     }
 
-    private static func boundedRatingCount(_ value: Int) -> Int {
-        min(max(value, headerRatingCountRange.lowerBound), headerRatingCountRange.upperBound)
+    public func isEnabled(_ provider: RatingProviderID, for category: RatingCategory) -> Bool {
+        ratingChoices[category.rawValue]?[provider.key] ?? enabledRatingSources.contains(provider.source)
+    }
+
+    public mutating func setEnabled(_ enabled: Bool, provider: RatingProviderID, for category: RatingCategory) {
+        ratingChoices[category.rawValue, default: [:]][provider.key] = enabled
     }
 
     public func headerRatings(
         from available: [ExternalRating],
+        kind: MediaItemKind = .movie,
         isAnime: Bool,
         hidesRatings: Bool
     ) -> [ExternalRating] {
         guard showsHeaderRatings, !hidesRatings else { return [] }
-        if available.contains(where: { $0.providerDisplay != nil }) {
-            return Array(available.filter {
-                enabledRatingSources.contains($0.source) && (!$0.source.isAnimeOnly || isAnime)
-            }.sorted { $0.sortRank < $1.sortRank }.prefix(maxHeaderRatings))
+        let category = RatingCategory(kind: kind, isAnime: isAnime)
+        let selected = available.filter {
+            (!$0.source.isAnimeOnly || isAnime) && isEnabled(RatingProviderID($0), for: category)
         }
-        return Array(orderedSources.compactMap { source in
-            guard enabledRatingSources.contains(source),
-                  !source.isAnimeOnly || isAnime else { return nil }
-            return available.first { $0.source == source }
-        }.prefix(maxHeaderRatings))
+        if available.contains(where: { $0.providerDisplay != nil }) {
+            return selected.sorted { $0.sortRank < $1.sortRank }
+        }
+        return orderedSources.compactMap { source in selected.first { $0.source == source } }
     }
 
     public func headerFamilyGuidanceAge(from age: Double?, hidesRatings: Bool) -> Double? {
@@ -109,10 +108,9 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
 
     public func load() -> DetailPageSettings {
         guard let values = defaults.dictionary(forKey: key) else { return .default }
-        return DetailPageSettings(
+        var settings = DetailPageSettings(
             showsHeaderRatings: values["showsHeaderRatings"] as? Bool ?? true,
             showsHeaderFamilyGuidance: values["showsHeaderFamilyGuidance"] as? Bool ?? true,
-            maxHeaderRatings: values["maxHeaderRatings"] as? Int ?? 2,
             ratingSourceOrder: (values["ratingSourceOrder"] as? [String])?
                 .compactMap(RatingSource.init(rawValue:)) ?? DetailPageSettings.defaultRatingOrder,
             enabledRatingSources: (values["enabledRatingSources"] as? [String])
@@ -121,13 +119,15 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
             logoSize: HeroLogoSize(rawValue: values["logoSize"] as? Int ?? 0),
             textSize: HeroTextSize(rawValue: values["textSize"] as? Int ?? 0)
         )
+        settings.ratingChoices = values["ratingChoices"] as? [String: [String: Bool]] ?? [:]
+        return settings
     }
 
     public func save(_ settings: DetailPageSettings) {
         defaults.set([
             "showsHeaderRatings": settings.showsHeaderRatings,
             "showsHeaderFamilyGuidance": settings.showsHeaderFamilyGuidance,
-            "maxHeaderRatings": settings.maxHeaderRatings,
+            "ratingChoices": settings.ratingChoices,
             "ratingSourceOrder": settings.orderedSources.map(\.rawValue),
             "enabledRatingSources": settings.enabledRatingSources.map(\.rawValue).sorted(),
             "logoSize": settings.logoSize.rawValue,

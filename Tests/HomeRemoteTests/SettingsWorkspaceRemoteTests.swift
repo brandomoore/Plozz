@@ -2321,7 +2321,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(ratings, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(age.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maximum ratings shown"].exists)
+        XCTAssertTrue(app.buttons["Rating sources"].exists)
         XCTAssertTrue(showcase.exists, "Editing ratings must stay on the Row style page.")
         try focus(classic, in: app)
         XCUIRemote.shared.press(.select)
@@ -3689,25 +3689,21 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }, "Back must be inside the page scroll view, not overlaid above it.")
         capture("detail-page-scrolling-back", in: app)
         try focus(showScores, in: app)
-        let countLabel = app.staticTexts.matching(NSPredicate(
-            format: "label ==[c] %@", "Maximum ratings shown"
-        )).firstMatch
-        XCTAssertTrue(countLabel.exists, app.debugDescription)
-        XCTAssertGreaterThan(countLabel.frame.minY, showScores.frame.maxY)
-        XCTAssertLessThanOrEqual(countLabel.frame.minY - showScores.frame.maxY, 40,
-                                "Related review-score controls must use the compact shared gap.")
-        let countControl = app.buttons["Maximum ratings shown"]
-        try focus(countControl, in: app)
-        let originalCount = countControl.value as? String
-        XCTAssertNotNil(originalCount)
-        XCTAssertGreaterThan(countControl.frame.width, 800)
-        XCTAssertTrue(countControl.frame.contains(countLabel.frame))
-        XCUIRemote.shared.press(originalCount == "10" ? .left : .right)
-        XCTAssertNotEqual(countControl.value as? String, originalCount)
-        XCTAssertTrue(hasFocus(countControl))
-        XCUIRemote.shared.press(originalCount == "10" ? .right : .left)
-        XCTAssertEqual(countControl.value as? String, originalCount)
-        capture("compact-review-score-controls", in: app)
+        let sources = app.buttons["Rating sources"]
+        try focus(sources, in: app)
+        XCUIRemote.shared.press(.select)
+        let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
+        XCTAssertTrue(imdb.waitForExistence(timeout: 5), app.debugDescription)
+        try focus(imdb, in: app)
+        let original = imdb.value as? String
+        capture("rating-sources-focused", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertNotEqual(imdb.value as? String, original)
+        XCTAssertTrue(hasFocus(imdb))
+        capture("rating-sources-toggled", in: app)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
         let age = app.switches["Show Common Sense age"]
         try focus(age, in: app)
         XCTAssertTrue(scroll.buttons["settings-workspace-back"].exists)

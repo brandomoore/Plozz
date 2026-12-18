@@ -1046,7 +1046,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
                     models.heroSettingsModel.settings.showsRatings = true
                     let ratings = try await self.capture(window, name: "hero-ratings-enabled", includeMaster: true)
                     XCTAssertTrue(ratings.contains("Show Common Sense age"), ratings)
-                    XCTAssertTrue(ratings.localizedCaseInsensitiveContains("Maximum ratings shown"), ratings)
+                    XCTAssertTrue(ratings.localizedCaseInsensitiveContains("Rating sources"), ratings)
                     XCTAssertFalse(ratings.contains("Shows fewer when fewer ratings are available"), ratings)
                 } else if page == .trailers {
                     XCTAssertFalse(shown.contains("Start muted"), shown)

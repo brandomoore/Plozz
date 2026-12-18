@@ -514,7 +514,7 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         recordScreenshot(app, name: "shared-reader-playback")
     }
 
-    func testHeaderAgeIsSeparateFromTwoReviewScores() {
+    func testHeaderAgeIsSeparateFromAllSelectedReviewScores() {
         let app = launch()
         defer { app.terminate() }
         let age = app.descendants(matching: .any)["family-guidance-age-badge"].firstMatch
@@ -524,7 +524,7 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         XCTAssertLessThanOrEqual(age.frame.height, 34)
         XCTAssertTrue(app.staticTexts["94%"].exists)
         XCTAssertTrue(app.staticTexts["88%"].exists)
-        XCTAssertFalse(app.staticTexts["8.0"].exists)
+        XCTAssertTrue(app.staticTexts["8.0"].exists)
         let tile = app.descendants(matching: .any)["family-guidance-tile"].firstMatch
         XCTAssertTrue(isFocused(tile), "The informational header must not add a focus target.")
     }

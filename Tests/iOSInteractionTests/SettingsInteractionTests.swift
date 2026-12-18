@@ -2547,12 +2547,20 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
-    func testDetailRatingLinkDoesNotOpenItsNeighboringPicker() {
+    func testDetailRatingSourcesToggleDirectly() {
         openSettingsPage("Detail Page")
-        let priority = app.buttons["Rating sources & order"]
+        let priority = app.buttons["Rating sources"]
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
-        XCTAssertTrue(app.navigationBars["Rating sources & order"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
+        let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
+        XCTAssertTrue(imdb.waitForExistence(timeout: 3), app.debugDescription)
+        reveal(imdb, fullyVisible: true)
+        let original = imdb.value as? String
+        imdb.tap()
+        XCTAssertNotEqual(imdb.value as? String, original)
+        imdb.tap()
+        XCTAssertEqual(imdb.value as? String, original)
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {

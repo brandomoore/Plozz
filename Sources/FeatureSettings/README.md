@@ -745,8 +745,16 @@ card and artwork corners. The wordmark, details, and actions share the center
 on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
-On iPhone and iPad, **Rating sources & order** keeps the switches and native
-reorder handles inside one shared Settings card.
+**Rating sources** selects individual header scores for Movies, TV Shows and Anime.
+Home (including Showcase) and detail headers keep separate profile preferences.
+Existing source switches and priority carry forward, but the numeric limit does not.
+On mobile, **Order** retains native reordering for detail scores. Explicit server
+order still wins. Full title information, spoiler protection and age guidance are independent.
+
+Opening the picker samples recent titles from active sources, not the full catalog.
+Coverage counts distinct servers with sampled titles in the chosen category, not
+logins or titles. Online sources can fill gaps but are not counted as servers.
+Unseen sources stay selectable because missing metadata doesn't prove lack of support.
 
 Movie & show details theme music uses the shared `ThemeMusicVolumeControl` on TV and mobile:
 0–100%, with native touch sliders and the shared remote-adjustable Settings stepper.
@@ -1439,8 +1447,7 @@ watch history and planning-list behavior are documented in
   count, and automatic changes together, shared by TV and mobile. **Ratings** and
   **Trailers** each show their current On/Off state and open their detailed
   controls; neither is hidden behind a generic Appearance label.
-  The shared rating-count picker is visibly labeled **Maximum ratings shown**:
-  it caps available scores rather than promising every title has that many.
+  The shared **Rating sources** picker previews selected badges without a count limit.
   **Hero content sources** is the source-selection page; its link summarizes the
   currently permitted selections using the current app locale for both source
   labels and list formatting. Library, collection, Watchlist variety, and

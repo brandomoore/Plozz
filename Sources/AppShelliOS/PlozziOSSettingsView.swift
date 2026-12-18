@@ -10,6 +10,7 @@ import FeatureProfiles
 import FeatureSettings
 import FeatureMusic
 import FeatureSyncSetup
+import RatingsService
 import SwiftUI
 import UIKit
 
@@ -69,6 +70,12 @@ struct PlozziOSSettingsView: View {
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
         .environment(appModel.settings.playback)
+        .environment(\.ratingDiscovery, RatingDiscovery(
+            scope: appModel.navigationLibrariesScopeKey,
+            accounts: appModel.isActiveProfileAuthorized && !appModel.isOfflineMode ? appModel.accountsProviders.homeAccounts : [],
+            disabledLibraries: appModel.settings.homeVisibility.visibility.disabledKeys,
+            online: appModel.isOfflineMode ? [] : RatingsServiceConfig.resolved().availableRatingSources
+        ))
         .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
         .task(id: appModel.seerService.connectionRevision) {
             guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }
@@ -1511,7 +1518,7 @@ private struct PlozziOSSettingsSearchDestination: View {
                 themeMusic: appModel.settings.themeMusic, detailPage: appModel.settings.detailPage
             )
         case .detailRatingSources:
-            PlozziOSDetailRatingPriorityView(model: appModel.settings.detailPage)
+            PlozziOSDetailRatingSources(model: appModel.settings.detailPage)
         case .libraries:
             LibraryPresentationSettingsView(
                 model: appModel.settings.libraryPresentation, cards: appModel.settings.cardStyle,
@@ -2364,19 +2371,14 @@ private struct PlozziOSDetailPageSettingsView: View {
             .settingsSearchGroup(["detail-size", "detail-logo-size", "detail-text-size"])
             SettingsSectionGroup("Ratings") {
                 Toggle("Show ratings", isOn: $detailPage.settings.showsHeaderRatings)
-                    .settingsSearchAnchor(
-                        "detail-ratings",
-                        fallbackFor: detailPage.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
-                    )
-                if detailPage.settings.showsHeaderRatings {
-                    HeaderReviewScoreCountPicker(settings: $detailPage.settings).settingsSearchAnchor("detail-rating-count")
-                }
+                    .settingsSearchAnchor("detail-ratings")
                 SettingsPageLink {
-                    PlozziOSDetailRatingPriorityView(model: detailPage)
+                    PlozziOSDetailRatingSources(model: detailPage)
                 } label: {
-                    SettingsDisclosureLabel { Text("Rating sources & order") }
+                    SettingsDisclosureLabel { Text("Rating sources") }
                 }
                 .settingsActionRow()
+                .settingsSearchAnchor("detail-rating-count")
             }
             .settingsSearchGroup(["detail-ratings", "detail-rating-count"])
             SettingsSectionGroup("Age recommendation") {
@@ -2402,32 +2404,41 @@ private struct PlozziOSDetailPageSettingsView: View {
     }
 }
 
+private struct PlozziOSDetailRatingSources: View {
+    @Bindable var model: DetailPageSettingsModel
+
+    var body: some View {
+        RatingSourcesView(settings: $model.settings)
+            .toolbar {
+                NavigationLink("Order") { PlozziOSDetailRatingPriorityView(model: model) }
+                    .settingsSearchAnchor("rating-source-order")
+            }
+    }
+}
+
 private struct PlozziOSDetailRatingPriorityView: View {
     @Bindable var model: DetailPageSettingsModel
     @State private var measuredListHeight: CGFloat?
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        let sources = model.settings.orderedSources
+        let sources = model.settings.orderedSources.filter { $0 != .provider }
         SettingsPageScroll {
             VStack(alignment: .leading, spacing: 8) {
                 List {
                     ForEach(sources, id: \.self) { source in
-                        ratingToggle(source, first: source == sources.first)
+                        RatingSourceName(source: source)
                             .listRowSeparator(.hidden, edges: source == sources.last ? .bottom : [])
                             .listRowSeparatorTint(palette.separator)
                             .listRowInsets(EdgeInsets(
                                 top: MobileSettingsMetrics.controlVerticalInset, leading: MobileSettingsMetrics.rowInset,
                                 bottom: MobileSettingsMetrics.controlVerticalInset, trailing: MobileSettingsMetrics.rowInset
                             ))
-                            .settingsSearchGroup(
-                                ["rating-source-\(source.rawValue)"] + (source == sources.first ? ["rating-source-enabled"] : [])
-                            )
                     }
                     .onMove { offsets, destination in
                         var order = sources
                         order.move(fromOffsets: offsets, toOffset: destination)
-                        model.settings.ratingSourceOrder = order
+                        model.settings.ratingSourceOrder = order + [.provider]
                     }
                 }
                 .listStyle(.plain)
@@ -2443,36 +2454,13 @@ private struct PlozziOSDetailRatingPriorityView: View {
                 .frame(height: measuredListHeight ?? CGFloat(sources.count) * MobileSettingsMetrics.rowMinHeight)
                 .clipShape(RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius))
                 .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
-                Text("Enable as many sources as you want, then tap Edit to set their priority. Not every title has every score. The header shows the first available enabled sources, up to your chosen maximum. AniList is used only for anime.")
+                Text("Servers that specify their own order keep it.")
                     .settingsHelperText()
                     .padding(.horizontal, MobileSettingsMetrics.rowInset)
             }
         }
-        .navigationTitle("Rating sources & order")
-        .toolbar { EditButton().settingsSearchAnchor("rating-source-order") }
-    }
-
-    private func ratingToggle(_ source: RatingSource, first: Bool) -> some View {
-        Toggle(isOn: Binding(
-            get: { model.settings.enabledRatingSources.contains(source) },
-            set: { enabled in
-                if enabled {
-                    model.settings.enabledRatingSources.insert(source)
-                } else {
-                    model.settings.enabledRatingSources.remove(source)
-                }
-            }
-        )) {
-            switch source {
-            case .community: Text("Community")
-            case .critic: Text("Critics")
-            default: Text(verbatim: source.displayName)
-            }
-        }
-        .settingsSearchAnchor(
-            "rating-source-\(source.rawValue)", fallbackFor: first ? ["rating-source-enabled"] : [],
-            clearListRowBackground: true
-        )
+        .navigationTitle("Rating order")
+        .environment(\.editMode, .constant(.active))
     }
 }
 
