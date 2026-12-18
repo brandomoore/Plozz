@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import HomeBrowseKit
+import SharedRendering
 import SwiftUI
 
 /// The connected requests service supplies the viewer identity and its bound lookup together.
@@ -150,23 +151,95 @@ struct MacUpcomingCard: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let style = appearance.style {
-                MacCardFace(item: release.item, style: style, titleLogo: appearance.titleLogo, showsStatus: false)
-                    .environment(\.plozzShowsProgressBars, false)
-                if style != .featured {
-                    Text(verbatim: session.spoilers.title(for: release.item)).font(.headline).lineLimit(1)
+        let item = release.item
+        let line = SeriesUpcoming.releaseLine(for: release)
+        Group {
+            switch appearance.style {
+            case nil:
+                MacReleaseArtwork(release: release)
+            case .featured:
+                MacCardFace(item: item, style: .featured, titleLogo: appearance.titleLogo,
+                            showsStatus: false, featuredSubtitle: line)
+            case let .some(style):
+                let captions = session.viewer?.cards.captions ?? .default
+                let labels = captions.showsLabels(in: .home, hasArtworkTitle: style == .landscape && appearance.titleLogo == .on)
+                VStack(alignment: .leading, spacing: 8) {
+                    MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: labels, showsStatus: false)
+                    if labels {
+                        item.posterCaptionText(spoilerSettings: session.spoilers).font(.headline).lineLimit(1)
+                        let compact = SeriesUpcoming.compactReleaseLine(for: release)
+                        ViewThatFits(in: .horizontal) {
+                            Text(line).fixedSize()
+                            Text(compact.short).fixedSize()
+                            Text(release.date, format: compact.dateFormat)
+                        }
+                        .lineLimit(1).foregroundStyle(.secondary)
+                    }
                 }
-            } else {
-                MacResumeCardFace(item: release.item, style: .logoAndArtwork, details: .progressOnly,
-                                  showsCaption: false, hidePlayback: true)
+                .macCardPresentation(session.viewer?.cards.style ?? .default)
             }
-            Text(release.cardCue).font(.subheadline).lineLimit(1)
-            Text(release.date, format: .dateTime.weekday().month().day()).foregroundStyle(.secondary)
         }
+        .environment(\.plozzShowsProgressBars, false)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: session.spoilers.title(for: release.item)))
-        .accessibilityValue(Text(release.cardCue) + Text(verbatim: " · ") + Text(release.date, style: .date))
+        .accessibilityLabel(Text(verbatim: session.spoilers.title(for: item)))
+        .accessibilityValue(Text(line))
+    }
+}
+
+private struct MacReleaseArtwork: View {
+    let release: UpcomingRelease
+    @Environment(MacSession.self) private var session
+    @Environment(\.macReduceTransparency) private var reduceTransparency
+    @Environment(\.macCardScale) private var scale
+    @ScaledMetric(relativeTo: .subheadline) private var baseSize: CGFloat = 15
+
+    var body: some View {
+        let item = release.item
+        let spoilers = session.spoilers
+        let pictures = spoilers.shouldHideThumbnail(for: item) ? item.seriesArtworkReferences()
+            : item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
+        let fontSize = (baseSize * scale).rounded()
+        Rectangle().fill(.black)
+            .aspectRatio(1 / FeaturedArtwork.releaseHeightRatio, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    let size = proxy.size
+                    ZStack(alignment: .bottomLeading) {
+                        MacPreferredArtwork(item: item, area: .homeRows, placements: [.homeHero, .poster],
+                                            local: pictures.macArtworkURLs) { urls in
+                            MacArtwork(candidates: urls, fadeIn: true) { image, _, _ in
+                                if let image {
+                                    FeaturedArtwork.releasePicture(Image(decorative: image, scale: 1),
+                                        aspect: FeaturedArtwork.releaseAspect(in: size), reduceTransparency: reduceTransparency)
+                                } else {
+                                    Image(systemName: "film").font(.title).foregroundStyle(.secondary)
+                                }
+                            }
+                        }.frame(width: size.width, height: size.height)
+                        FeaturedArtwork.scrim(height: size.height).opacity(ContinueWatchingCardShape.scrimDepth)
+                        ReleaseCardCaption(width: size.width, cue: release.cardCue, fontSize: fontSize, inset: 12 * scale) {
+                            let logos = spoilers.shouldHideText(for: item) ? [] : item.artworkReferences(for: .logo).macArtworkURLs
+                            MacArtwork(candidates: logos, fadeIn: true) { logo, _, _ in
+                                if let logo {
+                                    Image(decorative: logo, scale: 1).resizable().scaledToFit()
+                                        .frame(maxWidth: size.width * 0.55, maxHeight: size.height * 0.26, alignment: .bottomLeading)
+                                        .shadow(color: .black.opacity(0.5), radius: 3)
+                                } else {
+                                    Text(verbatim: spoilers.title(for: item)).font(.system(size: fontSize, weight: .bold))
+                                        .lineLimit(2)
+                                }
+                            }
+                        } stamp: {
+                            ReleaseDayMark(date: release.date, referenceDate: .now, baseSize: fontSize)
+                        }
+                        .foregroundStyle(.white)
+                    }
+                }
+            }
+            .clipShape(CardGeometry.card)
+            .environment(\.colorScheme, .dark)
     }
 }
 
@@ -256,7 +329,7 @@ struct MacUpcomingPage: View {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150 * scale), spacing: 16 * scale)],
                                           spacing: 20 * scale) {
                                     ForEach(groups[date] ?? []) { release in
-                                        MacUpcomingLink(release: release, library: library, appearance: .init())
+                                        MacUpcomingLink(release: release, library: library, appearance: .init(style: .poster))
                                     }
                                 }
                             }.id(date)

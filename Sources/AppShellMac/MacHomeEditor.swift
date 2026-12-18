@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import HomeBrowseKit
+import SharedRendering
 import SwiftUI
 
 extension MacLibrary {
@@ -55,15 +56,21 @@ struct MacUpcomingPreview: View {
     let library: MacLibrary
     let categories: Set<UpcomingHomeCategory>
     let appearance: HomeRowAppearance
+    @Environment(\.macCardScale) private var scale
 
     var body: some View {
         let releases = library.homeReleases.releases(including: categories)
         if !releases.isEmpty {
+            let spacing = 12 * scale
+            let preferred = appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth
             ScrollView(.horizontal) {
-                HStack(alignment: .top) {
+                LazyHStack(alignment: .top, spacing: spacing) {
                     ForEach(releases.prefix(8)) { release in
                         MacUpcomingCard(release: release, appearance: appearance)
-                            .frame(width: appearance.style == .landscape || appearance.style == nil ? 200 : 115)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                DesktopMediaRailLayout.width(in: width, maximum: preferred * scale,
+                                                             leadingInset: 0, spacing: spacing)
+                            }
                     }
                 }.scrollTargetLayout()
             }

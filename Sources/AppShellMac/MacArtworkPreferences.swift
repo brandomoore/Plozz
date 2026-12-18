@@ -6,6 +6,16 @@ import RatingsService
 import SharedRendering
 import SwiftUI
 
+extension Array where Element == ArtworkReference {
+    var macArtworkURLs: [URL] {
+        var seen = Set<URL>()
+        return compactMap {
+            guard case let .remote(url) = $0, seen.insert(url).inserted else { return nil }
+            return url
+        }
+    }
+}
+
 struct MacArtworkPreferences: View {
     @Bindable var cards: CardStyleSettingsModel
     @State var expanded: Bool

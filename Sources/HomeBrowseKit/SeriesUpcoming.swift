@@ -249,7 +249,26 @@ public enum SeriesUpcoming {
         return releaseDetail(line, date: release.date, format: .dateTime.hour().minute())
     }
 
-    static func releaseDetail(
+    package static func compactReleaseLine(
+        for release: UpcomingRelease, now: Date = .now, calendar: Calendar = .current
+    ) -> (short: LocalizedStringResource, dateFormat: Date.FormatStyle) {
+        let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        let format = calendar.isDate(release.date, equalTo: now, toGranularity: .year) ? day : day.year()
+        let dateFormat = release.datePrecision == .dateAndTime ? format.hour().minute() : format
+        let context: LocalizedStringResource
+        if release.kind == .digital {
+            context = "Digital"
+        } else if release.episodes.count > 1 {
+            context = "\(release.episodes.count) episodes"
+        } else if release.episodes.first?.episodeNumber == 1, let season = release.episodes.first?.seasonNumber, season > 1 {
+            context = "Season \(season)"
+        } else {
+            context = release.posterSubtitle ?? "New episode"
+        }
+        return (releaseDetail(context, date: release.date, format: dateFormat), dateFormat)
+    }
+
+    package static func releaseDetail(
         _ context: LocalizedStringResource, date: Date, format: Date.FormatStyle
     ) -> LocalizedStringResource {
         LocalizedStringResource(
@@ -312,7 +331,7 @@ public enum SeriesUpcoming {
     ///
     /// Counts only episodes we have dates for, so a partially-dated season can
     /// never inflate the number.
-    static func premiereBatchCount(
+    package static func premiereBatchCount(
         _ schedule: [UpcomingEpisode],
         premiere: UpcomingEpisode,
         calendar: Calendar = .current

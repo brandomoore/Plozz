@@ -994,7 +994,7 @@ struct MacHome: View {
                             .id(MacCustomRowRequest(library: library, section: section))
                     } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
                         MacCardRail(title: Text("Upcoming"), customTitle: name,
-                                    preferredWidth: appearance.style?.macWidth ?? 260,
+                                    preferredWidth: appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth,
                                     browse: .upcoming(MacUpcomingPage(library: library)), itemCount: releases.count) { width in
                             ForEach(releases) { release in
                                 MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
@@ -2476,11 +2476,7 @@ private struct MacFeaturedCaption<Caption: View>: View {
                 .padding(size.width * 0.065)
                 .padding(.bottom, showsProgress ? 10 : 0)
                 .frame(width: size.width, height: size.height, alignment: .bottomLeading)
-                .background(LinearGradient(stops: [
-                    .init(color: .clear, location: 0.35),
-                    .init(color: .black.opacity(0.42), location: 0.65),
-                    .init(color: .black.opacity(0.88), location: 1)
-                ], startPoint: .top, endPoint: .bottom))
+                .background(FeaturedArtwork.scrim(height: size.height))
         }
         .allowsHitTesting(false)
     }
@@ -2547,6 +2543,7 @@ struct MacCardFace: View {
     var area: ArtworkArea = .homeRows
     var showsStatus = true
     var seerConnected = false
+    var featuredSubtitle: LocalizedStringResource?
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -2608,7 +2605,9 @@ struct MacCardFace: View {
                             let rating = showsContentRatings ? item.ratingBadge.map { ContentRatingPresentation($0.label).text } : nil
                             let metadata = [item.seasonEpisodeLabel, hidden ? nil : item.genres.first,
                                             item.productionYear.map(String.init), rating].compactMap { $0 }
-                            if !metadata.isEmpty {
+                            if let featuredSubtitle {
+                                Text(featuredSubtitle).font(.subheadline.weight(.medium)).lineLimit(2)
+                            } else if !metadata.isEmpty {
                                 Text(verbatim: metadata.joined(separator: " · "))
                                     .font(.body.weight(.medium)).lineLimit(2)
                             }

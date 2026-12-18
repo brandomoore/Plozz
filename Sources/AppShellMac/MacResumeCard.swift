@@ -69,18 +69,11 @@ struct MacResumeSource: Hashable {
             references = (preferBackdrop ? backdrop + wide : wide + backdrop)
                 + item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         }
-        func urls(_ references: [ArtworkReference]) -> [URL] {
-            var seen = Set<URL>()
-            return references.compactMap {
-                guard case let .remote(url) = $0, seen.insert(url).inserted else { return nil }
-                return url
-            }
-        }
         let protected = spoilers.shouldHideThumbnail(for: item)
         blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
-        artwork = protected && !blurred ? item.protectedSeriesURLs(portrait: portrait) : urls(references)
+        artwork = protected && !blurred ? item.protectedSeriesURLs(portrait: portrait) : references.macArtworkURLs
         logos = style == .logoAndArtwork && !spoilers.shouldHideText(for: item)
-            ? urls(item.artworkReferences(for: .logo)) : []
+            ? item.artworkReferences(for: .logo).macArtworkURLs : []
     }
 }
 

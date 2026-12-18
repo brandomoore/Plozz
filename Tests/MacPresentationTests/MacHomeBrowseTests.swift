@@ -2,6 +2,7 @@ import CoreModels
 import FeatureAuthCore
 import HomeBrowseKit
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 
@@ -61,6 +62,111 @@ final class MacHomeBrowseTests: XCTestCase {
         history.setEnabled(false)
         route.refreshHistory(in: library)
         XCTAssertFalse(route.model.scopeIsCurrent)
+    }
+
+    func testUpcomingHomeLayoutsKeepReleaseInformationInTheRightSurface() async throws {
+        let backdrop = try XCTUnwrap(ImageRenderer(content: LinearGradient(
+            colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing
+        ).frame(width: 560, height: 315)).nsImage?.tiffRepresentation)
+        let logo = try XCTUnwrap(ImageRenderer(content: Text(verbatim: "ORBIT")
+            .font(.system(size: 56, weight: .black)).foregroundStyle(.white)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            .init(headers: ["Content-Type": "image/tiff"], body: request.target == "/logo" ? logo : backdrop)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.viewer.cards.style = .borderless
+        root.viewer.cards.captions.setOverride(.show, for: .home)
+        let picture = address.appendingPathComponent("artwork")
+        let wordmark = address.appendingPathComponent("logo")
+        for url in [picture, wordmark] {
+            _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+        }
+        let date = Date.now.addingTimeInterval(35 * 86_400)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: date, regionCode: "US")],
+            for: MediaItem(id: "film", title: "Orbit", kind: .movie, productionYear: 1997,
+                           posterURL: picture, backdropURL: picture, logoURL: wordmark,
+                           allowsTitleBasedMetadataMatching: false),
+            interests: [.watchlist], regionCode: "US"
+        ).first)
+        let locale = Locale(identifier: "en_US")
+        let month = date.formatted(.dateTime.locale(locale).month(.abbreviated))
+        let window = offscreenWindow(size: .init(width: 300, height: 540))
+        window.orderBack(nil)
+        defer { window.close() }
+        for style in [nil, .poster, .landscape, .featured] as [CollectionSection.CardStyle?] {
+            var height: CGFloat = 0
+            let host = NSHostingView(rootView: MacUpcomingCard(release: release, appearance: .init(style: style))
+                .frame(width: 280)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .frame(width: 300, height: 540)
+                .background(Color.black)
+                .environment(\.colorScheme, .dark)
+                .environment(\.locale, locale)
+                .environment(session))
+            host.sizingOptions = []
+            window.contentView = host
+            try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
+            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+            try capture(host, "Upcoming-\(style?.rawValue ?? "default")")
+            let overlay = style == nil || style == .featured
+            XCTAssertTrue(text.contains(overlay ? "ORBIT" : "Orbit"), text)
+            if overlay { XCTAssertFalse(text.contains("Orbit"), text) }
+            XCTAssertTrue(text.localizedCaseInsensitiveContains(month), text)
+            XCTAssertTrue(text.contains("Digital"), text)
+            XCTAssertFalse(text.contains("1997"), text)
+            switch style {
+            case nil: XCTAssertEqual(height, 210, accuracy: 1)
+            case .featured: XCTAssertEqual(height, 315, accuracy: 1)
+            case .poster: XCTAssertGreaterThan(height, 420)
+            case .landscape: XCTAssertGreaterThan(height, 157.5)
+            }
+            if let style, style != .featured {
+                root.viewer.cards.captions.setOverride(.hide, for: .home)
+                try await wait {
+                    host.layoutSubtreeIfNeeded()
+                    return abs(height - 280 / style.macAspect) < 1
+                }
+                root.viewer.cards.captions.setOverride(.show, for: .home)
+            }
+        }
+    }
+
+    func testUpcomingEditorUsesTheReleaseCardAtBothPreviewWidths() async throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let releases = UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: Date.now.addingTimeInterval(86_400), regionCode: "US")],
+            for: MediaItem(id: "film", title: "Orbit", kind: .movie, allowsTitleBasedMetadataMatching: false),
+            interests: [.watchlist], regionCode: "US"
+        )
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: root.viewer.namespace, isCurrent: { true }) {
+            .init(releases: releases)
+        }
+        let window = offscreenWindow(size: .init(width: 460, height: 400))
+        window.orderBack(nil)
+        defer { window.close() }
+        for width: CGFloat in [214, 412] {
+            var height: CGFloat = 0
+            let host = NSHostingView(rootView: MacUpcomingPreview(library: root, categories: [.movies], appearance: .init())
+                .frame(width: width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .environment(session))
+            host.sizingOptions = []
+            window.contentView = host
+            try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
+            let count: CGFloat = width == 214 ? 1 : 2
+            let expected = (width - 12 * count) / (count + 0.25)
+            XCTAssertEqual(height, expected * 0.75, accuracy: 1)
+        }
     }
 
     func testUpcomingHomeAndAgendaMountOffscreenAndRecheckAtTheAirTime() async throws {

@@ -332,7 +332,10 @@ work is in flight.
 Automatic sign-in sync filters out accounts already on this device in one
 background pass, then rechecks current access before restoring a missing sign-in.
 
-The **Upcoming** row shows the next matching release per title. Select its
+The **Upcoming** row shows the next matching release per title. Default cards
+put the title or logo, release cue and calendar day on the artwork. Featured
+cards use a release line instead of ordinary metadata. Posters and Landscape
+follow Home's card label preferences. Select the row's
 heading chevron or the calendar in the Home toolbar to browse dates, filter
 the agenda, or restore hidden titles. Edit the row to choose movies, series
 premieres, season premieres or other episodes. Adding Upcoming alone creates

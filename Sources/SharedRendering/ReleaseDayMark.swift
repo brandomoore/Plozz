@@ -8,7 +8,7 @@ import AppKit
 #endif
 
 /// Shared by the Upcoming rail and the standalone widget extension.
-struct ReleaseDayMark: View {
+public struct ReleaseDayMark: View {
     #if canImport(UIKit)
     private typealias SystemFont = UIFont
     #else
@@ -22,7 +22,13 @@ struct ReleaseDayMark: View {
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var direction
 
-    var body: some View {
+    public init(date: Date, referenceDate: Date, baseSize: CGFloat) {
+        self.date = date
+        self.referenceDate = referenceDate
+        self.baseSize = baseSize
+    }
+
+    public var body: some View {
         var local = calendar
         local.timeZone = timeZone
         let thisWeek = local.isDate(date, equalTo: referenceDate, toGranularity: .weekOfYear)
