@@ -95,10 +95,15 @@ private struct MacFamilyGuidanceSheet: View {
             Divider()
             HStack(spacing: 0) {
                 List(pages, id: \.self, selection: $selection) { entry in
-                    FamilyGuidanceMenuLabel(page: entry, guidance: state.guidance)
-                        .padding(.vertical, 5)
-                        .tag(entry)
-                        .accessibilityIdentifier(entry.identifier)
+                    Button { selection = entry } label: {
+                        FamilyGuidanceMenuLabel(page: entry, guidance: state.guidance)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 5)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .tag(entry)
+                    .accessibilityIdentifier(entry.identifier)
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)

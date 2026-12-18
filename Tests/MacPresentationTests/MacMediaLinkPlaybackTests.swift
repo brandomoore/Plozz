@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
@@ -330,7 +331,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             session.cinema.player !== trailer && session.cinema.player?.state == .paused
         }
         let bumper = try XCTUnwrap(session.cinema.player)
-        XCTAssertEqual(try XCTUnwrap(bumper.request?.startPosition), 3, accuracy: 0.05)
+        try await assertPausedFrame(bumper, itemID: "studio", at: 3)
         XCTAssertNil(session.cinema.actions)
         XCTAssertNil(bookmark.watchlistAction(for: advertised, context: .none))
         XCTAssertNil(bumper.request?.reportingIdentity)
@@ -339,11 +340,38 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
             session.cinema.player !== bumper && session.cinema.player?.state == .paused
         }
         let restored = try XCTUnwrap(session.cinema.player)
-        XCTAssertEqual(try XCTUnwrap(restored.request?.startPosition), 2, accuracy: 0.05)
-        XCTAssertEqual(restored.engine.volume, 0)
+        try await assertPausedFrame(restored, itemID: "intro", at: 2)
         restored.seek(1000)
         try await wait("Seeking past all previews did not start the movie") { session.player != nil }
         XCTAssertEqual(session.player?.request?.reportingIdentity?.0, movie.id)
+    }
+
+    private func assertPausedFrame(_ clip: MacPlayer, itemID: String, at seconds: TimeInterval) async throws {
+        guard case .video(let video) = clip.request else { return XCTFail("Missing preview video") }
+        XCTAssertEqual(video.item.id, itemID)
+        XCTAssertEqual(video.startPosition, seconds, accuracy: 0.05)
+        let engine = clip.engine
+        try await wait("No paused video surface at \(seconds)s") {
+            engine.hasFirstFrameReadyForDisplay && engine.nativePlayerLayer?.isReadyForDisplay == true &&
+                engine.state == .paused && !engine.isSeeking
+        }
+        let player = try XCTUnwrap(engine.nativePlayerLayer?.player)
+        let item = try XCTUnwrap(player.currentItem)
+        let output = AVPlayerItemVideoOutput(outputSettings: nil)
+        item.add(output)
+        defer { item.remove(output) }
+        // Sample the decoder at the player's actual position, not at the requested seek time.
+        var displayed = CMTime.invalid
+        try await wait("No decoded frame for the paused clip at \(seconds)s") {
+            output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: &displayed) != nil
+        }
+        let source = try XCTUnwrap(engine.presentationAxisMap.sourceSeconds(forItemSeconds: displayed.seconds))
+        XCTAssertEqual(source, seconds, accuracy: 0.15)
+        XCTAssertEqual(engine.currentTime, seconds, accuracy: 0.15)
+        XCTAssertTrue(player.currentItem === item)
+        XCTAssertEqual(player.timeControlStatus, .paused)
+        XCTAssertEqual(clip.state, .paused)
+        XCTAssertEqual(engine.volume, 0)
     }
 
     private func makeSession(previews: Bool = false, advertised: Bool = false) async throws -> MacSession {

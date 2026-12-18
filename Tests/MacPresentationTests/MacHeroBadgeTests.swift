@@ -111,11 +111,17 @@ final class MacHeroBadgeTests: XCTestCase {
         let list = try XCTUnwrap(table(content))
         let pages = [("Overview", "sails into a storm"), ("Language", "harsh words"),
                      ("Reviews", "story of friendship"), ("Discussion", "helped the crew")]
-        for (index, (name, text)) in pages.enumerated() {
-            if index > 0 {
-                list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-                await Task.yield()
-            }
+        try await wait("Missing initial overview") {
+            guard list.selectedRow == 0 else { return false }
+            return try renderedText(content).localizedCaseInsensitiveContains(pages[0].1)
+        }
+        for index in pages.indices.dropFirst() + [0] {
+            let (name, text) = pages[index]
+            content.layoutSubtreeIfNeeded()
+            let row = try XCTUnwrap(list.rowView(atRow: index, makeIfNecessary: false))
+            let point = CGPoint(x: row.bounds.midX, y: row.bounds.midY)
+            XCTAssertEqual(list.row(at: row.convert(point, to: list)), index)
+            try click(sheet, at: row.convert(point, to: nil))
             try await wait("Failed to display \(name)") {
                 guard list.selectedRow == index else { return false }
                 return try renderedText(content).localizedCaseInsensitiveContains(text)

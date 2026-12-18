@@ -610,6 +610,11 @@ Home and Detail use composited fixture captures because AppKit's cached
 bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
+`MacHeroBadgeTests` clicks each family guidance row after retry and verifies
+the selected section's text. `MacMediaLinkPlaybackTests` checks paused seeks
+in both directions across preview clips using the decoded frame's source
+timestamp, not just the requested offset.
+
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,
