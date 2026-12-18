@@ -836,6 +836,7 @@ private enum MacVideoLayout {
     static let barWidth: CGFloat = 624
     static let button: CGFloat = 28
     static let sliderTarget: CGFloat = 28
+    static let dockTargetExtension: CGFloat = 4
     static let captionInset: CGFloat = 68
 }
 
@@ -1126,6 +1127,7 @@ package struct MacMusicTimeline: View {
     package var body: some View {
         MacTimeline(player: player, expansion: expansion, fullPlayer: fullPlayer)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, fullPlayer ? 0 : -MacVideoLayout.dockTargetExtension)
     }
 }
 
@@ -1214,7 +1216,7 @@ private struct MacTimeline: NSViewRepresentable {
     }
 
     final class MusicPosition: Position {
-        static let hoverHeight: CGFloat = 12
+        static let hoverHeight: CGFloat = 20
         var fullPlayer = false
         private var hoverTask: Task<Void, Never>?
         private var hovered = false
@@ -1281,7 +1283,7 @@ private struct MacTimeline: NSViewRepresentable {
         override func draw(_ dirtyRect: NSRect) {
             let progress = pressed ? 1 : expansion
             let height: CGFloat = pressed ? 10 : fullPlayer ? 6 : 2 + 6 * progress
-            let inset = 6 + 8 * progress
+            let inset = 6 + 8 * progress + (fullPlayer ? 0 : MacVideoLayout.dockTargetExtension)
             let y = isFlipped ? bounds.maxY - inset : bounds.minY + inset
             let track = CGRect(x: bounds.minX, y: y - height / 2, width: bounds.width, height: height)
             let path = NSBezierPath(roundedRect: track, xRadius: height / 2, yRadius: height / 2)
@@ -1345,7 +1347,8 @@ private struct MacTimeline: NSViewRepresentable {
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.controlSize = .small
         // The visual track can shrink without shrinking the pointer target.
-        slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
+        let extensionHeight = player.isMusic && !fullPlayer ? MacVideoLayout.dockTargetExtension : 0
+        slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget + extensionHeight).isActive = true
         slider.trackFillColor = .labelColor
         slider.elapsed.setAccessibilityLabel(String(localized: "Elapsed time"))
         slider.total.setAccessibilityLabel(String(localized: "Remaining time"))

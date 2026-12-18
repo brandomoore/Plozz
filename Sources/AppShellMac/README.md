@@ -310,7 +310,8 @@ for the shared matching lifecycle and Mac App ID service requirement.
 
 Repeated skips update the timeline immediately and combine pending requests
 behind one engine seek. The video timeline and volume use the small native slider
-style. Both timelines keep a 28-point pointer target. Dragging seeks on release. When the timeline has
+style. The dock's seek target is 32 points tall; the expanded and video
+timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 The music player floats above the bottom of the content pane, clear of the
 sidebar. Hover over the thin line below the song or focus it with the keyboard
@@ -337,8 +338,9 @@ If the server has none and lyrics lookups are enabled, it can send the song's
 title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.
 
 While a song loads, the list stays interactive. Selecting another song stops
-the previous one immediately and replaces the pending request. Cancel in the
-bottom bar stops the pending selection.
+the previous one immediately and replaces the pending request. The dock stays in
+place, slides changed metadata into view and keeps the last cover from the same
+account until the new artwork resolves. The X cancels a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
 to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape

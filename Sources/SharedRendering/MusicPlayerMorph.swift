@@ -6,6 +6,7 @@ import SwiftUI
 package struct MusicPlayerMorph: Sendable {
     package static let expand = Animation.spring(response: 0.5, dampingFraction: 0.82)
     package static let collapse = Animation.spring(response: 0.5, dampingFraction: 0.8)
+    package static let songChange = Animation.spring(response: 0.34, dampingFraction: 1)
 
     package let progress: CGFloat
 

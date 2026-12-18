@@ -735,7 +735,7 @@ final class MacSetupPresentationTests: XCTestCase {
             let x = Int((frame.minX + frame.width * 0.2) * scale)
             let bottom = Int((host.bounds.height - frame.minY) * scale)
             var pixels = 0
-            for offset in 1...Int(20 * scale) {
+            for offset in (Int(4 * scale) + 1)...Int(24 * scale) {
                 guard let color = image.colorAt(x: x, y: bottom - offset)?.usingColorSpace(.sRGB) else { return -1 }
                 if color.brightnessComponent < 0.4 { pixels += 1 }
                 else if pixels > 0 { break }
@@ -744,7 +744,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         func hover(_ entered: Bool) throws {
             let event = try XCTUnwrap(NSEvent.enterExitEvent(
-                with: entered ? .mouseEntered : .mouseExited, location: CGPoint(x: frame.midX, y: frame.minY + 6),
+                with: entered ? .mouseEntered : .mouseExited, location: CGPoint(x: frame.midX, y: frame.minY + 19),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
             if entered { slider.mouseEntered(with: event) } else { slider.mouseExited(with: event) }
@@ -900,12 +900,12 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await waitFor("Missing player artwork") {
                     session.library?.artwork.cachedBitmap(art, maxPixels: 112, blurred: false) != nil
                 }
-                XCTAssertEqual(slider.bounds.height, 28, accuracy: 1)
+                XCTAssertEqual(slider.bounds.height, 32, accuracy: 1)
                 XCTAssertEqual(slider.accessibilityIdentifier(), "playback-position")
                 XCTAssertGreaterThan(slider.bounds.width, 360)
                 XCTAssertLessThan(slider.bounds.width, 400)
                 let track = slider.convert(slider.bounds, to: nil)
-                for offset: CGFloat in [-13, 13] {
+                for offset: CGFloat in [-15, 15] {
                     let target = try XCTUnwrap(host.superview).convert(CGPoint(x: track.midX, y: track.midY + offset), from: nil)
                     XCTAssertTrue(host.hitTest(target) === slider)
                 }
@@ -1192,9 +1192,22 @@ final class MacSetupPresentationTests: XCTestCase {
                 .frame(width: 600, height: 600)
                 .overlay { Image(systemName: "sun.horizon.fill").resizable().scaledToFit().frame(width: 280).foregroundStyle(.white) }
         ).nsImage?.tiffRepresentation)
+        let metadata = AsyncStream<Void>.makeStream()
+        let artwork = AsyncStream<Void>.makeStream()
+        defer { metadata.continuation.finish(); artwork.continuation.finish() }
+        let replacement = try XCTUnwrap(ImageRenderer(content: Color.green.frame(width: 128, height: 128))
+            .nsImage?.tiffRepresentation)
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/art" { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+            if path == "/replacement" {
+                for await _ in artwork.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: replacement)
+            }
+            if path == "/Users/u/Items/3" {
+                for await _ in metadata.stream { break }
+                return .json(#"{"Id":"3","Type":"Audio","Name":"Blue Harbor","Container":"wav"}"#)
+            }
             if path == "/Audio/1/Lyrics" {
                 return .json("""
                 {"Lyrics":[
@@ -1263,7 +1276,8 @@ final class MacSetupPresentationTests: XCTestCase {
         let url = source.baseURL.appending(path: "art")
         let tracks = ["Northern Lights", "Sunrise Drive", "Blue Harbor", "Coastline"].enumerated().map { index, title in
             MusicTrack(id: String(index + 1), title: title, albumTitle: "Western Coast", artistName: "Echo Grove",
-                       duration: 20, artworkURL: url, sourceAccountID: root.account.id)
+                       duration: 20, artworkURL: index == 2 ? source.baseURL.appending(path: "replacement") : url,
+                       sourceAccountID: root.account.id)
         }
         session.playTracks(tracks, startingAt: 0)
         try await waitFor("Music didn't start") { (session.player?.engine.currentTime ?? 0) > 0.2 }
@@ -1294,7 +1308,7 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTFail("Missing moving cover between the dock and the full player: \(name)")
         }
         // The bottom of the artwork overlaps the seek control's generous pointer target.
-        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 16))
+        try click(window, at: CGPoint(x: bar.minX + 16, y: bar.minY + 20))
         try await captureTravel("NowPlaying-Opening")
         try await waitFor("Artwork didn't open Now Playing") { session.musicPanel == .artwork }
         try await waitFor("Expanded artwork didn't resolve") { root.artwork.cachedBitmap(url, maxPixels: 560, blurred: false) != nil }
@@ -1410,6 +1424,39 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Minimize didn't restore the browser toolbar") { window.toolbar?.isVisible == true }
         XCTAssertTrue(session.player === next)
         XCTAssertEqual(session.queueIndex, 1)
+        let dockSlider = try XCTUnwrap(firstView(NSSlider.self, in: host))
+        let dock = dockSlider.convert(dockSlider.bounds, to: nil)
+        func sampleCover(_ name: String) async throws -> NSColor {
+            let frame = try await compositedFixture(window)
+            try attach(frame, name: name)
+            let scale = window.backingScaleFactor
+            return try XCTUnwrap(frame.colorAt(x: Int((dock.minX + 7) * scale),
+                                              y: frame.pixelsHigh - Int((dock.minY + 40) * scale))?.usingColorSpace(.sRGB))
+        }
+        let original = try await sampleCover("Dock-Before")
+        XCTAssertGreaterThan(original.blueComponent - original.greenComponent, 0.35)
+        session.advance(by: 1)
+        try await waitFor("New song didn't start loading") { session.preparingMusic && session.player == nil }
+        let loading = try await sampleCover("Dock-Preparing")
+        XCTAssertGreaterThan(loading.blueComponent - loading.greenComponent, 0.35)
+        metadata.continuation.finish()
+        try await waitFor("Next song didn't start while artwork was delayed") {
+            session.queueIndex == 2 && (session.player?.engine.currentTime ?? 0) > 0.3
+        }
+        let waiting = try await sampleCover("Dock-WaitingForArt")
+        XCTAssertGreaterThan(waiting.blueComponent - waiting.greenComponent, 0.35)
+        artwork.continuation.finish()
+        try await waitFor("New cover didn't load") {
+            guard let url = tracks[2].artworkURL else { return false }
+            return root.artwork.cachedBitmap(url, maxPixels: 112, blurred: false) != nil
+        }
+        let newTime = session.player?.engine.currentTime ?? 0
+        try await waitFor("Playback didn't continue through the artwork change") {
+            (session.player?.engine.currentTime ?? 0) > newTime + 0.35
+        }
+        let loaded = try await sampleCover("Dock-After")
+        XCTAssertGreaterThan(loaded.greenComponent - loaded.blueComponent, 0.2)
+        XCTAssertEqual(session.player?.engine.volume, 0)
         session.closePlayer()
         XCTAssertNil(session.musicPanel)
     }

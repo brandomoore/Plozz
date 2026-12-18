@@ -1486,9 +1486,14 @@ public final class MacSession {
             failure = AppError.accessRestricted.userMessage
             return
         }
-        let panel = musicPanel
-        closePlayer()
-        musicPanel = panel
+        // Stopping the outgoing decoder can synchronously deliver a final clock update.
+        // Keep the authorized queue and its presentation mounted through that handoff.
+        if player != nil { stopPlayer(replacingSong: true) }
+        else if preparingMusic {
+            let panel = musicPanel
+            cancelPreparation()
+            musicPanel = panel
+        }
         musicOrder = order
         musicSections = sections
         musicCursor = MusicCursor(index: index)
@@ -1794,13 +1799,13 @@ public final class MacSession {
         }
     }
 
-    private func stopPlayer() {
+    private func stopPlayer(replacingSong: Bool = false) {
         guard let player else { return }
         videoPlaylist = nil
         playingLiveRoute = nil
         volume = player.volume
         episode = nil
-        if player.isMusic && musicCursor.suspended == nil { resetMusicQueue() }
+        if player.isMusic && musicCursor.suspended == nil && !replacingSong { resetMusicQueue() }
         closing = player.stop()
         closingMusicReports = player.isMusic
         self.player = nil

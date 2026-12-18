@@ -2058,7 +2058,7 @@ struct NowPlayingMorphContainer: View {
 // MARK: - Island content (self-contained: swipe + title/artist slide)
 
 /// Shared spring for the island text slide.
-private let islandTextSpring = Animation.spring(response: 0.34, dampingFraction: 1.0)
+private let islandTextSpring = MusicPlayerMorph.songChange
 /// The outgoing (leaving) title/artist clears out faster than the incoming
 /// settles, so the old text doesn't linger under the new one.
 private let islandExitAnimation = Animation.easeOut(duration: 0.20)

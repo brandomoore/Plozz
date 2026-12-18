@@ -123,7 +123,8 @@ private struct MacFullMusicPlayer: View, Animatable {
                 .opacity(motion.bodyOpacity)
                 HStack(spacing: inset) {
                     VStack(spacing: 16) {
-                        MacMusicCover(url: track.artworkURL, kind: .track, useThumbnailWhileLoading: true)
+                        MacMusicCover(url: track.artworkURL, kind: .track, playerArtwork: true)
+                            .id(session.library?.source(track.sourceAccountID)?.artwork.id)
                             .frame(width: width, height: width)
                             .shadow(color: .black.opacity(0.28), radius: 24, y: 12)
                             .visualEffect { cover, proxy in
@@ -136,16 +137,9 @@ private struct MacFullMusicPlayer: View, Animatable {
                             }
                             .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: paused)
                             .zIndex(1)
-                        if let player = session.player, player.isMusic {
-                            MacExpandedTransport(player: player, track: track)
-                                .id(ObjectIdentifier(player))
-                                .offset(y: slide)
-                                .opacity(motion.bodyOpacity)
-                        } else if session.preparingMusic {
-                            Text(verbatim: track.title).font(.title2.bold()).lineLimit(1)
-                            ProgressView()
-                            Button("Cancel", action: session.cancelPreparation)
-                        }
+                        MacExpandedTransport(player: session.player, track: track, width: width)
+                            .offset(y: slide)
+                            .opacity(motion.bodyOpacity)
                     }
                     .frame(width: width)
                     if let player = session.player, player.isMusic {
@@ -184,6 +178,7 @@ private struct MacFullMusicPlayer: View, Animatable {
             .frame(width: geometry.size.width, height: geometry.size.height)
             .background {
                 MacMusicBackdrop(url: track.artworkURL)
+                    .id(session.library?.source(track.sourceAccountID)?.artwork.id)
                     .opacity(motion.solidBackground)
                     .background { Rectangle().fill(.regularMaterial) }
                     .opacity(opening ? 1 : 1 - motion.miniOpacity)
@@ -213,7 +208,7 @@ private struct MacFullMusicPlayer: View, Animatable {
             Color(nsColor: .windowBackgroundColor)
                 .overlay {
                     if !opaque {
-                        MacArtwork(url: url, maxPixels: 112) { image in
+                        MacArtwork(url: url, maxPixels: 112, retainWhileLoading: true) { image in
                             image?.resizable().scaledToFill().blur(radius: 72, opaque: true)
                         }
                         .overlay(.black.opacity(0.58))
@@ -236,8 +231,9 @@ private struct MacFullMusicPlayer: View, Animatable {
 }
 
 private struct MacExpandedTransport: View {
-    let player: MacPlayer
+    let player: MacPlayer?
     let track: MusicTrack
+    let width: CGFloat
     @Environment(MacSession.self) private var session
 
     var body: some View {
@@ -245,18 +241,26 @@ private struct MacExpandedTransport: View {
             HStack {
                 MacSongMenu(player: player, track: track, large: true)
                 Spacer(minLength: 0)
-                Menu("Playback Options", systemImage: "ellipsis") {
-                    MacPlayerSkipActions(player: player)
-                    Divider()
-                    Button("Close Player", systemImage: "xmark") {
-                        if session.player === player { session.closePlayer() }
+                if let player {
+                    Menu("Playback Options", systemImage: "ellipsis") {
+                        MacPlayerSkipActions(player: player)
+                        Divider()
+                        Button("Close Player", systemImage: "xmark") {
+                            if session.player === player { session.closePlayer() }
+                        }
                     }
+                    .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
+                    .buttonStyle(MacVideoButtonStyle()).font(.title2).help("Playback Options")
+                } else {
+                    Button("Cancel", action: session.cancelPreparation)
                 }
-                .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
-                .buttonStyle(MacVideoButtonStyle()).font(.title2).help("Playback Options")
             }
-            MacMusicTimeline(player: player, fullPlayer: true)
-            MacMusicTransport(player: player, inlineModes: true, large: true)
+            if let player {
+                MacMusicTimeline(player: player, fullPlayer: true).id(ObjectIdentifier(player))
+            } else {
+                ProgressView().controlSize(.small).frame(height: 35)
+            }
+            MacMusicTransport(player: player, inlineModes: true, expandedWidth: width)
         }
     }
 }
