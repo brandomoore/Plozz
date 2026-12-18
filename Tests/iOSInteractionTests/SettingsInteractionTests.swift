@@ -1426,6 +1426,31 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(crossServer.value as? String, previous)
     }
 
+    func testMDBListWatchlistRequiresConfirmationBeforeWritingAndDisablesImmediately() {
+        app.launchArguments = ["--mdblist-watchlist-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let toggle = app.switches["mdblist.watchlist"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let alert = app.alerts["Sync watchlist?"]
+        tapNativeSwitch(toggle)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Titles you've already saved in Plozz will be added to your MDBList watchlist."].exists)
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Writes: 0"].exists)
+        XCTAssertEqual(toggle.value as? String, "0")
+
+        tapNativeSwitch(toggle)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Enable sync"].tap()
+        XCTAssertTrue(app.staticTexts["Writes: 1"].waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1")
+        tapNativeSwitch(toggle)
+        XCTAssertTrue(app.staticTexts["Writes: 2"].waitForExistence(timeout: 5))
+        XCTAssertFalse(alert.exists)
+        XCTAssertEqual(toggle.value as? String, "0")
+    }
+
     func testTrackersOpenNamedAccountPagesAndReturnToOneList() {
         app.launchEnvironment["MDBLIST_DEVICE_CLIENT_ID"] = "fixture"
         openSettingsPage("Trackers", arguments: ["--streaming-settings-source"])

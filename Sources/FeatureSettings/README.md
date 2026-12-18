@@ -27,7 +27,9 @@ an ephemeral web session with PKCE when the app has its registered HTTPS callbac
 otherwise a registered device-code client. Like PublicMetaDB, the disconnected
 account shows only its Connect action. Access is explained during authorization,
 including alongside the device code. Connecting alone enables neither playback
-reporting nor bidirectional watchlist sync. Browsing existing lists and using
+reporting nor bidirectional watchlist sync. **Sync watchlist** asks before adding
+existing Plozz saves to MDBList. Only **Enable sync** starts syncing; canceling
+leaves it off, and switching it off takes effect immediately. Browsing existing lists and using
 **Refresh lists** work without either switch. List editing stays on mdblist.com.
 **Track playback** enables reporting; avoid duplicate reporting from a
 server plugin. Ongoing sync for eligible media shares is a separate choice.

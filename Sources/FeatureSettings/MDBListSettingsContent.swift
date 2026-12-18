@@ -49,6 +49,33 @@ public struct MDBListSettingsContent: View {
     }
 }
 
+struct MDBListWatchlistSettings: View {
+    @Binding var isEnabled: Bool
+    @State private var confirming = false
+
+    var body: some View {
+        SettingsSectionGroup {
+            Toggle("Sync watchlist", isOn: Binding(
+                get: { isEnabled },
+                set: { enabled in
+                    if enabled { confirming = true }
+                    else { isEnabled = false }
+                }
+            ))
+            .settingsSearchAnchor("mdblist-watchlist")
+            .accessibilityIdentifier("mdblist.watchlist")
+        } footer: {
+            Text("Changes in Plozz and MDBList update both watchlists.")
+        }
+        .alert("Sync watchlist?", isPresented: $confirming) {
+            Button("Enable sync") { isEnabled = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Titles you've already saved in Plozz will be added to your MDBList watchlist.")
+        }
+    }
+}
+
 private struct MDBListConnectedSettings: View {
     let service: MDBListService
     let connection: String
@@ -57,16 +84,13 @@ private struct MDBListConnectedSettings: View {
     @State private var refresh = MDBListCatalogOperation()
 
     var body: some View {
-        SettingsSectionGroup {
-            Toggle("Sync watchlist", isOn: Binding(
-                get: { service.isWatchlistEnabled },
-                set: { if service.connectionID == connection { service.setWatchlistEnabled($0) } }
-            ))
-            .settingsSearchAnchor("mdblist-watchlist")
-            .accessibilityIdentifier("mdblist.watchlist")
-        } footer: {
-            Text("Changes in Plozz and MDBList update both watchlists.")
-        }
+        MDBListWatchlistSettings(isEnabled: Binding(
+            get: { service.isWatchlistEnabled },
+            set: { enabled in
+                guard service.connectionID == connection, service.permitsTracking() else { return }
+                service.setWatchlistEnabled(enabled)
+            }
+        ))
         SettingsSectionGroup {
             Toggle("Track playback", isOn: Binding(
                 get: { service.isTrackingEnabled },

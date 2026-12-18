@@ -6,8 +6,25 @@ import FeatureAuth
 @testable import FeatureHomeCore
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
-import FeatureSettings
+@testable import FeatureSettings
 @testable import AppShelliOS
+
+private struct MDBListWatchlistFixture: View {
+    @State private var enabled = false
+    @State private var writes = 0
+
+    var body: some View {
+        NavigationStack {
+            GroupedSettingsPage(title: "MDBList") {
+                MDBListWatchlistSettings(isEnabled: Binding(
+                    get: { enabled },
+                    set: { enabled = $0; writes += 1 }
+                ))
+                Text(verbatim: "Writes: \(writes)")
+            }
+        }
+    }
+}
 
 @objc protocol PresentationOrientationWindow {
     var supportedPresentationOrientations: UIInterfaceOrientationMask { get }
@@ -291,7 +308,9 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
+            if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
+                MDBListWatchlistFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
                 UpcomingCaptureFixture()
