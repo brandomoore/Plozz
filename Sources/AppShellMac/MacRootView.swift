@@ -472,6 +472,9 @@ final class MacLibrary {
         invalidateWatchlist()
         artwork.invalidate()
         additional.forEach { $0.deactivate() }
+        // SwiftUI toolbar items can retain a retired root after its window closes.
+        // Don't keep the other accounts' providers and open catalogs alive with it.
+        additional.removeAll()
         downloads?.retire()
         if let retiring = provider as? any ProviderTeardown { Task { await retiring.teardown() } }
     }

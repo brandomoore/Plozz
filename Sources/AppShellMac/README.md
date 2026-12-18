@@ -171,7 +171,9 @@ Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
 MPEG-TS and native HLS. Hosted tests stream local fixtures, including fragmented
 MP4 with and without an HLS extension, and check tuner cleanup on cancellation
-and loss of access. These tests do not exercise a physical tuner.
+and loss of access. Retiring a library releases its secondary accounts so their
+playlist catalogs can close even if a toolbar still holds the old root.
+These tests do not exercise a physical tuner.
 
 **Add Share** is available during setup and in the server picker. Use **Find
 Servers** or enter an SMB, NFS, WebDAV, SFTP or FTP address. Manual WebDAV

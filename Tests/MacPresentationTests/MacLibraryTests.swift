@@ -335,7 +335,10 @@ final class MacLibraryTests: XCTestCase {
         }
         XCTAssertTrue(combined.failures.isEmpty)
         XCTAssertEqual(household.source(first.id)?.account.userName, "one")
+        weak var secondary = household.additional.first
+        XCTAssertNotNil(secondary)
         session.addProfile(named: "Second")
+        XCTAssertNil(secondary, "Retaining the retired root must not retain its secondary libraries")
         XCTAssertNil(household.source(first.id))
         XCTAssertNil(session.library?.source(first.id))
         session.play(MediaItem(id: "same", title: "Fixture", kind: .movie).taggingSource(first.id))
