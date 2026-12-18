@@ -31,11 +31,17 @@ variable, a public-posting notice, and the workflow on `main`.
 - The first Discord reply links the GitHub issue and says whether the bot created
   it or linked the post to an existing issue. Automated assessments and new
   GitHub discussion stay on GitHub. Existing tracking replies are edited in place.
+  On the next sync, a GitHub closure marked **completed** changes the title to
+  **Closed — implemented** for features or **Closed — fixed** for bugs.
+  Duplicates, unplanned closures and reopened issues show their own status.
+  A closure without a reason shows **Closed on GitHub**. These edits apply to
+  existing links too, without a new notification or a claim about availability.
 - A separate reply says when a fix or feature is ready but waiting for TestFlight.
   Once external testers can install it on all affected platforms, another reply
   names the devices, Plozz versions, and builds to try. The tracking reply also
   shows the latest milestone. Closing an issue or mentioning a release in a
-  comment does not trigger either update. These threads do not announce App Store releases.
+  comment does not trigger a TestFlight reply or archive the thread.
+  These threads do not announce App Store releases.
   Ordinary report mirroring never closes or reopens a GitHub issue; the
   [delivery watcher](#delivery-gated-issue-resolution) handles declared fixes.
 - Other channels, private threads, bot-created posts, and posts created before

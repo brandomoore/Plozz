@@ -980,6 +980,20 @@ def excerpt(body, limit, url):
 def tracking_embed(index, thread, number):
     url = f"https://github.com/{REPO}/issues/{number}"
     bug = FORUMS[thread["parent_id"]] == "bug"
+    issue = index.issues[number]
+    reason = issue.get("state_reason")
+    title = "Thanks for the report!" if bug else "Thanks for the idea!"
+    if issue["state"] == "closed":
+        if reason == "duplicate" or any(label["name"] == "duplicate" for label in issue.get("labels", [])):
+            title = "Closed — duplicate"
+        elif reason == "not_planned":
+            title = "Closed — not planned"
+        elif reason == "completed":
+            title = "Closed — fixed" if bug else "Closed — implemented"
+        else:
+            title = "Closed on GitHub"
+    elif reason == "reopened":
+        title = "Reopened on GitHub"
     subject = "your bug report" if bug else "your feature request"
     link = f"[GitHub issue #{number}]({url})"
     if index.reports[thread["id"]]["is_issue"]:
@@ -987,7 +1001,7 @@ def tracking_embed(index, thread, number):
     else:
         text = f"{subject.capitalize()} was linked to an existing issue: {link}."
     return {
-        "title": "Thanks for the report!" if bug else "Thanks for the idea!",
+        "title": title,
         "url": url, "description": text + " Replies here are public on GitHub.", "fields": [],
     }
 
