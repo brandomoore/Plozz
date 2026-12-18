@@ -301,6 +301,79 @@ final class MacSettingsPolishTests: XCTestCase {
         return view.subviews.flatMap { switches(in: $0) }
     }
 
+    func testDefaultPlayerKeepsUnavailableChoicesDisabledAndPlozzSelectionDeviceWide() async throws {
+        for (saved, title) in [(ExternalPlayer.infuse, "Infuse (not installed)"),
+                               (.vlc, "VLC (not installed)"),
+                               (.nativePlayer, "Native Player (unavailable)"), (.custom, "Custom (unavailable)")] {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = AccountStore(secureStore: InMemorySecureStore())
+            let session = try playbackSession(defaults: defaults, store: store)
+            defer { session.library?.deactivate() }
+            let original = session.profileID
+            let installed: ExternalPlayer = saved == .vlc ? .infuse : .vlc
+            let available = ["Plozz", installed.name]
+            func settings(_ session: MacSession, legacy: ExternalPlayer) -> some View {
+                Form {
+                    MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
+                        MacExternalPlayerPicker(legacy: .init(player: legacy), model: session.externalPlayer) { player in
+                            player == installed ? URL(fileURLWithPath: "/Applications/Fixture.app") : nil
+                        }
+                    }
+                }
+                .id(session.profileID)
+                .formStyle(.grouped)
+                .environment(\.scenePhase, .active)
+                .environment(\.locale, Locale(identifier: "en_US"))
+                .transaction { $0.disablesAnimations = true }
+            }
+            let host = NSHostingView(rootView: settings(session, legacy: saved))
+            host.sizingOptions = []
+            let window = offscreenWindow(size: .init(width: 560, height: 310))
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            func render(_ name: String? = nil) async throws {
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                guard let name else { return }
+                let image = try renderedShelf(host)
+                let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                         uniformTypeIdentifier: "public.png")
+                shot.name = "PlayerChoice-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            try await render(saved == .nativePlayer ? "Unavailable" : nil)
+            XCTAssertEqual(session.externalPlayer.settings.player, saved)
+            XCTAssertEqual(ExternalPlayerSettingsModel(defaults: defaults).settings.player, saved)
+            let point = CGPoint(x: 512, y: 310 - 68)
+            try await selectMenuItem("Plozz", replacing: title, in: window, at: point, choices: available)
+            XCTAssertEqual(session.externalPlayer.settings.player, .builtIn)
+            XCTAssertEqual(ExternalPlayerSettingsModel(defaults: defaults).settings.player, .builtIn)
+            session.addProfile(named: "Guest")
+            XCTAssertNotEqual(session.profileID, original)
+            host.rootView = settings(session, legacy: installed)
+            try await render()
+            XCTAssertEqual(session.externalPlayer.settings.player, .builtIn)
+            try await selectMenuItem(installed.name, replacing: "Plozz", in: window, at: point, choices: available)
+            XCTAssertEqual(session.externalPlayer.settings.player, installed)
+            try await render()
+            try await selectMenuItem("Plozz", replacing: installed.name, in: window, at: point, choices: available)
+            let restored = MacSession(defaults: defaults, initialVolume: 0)
+            restored.restore { store }
+            defer { restored.library?.deactivate() }
+            restored.select(profile: original)
+            XCTAssertEqual(restored.viewer?.profileID, original)
+            host.rootView = settings(restored, legacy: saved)
+            try await render(saved == .nativePlayer ? "Restored" : nil)
+            XCTAssertEqual(restored.externalPlayer.settings.player, .builtIn)
+            try await selectMenuItem("Plozz", replacing: "Plozz", in: window, at: point, choices: available)
+        }
+    }
+
     func testSubtitleFontMenuFollowsProfileAndRestoresOnRelaunch() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

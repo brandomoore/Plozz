@@ -26,21 +26,20 @@ struct MacExternalPlayerActions: View {
 struct MacExternalPlayerPicker: View {
     let legacy: ExternalPlayerSettings
     @Bindable var model: ExternalPlayerSettingsModel
+    var applicationURL: @MainActor (ExternalPlayer) -> URL? = MacExternalPlayer.application(for:)
     @Environment(\.scenePhase) private var scenePhase
     @State private var installed: Set<ExternalPlayer> = [.builtIn]
 
     var body: some View {
-        Picker(selection: $model.settings.player) {
-            ForEach(ExternalPlayer.supported, id: \.self) { player in
-                if installed.contains(player) {
-                    Text(verbatim: player.name).tag(player)
-                } else {
-                    Text("\(player.name) (not installed)").tag(player).disabled(true)
-                }
+        LabeledContent {
+            Menu {
+                MacMenuChoices(ExternalPlayer.supported, selection: $model.settings.player,
+                               isEnabled: installed.contains, label: title)
+            } label: {
+                title(model.settings.player)
             }
-            if !ExternalPlayer.supported.contains(model.settings.player) {
-                Text("\(model.settings.player.name) (unavailable)").tag(model.settings.player).disabled(true)
-            }
+            .fixedSize()
+            .accessibilityIdentifier("external-player-selection")
         } label: {
             Text("Default player")
             Text("Applies to everyone on this Mac. Video links may include server access tokens. Only choose an app you trust.")
@@ -49,16 +48,21 @@ struct MacExternalPlayerPicker: View {
             }
             if let error = model.error { Text(error.message) }
         }
-        .accessibilityIdentifier("external-player-selection")
         .macSetting("external-player")
         .onAppear { model.migrateIfNeeded(from: legacy) }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 installed = Set(ExternalPlayer.supported.filter {
-                    $0 == .builtIn || MacExternalPlayer.application(for: $0) != nil
+                    $0 == .builtIn || applicationURL($0) != nil
                 })
             }
         }
+    }
+
+    private func title(_ player: ExternalPlayer) -> Text {
+        guard ExternalPlayer.supported.contains(player) else { return Text("\(player.name) (unavailable)") }
+        guard installed.contains(player) else { return Text("\(player.name) (not installed)") }
+        return Text(verbatim: player.name)
     }
 }
 

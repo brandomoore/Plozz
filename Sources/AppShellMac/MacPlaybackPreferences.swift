@@ -42,7 +42,7 @@ struct MacStreamingPreferences: View {
             MacQualityPreference(connection: .remote, quality: $settings.remote, support: support)
             LabeledContent("Transcoding codec") {
                 Menu {
-                    MacStreamingChoices(support.codecs, selection: $settings.codec) { Text($0.title) }
+                    MacMenuChoices(support.codecs, selection: $settings.codec) { Text($0.title) }
                 } label: {
                     Text(settings.codec.title)
                 }

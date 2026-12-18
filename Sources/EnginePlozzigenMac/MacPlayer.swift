@@ -1895,34 +1895,6 @@ package struct MacPlayerVolume: View {
     }
 }
 
-// macOS Picker can enable disabled tags. Use native menu checkmarks instead,
-// keeping an unsupported saved choice visible until the viewer replaces it.
-package struct MacStreamingChoices<Value: Hashable>: View {
-    let options: [Value]
-    @Binding var selection: Value
-    let label: (Value) -> Text
-
-    package init(_ options: [Value], selection: Binding<Value>, label: @escaping (Value) -> Text) {
-        self.options = options
-        _selection = selection
-        self.label = label
-    }
-
-    package var body: some View {
-        Group {
-            ForEach(options, id: \.self) { option in
-                Toggle(isOn: Binding(get: { selection == option }, set: { if $0 { selection = option } })) {
-                    label(option)
-                }
-            }
-            if !options.contains(selection) {
-                Toggle(isOn: .constant(true)) { label(selection) }.disabled(true)
-            }
-        }
-        .toggleStyle(.automatic)
-    }
-}
-
 package struct MacQualityChoices: View {
     let support: StreamingQualitySupport
     @Binding var selection: StreamingQuality
@@ -1935,7 +1907,7 @@ package struct MacQualityChoices: View {
     }
 
     package var body: some View {
-        MacStreamingChoices(choices, selection: $selection) { Text($0.title) }
+        MacMenuChoices(choices, selection: $selection) { Text($0.title) }
         Divider()
         Button("Custom…") { editing = selection }
     }

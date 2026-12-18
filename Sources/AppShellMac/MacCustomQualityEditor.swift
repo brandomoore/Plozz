@@ -1,6 +1,6 @@
 #if os(macOS)
 import CoreModels
-import EnginePlozzigenMac
+import SharedRendering
 import SwiftUI
 
 struct MacCustomQualityEditor: View {
@@ -23,7 +23,7 @@ struct MacCustomQualityEditor: View {
             Section {
                 LabeledContent("Maximum resolution") {
                     Menu {
-                        MacStreamingChoices(support.heights, selection: $draft.maximumHeight) { Text(verbatim: "\($0)p") }
+                        MacMenuChoices(support.heights, selection: $draft.maximumHeight) { Text(verbatim: "\($0)p") }
                     } label: {
                         Text(verbatim: "\(draft.maximumHeight)p")
                     }

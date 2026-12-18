@@ -123,7 +123,9 @@ server with standard options restores the full menu without changing saved choic
 Video buffer and Prefer lossless audio belong to the Mac. Video upscaling,
 the resume prompt, skip modes, Up Next and track choices belong to the profile.
 
-Choose Infuse or VLC as the default player, or use **Play With** on Details.
+**Default player** applies to everyone on this Mac. Choose Plozz, Infuse or
+VLC. An unavailable saved player stays checked but disabled until you choose
+a replacement. Use **Play With** on Details to choose an app for one video.
 Direct Jellyfin, Emby and Plex links can include a server access token. Only
 choose an app you trust. External apps do not return watch progress on Mac;
 VLC opens the file without a resume position. Unsupported sources, conversions
