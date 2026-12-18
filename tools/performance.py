@@ -320,6 +320,21 @@ SCENARIOS = {
         "description": "Production recommendation decoding/mapping across Home, picker, preview and two-shelf browsing; 5-ms synthetic transport, exact ordered contents.",
         "counters": ["requests", "bytes", "items"],
     },
+    **{
+        f"tracker-history-{name}": {
+            "suite": "network", "target": "CoreModelsTests",
+            "test": f"TrackerHistoryPerformanceTests/test{method}",
+            "file": "Tests/CoreModelsTests/TrackerHistoryPerformanceTests.swift",
+            "description": f"Two concurrent indexed tracker-only catalogues, 10,020 titles each, with shelf replay. {detail}",
+            "counters": ["requests", "titleBatches", "rosters", "matches", "replayRequests", "rateLimits", "timeouts"],
+        }
+        for name, method, detail in (
+            ("large", "LargeLibraries", "Both servers healthy."),
+            ("slow", "SlowServer", "One server delays every read by 5 ms."),
+            ("throttled", "ThrottledServer", "One server rate limits the first title batch."),
+            ("recovery", "PartialRecovery", "A delayed roster timeout and a late rate limit preserve verified matches."),
+        )
+    },
     "series-cached-watch-update": {
         "suite": "core", "target": "FeatureHomeCoreTests",
         "test": "SeriesWatchPerformanceTests/testWatchChangesAcrossCachedSeasons",
