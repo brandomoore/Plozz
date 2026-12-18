@@ -64,10 +64,6 @@ struct MDBListCatalogStatus: View {
                     Text("Use a public list link like https://mdblist.com/lists/username/list-name.")
                 case .privateList:
                     Text("Choose private lists from My Lists instead.")
-                case .invalidList:
-                    Text("Check the list name and try again.")
-                case .invalidPosition:
-                    Text("Choose a position in the current list or move the title to the top or bottom.")
                 case .missingTitle:
                     Text("MDBList couldn’t match this title.")
                 case .unconfirmedWrite:

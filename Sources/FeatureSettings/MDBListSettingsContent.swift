@@ -54,17 +54,10 @@ private struct MDBListConnectedSettings: View {
     let connection: String
     let history: MDBListHistoryActions?
     @Environment(PlaybackSettingsModel.self) private var playback: PlaybackSettingsModel?
+    @State private var refresh = MDBListCatalogOperation()
 
     var body: some View {
         SettingsSectionGroup {
-            SettingsPageLink {
-                MDBListManagementView(service: service)
-            } label: {
-                SettingsDisclosureLabel { Text("Manage lists") }
-            }
-            .settingsActionRow()
-            .settingsSearchAnchor("mdblist-lists")
-            .accessibilityIdentifier("mdblist.lists")
             Toggle("Sync watchlist", isOn: Binding(
                 get: { service.isWatchlistEnabled },
                 set: { if service.connectionID == connection { service.setWatchlistEnabled($0) } }
@@ -119,6 +112,23 @@ private struct MDBListConnectedSettings: View {
                 }
             }
         }
+        SettingsSectionGroup {
+            Button("Refresh lists") {
+                refresh.run(service, connection: connection) { client in
+                    try await client.refreshLists()
+                } apply: { _ in
+                    NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
+                }
+            }
+            .settingsActionRow()
+            .settingsSearchAnchor("mdblist-refresh")
+            .accessibilityIdentifier("mdblist.refresh")
+            .disabled(refresh.running)
+            MDBListCatalogStatus(operation: refresh)
+        } footer: {
+            Text("Home reuses list data for up to a day. Refresh to check for changes now.")
+        }
+        .onDisappear { refresh.cancel() }
     }
 }
 

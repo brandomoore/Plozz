@@ -94,18 +94,6 @@ public struct MDBListClient: Sendable {
         _ = try await send(Endpoint(method: .post, path: path, queryItems: query).jsonBody(body))
     }
 
-    public func put<T: Decodable & Sendable>(_ path: String, body: some Encodable & Sendable) async throws -> T {
-        try await decode(Endpoint(method: .put, path: path).jsonBody(body))
-    }
-
-    public func delete<T: Decodable & Sendable>(_ path: String) async throws -> T {
-        try await decode(Endpoint(method: .delete, path: path))
-    }
-
-    public func delete(_ path: String) async throws {
-        _ = try await send(Endpoint(method: .delete, path: path))
-    }
-
     private func decode<T: Decodable & Sendable>(_ endpoint: Endpoint) async throws -> T {
         try await decodeResponse(T.self, from: endpoint).value
     }

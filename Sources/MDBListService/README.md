@@ -54,22 +54,20 @@ a full page offers another request. Public `https://mdblist.com/lists/owner/slug
 links resolve through the API's single metadata object. Private lists must be
 chosen from the account; shared tokens and credentials in links are rejected.
 
-Home keeps up to 128 list pages in memory per connection for 24 hours. Refresh
-in **Manage lists** expires those pages. A network outage can reuse an expired
-page; denied or missing lists cannot. Writes invalidate the affected list.
-Static lists support creation, renaming, deletion and moving a list to the top.
-From a title's MDBList menu, add or remove the title, move it to either end,
-or enter a one-based position. For numbered moves the client reads the current
-order (up to 100 cursor pages), skips the moving title, and sends one item and
-its predecessor. Missing or ambiguous positions fail without issuing a write.
-Dynamic rules stay on mdblist.com.
+Plozz reads existing lists in MDBList order. Create, edit and reorder lists
+and their contents on mdblist.com. Changing a Home row does not change the
+source list. The personal Watchlist is separate and remains editable in Plozz.
+
+Home keeps up to 128 list pages in memory per connection for 24 hours.
+**Trackers → MDBList → Refresh lists** expires those pages and requests a Home
+reload. A network outage can reuse an expired page; denied or missing lists cannot.
 
 Title actions require an unambiguous, item-level TMDb ID. Personal ratings
 use half steps from 1 to 10 for movies, shows and individual episodes. Movies
 and shows can also display attributed aggregate scores on request, respecting
 the profile's rating visibility, spoiler protection, source order and count.
-These scores never replace server metadata. Direct title and list edits need
-a live connection; they are not queued for offline replay.
+These scores never replace server metadata. Rating and Watchlist changes from
+the title's MDBList menu require a live connection.
 
 ## Tracking and history
 
@@ -112,7 +110,7 @@ pending writes for its old admission.
 | --- | --- | --- |
 | Account | Device code on TV, PKCE on mobile, refresh and disconnect | Verify both registrations, callback handling and revocation with a live account before distribution. |
 | Discovery | Search, public links, owned and liked lists, including authorized private lists | No shared-token links, social feed or dynamic rule editor. Public search requires discovery access. |
-| Lists and scores | Static edits, ordered movie/show rows, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. Interactive edits require a connection. |
+| Lists and scores | Read-only movie/show lists, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. |
 | Library matching | [Home, preview and See All](../../docs/feature-home/library-browsing.md#mdblist-rows) validate playable matches for the active viewer. | Test Jellyfin and Plex separately, including restricted viewers. Silo and network shares depend on indexed identities. |
 | Watch history | Opt-in reporting, reviewed transfers and tracker-based progress using existing rows | Test resuming on another device and duplicate reporting with a server plugin. Ongoing two-way import is limited to eligible media shares. |
 | Profile sync | Home preferences transfer list IDs, titles, filters, rotation, pins and manual order. Credentials use separate coordinated storage. | Verify actual iCloud convergence and account switches on two devices, including older clients. |

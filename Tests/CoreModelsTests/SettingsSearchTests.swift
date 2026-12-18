@@ -102,13 +102,14 @@ final class SettingsSearchTests: XCTestCase {
             let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
             for (query, target) in [
                 ("MDBList", "mdblist-account"), ("MDBList watchlist", "mdblist-watchlist"),
-                ("MDBList track playback", "tracker-enabled-mdblist"), ("MDBList manage lists", "mdblist-lists")
+                ("MDBList track playback", "tracker-enabled-mdblist"), ("MDBList refresh lists", "mdblist-refresh")
             ] {
                 let match = try XCTUnwrap(search.results(for: query).first, query)
                 XCTAssertEqual(match.anchorID, target, query)
                 XCTAssertEqual(match.destinationPage(on: platform).trackerAccount?.rowID, "mdblist")
                 XCTAssertEqual(match.destinationPath(on: platform).map { $0.resolved(locale: locale) }, ["Trackers", "MDBList"])
             }
+            XCTAssertFalse(search.results(for: "MDBList manage lists").contains { $0.page == .mdbList })
             XCTAssertFalse(SettingsSearchCatalog.entries(on: platform, isKids: true).contains { $0.page == .mdbList })
         }
     }

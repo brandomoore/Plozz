@@ -252,7 +252,7 @@ extension SettingsSearchCatalog {
         .init("mdblist-account", page: .mdbList, title: .verbatim("MDBList"), keywords: "connect tracker account sign in ratings"),
         .init("tracker-enabled-mdblist", page: .mdbList, title: "Track playback", keywords: "enable tracker report scrobble movies episodes watch history"),
         .init("mdblist-watchlist", page: .mdbList, title: "Sync watchlist", keywords: "watchlist save titles"),
-        .init("mdblist-lists", page: .mdbList, title: "Manage lists", keywords: "search public private liked lists"),
+        .init("mdblist-refresh", page: .mdbList, title: "Refresh lists", keywords: "reload home rows"),
         .init("tracker-enabled-anilist", page: .anilist, title: "Use AniList", keywords: "enable tracker report anime progress"),
         .init("tracker-enabled-myanimelist", page: .myanimelist, title: "Use MyAnimeList", keywords: "enable tracker report anime progress"),
         .init("tracker-enabled-lastfm", page: .lastfm, title: "Use Last.fm", keywords: "enable tracker scrobble music listening history"),

@@ -81,7 +81,6 @@ private struct MDBListTitleView: View {
     var body: some View {
         GroupedSettingsPage(verbatim: selection.item.title, backIdentifier: "mdblist.title.back") {
             MDBListPersonalRatingSection(service: service, selection: selection)
-            MDBListTitleListsSection(service: service, selection: selection)
             if selection.title.kind != .episode {
                 MDBListSourceRatingsSection(service: service, selection: selection)
             }
@@ -160,106 +159,6 @@ private struct MDBListPersonalRatingSection: View {
         } apply: { result in
             state = result
             if service.isWatchlistEnabled { service.onConnectionChanged?() }
-            NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
-        }
-    }
-}
-
-private struct MDBListTitleListsSection: View {
-    let service: MDBListService
-    let selection: MDBListTitleSelection
-    @State private var operation = MDBListCatalogOperation()
-    @State private var lists: [MDBListCatalogEntry]?
-    @State private var membership = Set<Int>()
-    @State private var moved: Int?
-    @State private var positioning: Int?
-    @State private var position = ""
-
-    var body: some View {
-        SettingsSectionGroup("My Lists") {
-            if let lists {
-                if lists.isEmpty { Text("Create a static list in MDBList settings to add titles.") }
-                ForEach(lists) { list in
-                    let included = membership.contains(list.id)
-                    Menu {
-                        Button(included ? "Remove from list" : "Add to list") {
-                            change(list, included: !included)
-                        }
-                        if included {
-                            Button("Move to top") { move(list, to: .top) }
-                            Button("Move to bottom") { move(list, to: .bottom) }
-                            Button("Move to position…") {
-                                position = ""
-                                positioning = list.id
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Text(verbatim: list.name)
-                            Spacer()
-                            if list.isPrivate == false { Text("Public").settingsRowSecondary() }
-                            if moved == list.id { Text("Moved").settingsRowSecondary() }
-                            Image(systemName: included ? "checkmark.circle.fill" : "plus.circle")
-                        }
-                    }
-                    #if os(tvOS)
-                    .menuStyle(.button)
-                    #endif
-                    .settingsActionRow()
-                    .accessibilityValue(included ? "In list" : "Not in list")
-                    if included, positioning == list.id {
-                        TextField("Position", text: $position)
-                            .settingsSignInFields()
-                            #if os(iOS)
-                            .keyboardType(.numberPad)
-                            #endif
-                        Button("Move") {
-                            if let number = Int(position) { move(list, to: .position(number)) }
-                        }
-                        .settingsActionRow()
-                        .disabled((Int(position) ?? 0) < 1)
-                        Button("Cancel") { positioning = nil }.settingsActionRow()
-                    }
-                }
-            }
-            MDBListCatalogStatus(operation: operation)
-            if operation.failure != nil {
-                Button("Refresh") { load() }.settingsActionRow()
-            }
-        }
-        .disabled(operation.running)
-        .onAppear { load() }
-        .onDisappear { operation.cancel() }
-    }
-
-    private func load() {
-        operation.run(service, connection: selection.connection) { client in
-            let owned = try await client.ownedLists().filter(\.isStatic)
-            let ids = owned.isEmpty ? Set<Int>() : try await client.membership(for: selection.title)
-            return (owned, ids)
-        } apply: { result in
-            lists = result.0
-            membership = result.1
-        }
-    }
-
-    private func change(_ list: MDBListCatalogEntry, included: Bool) {
-        operation.run(service, connection: selection.connection) { client in
-            try await client.setMembership(included, for: selection.title, in: list)
-        } apply: { _ in
-            moved = nil
-            positioning = nil
-            if included { membership.insert(list.id) } else { membership.remove(list.id) }
-            NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
-        }
-    }
-
-    private func move(_ list: MDBListCatalogEntry, to placement: MDBListPlacement) {
-        operation.run(service, connection: selection.connection) { client in
-            try await client.move(selection.title, in: list, to: placement)
-        } apply: { _ in
-            positioning = nil
-            moved = list.id
             NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
         }
     }

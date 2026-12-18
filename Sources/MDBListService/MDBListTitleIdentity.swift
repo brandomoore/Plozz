@@ -31,32 +31,3 @@ public struct MDBListTitleIdentity: Sendable, Hashable {
     var bucket: String { mediaType + "s" }
     var ids: [String: Int] { ["tmdb": tmdbID] }
 }
-
-public extension MDBListClient {
-    func membership(for title: MDBListTitleIdentity) async throws -> Set<Int> {
-        struct Result: Decodable, Sendable {
-            let contains: Set<Int>
-        }
-        let response: Result = try await get("/lists/user/membership", query: [
-            URLQueryItem(name: "mediatype", value: title.mediaType),
-            URLQueryItem(name: "tmdb", value: String(title.tmdbID))
-        ])
-        return response.contains
-    }
-
-    func setMembership(_ included: Bool, for title: MDBListTitleIdentity, in list: MDBListCatalogEntry) async throws {
-        struct Result: Decodable, Sendable {
-            let added: [String: Int]?
-            let removed: [String: Int]?
-            let existing: [String: Int]?
-        }
-        guard list.isStatic else { throw MDBListCatalogError.invalidList }
-        let path = "/lists/\(list.id)/items/\(included ? "add" : "remove")"
-        let result: Result = try await post(path, body: [title.bucket: [title.ids]])
-        let count = included ? result.added?[title.bucket] : result.removed?[title.bucket]
-        guard count == 1 || (included && result.existing?[title.bucket] == 1) else {
-            throw MDBListCatalogError.unconfirmedWrite
-        }
-        await listCache.invalidate(id: list.id)
-    }
-}

@@ -36,7 +36,7 @@ actor MDBListListCache {
     private static let lifetime: TimeInterval = 24 * 60 * 60
     private static let capacity = 128
 
-    func invalidate(id: Int) {
+    private func invalidate(id: Int) {
         revisions[id, default: 0] &+= 1
         entries = entries.filter { $0.key.id != id }
     }
@@ -109,7 +109,6 @@ actor MDBListListCache {
 
 struct MDBListItemsResponse: Decodable, Sendable {
     let rows: [Row]
-    let hasKnownOrder: Bool
     let nextCursor: String?
     let hasMore: Bool?
     let legacy: Bool
@@ -128,7 +127,6 @@ struct MDBListItemsResponse: Decodable, Sendable {
             var values = [Row]()
             while !array.isAtEnd { values.append(try array.decode(Row.self)) }
             rows = values
-            hasKnownOrder = true
             nextCursor = nil
             hasMore = nil
             legacy = true
@@ -138,16 +136,12 @@ struct MDBListItemsResponse: Decodable, Sendable {
         if let unified = try values.decodeIfPresent([Row].self, forKey: .items)
             ?? values.decodeIfPresent([Row].self, forKey: .unified) {
             rows = unified
-            hasKnownOrder = true
         } else {
             let buckets: [CodingKeys] = [.movies, .shows, .seasons, .episodes]
             guard buckets.contains(where: values.contains) else { throw MDBListCatalogError.invalidPage }
-            let groups = try buckets.map { key in
+            rows = try buckets.flatMap { key in
                 try values.decodeIfPresent([Row].self, forKey: key) ?? []
-            }.filter { !$0.isEmpty }
-            let ordered = groups.flatMap { $0 }.sorted { ($0.rank ?? .max) < ($1.rank ?? .max) }
-            rows = ordered
-            hasKnownOrder = groups.count <= 1 || Set(ordered.compactMap(\.rank)).count == ordered.count
+            }.sorted { ($0.rank ?? .max) < ($1.rank ?? .max) }
         }
         let pagination = try values.decodeIfPresent(Pagination.self, forKey: .pagination)
         let cursor = try pagination?.next_cursor ?? values.decodeIfPresent(String.self, forKey: .next_cursor)

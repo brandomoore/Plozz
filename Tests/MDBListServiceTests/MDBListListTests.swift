@@ -121,7 +121,7 @@ final class MDBListListTests: XCTestCase {
         } catch AppError.accessRestricted {}
     }
 
-    func testStaticListEditsUseDirectIDsAndRejectOtherListKinds() async throws {
+    func testOwnedAndLikedListsPreserveAllKindsAndOrderForHomeWithoutMembershipRequests() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")
         http.stub(pathSuffix: "/lists/user", json: """
@@ -134,87 +134,14 @@ final class MDBListListTests: XCTestCase {
         let lists = try await client.ownedLists()
         let liked = try await client.likedLists()
         XCTAssertEqual(liked.nextOffset, 1)
-        XCTAssertEqual(lists.filter(\.isStatic).map(\.id), [2])
-        for list in lists.dropFirst() {
-            do {
-                try await client.deleteList(list)
-                XCTFail("A non-static list cannot be deleted")
-            } catch MDBListCatalogError.invalidList {}
-        }
-        http.stub(pathSuffix: "/lists/user/membership", json: #"{"contains":[2]}"#)
-        http.stub(pathSuffix: "/lists/2/items/remove", json: #"{"removed":{"shows":1}}"#)
-        http.stub(pathSuffix: "/lists/2/items/add", json: #"{"added":{"shows":0},"not_found":{"shows":[{}]}}"#)
-        let title = try XCTUnwrap(MDBListTitleIdentity(MediaItem(
-            id: "server", title: "Series", kind: .series, providerIDs: ["TMDb": "123"]
-        )))
-        let membership = try await client.membership(for: title)
-        XCTAssertEqual(membership, [2])
-        let list = try XCTUnwrap(lists.first)
-        try await client.setMembership(false, for: title, in: list)
-        XCTAssertEqual(http.sent.last?.json?["shows"] as? [[String: Int]], [["tmdb": 123]])
-        do {
-            try await client.setMembership(true, for: title, in: list)
-            XCTFail("A 2xx response alone does not acknowledge the add")
-        } catch MDBListCatalogError.unconfirmedWrite {}
-        XCTAssertFalse(http.sentPaths.contains("/lists/3"))
-    }
-
-    func testListCreationAndOrderKeepVisibilityAndPositionExplicit() async throws {
-        let http = RecordingHTTPClient()
-        let client = MDBListClient(http: http, accessToken: "fixture")
-        http.stub(pathSuffix: "/lists/user/add", json: #"{"id":7,"name":"Films","slug":"films"}"#)
-        http.stub(pathSuffix: "/lists/user", json: #"[{"id":7,"name":"Films","dynamic":false}]"#)
-        http.stub(pathSuffix: "/lists/7", json: #"{"success":true,"id":7,"name":"Queue"}"#)
-        http.stub(pathSuffix: "/lists/user/reorder", json: #"{"updated":1}"#)
-        try await client.createList(name: " Films ", isPrivate: true)
-        let owned = try await client.ownedLists()
-        let list = try XCTUnwrap(owned.first)
-        try await client.renameList(list, name: "Queue")
-        try await client.moveListToTop(list)
-        try await client.deleteList(list)
-        XCTAssertEqual(http.sent.first?.json?["private"] as? Bool, true)
-        XCTAssertEqual(http.sent[2].json as? [String: String], ["name": "Queue"])
-        XCTAssertEqual(http.sent[3].json?["order"] as? [Int], [7])
-        XCTAssertEqual(http.sent[3].json?["group"] as? String, "static")
-    }
-
-    func testMovingDownFindsTheTypedPredecessorAcrossPagesWithoutRewritingTheList() async throws {
-        let http = RecordingHTTPClient()
-        let client = MDBListClient(http: http, accessToken: "fixture")
-        http.stub(pathSuffix: "/lists/user", json: #"[{"id":2,"name":"Mixed","dynamic":false}]"#)
-        http.stub(pathSuffix: "/lists/2/items", json: """
-        {"items":[{"mediatype":"movie","id":7},{"mediatype":"show","id":7}],"next_cursor":"more"}
-        """)
-        http.stub(pathSuffix: "/lists/2/items", json: """
-        {"items":[{"mediatype":"show","id":33},{"mediatype":"movie","id":12}],"next_cursor":null}
-        """)
-        http.stub(pathSuffix: "/lists/2/items", json: """
-        {"movies":[{"mediatype":"movie","id":12,"rank":1}],"shows":[{"mediatype":"show","id":33,"rank":1}]}
-        """)
-        http.stub(pathSuffix: "/lists/2/items/reorder", json: #"{"updated":1,"not_found":[]}"#)
-        let owned = try await client.ownedLists()
-        let list = try XCTUnwrap(owned.first)
-        let title = try XCTUnwrap(MDBListTitleIdentity(MediaItem(
-            id: "movie", title: "Film", kind: .movie, providerIDs: ["TMDb": "7"]
-        )))
-        try await client.move(title, in: list, to: .position(3))
-        XCTAssertTrue(http.sent[2].queryItems.contains(URLQueryItem(name: "cursor", value: "more")))
-        let body = try XCTUnwrap(http.sent.last?.json)
-        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
-        XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items.first?["mediatype"] as? String, "movie")
-        XCTAssertEqual(items.first?["ids"] as? [String: Int], ["tmdb": 7])
-        let after = try XCTUnwrap(body["after"] as? [String: Any])
-        XCTAssertEqual(after["mediatype"] as? String, "show")
-        XCTAssertEqual(after["ids"] as? [String: Int], ["tmdb": 33])
-        XCTAssertNil(body["position"])
-        do {
-            try await client.move(title, in: list, to: .position(2))
-            XCTFail("Ambiguous mixed-list ranks must not be guessed")
-        } catch MDBListCatalogError.invalidPosition {}
-        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/reorder") }.count, 1)
-        try await client.move(title, in: list, to: .bottom)
-        XCTAssertEqual(http.sent.last?.json?["position"] as? String, "bottom")
-        XCTAssertNil(http.sent.last?.json?["after"])
+        XCTAssertEqual(lists.map(\.reference), [
+            MDBListReference(id: 2, title: "Queue"),
+            MDBListReference(id: 3, title: "Rules"),
+            MDBListReference(id: 4, title: "Feed")
+        ])
+        XCTAssertEqual(lists.first?.isPrivate, true)
+        XCTAssertEqual(liked.lists.map(\.reference), [MDBListReference(id: 5, title: "Liked")])
+        XCTAssertEqual(http.sentPaths, ["/lists/user", "/lists/liked"])
+        XCTAssertTrue(http.sent.allSatisfy { $0.body == nil })
     }
 }

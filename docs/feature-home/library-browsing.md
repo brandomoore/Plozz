@@ -299,7 +299,9 @@ viewers; an index hint alone cannot turn those cards into playable items.
 
 The connected client caches catalog pages in memory for up to 24 hours, not
 playback rights. Refresh happens on use, not on a guaranteed background schedule.
-List edits and manual refresh invalidate catalog data and request a Home reload.
+Edit lists on mdblist.com. **Trackers → MDBList → Refresh lists** expires the
+cached pages and requests a Home reload. Editing or removing a Home row never
+changes the list on MDBList.
 Playback and watch state always come from the viewer's authorized sources.
 
 ## Browse failures

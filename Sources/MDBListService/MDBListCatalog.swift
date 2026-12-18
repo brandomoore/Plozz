@@ -6,24 +6,17 @@ public struct MDBListCatalogEntry: Decodable, Sendable, Identifiable {
     public let name: String
     public let owner: String?
     public let isPrivate: Bool?
-    private let dynamic: Bool?
-    private let type: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, dynamic, type
+        case id, name
         case owner = "user_name", isPrivate = "private"
     }
 
     public var reference: MDBListReference { MDBListReference(id: id, title: name) }
-
-    public var isStatic: Bool {
-        if let type { return type == "static" && dynamic != true }
-        return dynamic == false
-    }
 }
 
 public enum MDBListCatalogError: Error, Sendable {
-    case invalidLink, privateList, invalidList, unconfirmedWrite, missingTitle, invalidRating, invalidPage, invalidPosition
+    case invalidLink, privateList, unconfirmedWrite, missingTitle, invalidRating, invalidPage
 }
 
 extension MDBListService {
@@ -136,71 +129,7 @@ public extension MDBListClient {
         let route = try MDBListCatalogLink(link)
         let entry: MDBListCatalogEntry = try await get(route.path)
         guard entry.isPrivate == false else { throw MDBListCatalogError.privateList }
-        guard entry.id > 0, !entry.name.isEmpty else { throw MDBListCatalogError.invalidList }
+        guard entry.id > 0, !entry.name.isEmpty else { throw AppError.invalidResponse }
         return entry.reference
-    }
-
-    func createList(name: String, isPrivate: Bool) async throws {
-        struct Payload: Encodable, Sendable {
-            let name: String
-            let `private`: Bool
-        }
-        let cleaned = try validatedListName(name)
-        let result: MDBListCatalogEntry = try await post(
-            "/lists/user/add", body: Payload(name: cleaned, private: isPrivate)
-        )
-        guard result.id > 0 else { throw MDBListCatalogError.unconfirmedWrite }
-    }
-
-    func renameList(_ list: MDBListCatalogEntry, name: String) async throws {
-        guard list.isStatic else { throw MDBListCatalogError.invalidList }
-        let result: MDBListListConfirmation = try await put(
-            "/lists/\(list.id)", body: ["name": try validatedListName(name)]
-        )
-        try result.validate(id: list.id)
-    }
-
-    func deleteList(_ list: MDBListCatalogEntry) async throws {
-        guard list.isStatic else { throw MDBListCatalogError.invalidList }
-        let result: MDBListListConfirmation = try await delete("/lists/\(list.id)")
-        try result.validate(id: list.id)
-        await listCache.invalidate(id: list.id)
-    }
-
-    func moveListToTop(_ list: MDBListCatalogEntry) async throws {
-        struct Payload: Encodable, Sendable {
-            let group = "static"
-            let order: [Int]
-        }
-        guard list.isStatic else { throw MDBListCatalogError.invalidList }
-        let result: MDBListOrderConfirmation = try await post(
-            "/lists/user/reorder", body: Payload(order: [list.id])
-        )
-        try result.validate()
-    }
-
-    private func validatedListName(_ name: String) throws -> String {
-        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (1...255).contains(cleaned.count) else { throw MDBListCatalogError.invalidList }
-        return cleaned
-    }
-}
-
-private struct MDBListListConfirmation: Decodable, Sendable {
-    let id: Int
-    let success: Bool
-
-    func validate(id: Int) throws {
-        guard success, self.id == id else { throw MDBListCatalogError.unconfirmedWrite }
-    }
-}
-
-struct MDBListOrderConfirmation: Decodable, Sendable {
-    private struct Missing: Decodable, Sendable {}
-    private let updated: Int
-    private let not_found: [Missing]?
-
-    func validate() throws {
-        guard updated >= 0, not_found?.isEmpty != false else { throw MDBListCatalogError.unconfirmedWrite }
     }
 }
