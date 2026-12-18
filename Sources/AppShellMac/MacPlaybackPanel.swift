@@ -45,11 +45,13 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     private let protection: SpoilerSettingsModel
     private let shelves: MacPlayerShelves?
     private weak var owner: MacLibrary?
+    private weak var session: MacSession?
 
     init(item: MediaItem, owner: MacLibrary?, session: MacSession, player: MacPlayer, spoilers: SpoilerSettingsModel) {
         selected = item
         protection = spoilers
         self.owner = owner
+        self.session = session
         if let owner, !item.isExtra, !item.isTrailer, owner.provider.kind != .mediaShare {
             shelves = MacPlayerShelves(item: item.taggingSource(owner.account.id), library: owner,
                                        session: session, player: player)
@@ -81,6 +83,16 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
         let blurred: Bool
     }
 
+    fileprivate var lookupItem: MediaItem? {
+        guard let owner, owner.active, !spoilers.shouldHideThumbnail(for: selected),
+              !spoilers.shouldHideThumbnail(for: item), MacPlayerShelves.belongs(item, to: owner.account.id) else { return nil }
+        return item.taggingSource(owner.account.id)
+    }
+
+    fileprivate var placements: [ArtworkPlacement] {
+        item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
+    }
+
     var artworkSource: Artwork? {
         guard let owner, owner.active else { return nil }
         let media = item
@@ -94,7 +106,8 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
             if hidden && spoilers.mode == .placeholder {
                 candidates = source.protectedSeriesURLs(portrait: false)
             } else {
-                let resume = MacResumeSource(item: source, style: .thumbnail, spoilers: spoilers, settings: owner.cards.artwork)
+                let resume = MacResumeSource(item: source, style: .thumbnail, spoilers: spoilers, settings: owner.cards.artwork,
+                                             area: .playback)
                 candidates = source.kind == .episode
                     ? resume.artwork + source.protectedSeriesURLs(portrait: false)
                     : resume.artwork
@@ -110,13 +123,23 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     }
 
     private var artwork: AnyView? {
+        guard let session else { return nil }
+        if let lookupItem {
+            let local = artworkSource?.urls ?? []
+            return AnyView(MacPreferredArtwork(item: lookupItem, area: .playback, placements: placements, local: local) { urls in
+                MacPanelImage(urls: urls, blurred: false)
+            }.environment(session))
+        }
         guard let art = artworkSource else { return nil }
-        return AnyView(MacPanelImage(urls: art.urls, blurred: art.blurred))
+        return AnyView(MacPanelImage(urls: art.urls, blurred: art.blurred).environment(session))
     }
 
     var chapterArt: ((MediaChapter) -> AnyView?)? {
-        guard owner?.active == true, !hideSpoilers else { return nil }
-        return { chapter in chapter.imageURL.map { AnyView(MacPanelImage(urls: [$0], blurred: false)) } }
+        guard owner?.active == true, !hideSpoilers, let session else { return nil }
+        return { [weak session] chapter in
+            guard let session, let url = chapter.imageURL else { return nil }
+            return AnyView(MacPanelImage(urls: [url], blurred: false).environment(session))
+        }
     }
 
     func load() async { await shelves?.load() }
@@ -165,9 +188,20 @@ struct MacSystemMediaUpdates: View {
         let panel = player.panelContent as? MacPlaybackPanel
         let info = panel?.info
         let artwork = panel?.artworkSource
+        if let panel, let item = panel.lookupItem {
+            MacPreferredArtwork(item: item, area: .playback, placements: panel.placements, local: artwork?.urls ?? []) { urls in
+                updates(track: nil, panel: panel, info: info, artwork: artwork, urls: urls)
+            }
+        } else {
+            updates(track: track, panel: panel, info: info, artwork: artwork, urls: track?.artworkURL.map { [$0] } ?? artwork?.urls ?? [])
+        }
+    }
+
+    private func updates(track: MusicTrack?, panel: MacPlaybackPanel?, info: MacPlayerInfo?,
+                         artwork: MacPlaybackPanel.Artwork?, urls: [URL]) -> some View {
         let identity = Identity(title: track?.title ?? info?.title ?? player.title, subtitle: track?.subtitle ?? info?.subtitle,
-                                urls: track?.artworkURL.map { [$0] } ?? artwork?.urls ?? [], blurred: artwork?.blurred == true)
-        Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+                                urls: urls, blurred: artwork?.blurred == true)
+        return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: player.restartsSongOnPrevious, initial: true) {
                 if session.player === player { session.refreshMusicCommands() }
             }

@@ -400,13 +400,14 @@ package final class MacPlayer {
     private(set) var controls = true
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
-    private(set) var preparingDiscResume = false
+    var preparingDiscResume: Bool { timeline.preparingDiscResume }
     package enum MusicOutput {
         case native(AVPlayer)
         case system
     }
 
     private struct TimelineInteraction {
+        var preparingDiscResume = false
         var scrubbing = false
         var expanded = false
         var restartsSong = false
@@ -701,8 +702,8 @@ package final class MacPlayer {
                     // A clip can restart its timestamps. Seek on the assembled title
                     // timeline rather than opening the demuxer at a clip-local time.
                     let autoplay = options.autoplay
-                    preparingDiscResume = true
-                    defer { preparingDiscResume = false }
+                    timeline.preparingDiscResume = true
+                    defer { timeline.preparingDiscResume = false }
                     options.autoplay = false
                     try await engine.load(source: source, options: options, audioSourceStreamIndex: audioIndex)
                     let ready = engine.$hasFirstFrameReadyForDisplay.filter { $0 }.first()

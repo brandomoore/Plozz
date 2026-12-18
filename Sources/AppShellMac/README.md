@@ -162,7 +162,9 @@ to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
 only after a frame appears and playback advances.
 
-Settings > Live TV sets the live buffer for this Mac. The Home row and guide
+Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
+playlist names and saved-guide refresh intervals follow the profile. Automatic
+updates run only for eligible playlists while the app is active. The Home row and guide
 use the same source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
@@ -188,8 +190,9 @@ They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
 PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
 uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
 anime accounts, manual API key entry for PublicMetaDB and browser approval
-for Last.fm. Tracker credentials stay in this Mac’s Keychain, scoped to the
-profile. Pausing tracking keeps the connection. Last.fm reports music,
+for Last.fm. Tracker credentials use the profile’s local Keychain. When enabled,
+iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
+Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
 
 **Use only trackers for watch history** replaces server watch history, not
@@ -229,6 +232,13 @@ per profile. **Metadata Providers** controls household provider order, the
 optional Keychain-backed TMDB key and cache budgets. Library artwork remains
 the fallback when an online lookup fails. **App Navigation** changes sidebar
 visibility and order without granting library access.
+
+Libraries open in Browse unless a saved tab order selects another mode.
+Recommended uses the same library-scoped history, recommendations and recent
+titles as iPad. Collections and Playlists appear where the provider supports
+them. Their contents keep server order and use Browse artwork preferences.
+Playback artwork is independent of Home. Download artwork preferences apply
+to newly saved images, not images already stored offline.
 
 Cinema previews can play before a fresh movie or episode start without
 updating the feature's watch history. Home and

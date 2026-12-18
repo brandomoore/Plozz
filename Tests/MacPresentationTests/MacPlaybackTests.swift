@@ -831,6 +831,11 @@ final class MacPlaybackTests: XCTestCase {
         let root = try XCTUnwrap(session.library)
         defer { session.cancelPreparation(); session.closePlayer(); root.deactivate() }
         let music = try XCTUnwrap(root.provider as? any MusicProvider)
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        XCTAssertFalse(session.needsSetup)
         root.hero.settings.isEnabled = false
         root.home.setGlobalRowEnabled(false, for: .recentlyAdded)
         root.home.setGlobalRowEnabled(false, for: .continueWatching)

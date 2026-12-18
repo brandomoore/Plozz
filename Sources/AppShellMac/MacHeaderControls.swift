@@ -1,6 +1,5 @@
 #if os(macOS)
 import CoreModels
-import RatingsService
 import SharedRendering
 import SwiftUI
 
@@ -78,10 +77,16 @@ private struct MacRatingSources: View {
     @State var category: RatingCategory
     @State private var sample = RatingAvailability()
     @State private var checking = false
+    @Environment(MacSession.self) private var session: MacSession?
+    @State private var online: Set<RatingSource> = []
+
+    private struct Lookup: Equatable {
+        let providers: MetadataProviderSettings?
+        let revision: Int?
+    }
 
     var body: some View {
         let ids = sample.providers(for: category, settings: settings)
-        let online = OfflineMode.shared.isEnabled ? [] : RatingsServiceConfig.resolved().availableRatingSources
         let selected = ids.filter { settings.isEnabled($0, for: category) }
         Picker("Show for", selection: $category) {
             Text("Movies").tag(RatingCategory.movies)
@@ -124,7 +129,8 @@ private struct MacRatingSources: View {
         }
         Text("Based on a sample of recent titles. Selected ratings appear when available.")
             .font(.callout).foregroundStyle(.secondary)
-            .task {
+            .task(id: Lookup(providers: session?.metadata.providers.settings, revision: session?.metadata.credentialRevision)) {
+                online = session?.activeProfile?.isKids == false ? session?.metadata.availableRatingSources() ?? [] : []
                 guard let library, library.authorized, !OfflineMode.shared.isEnabled else { return }
                 let accounts = library.customRowAccounts
                 let scope = library.discoveryScope

@@ -212,16 +212,57 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertNil(session.cinema.player)
     }
 
+    func testFailedPreviewAdvancesOneClipAndOnlyTheLastFailureStartsTheFeature() async throws {
+        let session = try await makeSession(previews: true)
+        let root = try XCTUnwrap(session.library)
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        root.playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server)
+        session.play(movie)
+        try await wait("Missing first intro") { session.cinema.player != nil }
+        let first = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(session.cinema.remaining, 2)
+        session.cinema.failed(first)
+        session.cinema.finished(first)
+        try await wait("Failure did not advance the queue") {
+            !session.busy || (session.cinema.player != nil && session.cinema.player !== first)
+        }
+        let second = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(session.cinema.remaining, 1)
+        XCTAssertNil(session.player)
+        session.cinema.playFeature(first)
+        session.cinema.failed(second)
+        try await wait("Last failure did not start the feature") { !session.busy }
+        XCTAssertEqual(session.player?.request?.reportingIdentity?.0, movie.id)
+        XCTAssertNil(session.cinema.player)
+        XCTAssertNil(session.failure)
+    }
+
+    func testRevokedPreviewScopeCannotHandOffToTheFeature() async throws {
+        let session = try await makeSession(previews: true)
+        let root = try XCTUnwrap(session.library)
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        root.playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server)
+        session.play(movie)
+        try await wait("Missing first intro") { session.cinema.player != nil }
+        let first = try XCTUnwrap(session.cinema.player)
+        session.cinema.playFeature(first)
+        root.home.setEnabled(false, for: "\(root.account.id):private")
+        try await wait("Revoked preparation did not end") { !session.busy }
+        XCTAssertNil(session.player)
+        XCTAssertNil(session.cinema.player)
+        XCTAssertNil(session.failure)
+    }
+
     private func makeSession(previews: Bool = false) async throws -> MacSession {
         let movie = try Data(contentsOf: movieURL())
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if previews, path == "/Items/direct/Intros" {
-                return .json(#"{"Items":[{"Id":"intro","Type":"Video","Name":"Opening"}]}"#)
+                return .json(#"{"Items":[{"Id":"intro","Type":"Video","Name":"Opening"},{"Id":"studio","Type":"Video","Name":"Studio"}]}"#)
             }
-            for id in ["direct", "resume", "intro"] {
+            for id in ["direct", "resume", "intro", "studio"] {
                 let item = """
-                {"Id":"\(id)","Type":"\(id == "intro" ? "Video" : "Movie")","Name":"\(id)","RunTimeTicks":350000000,
+                {"Id":"\(id)","Type":"\(id == "intro" || id == "studio" ? "Video" : "Movie")","Name":"\(id)","RunTimeTicks":350000000,
                  "UserData":{"PlaybackPositionTicks":\(id == "resume" ? 150000000 : 0)}}
                 """
                 if path == "/Users/viewer/Items", request.target.contains("Ids=\(id)") {

@@ -1751,6 +1751,13 @@ struct MacArtwork<Content: View>: View {
         let visible = (current ? resolved?.image : nil) ?? url.flatMap {
             library?.artwork.cachedBitmap($0, maxPixels: maxPixels, blurred: blurred)
         }
+        // Keep the current library bitmap while a preferred provider image loads.
+        // Never carry it over to another source or across a spoiler-policy change.
+        let retained = resolved.flatMap { prior -> CGImage? in
+            guard !current, prior.request.owner == request?.owner, prior.request.blurred == blurred,
+                  prior.request.maxPixels == maxPixels, let priorURL = prior.url, urls.contains(priorURL) else { return nil }
+            return prior.image
+        }
         let unavailable = request == nil || (current && visible == nil)
         Group {
             if retainWhileLoading {
@@ -1764,13 +1771,13 @@ struct MacArtwork<Content: View>: View {
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: identity)
             } else if fadeIn {
-                MacPosterReveal(image: visible, unavailable: unavailable) { image in
-                    content(image, url, unavailable)
+                MacPosterReveal(image: visible ?? retained, unavailable: unavailable) { image in
+                    content(image, visible == nil && retained != nil ? resolved?.url : url, unavailable)
                 }
                 .id(request)
                 .transition(.identity)
             } else {
-                content(visible, url, unavailable)
+                content(visible ?? retained, visible == nil && retained != nil ? resolved?.url : url, unavailable)
             }
         }
         .task(id: request) {
@@ -1778,7 +1785,7 @@ struct MacArtwork<Content: View>: View {
             guard let request, let library else { resolved = nil; return }
             guard resolved?.request != request || resolved?.image == nil else { return }
             if let visible { resolved = (request, visible, url); return }
-            if !retainWhileLoading, resolved != nil { resolved = nil }
+            if !retainWhileLoading, retained == nil, resolved != nil { resolved = nil }
             for candidate in request.urls {
                 do {
                     let image = try await library.artwork.image(url: candidate, maxPixels: maxPixels, library: library,

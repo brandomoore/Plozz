@@ -18,19 +18,13 @@ public extension CinemaPreviewSession {
         streamingOptions: (any MediaProvider) -> StreamingPlaybackOptions?,
         isCurrent: @escaping @MainActor () -> Bool, actions: @escaping Actions
     ) async throws {
-        guard settings.cinemaPreviews.isEnabled, startPosition == 0, !OfflineMode.shared.isEnabled,
-              item.kind == .movie || item.kind == .episode, !item.isExtra, !item.isTrailer,
-              item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu else { return }
+        guard !OfflineMode.shared.isEnabled,
+              let feature = CinemaPreviewQueue.feature(before: item, startPosition: startPosition, settings: settings,
+                                                       primaryAccountID: accounts.first?.account.id) else { return }
         let local = await offlineResolver?.localPlaybackURL(for: item, versionID: item.selectedVersionID)
         try Task.checkCancellation()
         guard isCurrent() else { throw CancellationError() }
         guard local == nil else { return }
-        // Match the shells' primary-provider fallback only for genuinely
-        // untagged library items. Never retarget a missing explicit account.
-        var feature = item
-        if item.sourceAccountID == nil, item.selectedSourceAccountID == nil, let primary = accounts.first {
-            feature = item.taggingSource(primary.account.id)
-        }
         let discovery = CinemaPreviewDiscovery(
             settings: settings.cinemaPreviews, accounts: accounts, profileID: profileID,
             isKids: isKids, disabledLibraryKeys: disabledLibraryKeys, isCurrent: isCurrent

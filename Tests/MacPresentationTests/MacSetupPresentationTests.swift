@@ -2878,7 +2878,24 @@ final class MacSetupPresentationTests: XCTestCase {
         root.home.applyRows(change.sections, choices: choices)
         let catalog = root.liveCatalog
         let model = catalog.model
+        let update = try XCTUnwrap(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active))
+        XCTAssertEqual(update.authorizations, [playlist.account.id: playlist.liveAuthorizationID])
+        XCTAssertNil(MacLiveGuideLifecycle.request(for: root, session: session, phase: .inactive))
         await catalog.loadHome()
+        let retained = catalog.snapshot
+        let started = expectation(description: "Guide updater entered its initial wait")
+        let updating = Task { @MainActor in
+            started.fulfill()
+            await catalog.updateSavedGuides(update)
+        }
+        await fulfillment(of: [started], timeout: 5)
+        catalog.setViewSetting(\.guideUpdateInterval, to: .off)
+        XCTAssertNil(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active))
+        updating.cancel()
+        await updating.value
+        XCTAssertEqual(catalog.snapshot, retained)
+        catalog.setViewSetting(\.guideUpdateInterval, to: .hourly)
+        XCTAssertNotEqual(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active), update)
         let nature = try XCTUnwrap(catalog.snapshot.channels.first { $0.name == "Nature" })
         let logoURL = try XCTUnwrap(nature.logoURL)
         let cinema = try XCTUnwrap(catalog.snapshot.channels.first { $0.name == "Cinema" })
@@ -2908,14 +2925,19 @@ final class MacSetupPresentationTests: XCTestCase {
             session.liveBuffer = owner === family ? .tenSeconds : .automatic
             let label = "\(scheme == .light ? "light" : "dark")-\(Int(size.width))"
             viewer.appearance.theme = scheme == .light ? .light : .dark
-            let host = NSHostingView(rootView: MacBrowser(library: root).environment(session).macAppearance(viewer.appearance))
+            let host = NSHostingView(rootView: MacBrowser(library: root)
+                .modifier(MacLiveGuideLifecycle(library: root))
+                .environment(session).macAppearance(viewer.appearance))
             host.sizingOptions = []
             let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
-            defer { window.close() }
+            defer {
+                window.contentView = nil
+                window.close()
+            }
             try await waitFor("Live TV discovery did not publish all three sources") { root.liveTVAccounts.count == 3 }
             try await waitFor("Home did not populate live channels") { catalog.snapshot.channels.first?.id.channelID == station.id }
             try await waitFor("Home did not load the channel logo") {
@@ -2947,7 +2969,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertTrue(table.visibleRect.contains(location))
                 try queueClick(window, at: row.convert(point, to: nil))
             }
-            func search(_ value: String, in table: NSTableView, empty: Bool = false) async throws {
+            func search(_ value: String, in table: NSTableView, empty: Bool = false, rows: Int = 2) async throws {
                 let frame = try XCTUnwrap(host.superview)
                 try await waitFor("Missing channel search") { firstView(NSSearchField.self, in: frame) != nil }
                 let field = try XCTUnwrap(firstView(NSSearchField.self, in: frame))
@@ -2957,7 +2979,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 if value.isEmpty { editor.deleteBackward(nil) }
                 else { editor.insertText(value, replacementRange: editor.selectedRange()) }
                 try await waitFor("Channel search did not update the filtered list") {
-                    table.numberOfRows == 2 && (table.rect(ofRow: 1).height <= 32) == empty
+                    table.numberOfRows == rows && (table.rect(ofRow: 1).height <= 32) == empty
                 }
             }
             func selectFilter(_ title: String, rows: Int) async throws {
@@ -3013,6 +3035,12 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard let table = channelTable(in: host), table.numberOfRows == 3 else { return false }
                     return table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
                 }
+                let table = try XCTUnwrap(channelTable(in: host))
+                try await search("cinema", in: table, empty: true)
+                try await search("nature", in: table)
+                XCTAssertTrue(model.query.isEmpty)
+                XCTAssertNil(model.configuredSourceID)
+                try await search("", in: table, rows: 3)
             } else if name != "Coastline" {
                 try await search(name.lowercased(), in: XCTUnwrap(channelTable(in: host)))
             }
@@ -3182,6 +3210,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 XCTAssertFalse(requests.contains { $0.contains("PlaybackInfo") })
             }
+            sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            try await waitFor("Closing the channel page did not retire its guide") { channelTable(in: host) == nil }
         }
         XCTAssertEqual(root.revision, homeRevision, "Live sessions do not change ordinary watch history")
         XCTAssertEqual(catalog.snapshot.recentChannels.map(\.name), ["Island", "Harbour", "Coastline"])

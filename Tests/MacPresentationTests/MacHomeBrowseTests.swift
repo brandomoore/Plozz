@@ -93,6 +93,37 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertNil(session.player)
     }
 
+    func testRecommendedLibraryUsesOnlyTheSelectedServerAndRetainsRecentTitlesWhenHubsFail() async throws {
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/Users/west/Items/Latest"), request.target.contains("ParentId=films") {
+                return .json(#"[{"Id":"same","Name":"West Film","Type":"Movie"}]"#)
+            }
+            if request.target.hasPrefix("/Movies/Recommendations") { return .init(status: 503) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["west", "east"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let owner = try XCTUnwrap(([root] + root.additional).first { $0.account.userID == "west" })
+        let section = MediaLibrary(id: "films", title: "Cinema", kind: .movie, sourceAccountID: owner.account.id)
+        let result = try await root.recommendations(in: section, from: owner, retaining: [])
+        let recent = try XCTUnwrap(result.rows.first { $0.id == "recentlyAdded" }?.items.first)
+        XCTAssertEqual(recent.sourceAccountID, owner.account.id)
+        XCTAssertEqual(recent.libraryID, "films")
+        XCTAssertEqual(recent.title, "West Film")
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("east") })
+        XCTAssertNotNil(result.failure)
+        root.home.setEnabled(false, for: "\(owner.account.id):films")
+        do {
+            _ = try await root.recommendations(in: section, from: owner, retaining: result.rows)
+            XCTFail("A hidden library must withdraw its retained titles")
+        } catch AppError.accessRestricted {}
+        let finalCount = await server.requests.count
+        XCTAssertEqual(finalCount, requests.count)
+    }
+
     func testMatchedHomeLoadsServerOrderAndRestoresItAfterCustomAndCombinedRows() async throws {
         let server = try LoopbackHTTPServer { request in
             switch request.target.prefix(while: { $0 != "?" }) {

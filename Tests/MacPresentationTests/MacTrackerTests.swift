@@ -134,7 +134,7 @@ final class MacTrackerTests: XCTestCase {
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
             let exact = rows.last { $0.topCandidates(1).first?.string == label }
             if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
-                if let name { try capture(try await compositedFixture(window), name: name) }
+                if let name { try capture(bitmap, name: name) }
                 let box = row.boundingBox
                 let point = CGPoint(x: box.midX * host.bounds.width,
                                     y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
@@ -189,7 +189,7 @@ final class MacTrackerTests: XCTestCase {
         let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .trackers)
             .environment(\.openURL, OpenURLAction { browser = $0; return .handled })
             .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
-        let panel = offscreenWindow(size: .init(width: 800, height: 660))
+        let panel = offscreenWindow(size: .init(width: 800, height: 840))
         panel.contentView = host
         panel.orderFront(nil)
         defer { panel.close() }

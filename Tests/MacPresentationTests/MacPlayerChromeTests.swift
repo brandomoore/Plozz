@@ -21,7 +21,12 @@ func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
 @MainActor
 func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
-    let content = try await SCShareableContent.currentProcess
+    let content: SCShareableContent
+    do { content = try await SCShareableContent.currentProcess }
+    catch {
+        XCTFail("Cannot enumerate fixture windows: \((error as NSError).domain) \((error as NSError).code)")
+        throw error
+    }
     let target = try XCTUnwrap(content.windows.first {
         $0.windowID == CGWindowID(window.windowNumber) && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
     })
@@ -32,7 +37,12 @@ func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     configuration.showsCursor = false
     configuration.ignoreShadowsSingleWindow = true
     configuration.includeChildWindows = false
-    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    let image: CGImage
+    do { image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) }
+    catch {
+        XCTFail("Cannot capture the fixture window: \((error as NSError).domain) \((error as NSError).code)")
+        throw error
+    }
     return NSBitmapImageRep(cgImage: image)
 }
 

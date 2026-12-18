@@ -61,9 +61,7 @@ struct MacSeerSettings: View {
         .task(id: [revision, retry]) {
             guard discovery.authorized else { return }
             if seer.storageFailure == nil, seer.isConfigured {
-                await seer.refreshStatus()
-                guard !Task.isCancelled, discovery.authorized, seer.connectionRevision == revision else { return }
-                await seer.prepareRequestSettings()
+                await seer.refreshRequestSettings()
             }
         }
     }

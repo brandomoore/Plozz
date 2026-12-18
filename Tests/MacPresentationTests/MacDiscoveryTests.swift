@@ -259,9 +259,9 @@ final class MacDiscoveryTests: XCTestCase {
         window.contentView = host
         window.orderFront(nil)
         try await rendered("Add account", in: host)
-        try await wait { http.lastSent(pathSuffix: "/auth/me") != nil }
-        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/auth/me") }.count, 1)
         let id = try XCTUnwrap(seer.profileConnections.selected?.id)
+        try await wait { seer.preparedRequestOptions(for: id) != nil }
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/auth/me") }.count, 1)
         try seer.setRequestDefaults(.init(server: .ask), connectionID: id, isTV: false,
                                     expectedRevision: seer.connectionRevision)
         let original = session.profileID

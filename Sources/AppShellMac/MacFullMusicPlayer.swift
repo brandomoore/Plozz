@@ -336,16 +336,17 @@ private struct MacLyricsPanel: View {
             }
             guard current() else { return }
             do {
-                let lyrics = try await MusicLyricsLookup.resolve(
-                    track: track, isCurrent: current, allowsFallback: { session.allowsLyricsFallback },
+                let result = try await MusicLyricsLookup.resolve(
+                    track: track, policy: .serverFirst, isCurrent: current, allowsFallback: { session.allowsLyricsFallback },
                     server: { try await provider.lyrics(for: track.id) }
-                ) { artist in
+                ) { artist, allowTitleOnlyFallback in
                     await LRCLIBLyricsProvider().lyricsWithStatus(
-                        title: track.title, artist: artist, album: track.albumTitle, duration: track.duration
+                        title: track.title, artist: artist, album: track.albumTitle, duration: track.duration,
+                        allowTitleOnlyFallback: allowTitleOnlyFallback
                     )
                 }
                 guard current() else { return }
-                state = lyrics.map(State.loaded) ?? .missing
+                state = result.lyrics.map(State.loaded) ?? .missing
             } catch {
                 guard current() else { return }
                 state = .failed

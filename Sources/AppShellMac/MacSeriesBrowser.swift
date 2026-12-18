@@ -298,8 +298,11 @@ private struct MacSeriesThumbnail: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25)) }
             .overlay {
-                MacArtwork(url: art.url, blurred: art.blurred, fadeIn: true) { image in
-                    if let image { image.resizable().scaledToFill() }
+                MacPreferredArtwork(item: episode, area: .episodes, placements: [.episodeThumbnail],
+                                    local: art.url.map { [$0] } ?? []) { urls in
+                    MacArtwork(candidates: urls, blurred: art.blurred, fadeIn: true) { image, _, _ in
+                        if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+                    }
                 }
             }
             .clipShape(CardGeometry.card)

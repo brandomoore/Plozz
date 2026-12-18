@@ -1,5 +1,6 @@
 import CoreModels
 import FeatureAuthCore
+import FeatureLiveTVCore
 import MediaTransportCore
 import MediaDownloads
 import ProviderIPTV
@@ -947,6 +948,49 @@ final class MacLibraryTests: XCTestCase {
                 XCTFail("An inactive account resolved a playback grant")
             } catch AppError.unauthorized {}
         }
+    }
+
+    func testLiveGuideSettingsPreserveProfileFiltersAndChannelIdentity() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "guest", defaults: defaults, liveTVStorage: InMemorySecureStore())
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "TV", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let library = try MacLibrary(account: account, store: store, profileID: viewer.profileID, viewer: viewer)
+        defer { library.deactivate() }
+        let settings = LiveTVViewSettingsStore(defaults: defaults, namespace: viewer.namespace)
+        settings.save(.init(sortByName: true, cleanChannelNames: false, guideUpdateInterval: .hourly))
+        let catalog = library.liveCatalog
+        let model = catalog.model
+        try model.replaceChannels([
+            .init(id: "1", number: 1, name: "Zulu", category: "News", symbol: "tv", accent: 0,
+                  source: .iptv, tagline: "", configuredSourceID: "local"),
+            .init(id: "2", number: 2, name: "Alpha  H D", category: "News", symbol: "tv", accent: 0,
+                  source: .iptv, tagline: "", configuredSourceID: "local")
+        ])
+        XCTAssertEqual(model.visibleChannels.map(\.name), ["Alpha  H D", "Zulu"])
+        model.configuredSourceID = "local"
+        model.query = "news"
+        model.toggleFavorite("2")
+        var external = settings.load()
+        external.wifiOnly = true
+        settings.save(external)
+        catalog.setViewSetting(\.cleanChannelNames, to: true)
+        catalog.setViewSetting(\.sortByName, to: false)
+        XCTAssertEqual(model.visibleChannels.map(\.name), ["Zulu", "Alpha HD"])
+        XCTAssertEqual(model.favoriteIDs, ["2"])
+        XCTAssertEqual(model.query, "news")
+        XCTAssertEqual(try viewer.liveTVPreferences.load().browse.configuredSourceID, "local")
+        XCTAssertTrue(settings.load().wifiOnly)
+        XCTAssertEqual(settings.load().guideUpdateInterval, .hourly)
+        XCTAssertEqual(LiveTVViewSettingsStore(defaults: defaults).load(), LiveTVViewSettings())
+        let restored = MacLiveCatalog(root: library, preferences: viewer.liveTVPreferences)
+        XCTAssertEqual(restored.viewSettings, settings.load())
+        XCTAssertEqual(restored.model.sort, .channelNumber)
+        XCTAssertTrue(restored.model.cleanChannelNames)
     }
 
     func testImportedPlaylistOnlyListsChannelsWithoutTuning() async throws {

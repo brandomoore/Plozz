@@ -10,7 +10,7 @@ struct MacArtworkPreferences: View {
     @Bindable var cards: CardStyleSettingsModel
     @State var expanded: Bool
 
-    static let areas: [ArtworkArea] = [.home, .homeRows, .continueWatching, .browse, .search, .watchlist, .details]
+    static let areas = ArtworkArea.tabletAndDesktop
 
     var body: some View {
         MacSettingsSection(title: "Artwork", systemImage: "photo") {
@@ -46,46 +46,50 @@ extension MacMetadataRuntime {
         return !item.providerIDs.isEmpty
     }
 
+    func onlineArtwork(for item: MediaItem, placements: [ArtworkPlacement], language: String,
+                       session: MacSession) async -> URL? {
+        guard !Task.isCancelled, item.supportsExternalArtworkLookup, mayEnrich(item, in: session),
+              let root = session.library, let owner = root.source(item.sourceAccountID), owner.authorized else { return nil }
+        let revision = credentialRevision
+        let url = await artwork.artworkURL(for: item, placements: placements, language: language)
+        guard !Task.isCancelled, revision == credentialRevision, session.library === root,
+              root.source(item.sourceAccountID) === owner, owner.authorized, mayEnrich(item, in: session) else { return nil }
+        return url
+    }
+
     func enrich(_ item: MediaItem, owner: MacLibrary, session: MacSession, language: String) async -> MediaItem {
         guard owner.authorized, session.library?.source(owner.account.id) === owner, owner.viewer === session.viewer,
               !session.switchingProfile, !OfflineMode.shared.isEnabled, !item.isPersonalVideo,
               item.locallyValidatedPlayableSource, owner.account.id == item.sourceAccountID else { return item }
         var result = item
-        if !item.usesProviderRatings, let scores = await serverRatings(for: item, owner: owner) {
-            result.usesProviderRatings = true
-            result.ratings = scores
+        if !item.usesProviderRatings, let server = owner.provider as? any ServerRatingsProviding {
+            do {
+                if let scores = try await server.serverRatings(for: item) {
+                    result.usesProviderRatings = true
+                    result.ratings = scores
+                }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError),
+                      (error as? AppError)?.interruptsAccountReads != true else { return item }
+                PlozzLog.networking.error("Unable to read server-provided rating metadata.")
+            }
         }
         guard !Task.isCancelled, mayEnrich(item, in: session), owner.authorized,
               session.library?.source(owner.account.id) === owner else { return result }
+        let policy = providers.settings
+        let revision = credentialRevision
         async let enrichment = details.resolve(item, language: language)
         if !result.usesProviderRatings {
-            let external = await ratingProvider.ratings(for: item)
-            result.ratings = item.ratings.mergedWithAuthoritative(external.filter {
-                switch $0.source {
-                case .anilist: enrichmentConfig.isEnabled(.anilist)
-                case .tmdb: enrichmentConfig.isEnabled(.tmdb)
-                default: true
-                }
-            })
+            let external = await ratingProvider(for: owner).ratings(for: item)
+            result.ratings = item.ratings.mergedWithAuthoritative(external)
         }
         let metadata = await enrichment
         guard !Task.isCancelled, session.library?.source(owner.account.id) === owner,
+              revision == credentialRevision, providers.settings == policy,
               mayEnrich(item, in: session), owner.authorized else { return item }
         return DetailMetadataResolver.applying(metadata, to: result, refreshExternalText: true)
     }
 
-    private func serverRatings(for item: MediaItem, owner: MacLibrary) async -> [ExternalRating]? {
-        if let server = owner.provider as? any ServerRatingsProviding {
-            do {
-                if let values = try await server.serverRatings(for: item) { return values }
-            } catch {
-                guard !Task.isCancelled, !(error is CancellationError),
-                      (error as? AppError)?.interruptsAccountReads != true else { return nil }
-                PlozzLog.networking.error("Unable to read server-provided rating metadata.")
-            }
-        }
-        return nil
-    }
 }
 
 /// Identity and policy changes must withdraw old artwork immediately, while
@@ -100,6 +104,7 @@ struct MacPreferredArtwork<Content: View>: View {
     @Environment(\.locale) private var locale
     private struct Scope: Equatable {
         let item: String
+        let account: String?
         let owner: String?
         let placements: [ArtworkPlacement]
         let policy: MetadataProviderSettings
@@ -116,18 +121,16 @@ struct MacPreferredArtwork<Content: View>: View {
         let preferred = preferences.prefersOnlineArtwork(in: area, placement: placements.first)
         let eligible = (preferred || local.isEmpty) && !session.spoilers.shouldHideThumbnail(for: item)
             && item.supportsExternalArtworkLookup && runtime.mayEnrich(item, in: session)
-        let scope = eligible ? Scope(item: item.stablePresentationID, owner: session.library?.contextID,
+        let scope = eligible ? Scope(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
                                      placements: placements, policy: runtime.providers.settings,
                                      revision: runtime.credentialRevision, locale: locale.identifier, area: area,
                                      identifiers: item.providerIDs) : nil
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
         content(supplemental.map { url in [url] + local.filter { $0 != url } } ?? local)
             .task(id: scope) {
-                guard let scope, let root = session.library, let owner = root.source(item.sourceAccountID),
-                      owner.authorized else { resolved = nil; return }
-                guard let url = await runtime.artwork.artworkURL(for: item, placements: placements, language: scope.locale),
-                      !Task.isCancelled, session.library === root, owner.authorized,
-                      runtime.mayEnrich(item, in: session) else { return }
+                guard let scope else { resolved = nil; return }
+                guard let url = await runtime.onlineArtwork(for: item, placements: placements,
+                                                           language: scope.locale, session: session) else { return }
                 resolved = (scope, url)
             }
     }

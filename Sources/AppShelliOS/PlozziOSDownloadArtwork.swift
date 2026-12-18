@@ -35,13 +35,7 @@ enum PlozziOSDownloadArtwork {
     static func placements(
         for item: MediaItem, role: PinnedMediaSnapshot.ArtworkRole = .landscape
     ) -> [ArtworkPlacement] {
-        if role == .poster { return [.poster] }
-        if role == .logo { return [.logo] }
-        return switch item.kind {
-        case .episode: [.detailBackdrop, .episodeThumbnail, .poster, .seriesPoster]
-        case .season: [.detailBackdrop, .poster, .seriesPoster]
-        default: [.detailBackdrop, .poster]
-        }
+        role.placements(for: item)
     }
 
     static func lookup(

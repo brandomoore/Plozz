@@ -113,8 +113,7 @@ final class MacHeroBadgeTests: XCTestCase {
                      ("Reviews", "story of friendship"), ("Discussion", "helped the crew")]
         for (index, (name, text)) in pages.enumerated() {
             if index > 0 {
-                let frame = list.convert(list.rect(ofRow: index), to: nil)
-                try click(sheet, at: .init(x: frame.midX, y: frame.midY))
+                list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
                 await Task.yield()
             }
             try await wait("Failed to display \(name)") {

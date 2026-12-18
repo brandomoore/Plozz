@@ -313,6 +313,11 @@ struct MacBrowser: View {
                             ))
                         } else if item.kind == .playlist {
                             MacVideoPlaylistMembers(owner: owner, playlist: item)
+                        } else if item.kind == .collection {
+                            MacSectionPage(owner: owner, section: .init(id: item.id, title: item.title, kind: .collection,
+                                                                      sourceAccountID: owner.account.id),
+                                           request: .init(), mode: .titles, collectionMembers: true, clearFilters: {})
+                                .id(item.stablePresentationID)
                         } else {
                             MacSourceDetail(root: library, owner: owner, item: item)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
@@ -564,7 +569,8 @@ private struct MacLiveTV: View {
     var body: some View {
         let model = catalog.model
         let hidden = model.effectiveHiddenChannelIDs
-        let channels = ChannelRequest(sourceID: model.preferencesIssue == nil ? sourceID : nil,
+        let activeSource = sourceID.flatMap { catalog.displaysGuide($0, for: owner) ? $0 : nil }
+        let channels = ChannelRequest(sourceID: model.preferencesIssue == nil ? activeSource : nil,
                                       revision: model.guideChannelsRevision, filter: filter, query: query)
         let matches = results.flatMap { result in
             result.request.sourceID == channels.sourceID && result.request.filter == filter
@@ -648,12 +654,13 @@ private struct MacLiveTV: View {
         .searchable(text: $query, prompt: "Find a channel")
         .onChange(of: query) { page = 0 }
         .onChange(of: filter) { page = 0 }
+        .onChange(of: model.sort) { page = 0 }
         .task(id: channels) {
             guard let id = channels.sourceID else { results = nil; return }
             do {
                 let result = try await model.channelIDs(sourceID: id, list: channels.filter, query: channels.query)
                 try Task.checkCancellation()
-                guard channels.revision == model.guideChannelsRevision else { return }
+                guard channels.revision == model.guideChannelsRevision, catalog.displaysGuide(id, for: owner) else { return }
                 page = min(page, max(0, result.count - 1) / pageSize)
                 results = (channels, result)
             } catch is CancellationError {
@@ -2395,8 +2402,7 @@ struct MacPoster: View {
         )
         let card = VStack(alignment: .leading, spacing: 8) {
             MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption,
-                        area: captionView == .search ? .search : captionView == .watchlist ? .watchlist
-                            : captionView == .browse ? .browse : .homeRows)
+                        area: captionView.artworkArea)
             if showsCaption {
                 Text(verbatim: title).font(.headline).lineLimit(1)
                 if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }
@@ -2627,11 +2633,20 @@ private struct MacSection: View {
     let section: MediaLibrary
     @State private var request = PageRequest()
     @State private var capabilities: LibraryQueryCapabilities?
-    @State private var playlists = false
+    @State private var selection: LibraryContentMode?
 
     var body: some View {
-        MacSectionPage(owner: owner, section: section, request: request, playlists: playlists) { request.filters = .all }
-            .id(playlists)
+        let modes = owner.homePresentation.settings.visibleModes(supported: LibraryContentMode.supported(for: section.kind, provider: provider))
+        let initial = owner.homePresentation.settings.navigation.order.isEmpty && modes.contains(.titles) ? .titles : modes.first
+        let mode = selection.flatMap { modes.contains($0) ? $0 : nil } ?? initial ?? .titles
+        Group {
+            if mode == .recommended {
+                MacLibraryRecommendations(owner: owner, section: section)
+            } else {
+                MacSectionPage(owner: owner, section: section, request: request, mode: mode) { request.filters = .all }
+            }
+        }
+            .id(mode)
             .id(owner.catalogRevision)
             .id([request.sort.field.rawValue, request.sort.direction.rawValue, request.filters.filter.rawValue])
             .toolbar {
@@ -2644,14 +2659,12 @@ private struct MacSection: View {
                         Label("Browse Files", systemImage: "folder")
                     }
                 }
-                if [.movie, .series].contains(section.kind),
-                   (provider as? any CapabilityReporting)?.capabilities.contains(.videoPlaylists) == true {
-                    Picker("Browse", selection: $playlists) {
-                        Text("Titles").tag(false)
-                        Text("Playlists").tag(true)
+                if modes.count > 1 {
+                    Picker("Browse", selection: Binding(get: { mode }, set: { selection = $0 })) {
+                        ForEach(modes, id: \.self) { Text($0.displayName).tag($0) }
                     }.pickerStyle(.segmented).labelsHidden()
                 }
-                if !playlists, let capabilities, let query = provider as? any MediaLibraryQueryProviding {
+                if mode == .titles, let capabilities, let query = provider as? any MediaLibraryQueryProviding {
                     Menu("Sort and Filter", systemImage: request.filters.isEmpty
                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
                         MacBrowseSort(sort: $request.sort, fields: query.supportedSortFields(in: section.id, kind: section.kind)
@@ -2686,7 +2699,8 @@ private struct MacSectionPage: View {
     let owner: MacLibrary
     let section: MediaLibrary
     let request: PageRequest
-    let playlists: Bool
+    let mode: LibraryContentMode
+    var collectionMembers = false
     let clearFilters: () -> Void
     @State private var items: [MediaItem] = []
     @State private var total: Int?
@@ -2697,8 +2711,13 @@ private struct MacSectionPage: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                MacBrowseHeading(title: playlists ? Text("Playlists") : section.displayName, count: total)
-                if !items.isEmpty { MacGrid(items: items, captionView: playlists ? .playlists : .browse) }
+                MacBrowseHeading(title: mode == .titles ? section.displayName : Text(mode.displayName), count: total)
+                if !items.isEmpty {
+                    let address = LibraryPresentationSettings.collectionCoverAddress(accountID: owner.account.id, libraryID: section.id)
+                    let covers = owner.homePresentation.settings.collectionCoverLayout(at: address)
+                    MacGrid(items: items, landscape: mode == .collections && covers.style(for: items) == .landscape,
+                            captionView: mode.cardCaptionView)
+                }
                 if let failure {
                     MacBrowseFailure(message: failure) { self.failure = nil }
                 } else if more {
@@ -2708,19 +2727,32 @@ private struct MacSectionPage: View {
                             next.startIndex = start
                             guard owner.authorized else { throw AppError.unauthorized }
                             let page: MediaPage
-                            if playlists {
-                                page = try await owner.provider.videoPlaylists(in: section.id, page: .init(startIndex: start))
+                            if mode == .playlists || mode == .collections {
+                                let expected: MediaItemKind = mode == .playlists ? .playlist : .collection
+                                if mode == .playlists {
+                                    page = try await owner.provider.videoPlaylists(in: section.id, page: .init(startIndex: start))
+                                } else {
+                                    page = try await owner.provider.collections(in: section.id, page: .init(startIndex: start))
+                                }
                                 guard page.startIndex == start, page.items.count <= PageRequest.defaultLimit,
                                       page.totalCount >= page.endIndex, !page.items.isEmpty || !page.hasMore,
-                                      page.items.allSatisfy({ !$0.id.isEmpty && $0.kind == .playlist
+                                      page.items.allSatisfy({ !$0.id.isEmpty && $0.kind == expected
                                           && MacPlayerShelves.belongs($0, to: owner.account.id) }) else {
                                     throw AppError.invalidResponse
                                 }
+                            } else if collectionMembers {
+                                page = try await owner.provider.collectionMembers(of: section.id, page: next)
+                                guard page.startIndex == start, page.totalCount >= page.endIndex,
+                                      !page.items.isEmpty || !page.hasMore else { throw AppError.invalidResponse }
+                            } else if mode == .folders {
+                                page = try await owner.provider.items(in: section.id, kind: .folder, page: .init(startIndex: start))
                             } else {
                                 page = try await owner.provider.items(in: section.id, kind: section.kind, page: next)
                             }
                             try Task.checkCancellation()
-                            guard owner.authorized else { throw AppError.unauthorized }
+                            guard owner.authorized, page.items.allSatisfy({ MacPlayerShelves.belongs($0, to: owner.account.id) }) else {
+                                throw AppError.unauthorized
+                            }
                             total = page.totalCount
                             var seen = Set(items.map(\.stablePresentationID))
                             items += page.items.map { $0.taggingSource(owner.account.id) }.filter { seen.insert($0.stablePresentationID).inserted }
@@ -2730,9 +2762,11 @@ private struct MacSectionPage: View {
                             if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load this library." }
                         }
                     }
-                } else if items.isEmpty, playlists {
+                } else if items.isEmpty, mode == .playlists {
                     ContentUnavailableView("No playlists in this library.", systemImage: "list.and.film")
-                } else if items.isEmpty, !request.filters.isEmpty {
+                } else if items.isEmpty, mode == .collections {
+                    ContentUnavailableView("No collections in this library.", systemImage: "rectangle.stack")
+                } else if items.isEmpty, mode == .titles, !request.filters.isEmpty {
                     ContentUnavailableView {
                         Label("No titles match these filters.", systemImage: "line.3.horizontal.decrease.circle")
                     } actions: {
@@ -2882,7 +2916,7 @@ struct MacSearchLanding: View {
             library.openSearchItem(item, path: path)
         } label: {
             HStack(spacing: 14) {
-                MacCardFace(item: item, style: .poster, titleLogo: .off).frame(width: 44).frame(width: 54)
+                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search).frame(width: 44).frame(width: 54)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
                     if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {

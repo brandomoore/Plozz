@@ -118,6 +118,7 @@ final class MacShareTests: XCTestCase {
         let replay = try XCTUnwrap(session.player)
         try await waitFor { replay.engine.hasFirstFrameReadyForDisplay && replay.state == .playing }
         XCTAssertEqual(replay.engine.currentTime, position, accuracy: 1)
+        try await waitFor { replay.engine.currentTime > position + 0.4 && replay.state == .playing }
         XCTAssertEqual(replay.engine.volume, 0)
         session.closePlayer()
         await replay.stop()?.value

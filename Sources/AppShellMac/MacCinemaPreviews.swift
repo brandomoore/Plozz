@@ -24,103 +24,95 @@ final class MacCinemaPreviews {
     private(set) var player: MacPlayer?
     private(set) var remaining = 0
     private(set) var advertised: MediaItem?
-    private enum Command { case finished, skip, feature, failed }
-    @ObservationIgnored private var pending: AsyncStream<Command>.Continuation?
+    @ObservationIgnored private var queue: CinemaPreviewQueue?
 
     func cancel() {
-        pending?.finish()
-        pending = nil
+        queue?.cancel()
         player?.stop()
+        clear()
     }
 
-    func finished(_ clip: MacPlayer) { send(.finished, from: clip) }
+    private func clear() {
+        queue = nil
+        player = nil
+        remaining = 0
+        advertised = nil
+    }
+
+    func finished(_ clip: MacPlayer) { send(clip.failed ? .failed : .finished, from: clip) }
     func skip(_ clip: MacPlayer) { send(.skip, from: clip) }
     func playFeature(_ clip: MacPlayer) { send(.feature, from: clip) }
     func failed(_ clip: MacPlayer) { send(.failed, from: clip) }
 
-    private func send(_ command: Command, from clip: MacPlayer) {
+    private func send(_ command: CinemaPreviewQueue.Command, from clip: MacPlayer) {
         guard player === clip else { return }
-        pending?.yield(command)
-        pending?.finish()
-        pending = nil
+        queue?.send(command)
     }
 
     func run(before item: MediaItem, startPosition: TimeInterval, session: MacSession, volume: Double) async throws {
-        guard let viewer = session.viewer, let root = session.library, session.activeProfile?.isKids == false,
-              viewer.playback.settings.cinemaPreviews.isEnabled, !OfflineMode.shared.isEnabled,
-              startPosition == 0, item.kind == .movie || item.kind == .episode,
-              !item.isExtra, !item.isTrailer, item.effectiveDiscPlayback(default: viewer.playback.settings.discPlayback) != .openMenu
-        else { return }
+        try Task.checkCancellation()
+        guard let viewer = session.viewer, let root = session.library, let profile = session.activeProfile,
+              self.queue == nil else { throw CancellationError() }
+        guard !profile.isKids, !OfflineMode.shared.isEnabled,
+              let feature = CinemaPreviewQueue.feature(before: item, startPosition: startPosition, settings: viewer.playback.settings,
+                                                       primaryAccountID: root.account.id) else { return }
+        let queue = CinemaPreviewQueue(log: PlozzLog.playback.error)
+        self.queue = queue
+        defer { if self.queue === queue { clear() } }
         let accounts = root.customRowAccounts
+        let owners = accounts.compactMap { root.source($0.account.id) }
+        guard owners.count == accounts.count, owners.contains(where: { $0.account.id == feature.sourceAccountID }) else {
+            throw CancellationError()
+        }
         let scope = root.discoveryScope
-        let isCurrent: @MainActor () -> Bool = { [weak session, weak root, weak viewer] in
-            guard let session, let root, let viewer, session.viewer === viewer, session.library === root,
+        let isCurrent: @MainActor () -> Bool = { [weak self, weak queue, weak session, weak root, weak viewer] in
+            guard let queue, self?.queue === queue, let session, let root, let viewer,
+                  session.viewer === viewer, session.library === root, root.viewer === viewer, session.profileID == viewer.profileID,
                   session.player == nil, session.activeProfile?.isKids == false, !session.switchingProfile,
                   !OfflineMode.shared.isEnabled, root.discoveryScope == scope else { return false }
-            return accounts.allSatisfy { root.source($0.account.id)?.authorized == true }
+            return owners.allSatisfy { root.source($0.account.id) === $0 && $0.viewer === viewer && $0.authorized }
         }
         let discovery = CinemaPreviewDiscovery(settings: viewer.playback.settings.cinemaPreviews,
             accounts: accounts, profileID: viewer.profileID, isKids: false,
             disabledLibraryKeys: viewer.home.visibility.disabledKeys, defaults: viewer.defaults, isCurrent: isCurrent)
-        let previews: [CinemaPreview]
-        do {
-            previews = try await discovery.previews(for: item, startPosition: startPosition)
-        } catch {
-            try Task.checkCancellation()
-            guard isCurrent() else { throw AppError.accessRestricted }
-            PlozzLog.playback.error("Cinema preview lookup failed; playing the feature.")
-            return
+        let previews = try await queue.discover(isCurrent: isCurrent) {
+            try await discovery.previews(for: feature, startPosition: startPosition)
         }
-        defer { remaining = 0; advertised = nil }
-        for (index, preview) in previews.enumerated() {
-            try Task.checkCancellation()
-            guard isCurrent() else { throw AppError.accessRestricted }
-            let item = preview.clip
-            guard let id = item.sourceAccountID, let owner = root.source(id), owner.authorized else {
-                throw AppError.accessRestricted
+        var index = 0
+        while previews.indices.contains(index) {
+            try queue.checkCurrent(isCurrent)
+            let preview = previews[index]
+            guard let owner = owners.first(where: { $0.account.id == preview.clip.sourceAccountID }) else {
+                throw CancellationError()
             }
-            let clip: MacPlayer
-            do {
-                clip = try await makePlayer(item, owner: owner, session: session, trailer: preview.isTrailer)
-            } catch {
-                try Task.checkCancellation()
-                guard isCurrent() else { throw AppError.accessRestricted }
-                PlozzLog.playback.error("Cinema preview unavailable; skipping clip.")
-                continue
-            }
-            guard !Task.isCancelled, isCurrent() else { await clip.stop()?.value; throw CancellationError() }
-            let (commands, continuation) = AsyncStream<Command>.makeStream()
-            pending = continuation
             remaining = previews.count - index
             advertised = preview.advertised
-            clip.volume = volume
-            player = clip
-            let watchdog = Task {
-                var progress = ContinuousClock.now
-                var previous = 0.0
-                while !Task.isCancelled, self.player === clip {
-                    try await Task.sleep(for: .seconds(1))
-                    guard isCurrent() else { self.cancel(); return }
-                    let time = clip.previewPosition
-                    if time > previous || clip.previewIsPaused { progress = .now }
-                    if progress.duration(to: .now) >= .seconds(12) { self.failed(clip); return }
-                    previous = time
+            var preparationRelease: Task<Void, Never>?
+            let command = await queue.waitForCommand(isCurrent: isCurrent, prepare: { [self] in
+                let clip = try await makePlayer(preview.clip, owner: owner, session: session,
+                                                trailer: preview.isTrailer, isCurrent: isCurrent) { preparationRelease = $0 }
+                guard queue.awaitingCommand, queue.canContinue(isCurrent) else {
+                    clip.stop()
+                    throw CancellationError()
                 }
+                clip.volume = volume
+                player = clip
+            }) { [self] in
+                guard let player else { return (0, false, false) }
+                return (player.previewPosition, true, player.previewIsPaused)
             }
-            var iterator = commands.makeAsyncIterator()
-            let command = await iterator.next()
-            watchdog.cancel()
-            pending = nil
+            guard self.queue === queue else { throw CancellationError() }
+            let release = player?.stop() ?? preparationRelease
             player = nil
-            await clip.stop()?.value
-            try Task.checkCancellation()
-            guard isCurrent(), let command else { throw AppError.accessRestricted }
-            if command == .finished { discovery.markWatched(preview) }
-            if command == .feature || command == .failed { return }
+            let drained = await queue.drain { await release?.value }
+            guard let next = try queue.next(after: index, preview: preview, command: command, drained: drained,
+                                            isCurrent: isCurrent, markWatched: discovery.markWatched) else { return }
+            index = next.index
         }
     }
 
-    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, trailer: Bool) async throws -> MacPlayer {
+    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, trailer: Bool,
+                            isCurrent: @MainActor () -> Bool, onRelease: (Task<Void, Never>) -> Void) async throws -> MacPlayer {
         let provider = owner.provider
         var request: PlaybackRequest
         if let streaming = provider as? any StreamingQualityProviding {
@@ -142,7 +134,7 @@ final class MacCinemaPreviews {
         settings.identifySongs = false
         do {
             try Task.checkCancellation()
-            guard owner.authorized, request.item.id == clip.id, !request.item.opensExternalSource,
+            guard isCurrent(), request.item.id == clip.id, !request.item.opensExternalSource, !request.item.isYouTubeTrailer,
                   request.item.sourceAccountID.map({ $0 == owner.account.id }) != false else { throw AppError.accessRestricted }
             let url: URL
             switch request.playbackSource {
@@ -151,6 +143,8 @@ final class MacCinemaPreviews {
             case .authenticatedHTTP(let locator):
                 guard locator.accountID == owner.account.id else { throw AppError.accessRestricted }
                 url = try await owner.resolver.resolve(locator)
+                try Task.checkCancellation()
+                guard isCurrent() else { throw CancellationError() }
             case .publicURL(let source): url = source.url
             case nil:
                 guard let stream = request.streamURL else { throw AppError.invalidResponse }
@@ -160,7 +154,8 @@ final class MacCinemaPreviews {
             return try MacPlayer(url: url, title: clip.title, request: playback, provider: provider,
                                  settings: settings, subtitles: owner.subtitles)
         } catch {
-            await playback.release(on: provider)
+            // A cancelled negotiation must still release any late server lease.
+            onRelease(Task { await playback.release(on: provider) })
             throw error
         }
     }
@@ -172,8 +167,10 @@ struct MacCinemaPresentation: View {
 
     var body: some View {
         let cinema = session.cinema
-        MacPlayerView(player: clip, close: session.cancelPreparation, ended: { cinema.finished(clip) })
-            .onChange(of: clip.failed) { if clip.failed { cinema.failed(clip) } }
+        MacPlayerView(player: clip, close: {
+            if cinema.player === clip { session.cancelPreparation() }
+        }, ended: { cinema.finished(clip) })
+            .onChange(of: clip.failed, initial: true) { if clip.failed { cinema.failed(clip) } }
             .overlay(alignment: .bottomTrailing) {
                 HStack {
                     if cinema.remaining > 1 {

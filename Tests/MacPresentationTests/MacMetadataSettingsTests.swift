@@ -31,6 +31,21 @@ final class MacMetadataSettingsTests: XCTestCase {
         XCTAssertEqual(session.metadata.providers.settings, household)
     }
 
+    func testRatingAvailabilityTracksKeyAndDisabledProvidersBeforeAnyNetworkLookup() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let runtime = MacMetadataRuntime(defaults: defaults, baseline: .init(order: [.tmdb, .anilist, .omdb]),
+                                         providerBaseline: .init(tmdb: .directToken("fixture")), acceptsOnlineLookups: true)
+        XCTAssertTrue(runtime.availableRatingSources().isSuperset(of: [.tmdb, .anilist]))
+        runtime.orderMode = .custom
+        runtime.apply(.hide, to: .anilist)
+        runtime.apply(.hide, to: .tmdb)
+        XCTAssertTrue(runtime.availableRatingSources().isDisjoint(with: [.tmdb, .anilist]))
+        runtime.apply(.show, to: .tmdb)
+        XCTAssertTrue(runtime.availableRatingSources().contains(.tmdb))
+    }
+
     func testPriorityEditsReachSharesAndRestoreCustomOrderWithoutChangingArtwork() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

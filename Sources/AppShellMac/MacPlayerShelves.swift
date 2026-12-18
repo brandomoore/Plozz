@@ -474,7 +474,7 @@ struct MacPlayerResumeCard: View {
         MacPlayerResumeSlot(viewport: viewport, aspect: style.macCardAspect) {
             Button(action: play) {
                 MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
-                                  showsCaption: captions, reservesSubtitle: true)
+                                  showsCaption: captions, reservesSubtitle: true, area: .playback)
             }
             .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect))
             .pointerStyle(.link)
@@ -587,9 +587,13 @@ struct MacPlayerEpisodeCard: View {
             Rectangle().fill(.quaternary)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
-                    MacArtwork(url: art.url, maxPixels: 480, blurred: art.blurred, fadeIn: true) { image in
-                        if let image { image.resizable().scaledToFill() }
-                        else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                    MacPreferredArtwork(item: item, area: .playback,
+                                        placements: item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero],
+                                        local: art.url.map { [$0] } ?? []) { urls in
+                        MacArtwork(candidates: urls, maxPixels: 480, blurred: art.blurred, fadeIn: true) { image, _, _ in
+                            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+                            else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                        }
                     }
                 }
                 .overlay(alignment: .bottom) {

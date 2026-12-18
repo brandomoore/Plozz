@@ -1,5 +1,6 @@
 import CloudSyncRuntime
 import CoreModels
+import CoreSecureStore
 import FeatureAuthCore
 import FeatureSyncSetup
 import SwiftUI
@@ -24,6 +25,27 @@ final class MacCloudSyncTests: XCTestCase {
                                  provider: provider)
         try session.connect(.init(server: server, userID: "one", userName: "Viewer",
                                   deviceID: "test", accessToken: "private-fixture-only"))
+    }
+
+    func testIncomingTrackerSignInAndSignOutUseTheSameProfileKeychainAsMacApproval() throws {
+        let service = "com.plozz.fixture.\(UUID().uuidString)"
+        let name = "fixture.oauth.\(UUID().uuidString)"
+        let account = SyncedTokenRegistry.Account(service: service, account: name)
+        let box = SyncedTokenBox<String>(service: service, account: name)
+        let other = SyncedTokenBox<String>(service: service, account: name, namespace: "other")
+        defer {
+            do { try box.clear() } catch { XCTFail("Could not remove fixture sign-in") }
+            SyncedTokenRegistry.shared.clearSignedOut(account)
+        }
+        try box.save("local-fixture")
+        let key = "trackerToken:\(service)|\(name)"
+        let incoming = try JSONEncoder().encode("remote-fixture")
+        XCTAssertEqual(TrackerTokenSyncBridge.apply([key: incoming]), [account])
+        XCTAssertEqual(box.load(), "remote-fixture")
+        XCTAssertNil(other.load())
+        XCTAssertEqual(TrackerTokenSyncBridge.apply([key: nil]), [account])
+        XCTAssertNil(box.load())
+        XCTAssertTrue(SyncedTokenRegistry.shared.isSignedOut(account))
     }
 
     func testUnentitledHostCannotActivateCloudKitOrOptInByRestoring() throws {

@@ -53,7 +53,8 @@ struct MacResumeSource: Hashable {
     let blurred: Bool
     let logos: [URL]
 
-    init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings) {
+    init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings,
+         area: ArtworkArea = .continueWatching) {
         let portrait = style == .portraitPosters
         let references: [ArtworkReference]
         if item.kind == .episode {
@@ -62,9 +63,9 @@ struct MacResumeSource: Hashable {
         } else if portrait {
             references = item.artworkReferences(for: .poster)
         } else {
-            let wide = settings.artworkReferences(for: item, placement: .landscapeCard, in: .continueWatching)
+            let wide = settings.artworkReferences(for: item, placement: .landscapeCard, in: area)
             let backdrop = item.artworkReferences(for: .detailBackdrop, preferringLibrarySelection: true)
-            let preferBackdrop = style == .logoAndArtwork && settings.prefersTextlessArtwork(in: .continueWatching)
+            let preferBackdrop = style == .logoAndArtwork && settings.prefersTextlessArtwork(in: area)
             references = (preferBackdrop ? backdrop + wide : wide + backdrop)
                 + item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         }
@@ -90,13 +91,14 @@ struct MacResumeCardFace: View {
     let showsCaption: Bool
     var reservesSubtitle = false
     var hidePlayback = false
+    var area: ArtworkArea = .continueWatching
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
 
     var body: some View {
         let spoilers = session.spoilers
         let source = MacResumeSource(item: item, style: style, spoilers: spoilers,
-                                     settings: session.viewer?.cards.artwork ?? .default)
+                                     settings: session.viewer?.cards.artwork ?? .default, area: area)
         let series = item.kind == .episode ? item.parentTitle.flatMap { $0.isEmpty ? nil : $0 } : nil
         let title = series ?? spoilers.title(for: item)
         let hidden = style == .thumbnail && spoilers.shouldHideThumbnail(for: item)
@@ -105,7 +107,7 @@ struct MacResumeCardFace: View {
                 .aspectRatio(style.macCardAspect, contentMode: .fit)
                 .fixedSize(horizontal: false, vertical: true)
                 .overlay {
-                    MacPreferredArtwork(item: item, area: .continueWatching, placements: placements,
+                    MacPreferredArtwork(item: item, area: area, placements: placements,
                                         local: source.artwork) { urls in
                       MacArtwork(candidates: urls, blurred: source.blurred) { image, url, unavailable in
                         let carriesTitle = !unavailable && url.map { item.titleBearingArtwork.contains(.remote($0)) } == true

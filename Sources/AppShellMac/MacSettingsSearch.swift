@@ -24,10 +24,15 @@ struct MacSettingsCatalog {
 
     static func libraryCaptions(_ session: MacSession) -> [CardCaptionView] {
         guard let library = session.library else { return [] }
-        let playlists = ([library] + library.additional).contains {
-            ($0.provider as? any CapabilityReporting)?.capabilities.contains(.videoPlaylists) == true
+        let owners = ([library] + library.additional).filter(\.active)
+        var views: [CardCaptionView] = [.browse]
+        if owners.contains(where: { $0.provider.kind != .mediaShare && $0.provider.kind != .subsonic }) {
+            views.append(.recommended)
         }
-        return playlists ? [.browse, .playlists] : [.browse]
+        let capabilities = owners.compactMap { ($0.provider as? any CapabilityReporting)?.capabilities }
+        if capabilities.contains(where: { $0.contains(.libraryCollections) }) { views.append(.collections) }
+        if capabilities.contains(where: { $0.contains(.videoPlaylists) }) { views.append(.playlists) }
+        return views
     }
     let pages: [String: Page]
     let entries: [SettingsSearchEntry]
@@ -154,7 +159,7 @@ struct MacSettingsCatalog {
                 add(.playback, ["version-selection", "remember-series-version"])
             }
             if !library.liveTVAccounts.isEmpty {
-                if canManage { add(.liveTV, ["live-buffer"]) }
+                if canManage { add(.liveTV, ["live-buffer"] + MacLiveGuideControls.searchIDs(for: library)) }
                 add(.subtitles, ["live-subtitle-style"])
             }
             add(.home, ["home-row-arrangement", "home-labels", "home-hide-watched-recently-added",
@@ -200,7 +205,7 @@ struct MacSettingsCatalog {
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
-                  entry.platform == nil || route == .trackers || route == .downloads ||
+                  entry.platform == nil || route == .trackers || route == .downloads || entry.page == .artwork ||
                       entry.id == "circadian-schedule-mobile" || entry.id.hasPrefix("quality-"),
                   !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }

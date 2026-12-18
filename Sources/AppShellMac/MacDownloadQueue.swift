@@ -8,6 +8,7 @@ import EnginePlozzigenMac
 import Foundation
 import MediaDownloads
 import MediaTransportCore
+import MetadataKit
 import Observation
 import PlaybackSelectionKit
 import ProviderJellyfin
@@ -153,6 +154,7 @@ final class MacDownloads {
     private let observer: any DownloadNetworkObserving
     private let access: MacDownloadAccess
     var owner: MacLibrary? { access.current }
+    weak var session: MacSession?
     let settings: MacDownloadSettings
     let account: Account
     private(set) var records: [DownloadedMediaRecord] = []
@@ -451,15 +453,10 @@ final class MacDownloads {
                 guard item.id == id, item.kind == record.snapshot.kind,
                       item.sourceAccountID == nil || item.sourceAccountID == account.id else { continue }
                 for role in missing {
-                    let url: URL?
-                    switch role {
-                    case .landscape: url = item.backdropURL ?? item.posterURL
-                    case .poster: url = item.kind == .episode ? item.seriesPosterURL : item.posterURL
-                    case .logo: url = item.logoURL
-                    }
-                    guard let url else { continue }
                     guard canSave, !Task.isCancelled, settings.policy.allows(await observer.currentConditions()) else { return }
-                    let bitmap = try await owner.artwork.image(url: url, maxPixels: 1040, library: owner)
+                    guard let bitmap = try await downloadArtwork(item.taggingSource(account.id), role: role, owner: owner) else {
+                        continue
+                    }
                     let data = try await Self.encode(bitmap, transparent: role == .logo)
                     guard await valid(record), canSave, !Task.isCancelled else { return }
                     let folder = try storage.pinnedFolderURL(forKey: record.identityKey)
@@ -475,6 +472,36 @@ final class MacDownloads {
                 if !Task.isCancelled { PlozzLog.networking.info("Download artwork unavailable") }
             }
         }
+    }
+
+    private func downloadArtwork(_ item: MediaItem, role: PinnedMediaSnapshot.ArtworkRole,
+                                 owner: MacLibrary) async throws -> CGImage? {
+        let subject = role == .landscape ? item : ArtworkRouter.seriesArtworkItem(for: item)
+        let placements = role.placements(for: subject)
+        let policy = owner.cards.artwork
+        var seen = Set<URL>()
+        var urls = placements.flatMap { policy.artworkReferences(for: subject, placement: $0, in: .downloads) }
+            .compactMap { ref -> URL? in
+                guard case .remote(let url) = ref, seen.insert(url).inserted else { return nil }
+                return url
+            }
+        if let session, policy.prefersOnlineArtwork(in: .downloads, placement: placements.first) || urls.isEmpty,
+           let online = await session.metadata.onlineArtwork(for: item, placements: placements,
+               language: (owner.viewer.appLanguage.locale ?? .current).identifier, session: session) {
+            urls.removeAll { $0 == online }
+            urls.insert(online, at: 0)
+        }
+        for url in urls {
+            try Task.checkCancellation()
+            guard canSave, self.owner === owner, policy == owner.cards.artwork,
+                  settings.policy.allows(await observer.currentConditions()) else { throw CancellationError() }
+            do { return try await owner.artwork.image(url: url, maxPixels: 1040, library: owner) }
+            catch {
+                if error is CancellationError || (error as? AppError)?.interruptsAccountReads == true { throw error }
+                PlozzLog.networking.info("Download artwork candidate unavailable")
+            }
+        }
+        return nil
     }
 
     @concurrent private static func encode(_ image: CGImage, transparent: Bool) async throws -> Data {

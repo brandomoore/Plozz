@@ -79,7 +79,9 @@ final class MacArtworkMemory {
 @MainActor @Observable
 final class MacMetadataRuntime {
     let acceptsOnlineLookups: Bool
-    @ObservationIgnored lazy var ratingProvider = RatingsServiceFactory.make()
+    @ObservationIgnored private var ratingServices: [String: any ExternalRatingsProviding] = [:]
+    @ObservationIgnored private var ratingPolicy: MetadataProviderSettings?
+    @ObservationIgnored private weak var ratingViewer: MacViewer?
     let providers: MetadataProviderSettingsModel
     let cacheBudget: CacheBudgetSettingsModel
     let artworkMemory: MacArtworkMemory
@@ -139,6 +141,36 @@ final class MacMetadataRuntime {
 
     var enrichmentConfig: MetadataEnrichmentConfig { baseline.merged(withUserOverrides: providers.settings) }
 
+    private func ratingConfig() -> RatingsServiceConfig {
+        var config = RatingsServiceConfig.resolved()
+        if !enrichmentConfig.isEnabled(.omdb) { config.omdbAPIKey = nil }
+        switch providerConfig().tmdb {
+        case .directToken(let token), .userToken(let token): config.tmdbBearerToken = token
+        case .disabled, .proxy: config.tmdbBearerToken = nil
+        }
+        return config
+    }
+
+    func availableRatingSources() -> Set<RatingSource> {
+        guard acceptsOnlineLookups, !OfflineMode.shared.isEnabled else { return [] }
+        var sources = ratingConfig().availableRatingSources
+        if !enrichmentConfig.isEnabled(.anilist) { sources.remove(.anilist) }
+        return sources
+    }
+
+    func ratingProvider(for owner: MacLibrary) -> any ExternalRatingsProviding {
+        if ratingViewer !== owner.viewer || ratingPolicy != providers.settings {
+            ratingServices.removeAll()
+            ratingViewer = owner.viewer
+            ratingPolicy = providers.settings
+        }
+        if let cached = ratingServices[owner.contextID] { return cached }
+        let config = ratingConfig()
+        let service = RatingsServiceFactory.make(config: config, cacheDirectory: nil, includeAniList: enrichmentConfig.isEnabled(.anilist))
+        ratingServices[owner.contextID] = service
+        return service
+    }
+
     var sections: MetadataProviderListLogic.Sections {
         MetadataProviderListLogic.sections(settings: providers.settings, baselineOrder: baseline.order,
                                            baselineDisabled: baseline.disabledSources)
@@ -187,6 +219,7 @@ final class MacMetadataRuntime {
         }
         guard editor.storageErrorMessage == nil else { return }
         await artwork.reconfigure(artworkConfig())
+        ratingServices.removeAll()
         credentialRevision += 1
     }
 
@@ -200,6 +233,7 @@ final class MacMetadataRuntime {
     }
 
     func clearCaches() async {
+        ratingServices.removeAll()
         artworkMemory.clear()
         await artwork.clearMemoryCache()
         await providerRuntime.resultCache.clear()

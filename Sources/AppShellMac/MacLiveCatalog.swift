@@ -11,6 +11,8 @@ final class MacLiveCatalog {
     private weak var root: MacLibrary?
     private let authorization: LiveTVSourceAuthorization
     private let preferences: LiveTVPreferencesStore
+    private let viewStore: LiveTVViewSettingsStore
+    private(set) var viewSettings: LiveTVViewSettings
     let model: LiveTVPrototypeModel
     private let imports: LiveTVPrototypeImportModel
     private let resolver: LiveTVServerProviderResolver
@@ -22,6 +24,8 @@ final class MacLiveCatalog {
     init(root: MacLibrary, preferences: LiveTVPreferencesStore) {
         self.root = root
         self.preferences = preferences
+        viewStore = LiveTVViewSettingsStore(defaults: root.viewer.defaults, namespace: root.viewer.namespace)
+        viewSettings = viewStore.load()
         authorization = .serversOnly(profileID: root.profileID, activation: UUID())
         model = LiveTVPrototypeModel(now: .now, channels: [], preferencesStore: preferences)
         resolver = { [weak root] id in
@@ -32,6 +36,61 @@ final class MacLiveCatalog {
         }
         imports = LiveTVPrototypeImportModel(serverProviderResolver: resolver,
             catalogIsAuthorized: { [weak root] in root?.active == true })
+        applyViewSettings()
+    }
+
+    func setViewSetting<Value: Equatable>(_ key: WritableKeyPath<LiveTVViewSettings, Value>, to value: Value) {
+        guard root?.active == true else { return }
+        var settings = viewStore.load()
+        if settings[keyPath: key] != value {
+            settings[keyPath: key] = value
+            viewStore.save(settings)
+        }
+        viewSettings = settings
+        applyViewSettings()
+    }
+
+    func reloadViewSettings() {
+        guard root?.active == true else { return }
+        viewSettings = viewStore.load()
+        applyViewSettings()
+    }
+
+    private func applyViewSettings() {
+        guard model.preferencesIssue == nil else { return }
+        model.sort = viewSettings.sortByName ? .name : .channelNumber
+        model.cleanChannelNames = viewSettings.cleanChannelNames
+    }
+
+    struct GuideUpdate: Equatable {
+        let authorizations: [String: String]
+        let interval: TimeInterval
+    }
+
+    var guideUpdate: GuideUpdate? {
+        guard let root, root.active, let interval = viewSettings.guideUpdateInterval.seconds else { return nil }
+        let accounts = root.liveTVAccounts.filter { $0.provider.kind == .iptv }
+        guard !accounts.isEmpty else { return nil }
+        return GuideUpdate(authorizations: Dictionary(uniqueKeysWithValues: accounts.map {
+            ($0.account.id, $0.liveAuthorizationID)
+        }), interval: interval)
+    }
+
+    func updateSavedGuides(_ update: GuideUpdate) async {
+        guard guideUpdate == update else { return }
+        await LiveTVGuideAutoUpdate.run(
+            accountIDs: update.authorizations.keys.sorted(), interval: update.interval,
+            resolver: { [resolver] id in
+                guard !Task.isCancelled, let context = resolver(id),
+                      context.authorizationID == update.authorizations[id] else { return nil }
+                return context
+            }
+        )
+    }
+
+    func displaysGuide(_ sourceID: String, for owner: MacLibrary) -> Bool {
+        root?.source(owner.account.id) === owner && owner.liveTV?.supportsPlayback == true
+            && !owner.liveTVHidden && configuredIdentities[sourceID] == owner.liveAuthorizationID
     }
 
     func acceptsPreferencesChange(_ notification: Notification) -> Bool {

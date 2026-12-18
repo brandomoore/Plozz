@@ -1174,6 +1174,7 @@ public final class MacSession {
                         return binding?.homeUserID == owner.plexGrant?.user.id &&
                             (owner.plexGrant == nil || owner.plexGrant?.user.pinRequirementVerified == true)
                     }
+                    owner.downloads?.session = self
                 } catch { failure = "Couldn’t open downloads for this profile." }
             }
         }
@@ -1255,7 +1256,7 @@ public final class MacSession {
               try library?.authorized ?? (profiles.readActiveAccountIDs(forProfile: profileID) == []),
               let index = current.firstIndex(of: original) else { throw AppError.accessRestricted }
         if case .photo(let photo) = avatar {
-            guard let store, let owner = library?.source(photo.id), owner.authorized,
+            guard store != nil, let owner = library?.source(photo.id), owner.authorized,
                   owner.account.connectionScopeKey == photo.account.connectionScopeKey,
                   MacAvatarPhoto.eligible(owner.account),
                   ProfilePhotoSource.isCachedPhotoURL(photo.url.absoluteString),
@@ -2572,6 +2573,7 @@ public struct MacRootView: View {
                     } else {
                         MacBrowser(library: library)
                             .modifier(MacAmbientScope(session: session, library: library))
+                            .modifier(MacLiveGuideLifecycle(library: library))
                             .modifier(MacHomeReleaseLifecycle(library: library))
                             .id(ObjectIdentifier(library))
                     }
@@ -2635,6 +2637,7 @@ public struct MacRootView: View {
         .background {
             if session.publishesSystemPlayback, let player = session.player {
                 MacSystemMediaUpdates(session: session, player: player)
+                    .environment(session)
                     .id(ObjectIdentifier(player))
             }
         }
@@ -3354,6 +3357,7 @@ private struct MacLibrarySettings: View {
                             ForEach(LivePlaybackBuffer.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         .macSetting("live-buffer")
+                        MacLiveGuideControls(library: library)
                     }
                 }
             }
