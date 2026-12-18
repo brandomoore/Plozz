@@ -427,7 +427,10 @@ song. Music never restarts automatically. Closing the music bar, switching
 profiles or losing access to a queued library discards the queue.
 Video playback prevents display sleep until paused or stopped. Original-file
 downloads show progress when the server supplies a length. Downloaded episodes
-follow spoiler changes during playback. Finishing a download offline clears
+follow spoiler changes during playback. With tracker-only history on, a download
+uses the current profile's matching tracker progress or starts at the beginning.
+Turning it off restores the saved local position. Resume rewind applies after
+that choice. With local history active, finishing a download offline clears
 its local resume point and marks it watched, not the server copy.
 
 The active library owns a memory-only artwork cache with a 128 MiB decoded

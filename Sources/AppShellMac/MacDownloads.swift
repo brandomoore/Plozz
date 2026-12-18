@@ -29,8 +29,10 @@ final class MacDownloads {
         let storage = storageOverride ?? PlatformDownloadStorageLocator(subdirectory: "PlozzDownloads/\(scope)")
         registry = DownloadedMediaRegistry(store: try DurableDownloadedMediaStore(store: store, profileID: scope))
         resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
-        offline = OfflineMediaProvider(account: account, registry: registry, storage: storage,
-                                       sourceUserID: account.userID) { [weak library] in
+        offline = OfflineMediaProvider(
+            account: account, registry: registry, storage: storage, sourceUserID: account.userID,
+            trackerWatchHistory: library.playback.trackerWatchHistory
+        ) { [weak library] in
             guard await library?.authorized == true else { throw AppError.accessRestricted }
         }
         queue = DownloadQueue(registry: registry, storage: storage, engine: MacOriginalTransfer(library: library),

@@ -6,6 +6,7 @@ import CoreTrackerAuth
 import FeatureAuthCore
 import LastFmService
 import MALService
+import MediaDownloads
 import PublicMetaDBService
 import SimklService
 import SwiftUI
@@ -266,6 +267,64 @@ final class MacTrackerTests: XCTestCase {
         stale(request, progress, .start)
         await restored.reports?.value
         XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/start" }.count, 1)
+    }
+
+    func testDownloadResumeUsesCurrentViewerTrackerProgressBeforeRewind() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { session.closePlayer(); fixture.close(session) }
+        let owner = try XCTUnwrap(session.library)
+        let account = owner.account
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(fixture.suite, isDirectory: true)
+        let storage = MacPlaybackTests.TemporaryStorage(root: root)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+                                         store: fixture.state, storageOverride: storage)
+        defer { downloads.retire(); try? FileManager.default.removeItem(at: root) }
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, runtime: 200, resumePosition: 75,
+                             providerIDs: ["Tmdb": "123"], sourceAccountID: account.id)
+        let record = DownloadedMediaRecord(
+            identity: .external(source: "tmdb", value: "123"), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: account.id, itemID: item.id, mediaSourceID: nil),
+            localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: account.userID)
+        )
+        let file = try storage.pinnedFileURL(for: record)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")), to: file)
+        _ = try await downloads.registry.beginDownload(record)
+        owner.playback.settings.resumeRewindInterval = .five
+        func open(resume: Double?, start: Double) async throws {
+            await downloads.play(record, session: session)
+            let player = try XCTUnwrap(session.player)
+            defer { session.closePlayer() }
+            XCTAssertEqual(player.engine.volume, 0)
+            guard case .video(let request) = player.request else { return XCTFail("No local video request") }
+            XCTAssertEqual(request.streamURL, file)
+            XCTAssertEqual(request.item.resumePosition, resume)
+            XCTAssertEqual(request.startPosition, start)
+        }
+        try await open(resume: 75, start: 70)
+        owner.playback.settings.trackerOnlyWatchHistory = true
+        try await open(resume: nil, start: 0)
+        let history = owner.playback.trackerWatchHistory
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "fixture", observations: [
+            .init(recordID: "paused", kind: .movie, identities: [record.identity],
+                  fact: .pausedPercentage(percent: 15, updatedAt: Date()))
+        ], expectedCount: 1)])
+        try await open(resume: 30, start: 25)
+        owner.playback.settings.trackerOnlyWatchHistory = false
+        try await open(resume: 75, start: 70)
+        let saved = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(saved?.snapshot.resumePosition, 75)
+
+        session.addProfile(named: "Other")
+        let other = try XCTUnwrap(session.library)
+        XCTAssertEqual(other.account.id, account.id)
+        XCTAssertNotEqual(other.profileID, owner.profileID)
+        XCTAssertFalse(other.playback.trackerWatchHistory === history)
+        await downloads.play(record, session: session)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(downloads.failure)
     }
 
     func testMusicUsesLastFmOnlyAndStopsOnAccountChange() async throws {
