@@ -89,6 +89,7 @@ struct MacResumeCardFace: View {
     let details: ContinueWatchingPlaybackDetails
     let showsCaption: Bool
     var reservesSubtitle = false
+    var hidePlayback = false
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
 
@@ -109,7 +110,7 @@ struct MacResumeCardFace: View {
                         MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
                             MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
                                              image: image, logo: logo, title: title, logoPending: logo == nil && !missing,
-                                             carriesTitle: carriesTitle, hidePlayback: hidden,
+                                             carriesTitle: carriesTitle, hidePlayback: hidePlayback || hidden,
                                              missingArtwork: unavailable, download: download)
                         }
                     }

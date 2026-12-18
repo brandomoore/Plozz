@@ -124,6 +124,17 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public var collectionSources: [HeroCollectionSelection] { sources.compactMap(\.collection) }
     public var usesWatchlistDates: Bool { sources.count == 1 && sources.first?.home == .watchlist }
 
+    /// A new Upcoming-only row has release cards. Existing saved media rows
+    /// retain their query and layout even when reduced to a single source.
+    public func createsUpcomingRow(isNew: Bool) -> Bool {
+        isNew && sources.count == 1 && sources.first?.home == .upcoming
+    }
+
+    public func canSaveSources(isAvailable: (HomeContentSource) -> Bool) -> Bool {
+        !sources.isEmpty && sources.allSatisfy(\.isValid)
+            && Set(sources.map(\.id)).count == sources.count && sources.contains(where: isAvailable)
+    }
+
     public func availableSources(
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility
     ) -> [HomeContentSource] {

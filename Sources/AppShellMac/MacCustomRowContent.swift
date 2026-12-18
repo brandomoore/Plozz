@@ -7,6 +7,8 @@ struct MacCustomRowRequest: Hashable {
     let owner: ObjectIdentifier
     let revision: UUID
     let snapshot: UUID?
+    let releases: UUID?
+    let categories: Set<UpcomingHomeCategory>?
     let libraries: [String]
     let disabled: Set<String>
     let sources: [HomeContentSource]
@@ -20,6 +22,8 @@ struct MacCustomRowRequest: Hashable {
         revision = library.revision
         snapshot = section.sources.contains { $0.home == .continueWatching || $0.home == .recentlyAdded }
             ? library.customRowSnapshotRevision : nil
+        releases = section.usesReleases ? library.feeds.releaseRevision : nil
+        categories = section.usesReleases ? library.home.visibility.upcomingCategories(for: .global(.upcoming)) : nil
         libraries = library.homeLibraries.map(\.key)
         disabled = library.home.visibility.disabledKeys
         sources = section.sources
@@ -27,6 +31,10 @@ struct MacCustomRowRequest: Hashable {
         hidesWatched = library.home.visibility.hideWatchedRecentlyAdded
         mergesNextUp = library.home.visibility.mergesNextUpRows
     }
+}
+
+private extension CollectionSection {
+    var usesReleases: Bool { sources.contains { $0.home == .upcoming || $0.home == .comingSoon } }
 }
 
 extension MacLibrary {
@@ -41,9 +49,11 @@ extension MacLibrary {
     func supportsCustomRowSource(_ source: HomeContentSource, accounts: [ResolvedAccount]) -> Bool {
         guard active, source.isAvailable(accounts: accounts, visibility: home.visibility) else { return false }
         switch source.feed {
-        case .home(.continueWatching), .home(.recentlyAdded): return true
+        case .home(.continueWatching), .home(.recentlyAdded), .home(.upcoming), .home(.comingSoon): return true
         case .home(.watchlist): return universal != nil || accounts.contains { $0.provider is any WatchlistProviding }
-        case .home(.upcoming), .home(.comingSoon), .server: return false
+        case .server(let section):
+            guard section.kind != .libraries, section.kind != .liveTV else { return false }
+            return source.libraryKey.map { key in homeLibraries.contains { $0.key == key } } ?? true
         default: break
         }
         guard let account = accounts.first(where: source.matches),
@@ -99,14 +109,18 @@ final class MacCustomRowPager {
         let scope = try Scope(library: library, section: section)
         self.scope = scope
         continuing = Set(scope.sources.map(\.id))
+        let identity = library.homeIdentitySources
+        let verifiedHistory = library.playback.trackerWatchHistory.enabled && scope.sources.contains(where: \.isHistoryFeed)
         let session = HomeContentPageLoader.Session(
             accounts: scope.accounts, visibility: scope.visibility, cachesPages: !section.query.isDefault,
             expandsRecentlyAdded: expanded || !section.query.isDefault,
+            identitySources: identity,
             homeSnapshot: { try await scope.snapshot($0) }
         )
         self.session = session
         let requests = library.customRowRequests
-        pager = HomeContentPager(sources: scope.sources, serverInfo: scope.accounts.sourceServerInfo()) { source, start, limit in
+        pager = HomeContentPager(sources: scope.sources, serverInfo: scope.accounts.sourceServerInfo(),
+                                 identitySources: { verifiedHistory ? [] : identity($0) }) { source, start, limit in
             let load: @Sendable () async throws -> HomeRowPage = {
                 try await scope.check(source)
                 return try await session.load(source, start: start, limit: limit)
@@ -160,6 +174,7 @@ final class MacCustomRowPager {
         let sources: [HomeContentSource]
         let revision: UUID
         let snapshotRevision: UUID?
+        let releaseRevision: UUID?
         var incompleteSnapshots = Set<HomeGlobalRow>()
 
         init(library: MacLibrary, section: CollectionSection) throws {
@@ -178,6 +193,7 @@ final class MacCustomRowPager {
             revision = library.revision
             snapshotRevision = sources.contains { $0.home == .continueWatching || $0.home == .recentlyAdded }
                 ? library.customRowSnapshotRevision : nil
+            releaseRevision = section.usesReleases ? library.feeds.releaseRevision : nil
         }
 
         func check(_ source: HomeContentSource? = nil) throws {
@@ -188,6 +204,8 @@ final class MacCustomRowPager {
             let latest = current.collectionSections.first { $0.id == section.id }
             guard library.active, library.revision == revision,
                   snapshotRevision == nil || snapshotRevision == library.customRowSnapshotRevision,
+                  releaseRevision == nil || (releaseRevision == library.feeds.releaseRevision
+                      && current.upcomingCategories(for: .global(.upcoming)) == visibility.upcomingCategories(for: .global(.upcoming))),
                   current.disabledKeys == visibility.disabledKeys,
                   current.hideWatchedRecentlyAdded == visibility.hideWatchedRecentlyAdded,
                   current.separatesNextUp == visibility.separatesNextUp,
@@ -226,7 +244,13 @@ final class MacCustomRowPager {
                 let result = try await library.combinedWatchlist()
                 items = result.value
                 failure = result.failures.values.first
-            case .comingSoon, .upcoming: throw AppError.notFound
+            case .comingSoon, .upcoming:
+                if library.upcoming.scopeKey != library.releaseScope || library.upcoming.isLoading || incompleteSnapshots.contains(kind) {
+                    await library.refreshUpcoming(force: incompleteSnapshots.contains(kind))
+                }
+                guard library.upcoming.scopeKey == library.releaseScope else { throw AppError.accessRestricted }
+                items = library.homeReleases.sourceItems(for: kind, visibility: visibility)
+                failure = library.upcoming.failedSourceCount > 0 ? .serverUnreachable : nil
             }
             try check()
             if let failure {
@@ -236,7 +260,8 @@ final class MacCustomRowPager {
             } else { incompleteSnapshots.remove(kind) }
             let ids = Set(accounts.map(\.account.id))
             guard items.allSatisfy({ item in
-                let catalogOnly = kind == .watchlist && item.watchlistAliasID != nil && !item.locallyValidatedPlayableSource
+                let catalogOnly = !item.locallyValidatedPlayableSource && (kind == .upcoming || kind == .comingSoon
+                    || (kind == .watchlist && item.watchlistAliasID != nil))
                 return item.belongsToHomeAccounts(ids, allowingUntagged: catalogOnly)
             }) else { throw AppError.unauthorized }
             guard kind == .recentlyAdded else { return items }

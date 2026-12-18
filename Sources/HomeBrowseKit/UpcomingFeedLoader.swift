@@ -1,20 +1,7 @@
 import CoreModels
 import CoreNetworking
-import FeatureHomeCore
 import Foundation
 import MetadataKit
-
-@MainActor
-extension UniversalWatchlistHost {
-    public var upcomingAccounts: [ResolvedAccount] {
-        let resolved = accountsProviders.resolvedActiveAccounts
-        guard let chosen = profiles.storedActiveAccountIDs(for: profiles.activeProfileID) else {
-            return resolved
-        }
-        let selected = Set(chosen)
-        return resolved.filter { selected.contains($0.account.id) }
-    }
-}
 
 public enum UpcomingFeedLoader {
     @MainActor public static func scopeKey(

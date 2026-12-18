@@ -127,6 +127,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/CoreModelsTests/HomeRowCustomizationTests.swift
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

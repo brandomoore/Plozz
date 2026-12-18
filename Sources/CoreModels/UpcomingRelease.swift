@@ -287,6 +287,14 @@ public struct UpcomingHomeReleases: Sendable {
     // Previously saved custom collection sources may still reference Coming Soon.
     public var comingSoon: [UpcomingRelease] { releases(including: [.movies, .seriesPremieres, .seasonPremieres]) }
 
+    public func sourceItems(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) -> [MediaItem] {
+        switch kind {
+        case .comingSoon: comingSoon.map(\.item)
+        case .upcoming: releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item)
+        default: []
+        }
+    }
+
     public init(
         _ releases: [UpcomingRelease], hiddenTitles: Set<String> = [],
         continuingEpisodes: [MediaItem] = [],

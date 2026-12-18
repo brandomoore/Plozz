@@ -26,7 +26,8 @@ final class MacCustomRowEditorTests: XCTestCase {
         defer { library.deactivate() }
         var draft = MacCustomRowDraft(library: library, section: nil)
         XCTAssertFalse(draft.canSave)
-        draft.section.sources = [.init(home: .upcoming)]
+        draft.section.sources = [.init(home: .upcoming), .init(home: .upcoming)]
+        XCTAssertFalse(draft.canSave)
         XCTAssertThrowsError(try draft.save())
         draft.section.name = "  Weekend  "
         draft.section.sources = [.init(home: .recentlyAdded), .init(home: .continueWatching)]

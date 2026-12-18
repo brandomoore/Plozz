@@ -3,6 +3,7 @@ import AppKit
 import CoreModels
 import CoreNetworking
 import HeroKit
+import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 
@@ -26,20 +27,34 @@ extension MacLibrary {
         homeLibraries.filter { $0.library.kind == .movie || $0.library.kind == .series }
     }
 
+    var awaitingHeroFeeds: Bool {
+        var loading = feeds.loadingRows
+        if !loaded && feeds.loadingRows.isEmpty { loading.formUnion([.continueWatching, .recentlyAdded, .libraries]) }
+        if hasWatchlist, feeds.watchlist == nil, !feeds.watchlistFailed { loading.insert(.watchlist) }
+        return HomeHeroLaunchPolicy.isAwaitingSources(settings: hero.effectiveSettings, loadingRows: loading)
+    }
+
     var macFeaturedSources: [HeroSourceKind] {
         HeroSourceKind.allCases.filter {
             $0 == .continueWatching || $0 == .recentlyAdded
                 || ($0 == .randomFromLibrary && !heroLibraries.isEmpty)
                 || ($0 == .watchlist && hasWatchlist)
+                || ($0 == .featured && hero.allowsDiscovery)
+                || ($0 == .collection && (!hero.settings.collections.isEmpty || ([self] + additional).contains {
+                    let flags = ($0.provider as? any CapabilityReporting)?.capabilities ?? .videoOnly
+                    return flags.contains(.libraryCollections) || flags.contains(.personalCollections)
+                }))
         }
     }
 
     var heroRandomKey: HeroRandomRollStore.Key? {
         let settings = hero.effectiveSettings
-        guard active, settings.isActive, settings.isEnabled(.randomFromLibrary) else { return nil }
+        guard active, settings.isActive, settings.isEnabled(.randomFromLibrary),
+              !feeds.loadingRows.contains(.libraries) else { return nil }
         let libraries = HeroRandomLibrarySelection.resolve(heroLibraries, settings: settings, isVisible: home.isVisibleOnHome)
         guard !libraries.isEmpty else { return nil }
-        return .init(libraries: libraries, limit: settings.maxItems, hideWatched: settings.hideWatched)
+        return .init(libraries: libraries, limit: settings.maxItems, hideWatched: settings.hideWatched,
+                     scope: "\(profileID):\(playback.trackerWatchHistory.revision)")
     }
 
     func randomTitles(for key: HeroRandomRollStore.Key) async -> [MediaItem] {
@@ -47,7 +62,8 @@ extension MacLibrary {
         let owners = Set(key.libraries.map(\.accountID)).compactMap { source($0) }
         let providers = Dictionary(uniqueKeysWithValues: owners.filter(\.authorized).map { ($0.account.id, $0.provider) })
         let items = await randomRolls.items(for: key) {
-            await HeroRandomLibraryLoader.load(libraries: key.libraries, limit: key.limit) { library, limit in
+            let limit = HeroCandidatePool.requestLimit(finalLimit: key.limit, hideWatched: key.hideWatched)
+            return await HeroRandomLibraryLoader.load(libraries: key.libraries, limit: limit) { library, limit in
                 guard let provider = providers[library.accountID] else { return [] }
                 do {
                     let page = try await provider.items(
@@ -67,15 +83,19 @@ extension MacLibrary {
         return items.filter { $0.sourceAccountID.map(authorized.contains) == true }
     }
 
-    func featuredTitles(saved: [MediaItem], random: [MediaItem], retaining selectedID: String? = nil) -> [MediaItem] {
+    func featuredTitles(saved: [MediaItem], random: [MediaItem] = [], external: HeroFreshnessCandidatePool = .empty,
+                        retaining selectedID: String? = nil) -> [MediaItem] {
         guard active else { return [] }
-        let pool = HeroFreshnessCandidatePool(buckets: [
-            .init(source: .continueWatching, items: continuing),
-            .init(source: .recentlyAdded, items: recent),
-            .init(source: .watchlist, items: saved),
+        let live = HomeHeroLaunchPolicy.content(.init(continueWatching: continuing, latest: recent, watchlist: saved),
+                                               awaitingLiveContinueWatching: false, loadingRows: feeds.loadingRows)
+        let pool = HeroFreshnessCandidatePool(buckets: external.buckets + [
+            .init(source: .continueWatching, items: live.continueWatching),
+            .init(source: .recentlyAdded, items: live.latest),
+            .init(source: .watchlist, items: live.watchlist),
             .init(source: .randomFromLibrary, items: random)
         ])
-        return pool.select(settings: hero.effectiveSettings, retaining: selectedID)
+        return pool.select(settings: hero.effectiveSettings, freshness: feeds.heroFreshness ?? .disabled,
+                           watchMutations: feeds.heroMutations, retaining: selectedID)
     }
 }
 
@@ -94,6 +114,14 @@ struct MacHomeSettings: View {
             MacSettingsSection(title: "Home rows", systemImage: "rectangle.grid.1x2") {
                 Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
                     .macSetting("home-row-arrangement")
+                Toggle("Hide watched in Recently Added", isOn: Binding(
+                    get: { library.home.visibility.hideWatchedRecentlyAdded },
+                    set: library.home.setHideWatchedRecentlyAdded
+                )).macSetting("home-hide-watched-recently-added")
+                DisclosureGroup("Card labels") {
+                    MacCaptionPicker(cards: library.cards, view: .home)
+                    MacCaptionPicker(cards: library.cards, view: .homeLibraries)
+                }.macSetting("home-labels")
             }
             MacSettingsSection(title: "Hero", systemImage: "rectangle.stack") {
                 Toggle("Show hero", isOn: $hero.settings.isEnabled)
@@ -130,12 +158,15 @@ struct MacHomeSettings: View {
                 }
                 MacSettingsSection(title: "Hero content sources", systemImage: "square.stack") {
                     ForEach(library.macFeaturedSources) { source in
-                        Toggle(isOn: Binding(get: { hero.settings.isEnabled(source) },
-                                             set: { hero.settings.setEnabled(source, enabled: $0) })) {
+                        Toggle(isOn: Binding(get: { hero.effectiveSettings.isEnabled(source) }, set: { enabled in
+                            guard source != .featured || hero.allowsDiscovery else { return }
+                            hero.settings.setEnabled(source, enabled: enabled)
+                        })) {
                             Text(source.displayName)
                         }
                         .macSetting("hero-source-\(source.rawValue)")
                     }
+                    MacHeroSourceOptions(library: library)
                 }
                 if hero.settings.isEnabled(.randomFromLibrary), !libraries.isEmpty {
                     MacSettingsSection(title: HeroSourceKind.randomFromLibrary.displayName, systemImage: "shuffle") {
@@ -257,7 +288,7 @@ struct MacHomeCarousel: View {
             let validPending = pendingTitle.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == pending?.artwork
             let request = canPage && validPending && slide == nil ? pending : nil
             let lookup = session.unlockRequest == nil ? MacHeroLibraryRequest(item, in: session.library) : nil
-            MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
+            let hero = MacHero(item: item, detail: false, libraryTarget: verified?.request == lookup ? verified?.copy : nil,
                     pager: titles.count > 1 ? MacHeroPager(
                 index: index, titles: titles, spoilers: session.spoilers,
                 gauge: pointer.frozenGauge ?? gauge(running: running, at: .now)
@@ -287,6 +318,14 @@ struct MacHomeCarousel: View {
             }
             .focused($focused)
             .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
+            hero
+            .observeHeroExposure(item: item, isVisible: visible && active && !obscured && foregroundVisible && slide == nil,
+                                 scopeID: session.library.map(ObjectIdentifier.init)) { exposed in
+                guard let library = session.library, session.unlockRequest == nil else { return }
+                await library.feeds.prepareExposureHistory(in: library)
+                guard !Task.isCancelled, session.library === library, library.active else { return }
+                await library.feeds.recordExposure(exposed)
+            }
             .onChange(of: item.stablePresentationID, initial: true) { _, id in
                 if selectedID != id { cancelSlide(); commit(id) }
             }
@@ -322,16 +361,18 @@ struct MacHomeCarousel: View {
                     resume(pointer.resumeIfIdle(at: .now))
                 }
             }
-            .task(id: dwell) {
-                guard let dwell else { return }
-                let deadline = dwell.start.addingTimeInterval(Double(dwell.seconds))
-                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
-                catch { return }
-                guard !Task.isCancelled, !pointer.isPaused, dwellStart == dwell.start,
-                      selectedID == dwell.current else { return }
-                select(dwell.next, forward: true)
-            }
+            .task(id: dwell) { await advance(after: dwell) }
         }
+    }
+
+    private func advance(after dwell: Dwell?) async {
+        guard let dwell else { return }
+        let deadline = dwell.start.addingTimeInterval(Double(dwell.seconds))
+        do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+        catch { return }
+        guard !Task.isCancelled, !pointer.isPaused, dwellStart == dwell.start,
+              selectedID == dwell.current else { return }
+        select(dwell.next, forward: true)
     }
 
     private func gauge(running: Bool, at now: Date) -> HeroGaugeState {

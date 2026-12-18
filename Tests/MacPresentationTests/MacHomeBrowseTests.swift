@@ -35,6 +35,64 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertFalse(MacHomeBrowseRoute.supports(.init(choice: choice, source: .home(row))))
     }
 
+    func testHistoryRenewalKeepsQueryOnlyForSameViewerAndAuthority() throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let history = library.playback.trackerWatchHistory
+        history.setEnabled(true)
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
+        let items = (0..<12).map {
+            MediaItem(id: "\($0)", title: "Film \($0)", kind: .movie).taggingSource(library.account.id)
+        }
+        let row = HomePresentationRow(choice: choice, source: .home(.init(kind: .continueWatching, items: items)))
+        let route = try XCTUnwrap(MacHomeBrowseRoute(row: row, title: Text("Watching"), library: library, session: session))
+        let previous = route.model
+        previous.query.media = .movies
+        history.replace(snapshots: [try TrackerHistorySnapshot(
+            trackerID: "trakt", connectionID: "viewer",
+            observations: [.init(recordID: "entry", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                 fact: .pausedPercentage(percent: 42, updatedAt: nil))], expectedCount: 1)])
+        route.refreshHistory(in: library)
+        XCTAssertFalse(route.model === previous)
+        XCTAssertEqual(route.model.query.media, .movies)
+        XCTAssertTrue(route.model.scopeIsCurrent)
+        XCTAssertTrue(route.model.items.isEmpty)
+        history.setEnabled(false)
+        route.refreshHistory(in: library)
+        XCTAssertFalse(route.model.scopeIsCurrent)
+    }
+
+    func testUpcomingHomeAndAgendaMountOffscreenAndRecheckAtTheAirTime() async throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        let now = try XCTUnwrap(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()))
+        let date = now.addingTimeInterval(60)
+        let series = MediaItem(id: "series", title: "Series", kind: .series).taggingSource(root.account.id)
+        let episode = UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "12"),
+                                      seasonNumber: 2, episodeNumber: 2, airDate: date,
+                                      datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: now)
+        let releases = UpcomingReleaseBuilder.episodes([episode], for: series, interests: [.watching])
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: root.viewer.namespace, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: releases)
+        }
+        XCTAssertEqual(root.nextReleaseBoundary(after: now), date)
+        XCTAssertTrue(root.upcoming.homeReleases(now: date).upcoming.isEmpty)
+        XCTAssertEqual(root.upcoming.visibleReleases, releases)
+        let window = offscreenWindow(size: .init(width: 820, height: 560))
+        let host = NSHostingView(rootView: NavigationStack { MacUpcomingPage(library: root) }
+            .environment(session).macAppearance(root.viewer.appearance))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait { host.layoutSubtreeIfNeeded(); return !host.subviews.isEmpty }
+        try capture(host, "Upcoming")
+        XCTAssertNil(session.player)
+    }
+
     func testMatchedHomeLoadsServerOrderAndRestoresItAfterCustomAndCombinedRows() async throws {
         let server = try LoopbackHTTPServer { request in
             switch request.target.prefix(while: { $0 != "?" }) {
@@ -64,7 +122,7 @@ final class MacHomeBrowseTests: XCTestCase {
         let row = HomeRowID.server(accountID: root.account.id, section: "web:0:latestmedia:films")
         func enabled() -> [HomeRowID] { home.visibility.rowSections(choices: MacHome.choices(for: root)).enabled }
         try await wait { root.loaded && root.homePresentations(saved: []).contains { $0.id == row && $0.showsHomeMedia } }
-        XCTAssertEqual(enabled(), [row, .global(.continueWatching), .libraries])
+        XCTAssertEqual(enabled(), [row, .global(.continueWatching), .global(.upcoming), .libraries])
         let shelf = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == row })
         XCTAssertEqual(shelf.choice.title, "Cinema")
         let route = try XCTUnwrap(MacHomeBrowseRoute(row: shelf, title: Text("Cinema"), library: root, session: session))
@@ -78,7 +136,7 @@ final class MacHomeBrowseTests: XCTestCase {
         sections.enabled.swapAt(0, 1)
         home.applyRows(sections, choices: choices)
         XCTAssertEqual(home.rowPreset, .custom)
-        XCTAssertEqual(enabled(), [.global(.continueWatching), row, .libraries])
+        XCTAssertEqual(enabled(), [.global(.continueWatching), row, .global(.upcoming), .libraries])
         let restored = MacViewer(profileID: root.profileID, defaults: root.viewer.defaults)
         XCTAssertEqual(restored.home.visibility.rowCustomization?.availableServerRows.first?.id, row)
         XCTAssertEqual(MacViewer(profileID: "other", defaults: root.viewer.defaults).home.rowPreset, .matchServer)

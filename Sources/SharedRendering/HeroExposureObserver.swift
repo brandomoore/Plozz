@@ -13,13 +13,13 @@ private struct HeroExposureObserver: ViewModifier {
     let item: MediaItem?
     let isVisible: Bool
     let scopeID: ObjectIdentifier?
-    let onExposure: @MainActor (MediaItem) -> Void
+    let onExposure: @MainActor (MediaItem) async -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         let eligible = isVisible && scenePhase == .active
         content.task(id: ExposureID(
-            itemID: item?.id,
+            itemID: item?.stablePresentationID,
             scopeID: scopeID,
             isVisible: eligible
         )) {
@@ -30,18 +30,18 @@ private struct HeroExposureObserver: ViewModifier {
                 return
             }
             guard !Task.isCancelled else { return }
-            onExposure(item)
+            await onExposure(item)
         }
     }
 }
 
-public extension View {
+package extension View {
     @MainActor
-    func trackHeroExposure(
+    func observeHeroExposure(
         item: MediaItem?,
         isVisible: Bool,
         scopeID: ObjectIdentifier? = nil,
-        onExposure: @escaping @MainActor (MediaItem) -> Void
+        onExposure: @escaping @MainActor (MediaItem) async -> Void
     ) -> some View {
         modifier(HeroExposureObserver(
             item: item,

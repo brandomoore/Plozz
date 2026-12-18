@@ -8,6 +8,11 @@ struct MacCustomRowDraft {
     let library: MacLibrary
     let original: CollectionSection?
     var section: CollectionSection
+    var categories = UpcomingHomeCategory.all
+    var upcomingStyle: CollectionSection.CardStyle?
+
+    var createsUpcomingRow: Bool { section.createsUpcomingRow(isNew: original == nil) }
+    var upcomingAppearance: HomeRowAppearance { .init(style: upcomingStyle, titleLogo: section.titleLogo) }
 
     init(library: MacLibrary, section: CollectionSection?) {
         self.library = library
@@ -22,7 +27,9 @@ struct MacCustomRowDraft {
     }
 
     var canSave: Bool {
-        !section.sources.isEmpty && section.sources.allSatisfy(\.isValid) && normalized != original
+        guard library.active, normalized != original, !createsUpcomingRow || !categories.isEmpty else { return false }
+        let accounts = library.customRowAccounts
+        return section.canSaveSources { library.supportsCustomRowSource($0, accounts: accounts) }
     }
 
     func save() throws {
@@ -30,12 +37,18 @@ struct MacCustomRowDraft {
         guard library.home.visibility.collectionSections.first(where: { $0.id == section.id }) == original else {
             throw AppError.conflict
         }
-        guard canSave, !library.customRowSources(for: section).isEmpty else { throw AppError.notFound }
-        try library.home.saveCollectionSection(normalized, catalog: library.homeCatalog)
+        guard canSave else { throw AppError.notFound }
+        if createsUpcomingRow {
+            try library.home.addUpcomingRow(name: normalized.name, categories: categories,
+                                            appearance: upcomingAppearance, catalog: library.homeCatalog)
+        } else {
+            try library.home.saveCollectionSection(normalized, catalog: library.homeCatalog)
+        }
     }
 }
 
 struct MacCustomRowEditor: View {
+    let serverRows: [HomeServerRowDefinition]
     @State private var edit: MacCustomRowDraft
     @State private var choosingSources = false
     @State private var saveError: LocalizedStringResource?
@@ -43,14 +56,15 @@ struct MacCustomRowEditor: View {
     @Environment(\.themePalette) private var palette
     @Environment(MacSession.self) private var session
 
-    init(library: MacLibrary, section: CollectionSection?) {
+    init(library: MacLibrary, section: CollectionSection?, serverRows: [HomeServerRowDefinition] = []) {
+        self.serverRows = serverRows
         _edit = State(initialValue: MacCustomRowDraft(library: library, section: section))
     }
 
     private var library: MacLibrary { edit.library }
 
     private var isCurrent: Bool {
-        session.library === library && session.viewer?.profileID == library.profileID
+        session.canManageProfiles && session.library === library && session.viewer?.profileID == library.profileID
             && session.unlockRequest == nil && library.active
     }
 
@@ -82,7 +96,7 @@ struct MacCustomRowEditor: View {
         .onChange(of: isCurrent, initial: true) { _, current in if !current { dismiss() } }
         .onChange(of: edit.section) { saveError = nil }
         .sheet(isPresented: $choosingSources) {
-            MacCustomRowSources(library: library, sources: $edit.section.sources)
+            MacCustomRowSources(library: library, sources: $edit.section.sources, serverRows: serverRows)
                 .environment(session)
         }
     }
@@ -91,20 +105,31 @@ struct MacCustomRowEditor: View {
         HStack(spacing: 16) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    MacCustomRowFields(draft: $edit.section)
+                    MacCustomRowFields(edit: $edit)
                     Divider()
                     MacSelectedRowSources(library: library, sources: $edit.section.sources) {
                         choosingSources = true
+                    }
+                    if library.home.visibility.dismissedEmptyHomeRows.contains(edit.section.rowID) {
+                        Button("Show empty message") {
+                            library.home.setEmptyHomeRowDismissed(false, id: edit.section.rowID)
+                        }
                     }
                 }
                 .padding(6)
             }
             .scrollBounceBehavior(.basedOnSize)
             Divider()
-            MacCustomRowPreview(library: library, section: edit.section, paused: choosingSources)
-                .id(MacCustomRowRequest(library: library, section: edit.section))
-                .frame(width: 214)
-                .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+            Group {
+                if edit.createsUpcomingRow {
+                    MacUpcomingPreview(library: library, categories: edit.categories, appearance: edit.upcomingAppearance)
+                } else {
+                    MacCustomRowPreview(library: library, section: edit.section, paused: choosingSources)
+                        .id(MacCustomRowRequest(library: library, section: edit.section))
+                }
+            }
+            .frame(width: 214)
+            .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
         }
     }
 
@@ -124,35 +149,41 @@ struct MacCustomRowEditor: View {
 }
 
 private struct MacCustomRowFields: View {
-    @Binding var draft: CollectionSection
+    @Binding var edit: MacCustomRowDraft
 
     var body: some View {
+        let draft = edit.section
         Grid(alignment: .leading, verticalSpacing: 12) {
             GridRow {
                 Text("Name")
                 let prompt = draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle)
-                TextField("Name", text: $draft.name, prompt: draft.sources.isEmpty ? Text("Optional") : prompt)
+                TextField("Name", text: $edit.section.name, prompt: draft.sources.isEmpty ? Text("Optional") : prompt)
                     .labelsHidden().textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("collection-section-name")
             }
             GridRow {
                 Text("Layout")
-                Picker("Layout", selection: $draft.cardStyle) {
-                    ForEach(CollectionSection.CardStyle.allCases, id: \.self) { style in
-                        Text(style.title).tag(style)
-                    }
-                }.labelsHidden().pickerStyle(.segmented)
+                if edit.createsUpcomingRow {
+                    MacHomeLayoutPicker(style: $edit.upcomingStyle)
+                } else {
+                    Picker("Layout", selection: $edit.section.cardStyle) {
+                        ForEach(CollectionSection.CardStyle.allCases, id: \.self) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented)
+                }
             }
-            if draft.cardStyle == .landscape {
+            if (edit.createsUpcomingRow ? edit.upcomingStyle : draft.cardStyle) == .landscape {
                 GridRow {
                     Text("Logo")
                     Toggle("Logo", isOn: Binding(get: { draft.titleLogo == .on },
-                                                 set: { draft.titleLogo = $0 ? .on : .off }))
+                                                 set: { edit.section.titleLogo = $0 ? .on : .off }))
                         .labelsHidden().toggleStyle(MacSettingsSwitchStyle())
                 }
             }
-            MacCustomRowQueryFields(query: $draft.query)
+            if !edit.createsUpcomingRow { MacCustomRowQueryFields(query: $edit.section.query) }
         }
+        if edit.createsUpcomingRow { MacUpcomingCategories(included: $edit.categories) }
     }
 }
 

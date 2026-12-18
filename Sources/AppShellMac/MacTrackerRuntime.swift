@@ -151,6 +151,13 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: hasResolvedPlexIdentity)
     }
 
+    func pendingHomeMutations() async -> [WatchMutation] {
+        guard authorized, !trackerWatchHistory.enabled else { return [] }
+        let pending = await reconciler.snapshot().pending
+        guard authorized, !trackerWatchHistory.enabled else { return [] }
+        return pending.filter { $0.serverScope.map(permitsDelivery) == true }
+    }
+
     func provider(forAccountID id: String) -> (any MediaProvider)? {
         guard authorized, let owner = root?.source(id), owner.authorized else { return nil }
         if let scope = WatchMutationDeliveryAuthorization.current?.serverScope {

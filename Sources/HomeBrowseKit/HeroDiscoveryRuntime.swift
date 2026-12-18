@@ -77,7 +77,7 @@ public struct HeroDiscoveryRuntime: Sendable {
 
     /// The small seam keeps synchronous secure-store access off MainActor and
     /// lets tests verify that boundary without touching the real Keychain.
-    static func productionCandidates(
+    package static func productionCandidates(
         _ request: HeroDiscoveryRequest,
         sources: [HeroDiscoverySource],
         configurationLoader: @escaping @Sendable () -> MetadataProviderConfig,

@@ -5,13 +5,13 @@ import SharedRendering
 import SwiftUI
 
 /// The navigation path owns the traversal, including while a title is open.
-@MainActor
+@MainActor @Observable
 final class MacHomeBrowseRoute: Hashable {
     nonisolated static func == (lhs: MacHomeBrowseRoute, rhs: MacHomeBrowseRoute) -> Bool { lhs === rhs }
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 
     let title: Text
-    let model: HomeRowBrowseModel
+    private(set) var model: HomeRowBrowseModel
     let rowID: HomeRowID
     private let accountIDs: Set<String>
     private let accountWide: Bool
@@ -44,7 +44,12 @@ final class MacHomeBrowseRoute: Hashable {
         }
         let model = HomeRowBrowseFactory.make(
             row, accounts: accounts, visibility: visibility, libraries: library.homeLibraries,
-            snapshotProvider: snapshot
+            identitySources: library.homeIdentitySources, snapshotProvider: snapshot,
+            pendingHistory: { [weak library] in
+                guard let pending = await library?.trackers?.pendingHomeMutations(), !pending.isEmpty else { return nil }
+                let history = HomePendingHistory(pending)
+                return { history.dismisses($0) }
+            }
         ) { [weak library, weak session] in
             guard let library, let session, session.library === library, session.profileID == library.profileID,
                   session.unlockRequest == nil, library.home.visibility == visibility,
@@ -66,7 +71,32 @@ final class MacHomeBrowseRoute: Hashable {
         guard model.scopeIsCurrent else { return [] }
         // Explicit saves and account-wide history are not library discovery.
         let candidates = accountWide ? items : library.visibleSearchItems(items)
-        return candidates.filter { $0.belongsToHomeAccounts(accountIDs) }
+        return candidates.filter {
+            let catalog = rowID == .global(.watchlist) && $0.watchlistAliasID != nil && !$0.locallyValidatedPlayableSource
+            return $0.belongsToHomeAccounts(accountIDs, allowingUntagged: catalog)
+        }
+    }
+
+    func refreshHistory(in library: MacLibrary) {
+        guard !model.scopeIsCurrent else { return }
+        let previous = model
+        defer { previous.invalidate() }
+        guard let renewed = previous.refreshedForHistoryChange(), renewed.scopeIsCurrent else { return }
+        model = renewed
+        for id in accountIDs { library.source(id)?.rowBrowsers.add(renewed) }
+    }
+}
+
+struct MacHomeBrowseDestination: View {
+    let library: MacLibrary
+    let route: MacHomeBrowseRoute
+
+    var body: some View {
+        MacRowGrid(library: library, model: route.model, home: route)
+            .id(route.model.id)
+            .onChange(of: route.model.scopeIsCurrent, initial: true) { _, current in
+                if !current { route.refreshHistory(in: library) }
+            }
     }
 }
 #endif
