@@ -131,20 +131,14 @@ final class MacDownloadNotificationTests: XCTestCase {
         XCTAssertNotNil(session.failure)
     }
 
-    func testMountedNotificationRevealsDownloadedEpisodesOnlineAndOfflineWithoutPinningDownloads() async throws {
-        let server = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
-        addTeardownBlock { await server.stop() }
-        let (session, defaults, _, _) = try fixture(address: await server.start())
-        let root = try XCTUnwrap(session.library)
-        let source = try XCTUnwrap(root.downloads)
-        let target = try await click(source, records: [
-            record(source, id: "first", batch: "show"), record(source, id: "last", batch: "show", season: 2)
-        ])
+    private func verifyHiddenDownloads(
+        _ session: MacSession, defaults: UserDefaults, root: MacLibrary, target: DownloadNotificationTarget,
+        destination: DownloadNotificationDestination, showing text: String, excluding other: String? = nil
+    ) async throws {
         root.hero.settings.isEnabled = false
         MacNavigationPlan(library: root).apply(.hide, to: NavigationLibraryLayout.downloadsKey)
+        XCTAssertFalse(MacNavigationPlan(library: root).destinations.contains(.downloads))
         let layout = root.viewer.navigation.libraryLayout
-        let wasOffline = OfflineMode.shared.isEnabled
-        defer { OfflineMode.shared.setEnabled(wasOffline) }
         let window = offscreenWindow(size: .init(width: 1040, height: 680))
         defer { window.close() }
         let host = NSHostingView(rootView: MacRootView(session: session).defaultAppStorage(defaults)
@@ -159,24 +153,113 @@ final class MacDownloadNotificationTests: XCTestCase {
                 session.downloadNotifications.receive(target)
             }
             XCTAssertEqual(session.offlineMode, offline)
-            let deadline = ContinuousClock.now + .seconds(6)
-            var labels = [String]()
-            repeat {
-                try await Task.sleep(for: .milliseconds(50))
-                let image = try renderedShelf(host)
-                let request = VNRecognizeTextRequest()
-                request.usesLanguageCorrection = false
-                try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-                labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-                if session.downloadPresentationID != nil, labels.contains("Season 2"),
-                   !offline || labels.contains(where: { $0.hasSuffix("Offline Mode") }) { break }
-            } while ContinuousClock.now < deadline
-            XCTAssertNil(session.failure)
-            XCTAssertEqual(session.downloadNotifications.presentation?.destination, .show(id: "series:show", seasonID: nil))
-            XCTAssertTrue(labels.contains("Season 2"), "offline=\(offline): \(labels)")
-            if offline { XCTAssertTrue(labels.contains(where: { $0.hasSuffix("Offline Mode") }), "\(labels)") }
+            try await renderedDownload(text, in: window, session: session, excluding: other)
+            let presentation = try XCTUnwrap(session.downloadNotifications.presentation)
+            XCTAssertEqual(presentation.target, target)
+            XCTAssertEqual(presentation.destination, destination)
             XCTAssertEqual(root.viewer.navigation.libraryLayout, layout)
             XCTAssertNil(session.claimDownloadTab(in: root))
+            XCTAssertNil(session.claimDownloadRoute(presentation.id))
+            XCTAssertNil(session.player)
+            XCTAssertNil(session.failure)
+        }
+    }
+
+    private func renderedDownload(_ text: String, in window: NSWindow, session: MacSession,
+                                  excluding other: String?) async throws {
+        let host = try XCTUnwrap(window.contentView)
+        let deadline = ContinuousClock.now + .seconds(6)
+        var labels = [String]()
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            let image = try renderedShelf(host)
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+            labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            if session.downloadPresentationID != nil, labels.contains(text),
+               !session.offlineMode || labels.contains(where: { $0.hasSuffix("Offline Mode") }),
+               other.map({ !labels.contains($0) }) ?? true { return }
+        } while ContinuousClock.now < deadline
+        XCTFail("Expected \(text) in the selected catalog, offline=\(session.offlineMode): \(labels)")
+    }
+
+    func testMountedNotificationRevealsDownloadedEpisodesOnlineAndOfflineWithoutPinningDownloads() async throws {
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        let server = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await server.stop() }
+        let (session, defaults, _, _) = try fixture(address: await server.start())
+        let root = try XCTUnwrap(session.library)
+        let source = try XCTUnwrap(root.downloads)
+        let target = try await click(source, records: [
+            record(source, id: "first", batch: "show"), record(source, id: "last", batch: "show", season: 2)
+        ])
+        try await verifyHiddenDownloads(session, defaults: defaults, root: root, target: target,
+                                        destination: .show(id: "series:show", seasonID: nil), showing: "Season 2")
+    }
+
+    func testMountedSecondaryCatalogNeverFallsBackToIdenticalPrimaryDownload() async throws {
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        let first = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        let second = try LoopbackHTTPServer { _ in .json(#"{"Items":[],"TotalRecordCount":0}"#) }
+        addTeardownBlock { await first.stop(); await second.stop() }
+        let (session, defaults, _, _) = try fixture(address: await second.start())
+        let secondaryID = try XCTUnwrap(session.library?.account.id)
+        let server = MediaServer(id: UUID().uuidString, name: "Summit", baseURL: try await first.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        let primary = try XCTUnwrap(root.downloads)
+        let secondary = try XCTUnwrap(root.source(secondaryID)?.downloads)
+        XCTAssertEqual(root.downloadSources.count, 2)
+        XCTAssertTrue(root.downloadSources.first === primary)
+        var summit = record(primary)
+        summit.snapshot.title = "Summit Edition"
+        var harbor = record(secondary)
+        harbor.snapshot.title = "Harbor Edition"
+        harbor.createdAt = summit.createdAt
+        let control = try await click(primary, records: [summit])
+        let target = try await click(secondary, records: [harbor])
+        XCTAssertEqual(target.identityKey, control.identityKey)
+        XCTAssertEqual(target.recordCreatedAt, control.recordCreatedAt)
+        XCTAssertNotEqual(target.catalog, control.catalog)
+        await primary.reload()
+        await secondary.reload()
+        let expected = DownloadNotificationDestination.item(identityKey: harbor.identityKey, createdAt: harbor.createdAt)
+        XCTAssertEqual(DownloadNotificationDestination.resolve(target, records: primary.records), expected)
+        XCTAssertEqual(DownloadNotificationDestination.resolve(target, records: secondary.records), expected)
+        try await verifyHiddenDownloads(session, defaults: defaults, root: root, target: target,
+                                        destination: expected, showing: harbor.snapshot.title, excluding: summit.snapshot.title)
+        let opened = MacDownloadRoute(target: target, generation: secondary.generation, destination: expected)
+        XCTAssertTrue(opened.source(in: session) === secondary)
+        let profile = try XCTUnwrap(session.activeProfile)
+        try MacHousehold(session: session).edit(profile).save(
+            in: session, name: profile.name, selected: [primary.account.id], kids: false
+        )
+        XCTAssertFalse(secondary.available)
+        let remaining = try XCTUnwrap(session.library)
+        let survivor = try XCTUnwrap(remaining.downloads)
+        await survivor.reload()
+        XCTAssertEqual(remaining.downloadSources.map(\.catalog), [primary.catalog])
+        XCTAssertEqual(DownloadNotificationDestination.resolve(target, records: survivor.records), expected)
+        XCTAssertNil(opened.source(in: session))
+        for offline in [true, false] {
+            session.setOfflineMode(offline)
+            XCTAssertEqual(session.offlineMode, offline)
+            session.downloadNotifications.receive(target)
+            session.advanceDownloadNotification()
+            XCTAssertNil(session.downloadNotifications.pending)
+            XCTAssertNil(session.downloadPresentationID)
+            XCTAssertNil(session.claimDownloadTab(in: remaining))
+            XCTAssertNotNil(session.failure)
+            session.failure = nil
+            session.downloadNotifications.receive(control)
+            session.advanceDownloadNotification()
+            let id = try XCTUnwrap(session.claimDownloadTab(in: remaining))
+            let route = try XCTUnwrap(session.claimDownloadRoute(id))
+            XCTAssertTrue(route.source(in: session) === survivor)
         }
     }
 
