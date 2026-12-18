@@ -8,7 +8,7 @@ struct MacTitleDrawer: View {
     @State private var selected: PlayerOptionalTab?
     @State private var chapters: [MediaChapter] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var selection
+    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     private var tabs: [PlayerOptionalTab] {
         PlayerOptionalTab.allCases.filter { tab in
@@ -23,33 +23,27 @@ struct MacTitleDrawer: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 2) {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 6) {
                         tabButton(nil, title: "Info")
                         ForEach(available, id: \.self) { tab in
                             tabButton(tab, title: tab.title)
                         }
                     }
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                 }
+                .contentMargins(4, for: .scrollContent)
+                .padding(-4)
                 .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
                 DrawerCloseButton(player: player)
             }
             ZStack(alignment: .topLeading) {
-                if let selected, available.contains(selected) {
-                    if selected == .chapters {
-                        MacPlayerChapters(player: player, chapters: chapters,
-                                          hideSpoilers: player.panelContent?.hideSpoilers == true) {
-                            player.dismissPanel()
-                        }
-                    } else {
-                        player.panelContent?.shelf(selected)
-                    }
-                } else {
-                    PlayerInfoCard(player: player, info: info)
-                }
+                shelf(available)
+                    .id(selected)
+                    .transition(.opacity)
             }
-            .id(selected)
-            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selected)
         }
         .padding(16)
         .frame(maxWidth: 706)
@@ -61,27 +55,35 @@ struct MacTitleDrawer: View {
         .task { await player.panelContent?.load() }
     }
 
-    private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
-        func select() {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { selected = tab }
-        }
-        return Button(action: select) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 11)
-                .frame(minHeight: 28)
-                .background {
-                    if selected == tab {
-                        Capsule().fill(.primary.opacity(0.22))
-                            .matchedGeometryEffect(id: "activeTab", in: selection)
-                    }
+    @ViewBuilder private func shelf(_ available: [PlayerOptionalTab]) -> some View {
+        if let selected, available.contains(selected) {
+            if selected == .chapters {
+                MacPlayerChapters(player: player, chapters: chapters,
+                                  hideSpoilers: player.panelContent?.hideSpoilers == true) {
+                    player.dismissPanel()
                 }
+            } else {
+                player.panelContent?.shelf(selected)
+            }
+        } else {
+            PlayerInfoCard(player: player, info: info)
         }
-        .buttonStyle(MacVideoButtonStyle(.pill))
+    }
+
+    @ViewBuilder
+    private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
+        let button = Button { selected = tab } label: {
+            Text(title).font(.body.weight(.semibold)).underline(selected == tab)
+        }
+        .tint(nil)
         .focusable(true, interactions: .edit)
-        .focusEffectDisabled()
-        .onKeyPress(.return, phases: .down) { _ in select(); return .handled }
+        .onKeyPress(.return, phases: .down) { _ in selected = tab; return .handled }
         .accessibilityAddTraits(selected == tab ? .isSelected : [])
+        if #available(macOS 26, *), !opaque {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
+        }
     }
 }
 

@@ -174,7 +174,8 @@ final class MacPlayerChromeTests: XCTestCase {
         let content = ColorShelves()
         player.panelContent = content
         let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: content.info)
-            .frame(width: 660, height: 255, alignment: .top).background(.black).environment(\.colorScheme, .dark))
+            .frame(width: 660, height: 255, alignment: .top).background(.black)
+            .environment(\.colorScheme, .dark).environment(\.appearsActive, true))
         host.sizingOptions = []
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 255), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -197,6 +198,9 @@ final class MacPlayerChromeTests: XCTestCase {
             guard let pixel = color() else { return false }
             return pixel.redComponent - pixel.blueComponent > 0.7
         }
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Tabs-Cast")
+        }
         try click(window, at: .init(x: 162, y: 225))
         var intermediate = false
         try await waitFor("Episodes did not replace Cast") {
@@ -206,6 +210,9 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             XCTAssertTrue(intermediate, "Switching shelves jumped to the destination")
+        }
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Tabs-Episodes")
         }
     }
 
