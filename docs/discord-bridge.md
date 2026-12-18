@@ -36,12 +36,17 @@ variable, a public-posting notice, and the workflow on `main`.
   Duplicates, unplanned closures and reopened issues show their own status.
   A closure without a reason shows **Closed on GitHub**. These edits apply to
   existing links too, without a new notification or a claim about availability.
+- The delivery watcher updates the same reply with **Verified availability**
+  by device. It prefers the current App Store build, then the latest verified
+  external TestFlight build containing the change. A platform without proof
+  isn't listed. A normal forum scan preserves this field for the same milestone;
+  it doesn't need Apple credentials.
 - A separate reply says when a fix or feature is ready but waiting for TestFlight.
   Once external testers can install it on all affected platforms, another reply
   names the devices, Plozz versions, and builds to try. The tracking reply also
   shows the latest milestone. Closing an issue or mentioning a release in a
   comment does not trigger a TestFlight reply or archive the thread.
-  These threads do not announce App Store releases.
+  App Store updates edit the tracking reply rather than posting another announcement.
   Ordinary report mirroring never closes or reopens a GitHub issue; the
   [delivery watcher](#delivery-gated-issue-resolution) handles declared fixes.
 - Other channels, private threads, bot-created posts, and posts created before
@@ -591,9 +596,20 @@ an implementation, remove its `awaiting release` label; a replacement needs a
 new complete-fix declaration. As with any explicit resolution marker, maintainers
 must not leave a declaration claiming a fix that subsequent changes undo.
 
-The watcher deliberately does not guess historical first-fixed builds, inspect
-arbitrary commit wording, or bulk reopen/close older issues. There are no
-automatic enrollments for the issue audit that preceded this workflow.
+The watcher does not guess first-fixed builds from prose, dates or issue closure.
+For ordinary fixes, the fixing commit's `TestFlight-Issue` declaration supplies
+the issue number and platforms. For a manually closed report missing that
+declaration, a reviewed `HISTORICAL_IMPLEMENTATIONS` entry in
+`tools/testflight-resolutions.py` can supply the exact implementation SHA and
+affected platforms. Check the change at that revision, not just the release
+notes. The mapping authorizes only a tracking-card edit, never GitHub closure,
+a release receipt, a new milestone message or thread archival.
+
+Both paths check Apple distribution state, published release tags, matching
+catalogs and Git ancestry. Reopening an issue or reverting its implementation
+invalidates the old evidence. A failed Apple lookup reports an error rather
+than replacing prior evidence with a guess. This works independently of
+whether the optional Discord roadmap is enabled.
 
 ### Activation
 
