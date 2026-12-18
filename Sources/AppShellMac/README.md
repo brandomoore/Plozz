@@ -117,9 +117,11 @@ profile. Both menus offer supported presets and a custom limit. Playback uses
 the selected server's current connection to choose the limit. An explicit
 quality choice, including Maximum, overrides it for that play. Codec preference
 and Force transcoding also follow the profile on compatible servers.
-Video buffer and Prefer lossless audio
-belong to the Mac. Video upscaling, the resume prompt, skip modes, Up Next
-and track choices belong to the profile.
+When Silo is the only compatible server, unsupported saved limits and codecs
+stay checked but disabled until you choose a replacement. Adding a compatible
+server with standard options restores the full menu without changing saved choices.
+Video buffer and Prefer lossless audio belong to the Mac. Video upscaling,
+the resume prompt, skip modes, Up Next and track choices belong to the profile.
 
 Choose Infuse or VLC as the default player, or use **Play With** on Details.
 Direct Jellyfin, Emby and Plex links can include a server access token. Only

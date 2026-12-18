@@ -40,11 +40,17 @@ struct MacStreamingPreferences: View {
         MacSettingsSection(title: PlaybackFormSection.streaming.title, systemImage: "network") {
             MacQualityPreference(connection: .local, quality: $settings.local, support: support)
             MacQualityPreference(connection: .remote, quality: $settings.remote, support: support)
-            Picker("Transcoding codec", selection: $settings.codec) {
-                ForEach(StreamingCodecPreference.allCases) { codec in
-                    Text(codec.title).tag(codec).disabled(!support.codecs.contains(codec))
+            LabeledContent("Transcoding codec") {
+                Menu {
+                    MacStreamingChoices(support.codecs, selection: $settings.codec) { Text($0.title) }
+                } label: {
+                    Text(settings.codec.title)
                 }
+                .fixedSize()
             }.macSetting("quality-codec")
+            if !support.codecs.contains(settings.codec) {
+                Text("Choose a supported codec.").foregroundStyle(.red)
+            }
             Toggle("Force transcoding", isOn: $settings.forceTranscoding).macSetting("quality-force")
             if settings.forceTranscoding { Text("May change HDR and audio formats.").foregroundStyle(.secondary) }
             if let notice = support.notice { Text(notice).foregroundStyle(.secondary) }
@@ -61,9 +67,7 @@ private struct MacQualityPreference: View {
     var body: some View {
         LabeledContent {
             Menu {
-                // Inline picker items use toggles. The form's switch style leaves only Custom in this menu.
                 MacQualityChoices(support: support, selection: $quality, editing: $editing)
-                    .toggleStyle(.automatic)
             } label: { Text(quality.title) }
             .fixedSize()
         } label: { Text(connection.title) }

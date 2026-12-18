@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import ProviderSilo
 @testable import SharedRendering
 import SwiftUI
 import XCTest
@@ -306,6 +307,10 @@ final class MacSettingsPolishTests: XCTestCase {
             if let choices {
                 let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
                 XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
+                if let previous, !choices.contains(previous) {
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isEnabled, false)
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isHidden, false)
+                }
             }
             XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
         }) { try click(window, at: point) }
@@ -453,6 +458,111 @@ final class MacSettingsPolishTests: XCTestCase {
         try await check(guest)
         restored.select(profile: homeID)
         try await check(unforced)
+    }
+
+    func testSiloOnlyStreamingShowsUnsupportedSavedChoicesUntilExplicitRecovery() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = try playbackSession(defaults: defaults, store: store)
+        defer { session.library?.deactivate() }
+        let jellyfin = try XCTUnwrap(session.library?.account)
+        let host = NSHostingView(rootView: PlaybackPreferencesForm(session: session, section: .streaming))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 640, height: 520))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func forceFrame() async throws -> CGRect {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let force = try XCTUnwrap(switches(in: host).first)
+            return force.convert(force.bounds, to: nil)
+        }
+        let frame = try await forceFrame()
+        // The local and remote rows precede both warnings. Recover remote first
+        // so the codec row returns to its original location before opening it.
+        let remote = CGPoint(x: frame.midX, y: frame.midY + 76)
+        let codec = CGPoint(x: frame.midX, y: frame.midY + 38)
+        let low = "240p · 500 Kbps"
+        let hevc = "Prefer HEVC (H.265)"
+        try await selectMenuItem(low, replacing: "Maximum", in: window, at: remote)
+        try await selectMenuItem(hevc, replacing: "Automatic", in: window, at: codec)
+        let saved = try XCTUnwrap(session.viewer?.playback.settings.streaming)
+        XCTAssertEqual(saved.remote, .low)
+        XCTAssertEqual(saved.codec, .preferHEVC)
+
+        let auth = SiloAuthentication(baseURL: try XCTUnwrap(URL(string: "https://silo.example.test")),
+                                      http: OnboardingPreviewHTTP(approved: true))
+        let challenge = try await auth.beginPairing(platform: "macOS")
+        let poll = try await auth.poll(challenge)
+        let tokens = try XCTUnwrap(poll.tokens)
+        let profiles = try await auth.profiles(token: tokens.access_token)
+        let login = try await auth.makeSession(tokens: tokens, profile: XCTUnwrap(profiles.first { !$0.has_pin }),
+                                               profileToken: nil, deviceID: "test")
+        let silo = try store.registerAuthenticatedSession(login).account
+        session.profiles.setActiveAccountIDs([silo.id], forProfile: session.profileID)
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        XCTAssertEqual(restored.profileID, session.profileID)
+        XCTAssertEqual(restored.library?.qualitySupport, .silo)
+        host.rootView = PlaybackPreferencesForm(session: restored, section: .streaming)
+        let restricted = try await forceFrame()
+        let settings = PlaybackSettingsStore(defaults: defaults)
+        XCTAssertEqual(restored.viewer?.playback.settings.streaming, saved)
+        XCTAssertEqual(settings.load().streaming, saved)
+        let locale = Locale(identifier: "en_US")
+        let allowed = StreamingQualitySupport.silo
+        let presets = allowed.supportedPresets.map { $0.title.macString(locale: locale) } + ["Custom…"]
+        let codecs = allowed.codecs.map { $0.title.macString(locale: locale) }
+        try await selectMenuItem("Custom…", replacing: low, in: window, at: remote, choices: presets)
+        let opening = ContinuousClock.now + .seconds(4)
+        while !(window.attachedSheet?.firstResponder is NSTextView), ContinuousClock.now < opening {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "500")
+        let field = editor.convert(editor.bounds, to: nil)
+        let resolution = CGPoint(x: field.maxX - 24, y: field.midY + 38)
+        let heights = allowed.heights.map { "\($0)p" }
+        try await selectMenuItem("720p", replacing: "240p", in: sheet, at: resolution, choices: heights)
+        try await selectMenuItem("720p", replacing: "720p", in: sheet, at: resolution, choices: heights)
+        XCTAssertEqual(settings.load().streaming, saved)
+        sheet.cancelOperation(nil)
+        let closing = ContinuousClock.now + .seconds(4)
+        while window.attachedSheet != nil, ContinuousClock.now < closing {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard window.attachedSheet == nil else { return XCTFail("Cancel did not dismiss the custom quality editor") }
+        XCTAssertEqual(settings.load().streaming, saved)
+        try await selectMenuItem("720p · 2 Mbps", replacing: low, in: window, at: remote, choices: presets)
+        let codecOnly = try await forceFrame()
+        XCTAssertLessThan(restricted.midY, codecOnly.midY, "Missing quality warning")
+        XCTAssertLessThan(codecOnly.midY, frame.midY, "Missing codec warning")
+        var recovered = saved
+        recovered.remote = .hd720
+        XCTAssertEqual(settings.load().streaming, recovered)
+        try await selectMenuItem("Prefer H.264", replacing: hevc, in: window, at: codec, choices: codecs)
+        recovered.codec = .preferH264
+        let valid = try await forceFrame()
+        XCTAssertEqual(valid.midY, frame.midY, accuracy: 1)
+        XCTAssertEqual(settings.load().streaming, recovered)
+        try await selectMenuItem("720p · 2 Mbps", replacing: "720p · 2 Mbps", in: window, at: remote, choices: presets)
+        try await selectMenuItem("Prefer H.264", replacing: "Prefer H.264", in: window, at: codec, choices: codecs)
+
+        restored.profiles.setActiveAccountIDs([silo.id, jellyfin.id], forProfile: restored.profileID)
+        restored.select(profile: restored.profileID)
+        XCTAssertEqual(restored.library?.qualitySupport, .standard)
+        _ = try await forceFrame()
+        XCTAssertEqual(restored.viewer?.playback.settings.streaming, recovered)
+        try await selectMenuItem(low, replacing: "720p · 2 Mbps", in: window, at: remote, choices: presets + [low])
+        try await selectMenuItem(hevc, replacing: "Prefer H.264", in: window, at: codec, choices: codecs + [hevc])
+        XCTAssertEqual(settings.load().streaming, saved)
     }
 
     func testTrackCategoryControlsFollowProfileAndRestoreOnRelaunch() async throws {
