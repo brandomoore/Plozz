@@ -61,7 +61,9 @@ private struct MacQualityPreference: View {
     var body: some View {
         LabeledContent {
             Menu {
+                // Inline picker items use toggles. The form's switch style leaves only Custom in this menu.
                 MacQualityChoices(support: support, selection: $quality, editing: $editing)
+                    .toggleStyle(.automatic)
             } label: { Text(quality.title) }
             .fixedSize()
         } label: { Text(connection.title) }

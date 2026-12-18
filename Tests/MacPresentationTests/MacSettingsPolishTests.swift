@@ -1,7 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
-import SharedRendering
+@testable import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -257,16 +257,26 @@ final class MacSettingsPolishTests: XCTestCase {
         }
     }
 
-    private struct TrackPreferences: View {
+    private struct PlaybackPreferencesForm: View {
+        enum Section { case tracks, streaming }
         let session: MacSession
+        let section: Section
 
         var body: some View {
             Form {
                 if let viewer = session.viewer {
-                    MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
-                        MacAudioPreferences(playback: viewer.playback, policy: viewer.audioPolicy, hasLibrary: session.library != nil)
+                    switch section {
+                    case .tracks:
+                        MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
+                            MacAudioPreferences(playback: viewer.playback, policy: viewer.audioPolicy, hasLibrary: session.library != nil)
+                        }
+                        MacSubtitlePreferences(behavior: viewer.subtitleBehavior, policy: viewer.subtitlePolicy)
+                    case .streaming:
+                        if let support = session.library?.qualitySupport {
+                            @Bindable var playback = viewer.playback
+                            MacStreamingPreferences(settings: $playback.settings.streaming, support: support)
+                        }
                     }
-                    MacSubtitlePreferences(behavior: viewer.subtitleBehavior, policy: viewer.subtitlePolicy)
                 }
             }
             .formStyle(.grouped)
@@ -275,19 +285,122 @@ final class MacSettingsPolishTests: XCTestCase {
         }
     }
 
-    func testTrackCategoryControlsFollowProfileAndRestoreOnRelaunch() async throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = AccountStore(secureStore: InMemorySecureStore())
+    private func playbackSession(defaults: UserDefaults, store: AccountStore) throws -> MacSession {
         let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { store }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
                                  provider: .jellyfin)
         try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        return session
+    }
+
+    private func switches(in view: NSView) -> [NSSwitch] {
+        if let control = view as? NSSwitch, !control.isHiddenOrHasHiddenAncestor { return [control] }
+        return view.subviews.flatMap { switches(in: $0) }
+    }
+
+    private func selectMenuItem(_ title: String, replacing previous: String, in window: NSWindow, at point: CGPoint,
+                                choices: [String]? = nil) async throws {
+        try await choose(title, inspect: { menu in
+            if let choices {
+                let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
+                XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
+            }
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [previous])
+        }) { try click(window, at: point) }
+        // Leave AppKit's menu tracking loop before sending the next click.
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+        }
+    }
+
+    func testStreamingControlsFollowProfileAndRestoreOnRelaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = try playbackSession(defaults: defaults, store: store)
         defer { session.library?.deactivate() }
-        let host = NSHostingView(rootView: TrackPreferences(session: session))
+        let support = try XCTUnwrap(session.library?.qualitySupport)
+        let locale = Locale(identifier: "en_US")
+        let qualities = support.supportedPresets.map { $0.title.macString(locale: locale) } + ["Custom…"]
+        let codecs = support.codecs.map { $0.title.macString(locale: locale) }
+        let host = NSHostingView(rootView: PlaybackPreferencesForm(session: session, section: .streaming))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 560, height: 320))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func check(_ previous: StreamingQualitySettings, changeTo selection: StreamingQualitySettings? = nil) async throws {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let viewer = try XCTUnwrap(host.rootView.session.viewer)
+            XCTAssertEqual(viewer.playback.settings.streaming, previous)
+            let controls = switches(in: host)
+            XCTAssertEqual(controls.count, 1)
+            let force = try XCTUnwrap(controls.first)
+            XCTAssertEqual(force.state, previous.forceTranscoding ? .on : .off)
+            let frame = force.convert(force.bounds, to: nil)
+            let next = selection ?? previous
+            for (row, before, after, choices) in [(3, previous.local.title, next.local.title, qualities),
+                                                  (2, previous.remote.title, next.remote.title, qualities),
+                                                  (1, previous.codec.title, next.codec.title, codecs)] {
+                try await selectMenuItem(after.macString(locale: locale), replacing: before.macString(locale: locale),
+                                         in: window, at: .init(x: frame.midX, y: frame.midY + CGFloat(row) * 38),
+                                         choices: choices)
+            }
+            if previous.forceTranscoding != next.forceTranscoding {
+                try click(window, at: .init(x: 100, y: frame.midY))
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+            }
+            XCTAssertEqual(force.state, next.forceTranscoding ? .on : .off)
+            XCTAssertEqual(viewer.playback.settings.streaming, next)
+        }
+
+        var home = StreamingQualitySettings.default
+        home.local = .hd1080
+        home.remote = .hd720
+        home.codec = .preferH264
+        home.forceTranscoding = true
+        let homeID = session.profileID
+        try await check(.default, changeTo: home)
+        session.addProfile(named: "Guest")
+        let guestID = session.profileID
+        XCTAssertNotEqual(guestID, homeID)
+        var guest = StreamingQualitySettings.default
+        guest.local = .hd720High
+        guest.remote = .sd480
+        guest.codec = .preferHEVC
+        try await check(.default, changeTo: guest)
+        session.select(profile: homeID)
+        try await check(home)
+
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        XCTAssertEqual(restored.profileID, homeID)
+        host.rootView = PlaybackPreferencesForm(session: restored, section: .streaming)
+        var unforced = home
+        unforced.forceTranscoding = false
+        try await check(home, changeTo: unforced)
+        restored.select(profile: guestID)
+        try await check(guest)
+        restored.select(profile: homeID)
+        try await check(unforced)
+    }
+
+    func testTrackCategoryControlsFollowProfileAndRestoreOnRelaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = try playbackSession(defaults: defaults, store: store)
+        defer { session.library?.deactivate() }
+        let host = NSHostingView(rootView: PlaybackPreferencesForm(session: session, section: .tracks))
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 560, height: 760))
         window.contentView = host
@@ -295,10 +408,6 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { window.close() }
 
         enum Section { case audio, subtitles }
-        func switches(in view: NSView) -> [NSSwitch] {
-            if let control = view as? NSSwitch, !control.isHiddenOrHasHiddenAncestor { return [control] }
-            return view.subviews.flatMap { switches(in: $0) }
-        }
         func point(_ section: Section, row: Int = 0) async throws -> CGPoint {
             await Task.yield()
             host.layoutSubtreeIfNeeded()
@@ -316,14 +425,7 @@ final class MacSettingsPolishTests: XCTestCase {
             return CGPoint(x: row == 0 ? 100 : anchor.midX, y: anchor.midY - CGFloat(row) * spacing)
         }
         func select(_ title: String, in section: Section, row: Int, replacing previous: String) async throws {
-            let location = try await point(section, row: row)
-            try await choose(title, inspect: { menu in
-                XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [previous])
-            }) { try click(window, at: location) }
-            // Leave AppKit's menu tracking loop before sending the next click.
-            await withCheckedContinuation { continuation in
-                RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
-            }
+            try await selectMenuItem(title, replacing: previous, in: window, at: point(section, row: row))
         }
         func toggle(_ section: Section) async throws {
             try click(window, at: await point(section))
@@ -400,7 +502,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(viewer.subtitlePolicy.overrides.isEmpty)
         XCTAssertEqual(viewer.playback.settings.audioLanguagePreference, .language("ja"))
         XCTAssertEqual(viewer.subtitleBehavior.settings, behavior)
-        host.rootView = TrackPreferences(session: restored)
+        host.rootView = PlaybackPreferencesForm(session: restored, section: .tracks)
         try await select("Japanese", in: .audio, row: 1, replacing: "Japanese")
         try await select("Off", in: .subtitles, row: 1, replacing: "Off")
         try await select("Swedish", in: .subtitles, row: 2, replacing: "Swedish")

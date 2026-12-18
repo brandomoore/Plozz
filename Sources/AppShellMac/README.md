@@ -112,10 +112,12 @@ than switching to another file in the same language. Embedded tracks match by
 language and role. Manually imported files stay with the original player. Local files,
 downloads and share playback keep their own routes.
 
-Settings > Playback uses the selected server's current connection to choose
-the local or remote quality limit. An explicit quality choice, including
-Maximum, overrides the saved limit for that play. Codec preference and Force
-transcoding apply to compatible servers. Video buffer and Prefer lossless audio
+Settings > Playback saves separate local and remote quality limits for each
+profile. Both menus offer supported presets and a custom limit. Playback uses
+the selected server's current connection to choose the limit. An explicit
+quality choice, including Maximum, overrides it for that play. Codec preference
+and Force transcoding also follow the profile on compatible servers.
+Video buffer and Prefer lossless audio
 belong to the Mac. Video upscaling, the resume prompt, skip modes, Up Next
 and track choices belong to the profile.
 
