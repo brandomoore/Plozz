@@ -91,6 +91,7 @@ package final class MacPlayer {
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
+    @ObservationIgnored var drawerTabsFocused = false
     var panel: Panel? {
         didSet { if oldValue != panel { reveal() } }
     }
@@ -1088,6 +1089,7 @@ struct MacVideoChrome: View {
 /// tracking never becomes the hit target of the button or its native menu.
 struct MacPlayerTrackingArea: NSViewRepresentable {
     @Binding var hovered: Bool
+    var identifier: String?
 
     final class Surface: NSView {
         var changed: ((Bool) -> Void)?
@@ -1104,6 +1106,7 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Surface, context: Context) {
+        view.identifier = identifier.map(NSUserInterfaceItemIdentifier.init(rawValue:))
         view.changed = { [hovered = $hovered] inside in hovered.wrappedValue = inside }
     }
 
@@ -2225,7 +2228,7 @@ struct PlayerWindow: NSViewRepresentable {
                     return event
                 }
                 guard !event.modifierFlags.contains(.shift) else { return event }
-                let choosingTab = window.firstResponder is NSSegmentedControl || window.firstResponder is NSPopUpButton
+                let choosingTab = (player.panel == .title && player.drawerTabsFocused) || window.firstResponder is NSPopUpButton
                 switch event.specialKey {
                 case .leftArrow, .rightArrow:
                     if choosingTab || player.isLive || window.firstResponder is NSSlider { return event }

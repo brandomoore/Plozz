@@ -37,33 +37,33 @@ func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
 }
 
 @MainActor
-@discardableResult
-func selectPlayerTab(_ title: String, in host: NSView) async throws -> NSSegmentedControl {
-    func segment(in view: NSView) -> (NSSegmentedControl, Int)? {
+private func playerTabFrame(_ id: String, in host: NSView) async throws -> CGRect {
+    func frame(in view: NSView) -> CGRect? {
         guard !view.isHidden else { return nil }
-        if let control = view as? NSSegmentedControl,
-           let index = (0..<control.segmentCount).first(where: { control.label(forSegment: $0) == title }) {
-            return (control, index)
+        if view.identifier?.rawValue == "player-tab-\(id)" {
+            return view.convert(view.bounds, to: nil)
         }
         for child in view.subviews {
-            if let match = segment(in: child) { return match }
+            if let match = frame(in: child) { return match }
         }
         return nil
     }
     let deadline = ContinuousClock.now + .seconds(5)
     while true {
         host.layoutSubtreeIfNeeded()
-        if let (control, index) = segment(in: host) {
-            control.selectedSegment = index
-            XCTAssertTrue(control.sendAction(control.action, to: control.target))
-            return control
-        }
+        if let rect = frame(in: host), !rect.isEmpty { return rect }
         guard ContinuousClock.now < deadline else {
-            XCTFail("Missing player segment: \(title)")
+            XCTFail("Missing player tab: \(id)")
             throw AppError.invalidResponse
         }
         try await Task.sleep(for: .milliseconds(20))
     }
+}
+
+@MainActor
+func selectPlayerTab(_ id: String, in host: NSView) async throws {
+    let rect = try await playerTabFrame(id, in: host)
+    try click(XCTUnwrap(host.window), at: .init(x: rect.midX, y: rect.midY))
 }
 
 @MainActor
@@ -335,9 +335,33 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         _ = color()
         await Task.yield()
-        let tabs = try await selectPlayerTab("Cast", in: host)
-        let frame = tabs.convert(tabs.bounds, to: nil)
-        XCTAssertEqual(tabs.segmentCount, 3)
+        let frame = try await playerTabFrame("cast", in: host)
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            window.sendEvent(event)
+        }
+        let cast = try XCTUnwrap(areas(host).first { $0.identifier?.rawValue == "player-tab-cast" })
+        func fill() throws -> CGFloat {
+            let image = try renderedShelf(host)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let pixel = image.colorAt(x: Int((frame.minX + 6) * scale), y: Int((host.bounds.height - frame.midY) * scale))
+            return try XCTUnwrap(pixel?.usingColorSpace(.sRGB)).brightnessComponent
+        }
+        let rest = try fill()
+        cast.changed?(true)
+        try await waitFor("Hover didn't highlight Cast") { (try? fill()) ?? 0 > rest + 0.09 }
+        try mouse(.leftMouseDown, at: .init(x: frame.midX, y: frame.midY))
+        try await waitFor("Press didn't deepen the local fill") { (try? fill()) ?? 0 > rest + 0.17 }
+        let held = try await playerTabFrame("cast", in: host)
+        XCTAssertEqual(held, frame)
+        cast.changed?(false)
+        try mouse(.leftMouseDragged, at: .zero)
+        try mouse(.leftMouseUp, at: .zero)
+        try await waitFor("Cancelled press left the highlight behind") { (try? fill()) ?? 1 < rest + 0.02 }
+        XCTAssertLessThan(try XCTUnwrap(color()).redComponent, 0.3)
+        try await selectPlayerTab("cast", in: host)
         try await waitFor("Cast tab did not open") {
             guard let pixel = color() else { return false }
             return pixel.redComponent - pixel.blueComponent > 0.7
@@ -345,8 +369,7 @@ final class MacPlayerChromeTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
             try await captureCompositedPlayer(window, name: "Tabs-Cast")
         }
-        let next = try await selectPlayerTab("Episodes", in: host)
-        XCTAssertTrue(tabs === next)
+        try await selectPlayerTab("episodes", in: host)
         var intermediate = false
         try await waitFor("Episodes did not replace Cast") {
             guard let pixel = color() else { return false }
@@ -356,8 +379,8 @@ final class MacPlayerChromeTests: XCTestCase {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             XCTAssertTrue(intermediate, "Switching shelves jumped to the destination")
         }
-        XCTAssertEqual(tabs.selectedSegment, 2)
-        XCTAssertEqual(tabs.convert(tabs.bounds, to: nil), frame)
+        let after = try await playerTabFrame("cast", in: host)
+        XCTAssertEqual(after, frame)
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
             try await captureCompositedPlayer(window, name: "Tabs-Episodes")
         }
@@ -534,10 +557,13 @@ final class MacPlayerChromeTests: XCTestCase {
                              appleMusicURL: address.appending(path: "matched-track"))
         player.songs.model.state = .found(song)
         try await snapshot("Info")
-        let tabs = try await selectPlayerTab("Continue Watching", in: host)
-        XCTAssertEqual(tabs.segmentCount, 5)
+        try await selectPlayerTab("continueWatching", in: host)
         try await snapshot("ContinueWatching")
-        XCTAssertTrue(window.makeFirstResponder(tabs))
+        for _ in 0..<12 where !player.drawerTabsFocused {
+            window.selectNextKeyView(nil)
+            await Task.yield()
+        }
+        try await waitFor("Player tabs didn't receive focus") { player.drawerTabsFocused }
         let position = player.engine.currentTime
         for (key, code) in [("\u{f702}", UInt16(123)), ("\u{f703}", UInt16(124)), (" ", UInt16(49))] {
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -566,7 +592,7 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Expired song left an orphaned drawer") { player.panel == nil }
         try tap(380, 29)
         try await waitFor("Title did not reopen") { player.panel == .title }
-        try await selectPlayerTab("Chapters", in: host)
+        try await selectPlayerTab("chapters", in: host)
         try await snapshot("Chapters")
         try tap(330, 150)
         try await waitFor("Second chapter did not seek while paused") {
@@ -579,9 +605,9 @@ final class MacPlayerChromeTests: XCTestCase {
         viewer.spoilers.settings.isEnabled = false
         try tap(380, 29)
         try await waitFor("Title did not reopen after seeking") { player.panel == .title }
-        try await selectPlayerTab("Cast", in: host)
+        try await selectPlayerTab("cast", in: host)
         try await snapshot("Cast")
-        try await selectPlayerTab("Episodes", in: host)
+        try await selectPlayerTab("episodes", in: host)
         try await snapshot("Episodes")
         try tap(330, 150)
         try await waitFor("Episode card did not hand off to the selected video") {
@@ -805,7 +831,7 @@ final class MacPlayerChromeTests: XCTestCase {
         player.panel = .title
         try await waitFor("Player controls didn't appear") { self.timeline(in: content) != nil }
         content.layoutSubtreeIfNeeded()
-        try await selectPlayerTab("Playlist", in: content)
+        try await selectPlayerTab("playlist", in: content)
         try await waitFor("Playlist cards didn't load") { playlist.items[1]?.id == "b" }
         let slider = try XCTUnwrap(timeline(in: content))
         XCTAssertTrue(window.makeFirstResponder(slider))
@@ -1060,7 +1086,7 @@ final class MacPlayerChromeTests: XCTestCase {
         defer { window.close() }
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        try await selectPlayerTab("Info", in: host)
+        try await selectPlayerTab("info", in: host)
         await Task.yield()
         let frame = try capture(host, name: "Drawer-CleanInfo")
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
