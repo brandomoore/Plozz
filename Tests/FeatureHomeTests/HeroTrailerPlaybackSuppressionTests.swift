@@ -2,7 +2,8 @@
 import AVFoundation
 import CoreVideo
 import CoreModels
-@testable import FeatureHomeCore
+import FeatureHomeCore
+@testable import SharedRendering
 import UIKit
 import XCTest
 

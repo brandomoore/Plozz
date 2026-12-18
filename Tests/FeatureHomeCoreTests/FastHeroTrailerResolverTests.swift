@@ -1,6 +1,6 @@
 import CoreModels
 import XCTest
-@testable import FeatureHomeCore
+import SharedRendering
 
 @MainActor
 final class FastHeroTrailerResolverTests: XCTestCase {
@@ -27,6 +27,20 @@ final class FastHeroTrailerResolverTests: XCTestCase {
         let direct = TrailerProvider(kind: .plex, hasGrant: false, onRelease: { XCTFail("No grant to release") })
         let reusable = await resolve(direct)
         XCTAssertEqual(reusable?.isCacheable, true)
+    }
+
+    func testRevocationWhileCheckingDurationReleasesTheGrantInsteadOfPublishing() async {
+        let provider = TrailerProvider()
+        var active = true
+        let result = await FastHeroTrailerResolver.resolve(
+            item: MediaItem(id: "movie", title: "Movie", kind: .movie).taggingSource("account"),
+            identitySources: [], providerForAccountID: { _ in active ? provider : nil },
+            authenticatedHTTPResolver: TrailerURLResolver { _ in URL(fileURLWithPath: "/unused-trailer.mov") },
+            resolveDuration: { _ in active = false; return 30 }
+        )
+        XCTAssertNil(result)
+        let releases = await provider.releases
+        XCTAssertEqual(releases, ["clip:grant"])
     }
 
     private enum Failure: Equatable { case afterNegotiation, url, duration, afterDuration }

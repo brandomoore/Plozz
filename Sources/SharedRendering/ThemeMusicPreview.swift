@@ -5,7 +5,7 @@ import SwiftUI
 
 public typealias ThemeMusicPreviewResolving = @MainActor () async throws -> ThemeMusic?
 
-/// Settings can audition ambient audio without depending on the Home feature.
+/// Settings can audition ambient audio without depending on a platform shell.
 @MainActor
 public protocol ThemeMusicPreviewControlling: AnyObject {
     var previewOwner: UUID? { get }

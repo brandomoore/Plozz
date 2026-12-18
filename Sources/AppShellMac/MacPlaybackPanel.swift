@@ -5,6 +5,40 @@ import EnginePlozzigenMac
 import SharedRendering
 import SwiftUI
 
+extension MacSession {
+    func configureUpNext(_ player: MacPlayer, item: MediaItem, owner: MacLibrary) {
+        guard !item.isExtra, !item.isTrailer else { return }
+        if let playlist = videoPlaylist {
+            let index = playlist.currentIndex + 1
+            guard index < playlist.totalCount else { return }
+            player.upNext = { [weak self, weak player, weak owner] in
+                guard let self, let player, let owner, self.player === player, self.videoPlaylist === playlist,
+                      !self.switchingProfile, self.library?.source(playlist.accountID) === owner, owner.authorized else { return nil }
+                return MacNextVideo(label: "Play next video") { [weak self, weak player] in
+                    guard let self, let player, !self.switchingProfile else { return }
+                    self.playPlaylistSlot(index, in: playlist, from: player)
+                }
+            }
+        } else if item.kind == .episode {
+            player.upNext = { [weak self, weak player, weak owner] in
+                guard let self, let player, let owner, self.player === player, !self.switchingProfile,
+                      self.library?.source(item.sourceAccountID) === owner, owner.authorized,
+                      let next = try await owner.followingEpisode(after: item), !Task.isCancelled,
+                      self.player === player, !self.switchingProfile, self.viewer === owner.viewer,
+                      self.library?.source(owner.account.id) === owner, owner.authorized,
+                      MacPlayerShelves.belongs(next, to: owner.account.id), next.kind == .episode,
+                      !next.isMetadataOnlyEpisode, next.locallyValidatedPlayableSource, !next.opensExternalSource,
+                      !next.isUpcomingUnaired else { return nil }
+                let target = next.taggingSource(owner.account.id)
+                return MacNextVideo(label: "Play next episode") { [weak self, weak player] in
+                    guard let self, let player, !self.switchingProfile else { return }
+                    self.switchVideo(to: target, from: player)
+                }
+            }
+        }
+    }
+}
+
 @MainActor
 final class MacPlaybackPanel: MacPlayerPanelContent {
     private let selected: MediaItem

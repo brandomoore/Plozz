@@ -29,6 +29,7 @@ final class MacMediaLinks {
     private(set) var choice: Choice?
     private(set) var resume: Playback?
     private var preparing: Playback?
+    var ownsResumeDecision: Bool { preparing != nil }
     @ObservationIgnored private weak var preparingSession: MacSession?
     var active: Bool { inbox.hasPending || request != nil || choice != nil || resume != nil || preparing != nil }
 

@@ -1,7 +1,7 @@
 import CoreModels
 import Foundation
 
-/// One trailer timeline shared by every hero surface on every platform.
+/// Includes the still-art lead-in only when a trailer is ready.
 public enum HeroTrailerTimeline {
     public static let leadIn: TimeInterval = 3
 

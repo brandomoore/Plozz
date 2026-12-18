@@ -1,7 +1,6 @@
 #if canImport(SwiftUI) && canImport(AVFoundation)
 import CoreModels
 import CoreNetworking
-import CoreUI
 import SwiftUI
 
 private struct ThemeMusicControllerKey: EnvironmentKey {
@@ -219,7 +218,7 @@ enum ThemeMusicSourceResolutionError: Error, Equatable {
 }
 
 @MainActor
-func resolveThemeMusicURL(
+public func resolveThemeMusicURL(
     _ theme: ThemeMusic,
     authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
 ) async throws -> URL {

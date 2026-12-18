@@ -363,6 +363,7 @@ package final class MacPlayer {
     @ObservationIgnored private var hideTrigger = PlaybackControlsDelay.Trigger.initialPresentation
     @ObservationIgnored package var deviceDefaults: UserDefaults = .standard
     @ObservationIgnored private var seekTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var lastSeekTarget: TimeInterval?
     fileprivate let seekPosition = CurrentValueSubject<Double?, Never>(nil)
     private(set) var pendingPosition: Double? {
         get { seekPosition.value }
@@ -376,6 +377,8 @@ package final class MacPlayer {
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var displayActivity: DisplayActivity?
     package private(set) var playing = false
+    @ObservationIgnored package var category: ContentCategory = .other
+    @ObservationIgnored package var upNext: (@MainActor () async throws -> MacNextVideo?)?
     private(set) var segments: [MediaSegment] = []
 
     private final class DisplayActivity {
@@ -384,7 +387,7 @@ package final class MacPlayer {
     }
 
     func loadSegments() async {
-        guard settings.skipMarkersEnabled, case .video(let video) = request,
+        guard settings.skipMarkerModes(for: category).fetchesMarkers || settings.showUpNextCard, case .video(let video) = request,
               !video.suppressOrdinaryWatchReporting, let provider else { return }
         do {
             let markers = try await provider.mediaSegments(for: video.item.id)
@@ -413,8 +416,19 @@ package final class MacPlayer {
     package var restartsSongOnPrevious: Bool { timeline.restartsSong }
     var scrubbing: Bool {
         get { timeline.scrubbing }
-        set { timeline.scrubbing = newValue }
+        set {
+            guard timeline.scrubbing != newValue else { return }
+            timeline.scrubbing = newValue
+            if newValue, !isMusic, !isLive, !panelSettings.seekWithoutPausing, state == .playing {
+                resumeAfterScrub = true
+                engine.pause()
+            } else if !newValue, resumeAfterScrub {
+                resumeAfterScrub = false
+                if !stopped { engine.play() }
+            }
+        }
     }
+    @ObservationIgnored private var resumeAfterScrub = false
     package fileprivate(set) var musicTimelineExpanded: Bool {
         get { timeline.expanded }
         set { timeline.expanded = newValue }
@@ -628,8 +642,21 @@ package final class MacPlayer {
                 }
                 options = format.liveOptions(headers: [:], buffer: liveBuffer,
                                              losslessAudio: LosslessAudioSettingsStore().load())
+            } else if isMusic {
+                options = LoadOptions(audioOnly: true)
             } else {
-                options = LoadOptions(audioOnly: isMusic)
+                let lossless = LosslessAudioSettingsStore(defaults: deviceDefaults).load()
+                options = LoadOptions(audioBridgeMode: lossless ? .lossless : .surroundCompat)
+                if case .video(let video) = request {
+                    if video.discPlayback != .openMenu, video.externalAudioURL == nil {
+                        options.applyUpscaling(video.videoUpscaling ?? PlaybackVideoUpscaling(settings.videoUpscaling))
+                    }
+                    if case .url(let url) = input, !url.isFileURL, !video.suppressOrdinaryWatchReporting {
+                        options.applyReadAhead(PlaybackReadAheadStore(defaults: deviceDefaults).load())
+                    }
+                } else {
+                    options.applyUpscaling(PlaybackVideoUpscaling(settings.videoUpscaling))
+                }
             }
             var audioIndex: Int32?
             if case .video(let video) = request {
@@ -829,6 +856,7 @@ package final class MacPlayer {
         songs.stop()
         panel = nil
         panelContent = nil
+        upNext = nil
         editingQuality = nil
         subtitlePresentation = nil
         streamMenu = nil
@@ -947,6 +975,7 @@ package final class MacPlayer {
     package func seek(_ time: Double) -> Task<Void, Never>? {
         guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return nil }
         let target = min(max(time, 0), engine.duration)
+        lastSeekTarget = target
         songs.stop()
         pendingPosition = target
         reveal()
@@ -1078,8 +1107,8 @@ struct MacVideoChrome: View {
                             controlsInset: visible ? MacVideoLayout.captionInset : 0)
                     .allowsHitTesting(false)
             }
-            if !player.segments.isEmpty {
-                MacSkipAction(player: player)
+            if !player.isLive, !player.segments.isEmpty || player.upNext != nil {
+                MacPlaybackActions(player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, MacVideoLayout.inset)
                     .padding(.bottom, visible ? MacVideoLayout.captionInset : 40)
@@ -1354,25 +1383,6 @@ private struct MacPlaybackStatus: NSViewRepresentable {
         }.removeDuplicates().sink { [weak spinner] waiting in
             if waiting { spinner?.startAnimation(nil) }
             else { spinner?.stopAnimation(nil) }
-        }
-    }
-}
-
-private struct MacSkipAction: View {
-    let player: MacPlayer
-    @State private var marker: MediaSegment?
-
-    var body: some View {
-        Group {
-            if let marker {
-                Button { player.seek(marker.end) } label: { Text(marker.kind.skipActionLabel) }
-                    .controlSize(.large)
-                    .modifier(MacPlayerRollover())
-            } else { Color.clear.frame(width: 0, height: 0) }
-        }
-        .onReceive(player.engine.clock.$sourceTime) { position in
-            let current = player.segments.activeSkippable(at: position)
-            if current != marker { marker = current }
         }
     }
 }

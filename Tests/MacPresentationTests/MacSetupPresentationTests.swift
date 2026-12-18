@@ -1125,10 +1125,15 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: control(in: window, offset: 122))
                 XCTAssertTrue(session.player === player)
                 player.seek(19)
-                try await waitFor("The final track repeated with Repeat off") { session.player == nil }
+                try await waitFor("The final track repeated with Repeat off") { session.musicFinished }
                 XCTAssertEqual(player.state, .ended)
-                XCTAssertTrue(session.queue.isEmpty)
+                XCTAssertTrue(session.player === player)
+                XCTAssertEqual(session.queueIndex, 1)
+                XCTAssertEqual(session.queue.count, 2)
                 XCTAssertEqual(session.musicSkip.generation, generation)
+                session.closePlayer()
+                XCTAssertNil(session.player)
+                XCTAssertTrue(session.queue.isEmpty)
             }
         }
         let paths = await server.requests.map { String($0.target.prefix { $0 != "?" }) }
@@ -1383,6 +1388,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         let root = try XCTUnwrap(session.library)
         let viewer = try XCTUnwrap(session.viewer)
+        viewer.musicPlayer.appearance = .artwork
         viewer.hero.settings.isEnabled = false
         try session.moveSetup(viewer, to: .theme)
         try session.moveSetup(viewer, to: .lockOffer)

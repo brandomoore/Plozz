@@ -144,6 +144,12 @@ targets:
       - path: Tests/SubtitlePresentationSupport/Fixtures/bluray-test-pattern
         type: folder
         buildPhase: resources
+      - path: Tests/FeatureHomeCoreTests/FastHeroTrailerResolverTests.swift
+      - path: Tests/FeatureHomeCoreTests/ThemeMusicControllerTests.swift
+      - path: Tests/CoreModelsTests/AudioPolicyTests.swift
+      - path: Tests/CoreModelsTests/SubtitlePolicyTests.swift
+      - path: Tests/CoreModelsTests/StreamingQualityTests.swift
+      - path: Tests/FeaturePlaybackTests/SkipPresentationDecisionTests.swift
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

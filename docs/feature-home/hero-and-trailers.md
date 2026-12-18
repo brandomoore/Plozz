@@ -17,8 +17,8 @@ disable detail theme music.
 
 ## Theme music
 
-Theme audio is owned by `FeatureHomeCore.ThemeMusicController` and the shared
-`themeMusicScope` / `themeMusicPlayback` modifiers on both TV and mobile.
+Theme audio is owned by `SharedRendering.ThemeMusicController` and the shared
+`themeMusicScope` / `themeMusicPlayback` modifiers on TV, mobile and Mac.
 Only the frontmost active detail owns playback. Full video, Live TV, hero trailers,
 and full music playback take precedence. Volume changes update the same player
 without re-resolving or restarting a source. Leaving a detail for Home or a library
@@ -32,7 +32,7 @@ require a new adjustment or Play action. Late resolution cannot revive a stopped
 preview, switch profiles, or bypass current playback suppression.
 Each detail instance owns a separate theme-playback token, even when a repeated
 title has the same account/item ID. Covered pages cannot release another page's
-audio. Both shells re-resolve themes through the currently authorized provider,
+audio. All shells re-resolve themes through the currently authorized provider,
 not a provider retained by an old detail model. Profile/account/effective
 credential changes invalidate playback; live authorization is rechecked after
 theme and authenticated-URL resolution, including for public theme URLs.

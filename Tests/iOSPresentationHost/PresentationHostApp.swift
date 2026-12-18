@@ -4,6 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
+@testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
 import FeatureSettings

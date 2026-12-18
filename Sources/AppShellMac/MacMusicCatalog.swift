@@ -3,6 +3,27 @@ import CoreModels
 import Foundation
 import Observation
 
+extension MusicTrack {
+    /// A playlist row can omit the metadata needed for lyrics and album links.
+    /// Never replace its occurrence or its curated fields with playback metadata.
+    func fillingMusicDetails(from details: MusicTrack) -> MusicTrack {
+        guard id == details.id, sourceAccountID == nil || details.sourceAccountID == nil ||
+                sourceAccountID == details.sourceAccountID else { return self }
+        var track = self
+        if track.artworkURL == nil { track.artworkURL = details.artworkURL }
+        if track.artistName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            track.artistName = details.artistName
+        }
+        if track.albumTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            track.albumTitle = details.albumTitle
+        }
+        if track.artistID == nil, track.artistName == details.artistName { track.artistID = details.artistID }
+        if track.albumID == nil, track.albumTitle == details.albumTitle { track.albumID = details.albumID }
+        if (track.duration ?? 0) <= 0 { track.duration = details.duration }
+        return track
+    }
+}
+
 @MainActor
 struct MacMusicScope {
     let owner: MacLibrary
@@ -12,8 +33,8 @@ struct MacMusicScope {
     var accountID: String { owner.account.id }
 
     func isCurrent(in session: MacSession) -> Bool {
-        guard !section.id.isEmpty, session.unlockRequest == nil, let library = session.library, library.source(accountID) === owner,
-              owner.profileID == session.profileID, owner.authorized else { return false }
+        guard !section.id.isEmpty, !session.switchingProfile, let library = session.library, library.source(accountID) === owner,
+              session.viewer === owner.viewer, owner.profileID == session.profileID, owner.authorized else { return false }
         return library.visibleLibraries(of: owner).contains { $0.isMusic && $0.id == section.id }
     }
 

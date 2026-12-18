@@ -1,4 +1,3 @@
-import CoreModels
 import Foundation
 
 /// The pure "what should the Skip button do right now" policy extracted from
@@ -11,8 +10,8 @@ import Foundation
 /// a grace-window seek offers a *manual-only* button (never auto-skip/steal
 /// focus), Skip OFF suppresses even a grace seek, and scrubbing/off-surface
 /// always defers — directly unit-testable without a view hierarchy.
-enum SkipPresentationDecision {
-    enum Action: Equatable {
+package enum SkipPresentationDecision {
+    package enum Action: Equatable {
         /// Tear down the Skip button if it's currently presented; otherwise nothing.
         case tearDownIfPresenting
         /// Present the focusable manual Skip button. `stealFocus` is false for a
@@ -29,7 +28,7 @@ enum SkipPresentationDecision {
     }
 
     /// Evaluated only for a skippable segment at the current position.
-    static func action(
+    package static func action(
         skipMode: SkipIntrosMode,
         wasSeekEntered: Bool,
         presentingButton: Bool,

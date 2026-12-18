@@ -31,7 +31,7 @@ public enum FastHeroTrailerResolver {
             guard !Task.isCancelled else { return nil }
             guard let provider = providerForAccountID(source.accountID) else { continue }
             let trailers = (try? await provider.trailers(for: source.itemID)) ?? []
-            guard !Task.isCancelled else { return nil }
+            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else { return nil }
             guard let local = trailers.first(where: { !$0.isYouTubeTrailer }) else { continue }
 
             let request: PlaybackRequest
@@ -59,7 +59,7 @@ public enum FastHeroTrailerResolver {
                 session = nil
             }
 
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else {
                 await session?.release()
                 return nil
             }
@@ -73,7 +73,9 @@ public enum FastHeroTrailerResolver {
                 url = request.playbackSource?.publicURL
             }
 
-            guard !Task.isCancelled, let url, let duration = await resolveDuration(url), !Task.isCancelled else {
+            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil,
+                  let url, let duration = await resolveDuration(url), !Task.isCancelled,
+                  providerForAccountID(source.accountID) != nil else {
                 await session?.release()
                 continue
             }

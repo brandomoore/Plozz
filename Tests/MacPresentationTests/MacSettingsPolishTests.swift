@@ -59,6 +59,19 @@ final class MacSettingsPolishTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         XCTAssertTrue(ids().contains("remember-audio"))
         XCTAssertTrue(ids().contains("subtitle-remember"))
+        XCTAssertTrue(ids().isSuperset(of: ["audio-separate", "subtitle-separate", "quality-local", "quality-remote",
+                                           "quality-codec", "quality-force", "external-player", "hero-trailers-muted"]))
+        XCTAssertFalse(ids().contains("theme-music-volume"))
+        viewer.heroBackground.settings.detailMode = .themeMusic
+        viewer.heroBackground.settings.trailerSources = .off
+        XCTAssertFalse(ids().contains("hero-trailers"))
+        XCTAssertTrue(ids().contains("theme-music-volume"))
+        viewer.subtitlePolicy.overrides[.anime] = .init(mode: .forcedOnly)
+        viewer.audioPolicy.overrides[.movie] = .device
+        XCTAssertTrue(ids().isSuperset(of: ["subtitle-default-anime", "audio-language-movie"]))
+        XCTAssertFalse(ids().contains("music-style"))
+        session.library?.libraries = [.init(id: "songs", title: "Songs", kind: .folder, isMusic: true)]
+        XCTAssertTrue(ids().isSuperset(of: ["music-style", "mac-lyrics"]))
         XCTAssertTrue(ids().isSuperset(of: ["style-horizontal", "outline-width", "file-position", "line-background-opacity"]))
         viewer.subtitles.style.border.isEnabled = false
         XCTAssertFalse(ids().contains("outline-width"))
