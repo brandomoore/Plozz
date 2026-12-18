@@ -825,22 +825,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 activeResolvedSource = admission
-                let baseReader = TransportDiscDirectoryReader(locator: locator, resolver: networkFileResolver)
-                let reader: TransportDiscDirectoryReader
-                if let playlist = request.discPlaylistOverride {
-                    let playlistPath = String(format: "BDMV/PLAYLIST/%05d.mpls", playlist)
-                    guard request.discPlayback == .playVideo, (0...99999).contains(playlist),
-                          baseReader.discFiles.contains(where: {
-                              $0.path.caseInsensitiveCompare(playlistPath) == .orderedSame
-                          }) else {
-                        baseReader.closeAllReaders()
-                        throw MediaTransportError.unsupportedCapability("Invalid disc playlist selection")
-                    }
-                    reader = baseReader.selectingPlaylist(playlist)
-                    baseReader.close()
-                } else {
-                    reader = baseReader
-                }
+                let reader = try TransportDiscDirectoryReader.playbackReader(
+                    for: locator, resolver: networkFileResolver, request: request
+                )
                 activeDiscReader = reader
                 stage = "engine.load"
                 if request.discPlayback == .openMenu {

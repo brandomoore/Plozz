@@ -29,7 +29,9 @@ struct MacShareForm: View {
     var body: some View {
         MacProviderSheet(title: title, height: 276, groupedForm: true, provider: .mediaShare) {
             switch model.step {
-            case .chooseDevice, .connect:
+            case .chooseDevice:
+                MacShareDevices(model: model)
+            case .connect:
                 MacShareConnection(model: model)
                     .disabled(model.detecting)
             case .verifyTrust(let fingerprint):
@@ -56,7 +58,14 @@ struct MacShareForm: View {
                 }
             }
             switch model.step {
+            case .chooseDevice:
+                Button("Enter Address", action: model.openManualConnect)
+                Button("Rescan", systemImage: "arrow.clockwise", action: model.startScan)
+                    .disabled(model.scanning)
             case .connect:
+                Button("Find Servers", action: model.backToDevices)
+                    .accessibilityIdentifier("share-discover")
+                    .disabled(model.detecting)
                 if model.detecting {
                     ProgressView().controlSize(.small).accessibilityLabel("Connecting…")
                 } else {
@@ -87,7 +96,7 @@ struct MacShareForm: View {
         }
         .onChange(of: model.step) { approving = false }
         .onDisappear {
-            model.backToConnect()
+            model.openManualConnect()
             model.onSMBConfigured = { _ in }
             model.onWebDAVConfigured = { _ in }
             model.onMediaShareConfigured = { _ in }
@@ -158,13 +167,13 @@ struct MacShareForm: View {
     }
 }
 
-private extension UnifiedAddShareModel {
+extension UnifiedAddShareModel {
     var addressIssue: LocalizedStringResource? {
         let input = address.trimmingCharacters(in: .whitespaces)
         guard !input.isEmpty else { return nil }
         let includesScheme = input.contains("://")
         // A bare WebDAV host would trigger automatic HTTP/HTTPS detection.
-        if selectedTransport == .webDAV && !includesScheme {
+        if selectedTransport == .webDAV && !includesScheme && detectedWebDAVScheme == nil {
             return "Enter a WebDAV URL starting with https:// or http://."
         }
         guard let parts = URLComponents(string: includesScheme ? input : "//\(input)"),
@@ -176,6 +185,35 @@ private extension UnifiedAddShareModel {
             return "The URL doesn’t match the selected protocol."
         }
         return nil
+    }
+}
+
+private struct MacShareDevices: View {
+    let model: UnifiedAddShareModel
+
+    var body: some View {
+        Section("Nearby Servers") {
+            if model.scanning {
+                ProgressView("Searching…").controlSize(.small)
+            } else if model.boxes.isEmpty {
+                Text("No servers found.").foregroundStyle(.secondary)
+            }
+            ForEach(model.boxes) { box in
+                Button {
+                    model.openConnect(for: box)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: box.displayName)
+                            let protocols = box.doors.map { $0.transport.badgeLabel }.joined(separator: " · ")
+                            Text(verbatim: "\(box.host) · \(protocols)").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "externaldrive.connected.to.line.below.fill")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -193,12 +231,26 @@ private struct MacShareConnection: View {
                 }
             }
             let webDAV = model.selectedTransport == .webDAV
-            TextField(webDAV ? "WebDAV URL" : "Address", text: $model.address,
+            TextField(webDAV && model.detectedWebDAVScheme == nil ? "WebDAV URL" : "Address", text: $model.address,
                       prompt: Text(verbatim: webDAV ? "https://nas.local/media" : "nas.local"))
                 .autocorrectionDisabled()
                 .focused($addressFocused)
                 .accessibilityIdentifier("share-address")
             TextField("Port", text: $model.portText)
+            let ports = model.detectedPorts(for: model.selectedTransport)
+            if model.isDiscoveredAddress && ports.count > 1 {
+                Picker("Detected Ports", selection: $model.portText) {
+                    ForEach(ports, id: \.self) { port in
+                        Text(verbatim: String(port)).tag(String(port))
+                    }
+                    if !ports.contains(where: { String($0) == model.portText }) {
+                        Text("Custom").tag(model.portText)
+                    }
+                }
+            }
+            if let scheme = model.detectedWebDAVScheme {
+                LabeledContent("Connection") { Text(verbatim: scheme.uppercased()) }
+            }
             if let issue = model.addressIssue {
                 MacSetupIssue(message: Text(issue))
             }

@@ -460,7 +460,7 @@ final class MacLibrary {
     }
 
     var supportsVersionSelection: Bool {
-        [.jellyfin, .emby, .plex, .silo].contains(provider.kind)
+        [.jellyfin, .emby, .plex, .silo, .mediaShare].contains(provider.kind)
     }
 
     var supportsFavorites: Bool {
@@ -543,7 +543,13 @@ final class MacLibrary {
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
         try Task.checkCancellation()
         guard authorized else { throw AppError.accessRestricted }
-        let full = try await provider.item(id: id).taggingSource(account.id)
+        let full: MediaItem
+        if let share = provider as? ShareProvider, item.kind == .video, !item.isPersonalVideo,
+           !item.allowsTitleBasedMetadataMatching, ShareProvider.exactFileRelativePath(for: item) != nil {
+            full = try await share.fileBrowserVideo(id: id).taggingSource(account.id)
+        } else {
+            full = try await provider.item(id: id).taggingSource(account.id)
+        }
         try Task.checkCancellation()
         guard authorized, full.kind == item.kind else { throw AppError.invalidResponse }
         if !item.locallyValidatedPlayableSource, provider.kind == .plex {
@@ -792,7 +798,13 @@ public final class MacSession {
     private var playingLiveRoute: HomeLiveTVRoute?
     var failure: LocalizedStringResource?
     var importing = false
-    var choosingServer = false
+    @ObservationIgnored private var shareSetupMembership: Result<[String]?, Error>?
+    var choosingServer = false {
+        didSet {
+            guard choosingServer != oldValue else { return }
+            shareSetupMembership = choosingServer ? Result { try profiles.readActiveAccountIDs(forProfile: profileID) } : nil
+        }
+    }
     var initialProvider: ProviderKind?
     private(set) var viewer: MacViewer?
     var trackers: MacTrackerRuntime? { viewer?.trackers }
@@ -1550,9 +1562,14 @@ public final class MacSession {
 
     func connectShare(_ prepare: (MediaShareAccountConfigurationService) throws -> PreparedMediaShareAccount) throws {
         let store = try connectionStore()
+        // The local account intersection misses changes to synced, not-yet-connected sources.
+        guard let shareSetupMembership,
+              try shareSetupMembership.get() == profiles.readActiveAccountIDs(forProfile: profileID)
+        else { throw AppError.accessRestricted }
         let service = MediaShareAccountConfigurationService(accountStore: store)
         let prepared = try prepare(service)
-        if let previous = prepared.previousAccount, !accounts.contains(where: { $0.id == previous.id }) {
+        if let previous = prepared.previousAccount,
+           !accounts.contains(where: { $0.connectionScopeKey == previous.connectionScopeKey }) {
             throw AppError.accessRestricted
         }
         try service.persist(prepared)
@@ -2130,8 +2147,9 @@ public final class MacSession {
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
         if let trackers, let owner {
             player.onPlaybackReport = trackers.reporter(for: owner)
+            let permitsSource = player.permitsPlaybackReport
             player.permitsPlaybackReport = { [weak trackers, weak owner] in
-                trackers?.authorized == true && owner?.authorized == true
+                trackers?.authorized == true && owner?.authorized == true && permitsSource()
             }
         }
         if let item = selectedItem, item.kind == .episode, let model = viewer?.spoilers {
@@ -2232,14 +2250,10 @@ public final class MacSession {
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
                 }
-                if case .networkFile(let locator) = request.playbackSource {
-                    guard self.library?.source(library.account.id) === library, library.authorized,
-                          library.provider.kind == .mediaShare, let shares = library.shares,
-                          locator.accountID == library.account.id, locator.credentialRevision == library.account.credentialRevision
-                    else { throw AppError.accessRestricted }
-                    let player = try MacPlayer(networkFile: locator, resolver: shares.resolver, title: title, request: request,
-                                               provider: library.provider, settings: library.playback.settings, subtitles: library.subtitles)
-                    if case .video(let video) = request { configureVideo?(player, library, video) }
+                if request.playbackSource?.requiresNetworkFileResolver == true || library.provider.kind == .mediaShare {
+                    guard case .video(let video) = request else { throw AppError.invalidResponse }
+                    let player = try sharePlayer(for: video, title: title, owner: library)
+                    configureVideo?(player, library, video)
                     present(player, selectedItem: selectedItem, owner: library)
                     return
                 }

@@ -322,7 +322,11 @@ struct MacBrowser: View {
                     let item = route.item
                     if let owner = library.source(item.sourceAccountID), owner.authorized,
                        item.editionOpeningSource == nil || library.discoveryScope.allows(accountID: owner.account.id, libraryID: item.libraryID) {
-                        if item.kind == .playlist {
+                        if item.kind == .folder, owner.provider is any MediaFileBrowsing {
+                            MacSection(owner: owner, section: MediaLibrary(
+                                id: item.id, title: item.title, kind: .folder, sourceAccountID: owner.account.id
+                            ))
+                        } else if item.kind == .playlist {
                             MacVideoPlaylistMembers(owner: owner, playlist: item)
                         } else {
                             MacSourceDetail(root: library, owner: owner, item: item)
@@ -2512,6 +2516,15 @@ private struct MacSection: View {
             .id(owner.catalogRevision)
             .id([request.sort.field.rawValue, request.sort.direction.rawValue, request.filters.filter.rawValue])
             .toolbar {
+                if section.kind != .folder, let files = (provider as? any MediaFileBrowsing)?.fileBrowserLibrary,
+                   files.id != section.id {
+                    NavigationLink(value: MacTitleRoute(item: MediaItem(
+                        id: files.id, title: files.title, kind: .folder, allowsTitleBasedMetadataMatching: false,
+                        sourceAccountID: owner.account.id
+                    ))) {
+                        Label("Browse Files", systemImage: "folder")
+                    }
+                }
                 if [.movie, .series].contains(section.kind),
                    (provider as? any CapabilityReporting)?.capabilities.contains(.videoPlaylists) == true {
                     Picker("Browse", selection: $playlists) {
@@ -2944,6 +2957,17 @@ struct MacDetailActions: View {
             icon("Download Original", symbol: "arrow.down.circle") {
                 Task { await downloads.save(item, version: downloadVersion) }
             }
+        }
+        if library.provider is any MediaFileBrowsing, item.kind != .folder,
+           let container = item.fileBrowserContainerID, !container.isEmpty {
+            NavigationLink(value: MacTitleRoute(item: MediaItem(
+                id: container, title: item.title, kind: .folder, allowsTitleBasedMetadataMatching: false,
+                sourceAccountID: library.account.id
+            ))) {
+                Label { Text(MediaItemAction.browseFiles.title) } icon: { Image(systemName: "folder") }
+            }
+            .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true))
+            .help(Text(MediaItemAction.browseFiles.title))
         }
         if item.kind == .episode, item.watchlistSubject.kind == .series {
             NavigationLink(value: MacTitleRoute(item: item.watchlistSubject)) {

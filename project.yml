@@ -99,6 +99,12 @@ targets:
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSBonjourServices:
           - _emby._tcp
+          - _smb._tcp
+          - _nfs._tcp
+          - _webdav._tcp
+          - _webdavs._tcp
+          - _sftp-ssh._tcp
+          - _ftp._tcp
           - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -127,6 +133,10 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/AppShellTests/UnifiedAddShareModelTests.swift
+      - path: Tests/SubtitlePresentationSupport/Fixtures/bluray-test-pattern
+        type: folder
+        buildPhase: resources
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

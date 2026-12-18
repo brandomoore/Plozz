@@ -55,6 +55,12 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_emby._tcp</string>
+		<string>_smb._tcp</string>
+		<string>_nfs._tcp</string>
+		<string>_webdav._tcp</string>
+		<string>_webdavs._tcp</string>
+		<string>_sftp-ssh._tcp</string>
+		<string>_ftp._tcp</string>
 		<string>_plozz-pair._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>

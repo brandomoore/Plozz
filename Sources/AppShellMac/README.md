@@ -154,15 +154,18 @@ MPEG-TS and native HLS. Hosted tests stream local fixtures, including fragmented
 MP4 with and without an HLS extension, and check tuner cleanup on cancellation
 and loss of access. These tests do not exercise a physical tuner.
 
-**Add Share** is available during setup and in the server picker. Enter an SMB,
-NFS, WebDAV, SFTP or FTP address, choose a folder and select its content type.
-WebDAV requires an explicit HTTP or HTTPS URL. The shared provider owns the
-catalog and keeps progress separate for each profile and share. The player
-uses the shared range reader rather than downloading the file first.
-The hosted loopback test exercises WebDAV setup, browsing, streaming, seeking,
-profile switching, resume and removal. Other protocols still need live Mac
-coverage. Share discovery, network disc folders and network subtitle sidecars
-are not supported on Mac yet.
+**Add Share** is available during setup and in the server picker. Use **Find
+Servers** or enter an SMB, NFS, WebDAV, SFTP or FTP address. Manual WebDAV
+addresses need an HTTP or HTTPS URL. Choose the folder and library type.
+**Browse Files** opens the live folder tree from an indexed library or title.
+The shared catalog keeps progress separate for each profile and share.
+
+Files and decrypted Blu-ray folders stream through the shared range readers.
+Disc playback follows the playlist across clips, without interactive menus.
+Matching text subtitles beside the video or in Subs or Subtitles are available
+in the player. The Mac tests use simulated discovery and protocol probes plus
+loopback WebDAV for browsing, subtitles, seeking, resume and profile isolation.
+They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
 
 **Settings > Trackers** connects Trakt, Simkl, WeTrakr (when configured),
 PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
