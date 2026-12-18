@@ -48,7 +48,6 @@ public struct RatingsBadgeRow: View {
 /// An age recommendation, deliberately separate from a review score or certification.
 public struct FamilyGuidanceAgeBadge: View {
     private let age: Double
-    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.mediaBadgeScale) private var containerScale
     @Environment(\.metadataTextScale) private var textScale
@@ -59,21 +58,13 @@ public struct FamilyGuidanceAgeBadge: View {
     }
 
     public var body: some View {
-        HStack(spacing: iconToAgeSpacing) {
-            FamilyGuidanceIcon(size: iconSize)
-            Text(verbatim: age.formatted(.number.locale(locale).precision(.fractionLength(0...1))) + "+")
-                .font(valueFont)
-                .monospacedDigit()
-                .plozzForeground(.primary)
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutValue(
-            key: WrappingHStackLayout.AdjacentSpacing.self,
-            value: MetadataBadgeSpacing.ratingGap(for: dynamicTypeSize) * containerScale * textScale
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
-        .accessibilityIdentifier("family-guidance-age-badge")
+        FamilyGuidanceAgeLabel(age: age, size: iconSize, spacing: iconToAgeSpacing, assets: .module)
+            .font(valueFont)
+            .plozzForeground(.primary)
+            .layoutValue(
+                key: WrappingHStackLayout.AdjacentSpacing.self,
+                value: MetadataBadgeSpacing.ratingGap(for: dynamicTypeSize) * containerScale * textScale
+            )
     }
 
     private var iconToAgeSpacing: CGFloat {

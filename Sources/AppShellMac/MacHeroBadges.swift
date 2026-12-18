@@ -48,7 +48,6 @@ struct MacHeroBadges: View {
     let formats: [MediaBadge]
     let textSize: HeroTextSize
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
-    @Environment(\.locale) private var locale
 
     init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
          textSize: HeroTextSize = .default) {
@@ -70,14 +69,10 @@ struct MacHeroBadges: View {
         if hasScores || !formats.isEmpty {
             let scores = HStack(spacing: 12) {
                 if let age = familyGuidanceAge {
-                    let description = Text("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
-                    HStack(spacing: 4) {
-                        Image(systemName: "figure.2.and.child.holdinghands")
-                        Text(verbatim: age.formatted(.number.locale(locale).precision(.fractionLength(0...1))) + "+")
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(description)
-                    .help(description)
+                    let scale = badgeScale * textSize.scale
+                    FamilyGuidanceAgeLabel(age: age, size: RatingSourceMetrics.regularSize * scale,
+                                           spacing: RatingSourceMetrics.iconToValue * scale, assets: .main)
+                        .help("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
                 }
                 ForEach(ratings) { MacHeroScore(score: $0, scale: badgeScale * textSize.scale) }
             }

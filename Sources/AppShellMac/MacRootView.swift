@@ -72,6 +72,7 @@ final class MacLibrary {
     }
     let provider: any MediaProvider
     let viewer: MacViewer
+    private let guidanceContext = UUID().uuidString
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
     var watchlistBrowse: WatchlistBrowseModel { viewer.watchlistBrowse }
@@ -646,6 +647,24 @@ final class MacLibrary {
         let result = try await provider.episodes(inSeason: next.id, ofSeries: series)
         try Task.checkCancellation()
         return active ? result.first : nil
+    }
+}
+
+extension MacLibrary: FamilyGuidanceLoading {
+    var contextID: String { active ? guidanceContext : "inactive" }
+
+    func loadFamilyGuidance(for item: MediaItem) async throws -> FamilyGuidanceAvailability {
+        guard let id = item.sourceAccountID, let owner = source(id), owner.viewer === viewer,
+              owner.authorized else { throw AppError.unauthorized }
+        func allowed() -> Bool {
+            let spoilers = viewer.spoilers.settings
+            return source(id) === owner && owner.authorized && store.token(for: id) == owner.provider.session.accessToken
+                && !spoilers.shouldHideRatings(for: item) && !spoilers.shouldHideText(for: item)
+                && (item.libraryID.map { home.isEnabled("\(id):\($0)") } ?? true)
+        }
+        guard item.familyGuidanceSummary != nil, allowed() else { throw AppError.accessRestricted }
+        // Mac activation accepts direct logins only; mapped Plex Home profiles cannot enter this session.
+        return try await FamilyGuidanceRequest.load(item, from: owner.provider, homeUser: false) { _ in allowed() }
     }
 }
 
@@ -1888,6 +1907,7 @@ public struct MacRootView: View {
             }
         }
         .environment(session)
+        .environment(\.familyGuidanceProvider, session.unlockRequest == nil ? session.library : nil)
         .environment(\.musicDockGeometry, musicDock)
         .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)

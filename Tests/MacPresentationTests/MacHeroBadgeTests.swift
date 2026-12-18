@@ -3,10 +3,188 @@ import CoreModels
 import FeatureAuthCore
 import SharedRendering
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 
 final class MacHeroBadgeTests: XCTestCase {
+    @MainActor
+    func testCommonSenseBadgeUsesTheOriginalMarkAndContrastingCheck() throws {
+        for palette in [ThemePalette.light, .dark, .pureBlack] {
+            let renderer = ImageRenderer(content: MacHeroBadges(ratings: [], familyGuidanceAge: 12, formats: [])
+                .fixedSize().environment(\.themePalette, palette)
+                .environment(\.colorScheme, palette.isLight ? .dark : .light).tint(.pink))
+            renderer.scale = 4
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            var green = 0
+            var check = 0
+            for y in 0..<image.pixelsHigh {
+                for x in 0..<min(80, image.pixelsWide) {
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.95 else { continue }
+                    if color.greenComponent > max(color.redComponent, color.blueComponent) + 0.12 { green += 1 }
+                    else if palette.isLight ? color.brightnessComponent < 0.32 : color.brightnessComponent > 0.86 { check += 1 }
+                }
+            }
+            XCTAssertGreaterThan(green, 80)
+            XCTAssertGreaterThan(check, 80)
+        }
+    }
+
+    @MainActor
+    func testCommonSenseOpensOnDemandRetriesAndReadsEachPage() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "reader", defaults: defaults)
+        let http = StubHTTPClient()
+        http.stubSequence(pathSuffix: "/commonsensemedia", jsons: ["not-json", """
+        {"MediaContainer":{"CommonSenseMedia":[{
+          "AgeRating":[{"type":"official","age":13},{"type":"adult","rating":4,"age":12.5},{"type":"child","rating":3}],
+          "ParentalAdvisoryTopic":[{"id":"language","label":"Language","rating":2,"tag":"A few harsh words."}],
+          "parentsNeedToKnow":"The crew sails into a storm.","anyGood":"A thoughtful story of friendship.",
+          "TalkingPoint":[{"tag":"What would you have done?"},{"tag":"Who helped the crew?"}]
+        }]}}
+        """])
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        let login = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let root = try MacLibrary(account: account, store: store, http: http, profileID: viewer.profileID, viewer: viewer)
+        defer { root.deactivate() }
+        let item = MediaItem(id: "local", title: "Across the Bay", kind: .movie,
+            familyGuidance: .init(recommendedAge: 12, qualityRating: 4, overview: "A daring voyage."),
+            providerIDs: ["PlexGuid": "plex://movie/0123456789abcdef01234567"], sourceAccountID: account.id)
+        let hidden = SpoilerSettings(hideRatingsUntilWatched: true)
+        XCTAssertNil(MacDetailInformation(item: item, version: nil, spoilers: hidden).guidance)
+        viewer.spoilers.settings = hidden
+        do {
+            _ = try await root.loadFamilyGuidance(for: item)
+            XCTFail("Protected ratings triggered a lookup")
+        } catch { XCTAssertEqual(error as? AppError, .accessRestricted) }
+        viewer.spoilers.settings = .default
+        let host = NSHostingView(rootView: MacDetailInformation(item: item, version: nil, spoilers: .default)
+            .frame(width: 760, height: 480, alignment: .topLeading)
+            .background { MacPageBackground() }
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.familyGuidanceProvider, root).macAppearance(viewer.appearance))
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func wait(_ message: String, until ready: () throws -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(40)
+            while try !ready() {
+                guard ContinuousClock.now < deadline else { XCTFail(message); throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        func capture(_ view: NSView, _ name: String) throws {
+            let bitmap = try renderedShelf(view)
+            let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                           uniformTypeIdentifier: "public.png")
+            attachment.name = "Guidance-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func table(_ view: NSView) -> NSTableView? {
+            if let list = view as? NSTableView { return list }
+            return view.subviews.lazy.compactMap(table).first
+        }
+        func renderedText(_ view: NSView) throws -> String {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["en-US"]
+            let image = try XCTUnwrap(renderedShelf(view).cgImage)
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        }
+        try capture(host, "Ratings")
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        try click(window, at: .init(x: 120, y: 480 - 76))
+        try await wait("Ratings did not open guidance") { window.attachedSheet?.contentView != nil }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        try await wait("Missing guidance retry") { try renderedText(content).contains("Retry") }
+        try capture(content, "Retry")
+        try click(sheet, at: .init(x: 310, y: content.bounds.height - 222))
+        try await wait("Retry did not load guidance") { table(content)?.numberOfRows == 4 }
+        XCTAssertEqual(http.sentPaths, Array(repeating: "/library/metadata/0123456789abcdef01234567/commonsensemedia", count: 2))
+        let list = try XCTUnwrap(table(content))
+        let pages = [("Overview", "sails into a storm"), ("Language", "harsh words"),
+                     ("Reviews", "story of friendship"), ("Discussion", "helped the crew")]
+        for (index, (name, text)) in pages.enumerated() {
+            if index > 0 {
+                let frame = list.convert(list.rect(ofRow: index), to: nil)
+                try click(sheet, at: .init(x: frame.midX, y: frame.midY))
+                await Task.yield()
+            }
+            try await wait("Failed to display \(name)") {
+                guard list.selectedRow == index else { return false }
+                return try renderedText(content).localizedCaseInsensitiveContains(text)
+            }
+            if index == 0 {
+                let overview = try renderedText(content)
+                XCTAssertTrue(overview.contains("13+"))
+                XCTAssertTrue(overview.contains("A daring voyage"))
+            }
+            try capture(content, name)
+        }
+        root.deactivate()
+        try await wait("A retired viewer retained the guidance sheet") { window.attachedSheet == nil }
+    }
+
+    @MainActor
+    func testChangingViewerDismissesAndCancelsPendingGuidance() async throws {
+        @MainActor final class Pending: FamilyGuidanceLoading {
+            let library: MacLibrary
+            let started = XCTestExpectation(description: "Guidance requested")
+            let cancelled = XCTestExpectation(description: "Guidance cancelled")
+            var contextID: String { library.contextID }
+            init(_ library: MacLibrary) { self.library = library }
+            func loadFamilyGuidance(for item: MediaItem) async throws -> FamilyGuidanceAvailability {
+                started.fulfill()
+                do {
+                    try await Task.sleep(for: .seconds(30))
+                    XCTFail("The previous viewer's request was not cancelled")
+                    return .unavailable
+                } catch is CancellationError {
+                    cancelled.fulfill()
+                    throw CancellationError()
+                }
+            }
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        let pending = Pending(try XCTUnwrap(session.library))
+        let item = MediaItem(id: "series", title: "Harbour", kind: .series,
+                             familyGuidance: .init(recommendedAge: 10, qualityRating: nil))
+        let host = NSHostingView(rootView: MacDetailInformation(item: item, version: nil, spoilers: .default)
+            .frame(width: 760, height: 480, alignment: .topLeading)
+            .environment(\.familyGuidanceProvider, pending).macAppearance(session.appearance))
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 120, y: 480 - 76))
+        await fulfillment(of: [pending.started], timeout: 5)
+        let old = session.profileID
+        session.addProfile(named: "Another viewer")
+        XCTAssertNotEqual(session.profileID, old)
+        await fulfillment(of: [pending.cancelled], timeout: 5)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while window.attachedSheet != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(window.attachedSheet)
+    }
+
     @MainActor
     func testHidingClassificationMatchesAnUnratedTitleWithoutLosingScoresOrAge() throws {
         let suite = UUID().uuidString

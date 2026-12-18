@@ -62,6 +62,11 @@ It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
+For movies and series with Common Sense guidance, select **Common Sense**
+under **Ratings**. The sheet shows the recommended age and summary, then loads
+available topics, review scores and discussion prompts for the viewing account.
+Detailed guidance may require Plex Pass. The age recommendation is independent
+of the quality score and the movie or series classification.
 Select a tag to browse matching movies and shows across enabled libraries.
 Sort or filter the grid without changing the original page. Back returns
 to the same tag and filters. If marking a title watched removes it from
