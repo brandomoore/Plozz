@@ -417,6 +417,12 @@ Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
 and live library matching with iPhone, iPad and Apple TV. Only verified copies
 open library playback. A title's Seerr status alone cannot authorize playback.
 
+Catalog cards keep their availability mark when labels or watch indicators
+are hidden. Binoculars mean the title isn't in your library, a plus means
+you can request it, and a clock means it's already requested. The card
+announces the same status. Rendering a row doesn't make per-title permission
+requests; Seerr checks permissions again before submission.
+
 With Seerr connected, open **My Requests** or an individual result to check
 status, request a movie or missing seasons, or manage the title in Seerr.
 Expand an account in Settings to sign in again, remove it or choose available

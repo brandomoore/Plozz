@@ -2,6 +2,7 @@ import AppKit
 import CoreModels
 import FeatureAuthCore
 import FeatureSearchCore
+import SharedRendering
 import SwiftUI
 import Vision
 import XCTest
@@ -216,6 +217,65 @@ final class MacDiscoveryTests: XCTestCase {
         await pending.value
         XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/request") }.count, 1)
         XCTAssertFalse(state.submitting)
+    }
+
+    func testCaptionlessCatalogMarksFollowPermissionsAndViewer() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let root = try XCTUnwrap(session.library)
+        let seer = try XCTUnwrap(root.searchDiscovery?.seer)
+        root.viewer.cards.captions.setOverride(.hide, for: .search)
+        root.viewer.watchStatus.indicator = .hidden
+        var missing = MediaItem(id: "missing", title: "Missing", kind: .movie, locallyValidatedPlayableSource: false)
+        missing.availability = .unknown
+        var movie = MediaItem(id: "seer:movie:17", title: "Movie", kind: .movie, locallyValidatedPlayableSource: false)
+        movie.availability = .unknown
+        var series = MediaItem(id: "seer:tv:18", title: "Series", kind: .series, locallyValidatedPlayableSource: false)
+        series.availability = .pending
+        let owned = MediaItem(id: "local", title: "Owned", kind: .movie, sourceAccountID: root.account.id)
+        let host = NSHostingView(rootView: MacGrid(items: [missing, movie, series, owned], library: root,
+                                                  captionView: .search, open: { _ in })
+            .frame(width: 664, height: 210, alignment: .top)
+            .background(.white)
+            .environment(session).macMediaPreferences(root.viewer)
+            .environment(\.colorScheme, .light).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 664, height: 210))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func corners(_ marks: [MediaLibraryMark]) async throws -> [Data] {
+            for (item, mark) in zip([missing, movie, series], marks) {
+                let poster = MacPoster(item: item, source: "Catalog", captionView: .search, catalog: root.searchDiscovery?.seer)
+                XCTAssertEqual(poster.status(spoilers: .default, showsCount: true).accessibilityValue,
+                               Text(mark.accessibilityLabel))
+            }
+            await Task.yield()
+            let image = try XCTUnwrap(renderedShelf(host).cgImage)
+            let scale = CGFloat(image.width) / 664
+            return try (0..<4).map { index in
+                let rect = CGRect(x: CGFloat(28 + 156 * index + 102) * scale, y: 0, width: 38 * scale, height: 38 * scale)
+                return try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(image.cropping(to: rect)))
+                    .representation(using: .png, properties: [:]))
+            }
+        }
+        let connected = try await corners([.notInLibrary, .requestable, .requested])
+        XCTAssertEqual(Set(connected).count, 4)
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":0}"#)
+        await seer.refreshStatus()
+        let restricted = try await corners([.notInLibrary, .notInLibrary, .requested])
+        XCTAssertEqual(restricted, [connected[0], connected[0], connected[2], connected[3]])
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":262144}"#)
+        await seer.refreshStatus()
+        let restored = try await corners([.notInLibrary, .requestable, .requested])
+        XCTAssertEqual(restored, connected)
+        session.addProfile(named: "Child", sourceIDs: [root.account.id], kids: true)
+        let retired = try await corners([.notInLibrary, .notInLibrary, .notInLibrary])
+        XCTAssertEqual(retired, [connected[0], connected[0], connected[0], connected[3]])
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
     func testMountedSearchShowsVerifiedDiscoveryRailAndRequestStatus() async throws {

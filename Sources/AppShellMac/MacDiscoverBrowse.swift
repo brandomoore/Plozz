@@ -7,15 +7,14 @@ import SwiftUI
 
 extension MediaItem {
     var macDiscoveryStatus: LocalizedStringResource? {
-        if locallyValidatedPlayableSource { return availability == .partiallyAvailable ? "More seasons available" : nil }
+        if !TitleClassifier.isNotOwnedForBadge(self) { return availability == .partiallyAvailable ? "More seasons available" : nil }
         switch availability {
         case .available: return "Available on Server"
         case .partiallyAvailable: return "Partially Available on Server"
         case .pending, .processing:
             if let downloadProgress { return "Downloading · \(downloadProgress, format: .percent.precision(.fractionLength(0)))" }
             return heroCTA(seerConnected: true).requestStatusTitle
-        case .unknown, .deleted: return "Not in Your Library"
-        case nil: return nil
+        case .unknown, .deleted, nil: return "Not in Your Library"
         }
     }
 }
@@ -139,12 +138,13 @@ private struct MacDiscoverRail: View {
     var body: some View {
         let items = row.displayedItems.filter(model.filters.includes)
         if !items.isEmpty {
+            let catalog = library.searchDiscovery?.seer
             MacCardRail(title: Text(row.feed.title), customTitle: nil,
                         browse: .discovery(MacDiscoverGrid(library: library, scope: scope, model: model, feed: row.feed)),
                         itemCount: items.count) { width in
                 ForEach(items, id: \.stablePresentationID) { item in
                     MacPoster(item: item, source: String(localized: item.macDiscoveryStatus ?? "In Library"),
-                              captionView: .search) { selected in
+                              captionView: .search, catalog: catalog) { selected in
                         guard let path, library.searchDiscovery?.permits(scope) == true else { return }
                         library.openSearchItem(selected, path: path)
                     }.frame(width: width)
@@ -233,7 +233,9 @@ struct MacDiscoverDestination: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 HStack(alignment: .top, spacing: 24) {
-                                    MacCardFace(item: item, style: .poster, titleLogo: .off).frame(width: 200)
+                                    MacCardFace(item: item, style: .poster, titleLogo: .off,
+                                                seerConnected: discovery.seer.showsRequestMark(for: item))
+                                        .frame(width: 200)
                                     VStack(alignment: .leading, spacing: 12) {
                                         Text(verbatim: item.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                                         Text(verbatim: item.metadataComponents(maxGenres: 3).joined(separator: " · "))

@@ -128,6 +128,23 @@ public final class SeerService {
         return Self.hasUsableEndpoint(config)
     }
 
+    private var verifiedRequestPermissions: Int?
+
+    /// Display only. Never fetch permissions per poster; submission still rechecks the live user.
+    package func showsRequestMark(for item: MediaItem) -> Bool {
+        guard isConfigured, storageFailure == nil, let connection = profileConnections.selected,
+              !connection.requiresRelink, hasRequestIdentity(for: item) else { return false }
+        if case .failed = phase { return false }
+        if let session = config.session, session.expiresAt <= .now { return false }
+        if item.availability == .pending || item.availability == .processing { return true }
+        guard item.availability?.isRequestable != false else { return false }
+        if let bits = verifiedRequestPermissions ?? config.session?.permissions {
+            let rights = SeerRequestPermissions(bits, isTV: item.kind == .series)
+            return rights.standard || rights.fourK
+        }
+        return requestIdentity == .admin
+    }
+
     /// The saved server URL, for pre-filling the Settings field on re-entry.
     public var savedBaseURLString: String? {
         _ = connectionRevision
@@ -532,6 +549,7 @@ public final class SeerService {
             else { throw AppError.unauthorized }
         }
         try verify()
+        if profileConnections.selected?.id == connectionID { verifiedRequestPermissions = me.permissions ?? 0 }
         @MainActor @Sendable func load(isTV: Bool) async throws -> SeerRequestOptions {
             try verify()
             let preferences = isTV ? tvDefaults : movieDefaults
@@ -793,6 +811,7 @@ public final class SeerService {
                 verifiedUser = me
             }
             guard connectionAttemptGeneration == attempt, connectionRevision == revision else { return nil }
+            verifiedRequestPermissions = verifiedUser?.permissions ?? 0
             phase = .connected(summary: Self.summary(from: status))
             return verifiedUser
         } catch {
@@ -813,6 +832,7 @@ public final class SeerService {
         optionLoads.values.forEach { $0.cancel() }
         optionLoads.removeAll()
         preparedOptions.removeAll()
+        verifiedRequestPermissions = nil
         storedConfig = newConfig
         cachedRadarr = nil
         cachedSonarr = nil
@@ -1352,6 +1372,7 @@ public final class SeerService {
             if profileSource != nil, let baseURL = activeConfig.baseURL {
                 let me = try await activeClient.currentUser()
                 try verify(me)
+                if !isOtherDestination { verifiedRequestPermissions = me.permissions ?? 0 }
                 var otherMedia: SeerMediaInfo?
                 if isOtherDestination {
                     otherMedia = try await activeClient.mediaDetails(mediaType: mediaType, tmdbID: tmdbID).mediaInfo
@@ -1362,6 +1383,7 @@ public final class SeerService {
                     try verify(me)
                     let current = try await activeClient.currentUser()
                     try verify(current)
+                    if !isOtherDestination { verifiedRequestPermissions = current.permissions ?? 0 }
                     guard SeerRequestPermissions(current.permissions, isTV: isTV) == permissions else {
                         throw SeerRequestFailure.noPermission
                     }

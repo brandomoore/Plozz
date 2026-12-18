@@ -9,6 +9,7 @@ import HeroKit
 import HomeBrowseKit
 import MetadataKit
 import PlaybackSelectionKit
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -2395,21 +2396,29 @@ struct MacPoster: View {
     var source: String?
     var appearance = HomeRowAppearance()
     var captionView: CardCaptionView = .home
+    var catalog: SeerService?
     var playlistOrigin: VideoPlaylistPlaybackOrigin?
     var open: ((MediaItem) -> Void)?
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsCount
 
-    private var accessibilityValue: Text {
+    func status(spoilers: SpoilerSettings, showsCount: Bool) -> (seerConnected: Bool, accessibilityValue: Text) {
+        let playback = MediaPlaybackIndicatorState(item)
+        let hidden = item.isUpcomingUnaired || spoilers.shouldHideThumbnail(for: item)
+        let connected = playback.isNotInLibrary && catalog?.showsRequestMark(for: item) == true
+        if let mark = playback.visibleLibraryMark(hidesStatus: hidden, seerConnected: connected) {
+            return (connected, Text(mark.accessibilityLabel))
+        }
         let subtitle = Text(verbatim: source ?? "")
-        guard let count = MediaPlaybackIndicatorState(item).episodeCountAccessibilityLabel(
-            enabled: showsCount, hidesStatus: session.spoilers.shouldHideThumbnail(for: item)
-        ) else { return subtitle }
-        return source == nil ? Text(count) : subtitle + Text(verbatim: ", ") + Text(count)
+        guard let count = playback.episodeCountAccessibilityLabel(enabled: showsCount, hidesStatus: hidden) else {
+            return (false, subtitle)
+        }
+        return (false, source == nil ? Text(count) : subtitle + Text(verbatim: ", ") + Text(count))
     }
 
     var body: some View {
         let title = session.spoilers.title(for: item)
+        let status = status(spoilers: session.spoilers, showsCount: showsCount)
         let style = appearance.style ?? .poster
         let captions = session.viewer?.cards.captions ?? .default
         let showsCaption = style != .featured && captions.showsLabels(
@@ -2417,7 +2426,7 @@ struct MacPoster: View {
         )
         let card = VStack(alignment: .leading, spacing: 8) {
             MacCardFace(item: item, style: style, titleLogo: appearance.titleLogo, showsCaption: showsCaption,
-                        area: captionView.artworkArea)
+                        area: captionView.artworkArea, seerConnected: status.seerConnected)
             if showsCaption {
                 Text(verbatim: title).font(.headline).lineLimit(1)
                 if let source { Text(verbatim: source).lineLimit(1).foregroundStyle(.secondary) }
@@ -2435,7 +2444,7 @@ struct MacPoster: View {
         }
         .modifier(MacBrowseCardInteraction())
         .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(accessibilityValue)
+        .accessibilityValue(status.accessibilityValue)
         .help([title, source].compactMap { $0 }.joined(separator: " · "))
         .contextMenu { MacProviderActions(item: item) }
     }
@@ -2464,10 +2473,12 @@ private struct MacFeaturedCaption<Caption: View>: View {
 }
 
 extension View {
-    func macWatchStatus(_ item: MediaItem, spoilers: SpoilerSettings, visible: Bool = true) -> some View {
+    func macWatchStatus(_ item: MediaItem, spoilers: SpoilerSettings, visible: Bool = true,
+                        seerConnected: Bool = false) -> some View {
         overlay(alignment: .topTrailing) {
             if visible {
-                MacCardWatchMark(item, spoilers: spoilers).allowsHitTesting(false).accessibilityHidden(true)
+                MacCardWatchMark(item, spoilers: spoilers, seerConnected: seerConnected)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .clipShape(CardGeometry.card)
@@ -2477,15 +2488,17 @@ extension View {
 private struct MacCardWatchMark: View {
     private let playback: MediaPlaybackIndicatorState
     private let hidden: Bool
+    private let seerConnected: Bool
     @Environment(\.plozzWatchStatusIndicator) private var indicator
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsCount
     @Environment(\.plozzEpisodeCountBadgeStyle) private var countStyle
     @Environment(\.macCardScale) private var scale
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
 
-    init(_ item: MediaItem, spoilers: SpoilerSettings) {
+    init(_ item: MediaItem, spoilers: SpoilerSettings, seerConnected: Bool) {
         playback = MediaPlaybackIndicatorState(item)
         hidden = item.isUpcomingUnaired || spoilers.shouldHideThumbnail(for: item)
+        self.seerConnected = seerConnected
     }
 
     var body: some View {
@@ -2493,7 +2506,12 @@ private struct MacCardWatchMark: View {
         let size = MediaWatchIndicatorStyle.badgeSize * factor
         let inset = MediaWatchIndicatorStyle.floatingInset(for: size)
         switch MediaPlaybackIndicatorPresentation.status(for: playback, hidesStatus: hidden, indicator: indicator,
-                                                        showsEpisodeCount: showsCount, seerConnected: false) {
+                                                        showsEpisodeCount: showsCount, seerConnected: seerConnected) {
+        case .library(let mark):
+            MediaArtworkChromeScrim(top: true, bottom: false)
+                .overlay(alignment: .topTrailing) {
+                    MediaLibraryMarkView(mark: mark, size: size).padding(inset)
+                }
         case .episodeCount(let count):
             MediaEpisodeCountBadge(count: count, style: countStyle, size: size, cornerRadius: CardGeometry.radius)
                 .padding(countStyle == .floating ? inset : 0)
@@ -2501,7 +2519,7 @@ private struct MacCardWatchMark: View {
             MediaWatchedBadge(size: size).padding(inset)
         case .unwatched:
             MediaUnwatchedCorner(size: MediaWatchIndicatorStyle.flagSize * factor)
-        case .library, nil:
+        case nil:
             EmptyView()
         }
     }
@@ -2514,6 +2532,7 @@ struct MacCardFace: View {
     var showsCaption = true
     var area: ArtworkArea = .homeRows
     var showsStatus = true
+    var seerConnected = false
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -2550,7 +2569,7 @@ struct MacCardFace: View {
                 decorated(face, spoilers: spoilers)
             }
         }
-        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus)
+        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus, seerConnected: seerConnected)
     }
 
     private func decorated(_ face: some View, spoilers: SpoilerSettings) -> some View {
@@ -2637,10 +2656,11 @@ struct MacGrid: View {
     }
 
     var body: some View {
+        let catalog = captionView == .search ? library?.searchDiscovery?.seer : nil
         MacMediaGrid(landscape: landscape) {
             ForEach(items, id: \.stablePresentationID) { item in
                 let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
-                                       captionView: captionView, open: open)
+                                       captionView: captionView, catalog: catalog, open: open)
                 if let focus, let open {
                     poster.focusable(true, interactions: .edit)
                         .focused(focus, equals: item.stablePresentationID)
