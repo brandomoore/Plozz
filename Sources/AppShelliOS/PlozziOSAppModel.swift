@@ -598,6 +598,7 @@ final class PlozziOSAppModel {
     let tmdbUserKeyModel: TMDBUserKeyModel
     let shareScanStatus: ShareScanStatusModel
     let seerService: SeerService
+    let trackers: TrackerServices
     let traktService: TraktService
     let simklService: SimklService
     let wetrakrService: WetrakrService
@@ -920,11 +921,8 @@ final class PlozziOSAppModel {
         )
         let trackerNamespace = profiles.activeNamespace
         TraktSharedRefreshBootstrap.install()
-        let traktService = TraktServiceFactory.make(namespace: trackerNamespace)
-        let simklService = SimklServiceFactory.make(namespace: trackerNamespace)
-        let wetrakrService = WetrakrServiceFactory.make(namespace: trackerNamespace)
-        let anilistService = AniListServiceFactory.make(namespace: trackerNamespace)
-        let malService = MALServiceFactory.make(namespace: trackerNamespace)
+        let trackers = TrackerServices(namespace: trackerNamespace, music: false)
+        self.trackers = trackers
         self.accountStore = accountStore
         self.profiles = profiles
         self.accountsProviders = accountsProviders
@@ -959,13 +957,13 @@ final class PlozziOSAppModel {
             guard let profiles else { return false }
             return profiles.activeProfile.isKids && profiles.enforcesKidsRestrictions
         }
-        self.traktService = traktService
-        self.simklService = simklService
-        self.wetrakrService = wetrakrService
-        self.publicMetaDBService = PublicMetaDBService(namespace: trackerNamespace)
+        self.traktService = trackers.trakt
+        self.simklService = trackers.simkl
+        self.wetrakrService = trackers.wetrakr
+        self.publicMetaDBService = trackers.publicMetaDB
         self.ratingsProvider = RatingsServiceFactory.make()
-        self.anilistService = anilistService
-        self.malService = malService
+        self.anilistService = trackers.anilist
+        self.malService = trackers.mal
         self.crashReporting = CrashReportingSettingsModel()
         self.crashReportingController = CrashReportingController()
         self.requiresLaunchProfileSelection = requiresLaunchProfileSelection
@@ -2359,20 +2357,7 @@ final class PlozziOSAppModel {
         trackerProfileGeneration &+= 1
         let generation = trackerProfileGeneration
         if !trackersAreScopedToActiveProfile { trackerScopedNamespace = nil }
-        guard generation == trackerProfileGeneration else { return }
-        publicMetaDBService.selectProfile(namespace: namespace)
-        await traktService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await simklService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await wetrakrService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await publicMetaDBService.refreshStatus()
-        guard generation == trackerProfileGeneration else { return }
-        await anilistService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
-        await malService.setActiveProfile(namespace: namespace)
-        guard generation == trackerProfileGeneration else { return }
+        guard await trackers.selectProfile(namespace: namespace, isCurrent: { generation == trackerProfileGeneration }) else { return }
         trackerScopedNamespace = .some(namespace)
         Task { await self.synchronizeTrackerHistoryOnForeground() }
     }
@@ -2405,31 +2390,7 @@ final class PlozziOSAppModel {
         }
     }
 
-    func makeWetrakrHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(wetrakrService)
-    }
-
-    func makeSimklHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(simklService)
-    }
-
-    func makeTraktHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(traktService)
-    }
-
-    func makePublicMetaDBHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(publicMetaDBService)
-    }
-
-    func makeAniListHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(anilistService)
-    }
-
-    func makeMALHistoryImport() -> TrackerHistoryImportSession {
-        makeTrackerHistoryImport(malService)
-    }
-
-    private func makeTrackerHistoryImport(_ tracker: any TrackerHistoryReading) -> TrackerHistoryImportSession {
+    func makeTrackerHistoryImport(_ tracker: any TrackerHistoryReading) -> TrackerHistoryImportSession {
         return accountsProviders.makeTrackerHistoryImportSession(
             tracker: tracker, reconciler: watchReconciler, syncStore: durableLocalStateStore,
             index: { [identityIndex] in identityIndex.identitySnapshotStore.current },
@@ -2453,24 +2414,14 @@ final class PlozziOSAppModel {
     func synchronizeTrackerHistoryOnForeground() async {
         guard accountsProviders.trackerHistorySyncIsForeground,
               trackersAreScopedToActiveProfile, allowsHomeContentAccess else { return }
-        let scope = accountsProviders.watchMutationServerScope
-        for tracker in historySyncReaders {
-            guard !Task.isCancelled, accountsProviders.trackerHistorySyncIsForeground,
-                  trackersAreScopedToActiveProfile, allowsHomeContentAccess,
-                  accountsProviders.watchMutationServerScope == scope else { return }
-            guard tracker.historySyncIdentity?.allowsForegroundChecks == true else { continue }
-            let session = makeTrackerHistoryImport(tracker)
-            defer { session.cancel() }
-            guard let grant = session.ongoingSync?.grant,
-                  Set(grant.scope.accounts.map(\.accountID)).isSubset(
-                    of: identityIndex.identitySnapshotStore.current.indexedAccountIDs
-                  ) else { continue }
-            await session.ongoingSync?.synchronize(manual: false)
-        }
+        await accountsProviders.checkTrackerHistory(
+            readers: historySyncReaders, index: identityIndex.identitySnapshotStore,
+            isAuthorized: { trackersAreScopedToActiveProfile && allowsHomeContentAccess }, makeSession: makeTrackerHistoryImport
+        )
     }
 
     private var historySyncReaders: [any TrackerHistorySyncReading] {
-        [publicMetaDBService, traktService, wetrakrService, simklService, anilistService, malService]
+        trackers.historyReaders
     }
 
     /// Kept by the presentation across teardown/episode handoff, never rebuilt
@@ -2484,8 +2435,8 @@ final class PlozziOSAppModel {
         let initialSnapshot: IdentityIndexSnapshot
         let reconciler: WatchStateReconciler
         let downloads: PlozziOSDownloadsModel
-        let scrobbler: PlozziOSTrackerScrobbler
-        let trackerConnectionID: String?
+        let scrobbler: VideoTrackerDelivery
+        let trackerTargets: TrackerPlaybackTargets
     }
 
     func makePlaybackSession() -> PlaybackSession {
@@ -2499,15 +2450,8 @@ final class PlozziOSAppModel {
             initialSnapshot: identityIndex.identitySnapshotStore.current,
             reconciler: watchReconciler,
             downloads: downloads,
-            scrobbler: PlozziOSTrackerScrobbler(
-                trakt: traktService.playbackScrobbler(),
-                simkl: SimklServiceFactory.make(namespace: namespace).scrobbler,
-                wetrakr: wetrakrService.playbackScrobbler(),
-                anilist: AniListServiceFactory.make(namespace: namespace).scrobbler,
-                mal: MALServiceFactory.make(namespace: namespace).scrobbler
-            ),
-            trackerConnectionID: publicMetaDBService.profileNamespace == namespace
-                ? publicMetaDBService.playbackConnectionID : nil
+            scrobbler: VideoTrackerDelivery(namespace: namespace, trakt: traktService, wetrakr: wetrakrService),
+            trackerTargets: trackers.playbackTargets(namespace: namespace)
         )
     }
 
@@ -2552,12 +2496,11 @@ final class PlozziOSAppModel {
     }
 
     func reportTrackerPlayback(_ sample: TrackerPlaybackSample, session: PlaybackSession) {
-        guard let connectionID = session.trackerConnectionID else { return }
+        guard !session.trackerTargets.isEmpty else { return }
         Task {
-            if await session.reconciler.enqueueTrackerPlayback(TrackerPlaybackDelivery(
-                sample: sample, trackerID: "publicmetadb",
-                connectionID: connectionID, serverScope: session.serverScope
-            )) { await session.reconciler.drain() }
+            if await session.trackerTargets.enqueue(sample, scope: session.serverScope, on: session.reconciler) {
+                await session.reconciler.drain()
+            }
         }
     }
 
@@ -2745,11 +2688,6 @@ final class PlozziOSAppModel {
     private func makeWatchReconciler(profileID: String) -> WatchStateReconciler {
         let profile = profiles.profiles.first { $0.id == profileID } ?? profiles.activeProfile
         let namespace = profile.settingsNamespace(isDefault: profiles.isDefault(profile))
-        let trakt = TraktServiceFactory.make(namespace: namespace).scrobbler
-        let simkl = SimklServiceFactory.make(namespace: namespace).scrobbler
-        let wetrakr = WetrakrServiceFactory.make(namespace: namespace).playbackScrobbler()
-        let anilist = AniListServiceFactory.make(namespace: namespace).scrobbler
-        let mal = MALServiceFactory.make(namespace: namespace).scrobbler
         let store: any WatchMutationStoring
         if let durableLocalStateStore {
             do {
@@ -2772,6 +2710,8 @@ final class PlozziOSAppModel {
             store = InMemoryWatchMutationStore()
         }
         let applier = AppShellWatchMutationApplier(
+            trackers: VideoTrackerDelivery(namespace: namespace), services: trackers,
+            index: identityIndex.identitySnapshotStore,
             isActive: { [weak self] in
                 await MainActor.run {
                     self?.profiles.activeProfileID == profileID && self?.isOfflineMode == false
@@ -2794,47 +2734,6 @@ final class PlozziOSAppModel {
                     )
                 }
             },
-            applyTrakt: { intent in
-                try await trakt.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: intent.playbackEvent
-                )
-            },
-            applySimkl: { intent in
-                try await simkl.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyAniList: { intent in
-                try await anilist.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyMAL: { intent in
-                try await mal.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            trackerPlaybackAdmissions: {
-                TrackerPlaybackAdmissions.capture(trakt: trakt, simkl: simkl, wetrakr: wetrakr, anilist: anilist, mal: mal)
-            },
-            wetrakrAccountIdentity: { wetrakr.accountIdentity },
-            applyWetrakr: { intent, capturedAt, key, identity in
-                try await wetrakr.recordWatch(
-                    item: intent.makeScrobbleItem(), capturedAt: capturedAt,
-                    idempotencyKey: key, expectedAccountIdentity: identity
-                )
-            },
-            applyTrackerPlayback: { [publicMetaDBService] delivery in
-                try await publicMetaDBService.reportPlayback(delivery)
-            },
             allAccountIDs: { [weak self] in
                 await MainActor.run {
                     guard let self, self.profiles.activeProfileID == profileID else { return [] }
@@ -2848,27 +2747,6 @@ final class PlozziOSAppModel {
                     }
                     return self.accountsProviders.homeAccounts.map(\.account.id)
                 }
-            },
-            indexedSeriesSources: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore]
-                originSeries in
-                identitySnapshotStore.current.sources(for: originSeries)
-                    .filter { $0.kind == .series }
-            },
-            indexedSources: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore]
-                identities, kind, anchorTitle, anchorYear, rejectedSourceIDs in
-                identitySnapshotStore.current.sources(
-                    forIdentities: identities,
-                    kind: kind,
-                    anchorTitle: anchorTitle,
-                    anchorYear: anchorYear,
-                    rejectedSourceIDs: rejectedSourceIDs
-                )
-            },
-            indexedAccountIDs: {
-                [identitySnapshotStore = identityIndex.identitySnapshotStore] in
-                identitySnapshotStore.current.indexedAccountIDs
             }
         )
         return WatchStateReconciler(

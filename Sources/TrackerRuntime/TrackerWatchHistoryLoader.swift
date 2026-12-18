@@ -6,7 +6,7 @@ import Observation
 /// Observes the same profile/connection grants as tracker delivery. Reading
 /// tracker-only history never creates a history-import session or server grant.
 @MainActor
-final class TrackerWatchHistoryLoader {
+package final class TrackerWatchHistoryLoader {
     private struct Connection: Hashable {
         let tracker: String
         let connection: String
@@ -27,8 +27,8 @@ final class TrackerWatchHistoryLoader {
     private var cache: [Connection: TrackerHistorySnapshot] = [:]
     private var load: Task<Void, Never>?
 
-    init(readers: [any TrackerHistorySyncReading],
-         scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
+    package init(readers: [any TrackerHistorySyncReading],
+                 scope: @escaping @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?) {
         self.readers = readers
         self.scope = scope
         observe()

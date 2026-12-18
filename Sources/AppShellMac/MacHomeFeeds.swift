@@ -22,6 +22,20 @@ final class MacHomeFeeds {
     @ObservationIgnored private var previousHistory: [String: [MediaItem]] = [:]
     @ObservationIgnored private var lastVisibility: HomeLibraryVisibility?
 
+    func invalidateHistory() {
+        generation = nil
+        previousHistory = [:]
+        continuing = []
+        recent = []
+    }
+
+    func updateWatchlist(from runtime: MacTrackerRuntime) {
+        guard runtime.authorized, runtime.isUniversalWatchlistPresentationReady else { return }
+        let items = runtime.resolvedUniversalWatchlistItems(candidates: recent + continuing)
+        watchlist = runtime.rehydratedPersistedArtwork(items)
+        watchlistFailed = runtime.universalWatchlistNativeView.bucketsByDestinationID.values.contains(where: \.isStale)
+    }
+
     func retire() {
         generation = nil
         previousHistory = [:]
@@ -97,7 +111,8 @@ final class MacHomeFeeds {
             continuing.removeAll { !$0.belongsToHomeAccounts(allowed) }
             recent.removeAll { !$0.belongsToHomeAccounts(allowed) }
         }
-        let store = completeRoster ? launchStore(root, accounts: accounts, request: request) : nil
+        let store = completeRoster && !root.playback.trackerWatchHistory.enabled
+            ? launchStore(root, accounts: accounts, request: request) : nil
         root.failure = nil
         var rows: Set<HomeRowKind> = [.libraries]
         if request.history { rows.insert(.continueWatching) }

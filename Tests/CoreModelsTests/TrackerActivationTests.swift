@@ -73,6 +73,21 @@ final class TrackerActivationTests: XCTestCase {
         XCTAssertEqual(sent, ["server", "simkl"])
     }
 
+    func testDelayedStopCannotBorrowNewGrantOrSuppressUnrelatedPendingWork() async {
+        let recorder = MirrorRecorder(["trakt": "new", "simkl": "same"])
+        let reconciler = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: recorder)
+        func watch(_ id: String) -> WatchMutation {
+            let intent = TraktScrobbleIntent(kind: .movie, title: nil, year: nil, seasonNumber: nil,
+                                             episodeNumber: nil, providerIDs: ["tmdb": id], progress: 100)
+            return WatchMutation(capturedAt: Date(), canonicalMediaID: id, targets: [], trakt: intent)
+        }
+        await reconciler.enqueue(watch("1"))
+        await reconciler.finishLiveSession(accountID: "server", itemID: "2", mutation: watch("2"),
+                                           trackerAdmissions: ["trakt": "old", "simkl": "same"])
+        let sent = await recorder.sent
+        XCTAssertEqual(sent.sorted(), ["simkl", "simkl", "trakt"])
+    }
+
     func testPendingWorkForReplacedAdmissionIsNotDeliveredOnRetry() async {
         let store = InMemoryWatchMutationStore()
         let recorder = MirrorRecorder(["trakt": "before"])

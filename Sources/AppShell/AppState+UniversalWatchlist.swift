@@ -30,16 +30,6 @@ extension AppState: UniversalWatchlistHost {
 
 
     public var trackerWatchlistDestinations: [any WatchlistDestination] {
-        // Peers, not a fallback chain: a viewer may sync to both, and
-        // one service being unconfigured or unusable must not affect the
-        // other.
-        let candidates: [(any WatchlistDestination)?] = [
-            traktService.watchlistDestination,
-            simklService.watchlistDestination,
-            wetrakrService.watchlistDestination,
-            anilistService.watchlistDestination,
-            malService.watchlistDestination,
-        ]
-        return candidates.compactMap { $0 }
+        trackers.destinations
     }
 }

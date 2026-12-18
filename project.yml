@@ -82,6 +82,14 @@ targets:
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
+        TraktClientID: "$(TRAKT_CLIENT_ID)"
+        WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        SimklClientID: "$(SIMKL_CLIENT_ID)"
+        AniListClientID: "$(ANILIST_CLIENT_ID)"
+        AniListClientSecret: "$(ANILIST_CLIENT_SECRET)"
+        MALClientID: "$(MAL_CLIENT_ID)"
+        LastFmAPIKey: "$(LASTFM_API_KEY)"
+        LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
@@ -113,6 +121,14 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/CoreModelsTests/TrackerActivationTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryImportTests.swift
+      - path: Tests/CoreModelsTests/TrackerPlaybackDeliveryTests.swift
+      - path: Tests/CoreModelsTests/TrackerWatchHistoryTests.swift
+      - path: Tests/AppRuntimeTests/TrackerWatchHistoryLoaderTests.swift
+      - path: Tests/FeatureWatchlistCoreTests/WatchlistReconcilerTests.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift

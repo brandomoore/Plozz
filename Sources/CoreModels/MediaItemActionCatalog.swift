@@ -30,6 +30,18 @@ public struct MediaItemActionContext: Sendable, Equatable {
 /// which siblings a bulk action touches. Kept free of SwiftUI and providers so
 /// it is fully unit-testable on Linux/CI.
 public enum MediaItemActionCatalog {
+    package static func supportsTrackerOnlyAction(_ action: MediaItemAction, item: MediaItem) -> Bool {
+        switch action {
+        case .markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching:
+            // These are source-only operations, not tracker history deletions.
+            return false
+        case .markWatched:
+            return (item.kind == .movie || item.kind == .episode) && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
+        default:
+            return true
+        }
+    }
+
     /// Season containers do not reliably report aggregate watch state. Offer
     /// both explicit operations, but only when the provider supports watch edits.
     public static func seasonWatchActions(

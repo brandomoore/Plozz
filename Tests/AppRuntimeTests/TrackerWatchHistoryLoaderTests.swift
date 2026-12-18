@@ -1,7 +1,7 @@
 import CoreModels
 import Observation
 import XCTest
-@testable import AppRuntime
+@testable import TrackerRuntime
 
 @MainActor
 final class TrackerWatchHistoryLoaderTests: XCTestCase {

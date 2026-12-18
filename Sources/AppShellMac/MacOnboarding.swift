@@ -335,6 +335,7 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     let appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
+    var trackers: MacTrackerRuntime?
     let audioPolicy: AudioPolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore

@@ -82,6 +82,9 @@ package final class MacPlayer {
     @ObservationIgnored private var trackMemory: SeriesTrackMemory?
     @ObservationIgnored private var initialSubtitles: AnyCancellable?
     @ObservationIgnored package var onVideoStart: (@MainActor (MediaItem) -> Void)?
+    package typealias PlaybackReport = @MainActor (MacPlaybackRequest, PlaybackProgress, PlaybackEvent) -> Void
+    @ObservationIgnored package var onPlaybackReport: PlaybackReport?
+    @ObservationIgnored package var permitsPlaybackReport: @MainActor () -> Bool = { true }
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
@@ -579,7 +582,7 @@ package final class MacPlayer {
             if !started {
                 started = true
                 if case .video(let video) = request, !video.suppressOrdinaryWatchReporting,
-                   !settings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
+                   !panelSettings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
                 onVideoStart = nil
                 report(.start)
             } else if !wasPlaying { report(.unpause) }
@@ -632,18 +635,23 @@ package final class MacPlayer {
             }
             return
         }
-        guard let provider, let (itemID, sessionID) = request?.reportingIdentity else { return }
+        guard let provider, let request, let (itemID, sessionID) = request.reportingIdentity else { return }
         let progress = PlaybackProgress(itemID: itemID, playSessionID: sessionID,
                                         positionSeconds: state == .ended ? engine.duration : engine.currentTime,
                                         isPaused: state == .paused, durationSeconds: engine.duration)
         let previous = lastReport
         let music = isMusic
-        let permitsHistory = !settings.trackerOnlyWatchHistory
-        lastReport = Task {
+        let permitsHistory = !panelSettings.trackerOnlyWatchHistory
+        onPlaybackReport?(request, progress, event)
+        lastReport = Task { [permitsPlaybackReport] in
             await previous?.value
             do {
-                if music { try await provider.reportPlayback(progress, event: event) }
-                else { try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: permitsHistory) }
+                if music {
+                    if permitsPlaybackReport() { try await provider.reportPlayback(progress, event: event) }
+                } else {
+                    try await provider.reportVideoPlayback(progress, event: event,
+                                                           permitsSourceHistory: permitsHistory && permitsPlaybackReport())
+                }
             }
             catch {
                 PlozzLog.playback.error("Couldn’t report Mac playback progress.")

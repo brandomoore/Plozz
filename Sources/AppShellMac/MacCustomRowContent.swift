@@ -42,7 +42,7 @@ extension MacLibrary {
         guard active, source.isAvailable(accounts: accounts, visibility: home.visibility) else { return false }
         switch source.feed {
         case .home(.continueWatching), .home(.recentlyAdded): return true
-        case .home(.watchlist): return accounts.contains { $0.provider is any WatchlistProviding }
+        case .home(.watchlist): return universal != nil || accounts.contains { $0.provider is any WatchlistProviding }
         case .home(.upcoming), .home(.comingSoon), .server: return false
         default: break
         }
@@ -235,7 +235,10 @@ final class MacCustomRowPager {
                 if items.isEmpty || !section.query.isDefault { throw failure }
             } else { incompleteSnapshots.remove(kind) }
             let ids = Set(accounts.map(\.account.id))
-            guard items.allSatisfy({ $0.belongsToHomeAccounts(ids) }) else { throw AppError.unauthorized }
+            guard items.allSatisfy({ item in
+                let catalogOnly = kind == .watchlist && item.watchlistAliasID != nil && !item.locallyValidatedPlayableSource
+                return item.belongsToHomeAccounts(ids, allowingUntagged: catalogOnly)
+            }) else { throw AppError.unauthorized }
             guard kind == .recentlyAdded else { return items }
             return HomeRecentlyAddedPolicy.items(
                 items.filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) },

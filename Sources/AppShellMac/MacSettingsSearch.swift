@@ -37,6 +37,13 @@ struct MacSettingsCatalog {
         func add(_ page: Page, _ ids: [String]) {
             for id in ids { routes[id] = page }
         }
+        if let runtime = session.trackers, runtime.authorized {
+            add(.trackers, ["tracker-only-watch-history"])
+            if !viewer.playback.settings.trackerOnlyWatchHistory { add(.trackers, ["cross-server-watch-sync"]) }
+            for page in runtime.services.pages {
+                add(.trackers, SettingsSearchCatalog.targets(on: page))
+            }
+        }
         func addRatings(_ page: Page, prefix: String, section: SettingsSearchPage) {
             add(page, ["\(prefix)-rating-count", "\(prefix)-rating-sources"])
             nativeEntries.append(.init("\(prefix)-rating-sources", page: section, title: "Rating sources & order",
@@ -112,7 +119,7 @@ struct MacSettingsCatalog {
         ]
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
-            guard routes[entry.id] != nil, entry.platform == nil, !(profile.isKids && entry.requiresAdultProfile),
+            guard let route = routes[entry.id], entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"
@@ -127,6 +134,7 @@ struct MacSettingsCatalog {
 
     func location(for entry: SettingsSearchEntry) -> Text {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
+        if let account = entry.page.trackerAccount { return Text(page.title) + Text(verbatim: " › \(account.name)") }
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = "All screens"
@@ -143,32 +151,6 @@ struct MacSettingsCatalog {
         }
         if let section { return Text(page.title) + Text(verbatim: " › ") + Text(section) }
         return Text(page.title)
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var macSettingsTarget: String? = nil
-}
-
-private struct MacSettingAnchor: ViewModifier {
-    let id: String
-    @Environment(\.macSettingsTarget) private var target
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                if target == id {
-                    RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.7), lineWidth: 1.5)
-                        .padding(-5).allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .id(id)
-    }
-}
-
-extension View {
-    func macSetting(_ id: String) -> some View {
-        modifier(MacSettingAnchor(id: id))
     }
 }
 

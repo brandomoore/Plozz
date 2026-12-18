@@ -21,6 +21,13 @@ One-time imports and exports, PublicMetaDB watchlists, history management, ratin
 discovery, external-ID tools, and the Last.fm listening-history browser are not v1 destinations.
 The implementation notes for those tools below describe deferred code, not shipping entry points.
 
+`TrackerSettingsUI` owns the shared activation and sync rows, PublicMetaDB
+key entry and the iPad/Mac account controls. `TrackerServices` in `TrackerRuntime`
+registers the service handles, supported history readers, playback receivers
+and Watchlist destinations for all three shells. Settings and search use
+`SettingsSearchPage.trackerPages` for availability and order. Keep platform
+browser callbacks separate from service capability and credential policy.
+
 PublicMetaDB catalog labels load verified title names, retaining the exact TMDB
 ID and child coordinates as a fallback when lookup is unavailable. **Open title
 in Plozz** uses the shell's normal detail route rather than a second playback or

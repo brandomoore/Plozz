@@ -61,6 +61,13 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case releaseNotes, publicMetaDB
     case trakt, simkl, wetrakr, anilist, myanimelist, lastfm
 
+    package static func trackerPages(weTrakr: Bool, music: Bool, publicMetaDB: Bool = true) -> [Self] {
+        let pages: [Self] = [.trakt, .simkl, .wetrakr, .anilist, .myanimelist, .lastfm, .publicMetaDB]
+        return pages.filter {
+            ($0 != .wetrakr || weTrakr) && ($0 != .lastfm || music) && ($0 != .publicMetaDB || publicMetaDB)
+        }
+    }
+
     public var trackerAccount: (rowID: String, name: String)? {
         switch self {
         case .publicMetaDB: ("publicmetadb", "PublicMetaDB")

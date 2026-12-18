@@ -1,6 +1,7 @@
 import CoreModels
 import XCTest
 @testable import AppRuntime
+@testable import TrackerRuntime
 
 final class NativeWatchlistOwnershipResolutionTests: XCTestCase {
     func testNativeFavoriteRefreshesChangedArtworkButDiscoverDoesNotReplaceLibraryArt() async throws {

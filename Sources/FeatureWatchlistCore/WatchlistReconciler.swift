@@ -117,6 +117,7 @@ public actor WatchlistReconciler {
     private let registry: WatchlistDestinationRegistry
     private let mutationStore: DurableWatchlistMutationStore
     private let retryPolicy: WatchlistRetryPolicy
+    private let isAuthorized: @Sendable () async -> Bool
     private let onWriteSucceeded: @Sendable (String, WatchlistDestinationID) async -> Void
     private var activeProfileIDs: Set<String> = []
     private var inFlightKeys: Set<DestinationTitleKey> = []
@@ -128,11 +129,13 @@ public actor WatchlistReconciler {
         registry: WatchlistDestinationRegistry,
         mutationStore: DurableWatchlistMutationStore,
         retryPolicy: WatchlistRetryPolicy = .init(),
+        isAuthorized: @escaping @Sendable () async -> Bool = { true },
         onWriteSucceeded: @escaping @Sendable (String, WatchlistDestinationID) async -> Void = { _, _ in }
     ) {
         self.registry = registry
         self.mutationStore = mutationStore
         self.retryPolicy = retryPolicy
+        self.isAuthorized = isAuthorized
         self.onWriteSucceeded = onWriteSucceeded
     }
 
@@ -454,8 +457,8 @@ public actor WatchlistReconciler {
         let readable = registry.destinations.filter {
             $0.capabilities.read.isReadable
         }
-        let task = Task {
-            await Self.readNativeEntries(from: readable)
+        let task = Task { [isAuthorized] in
+            await Self.readNativeEntries(from: readable, isAuthorized: isAuthorized)
         }
         nativeReadTask = task
         let report = await task.value
@@ -464,7 +467,7 @@ public actor WatchlistReconciler {
     }
 
     private nonisolated static func readNativeEntries(
-        from readable: [any WatchlistDestination]
+        from readable: [any WatchlistDestination], isAuthorized: @escaping @Sendable () async -> Bool
     ) async -> WatchlistNativeReadReport {
         var successes: [WatchlistNativeRead] = []
         var failures: [WatchlistNativeReadFailure] = []
@@ -486,8 +489,9 @@ public actor WatchlistReconciler {
                             destination.reconciliationScope
                         let startedAt = Date()
                         do {
+                            guard await isAuthorized() else { throw WatchlistDestinationError.authenticationRequired }
                             let entries = try await destination.fetchEntries()
-                            guard destination.reconciliationScope
+                            guard await isAuthorized(), destination.reconciliationScope
                                     == reconciliationScope else {
                                 return .failure(.init(
                                     destinationID: destination.id,
@@ -612,7 +616,8 @@ public actor WatchlistReconciler {
     }
 
     public func earliestNextAttempt(profileID: String) async -> Date? {
-        await mutationStore.earliestNextAttempt(profileID: profileID)
+        guard await isAuthorized() else { return nil }
+        return await mutationStore.earliestNextAttempt(profileID: profileID)
     }
 
     /// A closure that asks `destinationID` which library item an entry is, or
@@ -626,7 +631,10 @@ public actor WatchlistReconciler {
     ) -> (@Sendable (WatchlistDestinationEntry) async -> WatchlistLibraryCopy?)? {
         guard let destination = registry[destinationID]
                 as? any WatchlistLibraryResolving else { return nil }
-        return { entry in await destination.resolveLibraryCopy(for: entry) }
+        return { [isAuthorized] entry in
+            guard await isAuthorized() else { return nil }
+            return await destination.resolveLibraryCopy(for: entry)
+        }
     }
 
     public func eligibleDestinationIDs(
@@ -733,6 +741,7 @@ public actor WatchlistReconciler {
         _ mutation: WatchlistMutation,
         now: Date
     ) async {
+        guard await isAuthorized() else { return }
         guard let destination = registry[mutation.key.destinationID] else {
             try? await mutationStore.markFailed(
                 mutation,
@@ -767,6 +776,7 @@ public actor WatchlistReconciler {
                 try? await mutationStore.discard(mutation)
                 return
             }
+            guard await isAuthorized() else { return }
             let outcome: WatchlistApplyOutcome
             if let scoped = destination
                 as? any WatchlistReconciliationScopedApplying {
@@ -853,6 +863,7 @@ public actor WatchlistReconciler {
         let scope = destination.reconciliationScope
         var prepared: [(WatchlistMutation, WatchlistDestinationBinding)] = []
         for mutation in mutations {
+            guard await isAuthorized() else { return }
             guard await mutationStore.isReady(mutation, now: now) else { continue }
             guard mutation.confirmationIdentity == confirmationIdentity(
                 target: mutation.target, destination: destination
@@ -880,7 +891,7 @@ public actor WatchlistReconciler {
         for entry in prepared {
             if await mutationStore.isReady(entry.0, now: now) { current.append(entry) }
         }
-        guard let first = current.first else { return }
+        guard let first = current.first, await isAuthorized() else { return }
         do {
             try Task.checkCancellation()
             guard destination.reconciliationScope == scope else {

@@ -147,13 +147,6 @@ struct TrackerHistoryReviewResults<Row: Identifiable, Content: View, Action: Vie
     }
 }
 
-extension TrackerHistoryImportSession.Destination {
-    var historyDisplayName: String {
-        let user = userName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return user.isEmpty ? serverName : "\(serverName) · \(user)"
-    }
-}
-
 struct TrackerHistoryExportSourceRows: View {
     let accounts: [TrackerHistoryImportSession.Destination]
     let libraries: [MediaLibrary]
