@@ -747,8 +747,10 @@ the picker, even alongside a named mix. The original track metadata is unchanged
 For original-file Silo playback, an embedded subtitle's extraction URL and its
 demuxed stream share one row, keyed by the absolute stream index, not the
 inventory position or language. Standalone sidecars remain separate.
-After a quality change that renews sidecar URLs, both subtitle picks restore
-their named track rather than the first track in the same language.
+After a quality change, `PlaybackTrackSnapshot` preserves both subtitle picks
+across Mac, mobile and TV. A delayed decoder inventory is not an Off selection.
+Renewed sidecars match by provider identity or name and role, not language
+alone or a reassigned URL.
 Silo's inventory track ID keeps the selection even when changing quality moves
 the same subtitle between a server sidecar and an embedded stream.
 Colliding subtitle labels first expose known format differences, such as SRT,

@@ -130,18 +130,11 @@ package final class MacPlayer {
         fileprivate let autoplay: Bool
         fileprivate let speed: Float
         fileprivate let delay: Double
-        package let audio: RememberedSeriesAudio?
-        fileprivate let primary: MediaTrack?
-        fileprivate let secondary: MediaTrack?
+        fileprivate let tracks: PlaybackTrackSnapshot
+        package var audio: RememberedSeriesAudio? { tracks.audio.flatMap(RememberedSeriesAudio.init(track:)) }
         package func configureSubtitles(in options: inout StreamingPlaybackOptions) {
-            options.subtitleTrack = primary
-            options.subtitlesOff = primary == nil
+            tracks.configureSubtitles(in: &options)
         }
-    }
-
-    private var embeddedSubtitles: [MediaTrack] {
-        menuTracks(engine.subtitleTracks.filter { !$0.isExternal }, route: engine.videoRoute, audio: false)
-            .filter { !$0.isExternal }
     }
 
     package var canChangeStream: Bool {
@@ -153,12 +146,26 @@ package final class MacPlayer {
         let position = pendingPosition ?? engine.currentTime
         guard canChangeStream, position.isFinite else { return nil }
         let audio = menuTracks(engine.audioTracks, route: engine.videoRoute, audio: true)
-        let subtitles = embeddedSubtitles
+        // Pending menu sidecars have provider IDs which can collide with decoder IDs.
+        // Only registered server files can follow a replacement; imports are session-local.
+        let subtitles = menuTracks(engine.subtitleTracks, route: engine.videoRoute, audio: false).compactMap { track -> MediaTrack? in
+            guard track.deliverySource == nil else { return nil }
+            guard track.isExternal else { return track }
+            guard case .video(let video) = request,
+                  var source = video.subtitleTracks.first(where: { $0.isExternal && registered[$0.id] == track.id })
+            else { return nil }
+            source.id = track.id
+            return source
+        }
+        var snapshot = PlaybackTrackSnapshot(
+            audio: audio.first { $0.id == engine.activeAudioTrackIndex }, selectableSubtitles: subtitles,
+            primaryID: engine.activeSubtitleTrackIndex, secondaryID: engine.activeSecondarySubtitleTrackIndex
+        )
+        snapshot.primary = pendingSubtitles[false] ?? subtitleTasks[false]?.track ?? snapshot.primary
+        snapshot.secondary = pendingSubtitles[true] ?? subtitleTasks[true]?.track ?? snapshot.secondary
         return StreamContinuation(
             position: max(0, position), autoplay: playing, speed: speed, delay: subtitleDelay,
-            audio: audio.first { $0.id == engine.activeAudioTrackIndex }.flatMap(RememberedSeriesAudio.init(track:)),
-            primary: subtitles.first { $0.id == engine.activeSubtitleTrackIndex },
-            secondary: subtitles.first { $0.id == engine.activeSecondarySubtitleTrackIndex }
+            tracks: snapshot
         )
     }
 
@@ -183,16 +190,37 @@ package final class MacPlayer {
     }
 
     private func restoreTracks(_ previous: StreamContinuation) {
-        let subtitles = embeddedSubtitles
-        let primary = Self.matchingSubtitle(previous.primary, in: subtitles)
-        if primary != engine.activeSubtitleTrackIndex { chooseSubtitle(primary) }
-        let secondary = Self.matchingSubtitle(previous.secondary, in: subtitles)
-        let distinct = secondary == primary ? nil : secondary
-        if distinct != engine.activeSecondarySubtitleTrackIndex {
-            chooseSubtitle(distinct, secondary: true)
-        }
         subtitleDelay = previous.delay
         speed = min(previous.speed, engine.maxSupportedRate)
+        chooseSubtitle(nil)
+        chooseSubtitle(nil, secondary: true)
+        pendingSubtitles[false] = previous.tracks.primary
+        pendingSubtitles[true] = previous.tracks.secondary
+        restorePendingSubtitles()
+        guard !pendingSubtitles.isEmpty else { return }
+        subtitleDiscovery = engine.$subtitleTracks.combineLatest(engine.$videoRoute, engine.$state)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restorePendingSubtitles() }
+    }
+
+    private func restorePendingSubtitles() {
+        guard !stopped, !pendingSubtitles.isEmpty, case .video(let video) = request,
+              engine.state == .playing || engine.state == .paused, engine.videoRoute != .none else { return }
+        let current = menuTracks(engine.subtitleTracks, route: engine.videoRoute, audio: false)
+        for secondary in [false, true] {
+            guard let saved = pendingSubtitles[secondary] else { continue }
+            let resolution = PlaybackTrackSnapshot.restoreSubtitle(saved, in: current, confirmedInventory: video.subtitleTracks) {
+                track, embedded in
+                guard let id = Self.matchingSubtitle(track, in: embedded) else { return nil }
+                return embedded.first { $0.id == id }
+            }
+            guard resolution != .pending else { continue }
+            pendingSubtitles[secondary] = nil
+            if case .select(let track) = resolution {
+                applySubtitle(track, in: current, secondary: secondary, manual: false)
+            }
+        }
+        if pendingSubtitles.isEmpty { subtitleDiscovery = nil }
     }
 
     private enum Input {
@@ -205,7 +233,9 @@ package final class MacPlayer {
     private let settings: PlaybackSettings
     let subtitles: SubtitleStyleModel?
     private let resolveSubtitle: (@MainActor (AuthenticatedHTTPPlaybackLocator) async throws -> URL)?
-    @ObservationIgnored private var subtitleTasks: [Bool: Task<Void, Never>] = [:]
+    @ObservationIgnored private var subtitleTasks: [Bool: (track: MediaTrack, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var pendingSubtitles: [Bool: MediaTrack] = [:]
+    @ObservationIgnored private var subtitleDiscovery: AnyCancellable?
     @ObservationIgnored private var sidecarLoad: AnyCancellable?
     @ObservationIgnored private var scopedFiles: Set<URL> = []
     private var registered: [Int: Int] = [:]
@@ -442,8 +472,14 @@ package final class MacPlayer {
         trackMemory?.recordSubtitleSelection(selection, for: video.item)
     }
 
+    private func cancelSubtitleWork(secondary: Bool) {
+        pendingSubtitles[secondary] = nil
+        if pendingSubtitles.isEmpty { subtitleDiscovery = nil }
+        subtitleTasks.removeValue(forKey: secondary)?.task.cancel()
+    }
+
     func chooseSubtitle(_ id: Int?, secondary: Bool = false) {
-        subtitleTasks.removeValue(forKey: secondary)?.cancel()
+        cancelSubtitleWork(secondary: secondary)
         guard !stopped else { return }
         if !secondary {
             initialSubtitles = nil
@@ -457,8 +493,9 @@ package final class MacPlayer {
     }
 
     private func chooseSidecar(_ track: MediaTrack, secondary: Bool, manual: Bool) {
-        subtitleTasks[secondary]?.cancel()
-        subtitleTasks[secondary] = Task {
+        cancelSubtitleWork(secondary: secondary)
+        let task = Task {
+            defer { if !Task.isCancelled { subtitleTasks[secondary] = nil } }
             do {
                 let file: URL
                 switch track.deliverySource {
@@ -481,6 +518,7 @@ package final class MacPlayer {
                 if !secondary { confirmSidecar(info.id, track: track, manual: manual) }
             } catch { if !Task.isCancelled { subtitleFailed = true } }
         }
+        subtitleTasks[secondary] = (track, task)
     }
 
     private func confirmSidecar(_ id: Int, track: MediaTrack, manual: Bool) {
@@ -737,6 +775,8 @@ package final class MacPlayer {
         editingQuality = nil
         streamMenu = nil
         streamContinuation = nil
+        pendingSubtitles.removeAll()
+        subtitleDiscovery = nil
         audioDiscovery = nil
         trackMemory = nil
         onVideoStart = nil
@@ -749,7 +789,7 @@ package final class MacPlayer {
         playbackTask = nil
         initialSubtitles = nil
         sidecarLoad = nil
-        for task in subtitleTasks.values { task.cancel() }
+        for selection in subtitleTasks.values { selection.task.cancel() }
         subtitleTasks.removeAll()
         hideTask?.cancel()
         seekTask?.cancel()
@@ -1694,7 +1734,7 @@ private struct MacTrackSelectionMenu: View {
                         picker(options)
                         Divider()
                     }
-                    if secondaryID != nil || (options.count > 1 && route != .remoteBypass) {
+                    if secondaryID != nil || (options.count > 1 && (route != .remoteBypass || inventory.contains(where: \.isExternal))) {
                         Menu("Secondary Subtitles") {
                             picker(options, secondary: true)
                         }
@@ -1734,7 +1774,8 @@ private struct MacTrackSelectionMenu: View {
             }
             ForEach(options) { option in
                 Text(verbatim: option.title).tag(Optional(option.id))
-                    .disabled(!option.isAvailable(secondary: secondary, other: other, bitmapPrimary: bitmapPrimary))
+                    .disabled(!option.isAvailable(secondary: secondary, other: other, bitmapPrimary: bitmapPrimary,
+                                                  remoteBypass: route == .remoteBypass))
             }
         }
         .pickerStyle(.inline)
@@ -1763,7 +1804,10 @@ extension MacPlayer {
                     && (candidate.language == nil || track.language == nil || LanguageMatch.matches(candidate.language, track.language))
             }
             source?.id = track.id
-            return track.enriched(withProvider: source)
+            var result = track.enriched(withProvider: source)
+            result.isExternal = info.isExternal
+            result.providerSubtitleID = source?.providerSubtitleID
+            return result
         }
         let preferred = (video?.preferredSubtitleLanguages ?? []).map(Optional.some)
         return (subtitles + sidecars).sortedByPreferredLanguage(preferred + [LanguageMatch.deviceLanguageCode])
@@ -1802,9 +1846,8 @@ extension MacPlayer {
         let option = MacTrackOption(track: track, title: track.displayTitle)
         let primary = engine.activeSubtitleTrackIndex
         let bitmap = current.contains { $0.deliverySource == nil && $0.id == primary && $0.isBitmapSubtitle }
-        guard !secondary || engine.videoRoute != .remoteBypass,
-              option.isAvailable(secondary: secondary, other: secondary ? primary : engine.activeSecondarySubtitleTrackIndex,
-                                 bitmapPrimary: bitmap) else { return }
+        guard option.isAvailable(secondary: secondary, other: secondary ? primary : engine.activeSecondarySubtitleTrackIndex,
+                                 bitmapPrimary: bitmap, remoteBypass: engine.videoRoute == .remoteBypass) else { return }
         if !secondary {
             initialSubtitles = nil
             sidecarLoad = nil
@@ -1833,8 +1876,8 @@ struct MacTrackOption: Identifiable {
     let title: String // l10n:content — provider name and locale-formatted track attributes
     static let off = LocalizedStringResource("subtitlePicker.option.off", defaultValue: "Off")
 
-    func isAvailable(secondary: Bool, other: Int?, bitmapPrimary: Bool) -> Bool {
-        id != other.map(ID.decoder) && !(secondary && (bitmapPrimary || track.isBitmapSubtitle))
+    func isAvailable(secondary: Bool, other: Int?, bitmapPrimary: Bool, remoteBypass: Bool = false) -> Bool {
+        id != other.map(ID.decoder) && !(secondary && (bitmapPrimary || track.isBitmapSubtitle || (remoteBypass && !track.isExternal)))
     }
 
     static func rows(_ tracks: [MediaTrack], locale: Locale) -> [Self] {

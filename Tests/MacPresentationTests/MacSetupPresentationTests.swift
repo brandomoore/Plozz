@@ -4199,11 +4199,20 @@ final class MacSetupPresentationTests: XCTestCase {
                 let offer = conversion
                     ? #""TranscodingUrl":"/Videos/film/master.m3u8?VideoCodec=h264&AudioCodec=aac","#
                     : ""
+                let base = conversion ? 20 : 10
+                let named = bitrate == 20_000_000 ? "Other" : "Signs"
                 return .json("""
                 {\(decision)"MediaSources":[{"Id":"cut","Container":"mp4","Bitrate":5200000,
                 \(offer)"SupportsDirectPlay":true,"SupportsTranscoding":\(bitrate != 500_000),
-                "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080},
+                {"Index":\(base),"Type":"Subtitle","Title":"Full","Language":"eng","Codec":"subrip","IsExternal":true},
+                {"Index":\(base + 1),"Type":"Subtitle","Title":"\(named)","Language":"eng","Codec":"subrip","IsExternal":true},
+                {"Index":\(base + 2),"Type":"Subtitle","Title":"Lyrics","Language":"eng","Codec":"subrip","IsExternal":true}]}]}
                 """)
+            case _ where path.contains("/Subtitles/"):
+                guard let id = path.split(separator: "/").first(where: { Int($0) != nil }) else { return .init(status: 404) }
+                let data = Data("1\n00:00:00,000 --> 00:00:30,000\nCaption \(id)\n\n".utf8)
+                return MacPlaybackTests.mediaResponse(request, media: data, type: "application/x-subrip", etag: "subtitle-\(id)")
             case "/Videos/film/stream.mp4":
                 return MacPlaybackTests.mediaResponse(request, media: original, type: "video/mp4", etag: "original")
             case "/Videos/film/master.m3u8":
@@ -4249,6 +4258,14 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertEqual(first.engine.volume, 0)
         try await waitFor("Initial Home refresh did not finish") { library.loaded }
+        for (id, secondary) in [(11, false), (12, true)] {
+            let track = try XCTUnwrap(first.sidecars.first { $0.id == id })
+            first.selectMenuTrack(.init(track: track, title: track.displayTitle), secondary: secondary)
+        }
+        try await waitFor("The original named files didn't decode") {
+            first.engine.subtitleCues.first?.text == "Caption 11" && first.engine.secondarySubtitleCues.first?.text == "Caption 12"
+        }
+        first.subtitleDelay = 0.75
         let revision = library.revision
         let before = await listener.requests.count
         let position = first.engine.currentTime
@@ -4262,13 +4279,26 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Converted stream did not play") {
             limited.state == .playing && limited.engine.hasFirstFrameReadyForDisplay && limited.engine.currentTime > position + 0.5
         }
+        XCTAssertEqual(video.streamingOptions?.subtitleTrack?.sourceTitle, "Signs")
+        XCTAssertEqual(video.streamingOptions?.subtitlesOff, false)
+        try await waitFor("The rendition did not load both renewed sidecar URLs") {
+            limited.engine.subtitleCues.first?.text == "Caption 21" && limited.engine.secondarySubtitleCues.first?.text == "Caption 22"
+        }
+        XCTAssertEqual(limited.subtitleDelay, 0.75)
+        limited.toggle()
+        try await waitFor("Rendition didn't pause") { limited.state == .paused }
         let returnPosition = limited.engine.currentTime
         try XCTUnwrap(limited.streamMenu).select(.quality(.original))
         try await waitFor("Returning to Maximum did not finish") { !session.busy && session.player !== limited }
         let resumed = try XCTUnwrap(session.player)
-        try await waitFor("Maximum did not resume") {
-            resumed.state == .playing && resumed.engine.hasFirstFrameReadyForDisplay && resumed.engine.currentTime > returnPosition
+        try await waitFor("Maximum didn't restore both files while paused") {
+            resumed.state == .paused && resumed.engine.hasFirstFrameReadyForDisplay &&
+                resumed.engine.subtitleCues.first?.text == "Caption 11" && resumed.engine.secondarySubtitleCues.first?.text == "Caption 12"
         }
+        XCTAssertEqual(resumed.engine.currentTime, returnPosition, accuracy: 0.5)
+        XCTAssertEqual(resumed.subtitleDelay, 0.75)
+        resumed.toggle()
+        try await waitFor("Maximum did not resume") { resumed.state == .playing && resumed.engine.currentTime > returnPosition }
         XCTAssertEqual(resumed.engine.volume, 0)
         XCTAssertEqual(try XCTUnwrap(resumed.request?.startPosition), returnPosition, accuracy: 0.5)
         let requests = await listener.requests
@@ -4292,11 +4322,31 @@ final class MacSetupPresentationTests: XCTestCase {
         let releases = requests.indices.filter { requests[$0].method == "DELETE" && requests[$0].target.contains("playSessionId=limited") }
         XCTAssertEqual(releases.count, 1)
         XCTAssertLessThan(try XCTUnwrap(releases.first), try XCTUnwrap(requests.lastIndex { $0.target.hasPrefix("/Items/film/PlaybackInfo") }))
-        try XCTUnwrap(resumed.streamMenu).select(.quality(.low))
+        try XCTUnwrap(resumed.streamMenu).select(.quality(.hd1080High))
+        try await waitFor("Losing Signs also lost the secondary file") {
+            session.player !== resumed && session.player?.engine.secondarySubtitleCues.first?.text == "Caption 12"
+        }
+        let missing = try XCTUnwrap(session.player)
+        XCTAssertNil(missing.engine.activeSubtitleTrackIndex)
+        XCTAssertEqual(missing.sidecars.map(\.sourceTitle), ["Full", "Other"])
+        missing.selectSubtitleOff(secondary: false)
+        missing.selectSubtitleOff(secondary: true)
+        try XCTUnwrap(missing.streamMenu).select(.quality(.hd1080))
+        try await waitFor("Off did not survive the next quality switch") {
+            session.player !== missing && session.player?.state == .playing && session.player?.canChangeStream == true
+        }
+        let off = try XCTUnwrap(session.player)
+        guard case .video(let offRequest) = off.request else { return XCTFail("Missing replacement request") }
+        XCTAssertEqual(offRequest.streamingOptions?.subtitlesOff, true)
+        XCTAssertNil(off.engine.activeSubtitleTrackIndex)
+        XCTAssertNil(off.engine.activeSecondarySubtitleTrackIndex)
+        XCTAssertEqual(off.sidecars.count, 3)
+        let beforeRefusal = await listener.requests.count
+        try XCTUnwrap(off.streamMenu).select(.quality(.low))
         try await waitFor("Refused quality did not surface a failure") { !session.busy && session.failure != nil }
         XCTAssertNil(session.player)
         try await waitFor("Returning to the library did not refresh watch history") { library.revision != revision }
-        let remaining = await listener.requests.dropFirst(requests.count)
+        let remaining = await listener.requests.dropFirst(beforeRefusal)
         XCTAssertFalse(remaining.contains { $0.target.hasPrefix("/Videos/film/") })
     }
 

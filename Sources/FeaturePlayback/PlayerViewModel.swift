@@ -1808,8 +1808,7 @@ public final class PlayerViewModel {
             }
             if let snapshot = streamingTrackSnapshot, itemID == self.itemID {
                 options.audioTrack = snapshot.audio
-                options.subtitleTrack = snapshot.primary
-                options.subtitlesOff = snapshot.primary == nil
+                snapshot.configureSubtitles(in: &options)
             }
             do {
                 request = try await provider.playbackInfo(

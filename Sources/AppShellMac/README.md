@@ -96,9 +96,11 @@ sets maximum resolution and total bitrate independently on Details or during
 playback. Changing quality keeps the same file without asking again. A limit
 can still use direct playback if the file fits. For Emby conversions the Mac
 requests H.264 because the URL player cannot apply the mobile player's HEVC
-initialization repair. The player keeps its speed and subtitle delay and matches
-embedded tracks by language and role, not by file-local stream numbers.
-Imported sidecars do not transfer to the replacement stream. Local files,
+initialization repair. The player keeps its speed, pause state and subtitle delay.
+Both subtitle lines follow the selected server files across quality changes,
+even when URLs or track numbers change. A missing named file stays off rather
+than switching to another file in the same language. Embedded tracks match by
+language and role. Manually imported files stay with the original player. Local files,
 downloads and share playback keep their own routes.
 
 **Preferred audio language** in Settings > Playback uses the same title and
