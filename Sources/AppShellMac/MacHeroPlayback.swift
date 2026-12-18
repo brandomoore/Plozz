@@ -3,6 +3,31 @@ import CoreModels
 import Foundation
 import HeroKit
 import Observation
+import PlaybackSelectionKit
+
+extension MacLibrary {
+    func mergedPlayItem(_ item: MediaItem) -> MediaItem? {
+        let accounts = customRowAccounts
+        guard let origin = item.sourceAccountID, accounts.contains(where: { $0.account.id == origin }),
+              item.locallyValidatedPlayableSource, !item.opensExternalSource, !item.isUpcomingUnaired else { return nil }
+        let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: home.visibility.disabledKeys)
+        var card = item
+        card.sources = item.sources.filter { ref in
+            guard !ref.itemID.isEmpty, !item.rejectedSourceIDs.contains(ref.id) else { return false }
+            // Account history is independent of Home visibility; supplemental copies are not.
+            if ref.accountID == origin, ref.itemID == item.id,
+               item.usesPlaybackOriginForHistory || item.isServerWatchHistoryMember { return true }
+            return scope.allows(accountID: ref.accountID, libraryID: ref.libraryID)
+        }
+        guard !card.sources.isEmpty else { return nil }
+        let selected = PlaybackSourceSelection.bestPlayItem(card, accounts: accounts, identitySources: { _ in [] })
+        guard card.sources.contains(where: {
+            $0.accountID == selected.sourceAccountID && $0.itemID == selected.id &&
+                ($0.kind == item.kind || ($0.kind == nil && $0.accountID == origin && $0.itemID == item.id))
+        }) else { return nil }
+        return selected
+    }
+}
 
 /// The slide keeps its catalog identity and artwork; only the verified copy can play.
 struct MacHeroLibraryRequest: Equatable {

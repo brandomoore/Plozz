@@ -1733,13 +1733,25 @@ public final class MacSession {
             }
             playlist = VideoPlaylistPlaybackContext(origin: origin, provider: owner.provider)
         }
-        playVideo(item, version: version, quality: quality, restart: restart, playlist: playlist)
+        if playlist == nil, version == nil, !mediaLinks.ownsResumeDecision, item.hasMultipleSources,
+           item.sources.contains(where: { $0.kind == item.kind || $0.kind == nil }),
+           !item.explicitSourceSelection, !item.explicitVersionSelection, item.editionOpeningSource == nil,
+           !item.isExtra, !item.isTrailer, [.movie, .episode, .video].contains(item.kind) {
+            guard let library, unlockRequest == nil, !switchingProfile, authorizesLinks(to: library),
+                  let selected = library.mergedPlayItem(item) else {
+                failure = AppError.accessRestricted.userMessage
+                return
+            }
+            playVideo(selected, quality: quality, restart: restart, playlist: nil, mergedScope: library.discoveryScope)
+        } else {
+            playVideo(item, version: version, quality: quality, restart: restart, playlist: playlist)
+        }
     }
 
     private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality override: StreamingQuality? = nil,
                            restart: Bool = false, continuation: MacPlayer.StreamContinuation? = nil,
                            playlist: VideoPlaylistPlaybackContext?, slot: Int? = nil, replacing current: MacPlayer? = nil,
-                           initialPresentation: Bool = true) {
+                           initialPresentation: Bool = true, mergedScope: LibraryMatchScope? = nil) {
         guard !busy || musicCursor.preparing != nil, !switchingProfile,
               player === current || (current == nil && player?.isMusic == true) else { return }
         guard let viewer, let owner = library?.source(item.sourceAccountID) else { failure = AppError.accessRestricted.userMessage; return }
@@ -1749,11 +1761,19 @@ public final class MacSession {
         }
         let streaming = owner.streamingOptions(for: item, quality: override)
         let quality = streaming.quality
+        let isCurrent: @MainActor () -> Bool = { [weak self, weak owner] in
+            guard let self, let owner, let root = self.library, self.viewer === viewer,
+                  root.source(owner.account.id) === owner, owner.authorized,
+                  self.unlockRequest == nil, !self.switchingProfile else { return false }
+            guard let mergedScope else { return true }
+            return root.discoveryScope == mergedScope && self.authorizesLinks(to: root)
+        }
         suspendMusic()
         let opened = item.taggingSource(owner.account.id)
         var versionItem = opened
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
-                replacing: current, replacingStream: continuation != nil, configureVideo: { player, owner, request in
+                replacing: current, replacingStream: continuation != nil, isCurrent: isCurrent,
+                configureVideo: { player, owner, request in
             self.episode = item.kind == .episode && !item.isExtra && !item.isTrailer ? item : nil
             self.episodeQuality = quality
             if let slot { playlist?.advance(to: slot) }
@@ -1785,19 +1805,17 @@ public final class MacSession {
             } else if !item.isExtra, !item.isTrailer, [.movie, .episode].contains(item.kind), library.supportsVersionSelection {
                 let selected = try await self.versionChoice.prepare(
                     opened, provider: library.provider, settings: viewer.playback, preferences: viewer.versionPreferences,
-                    isCurrent: { [weak self, weak library] in
-                        guard let self, let library else { return false }
-                        return self.viewer === viewer && self.library?.source(library.account.id) === library && library.authorized
-                    }
+                    isCurrent: isCurrent
                 )
                 try self.mediaLinks.checkPreparation(in: self, source: library)
-                guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
-                      selected.sourceAccountID == library.account.id, !selected.opensExternalSource,
+                guard isCurrent(), selected.sourceAccountID == library.account.id, !selected.opensExternalSource,
                       selected.locallyValidatedPlayableSource else { throw AppError.accessRestricted }
                 id = selected.id
                 source = selected.selectedVersionID
-                resume = selected.resumePosition
                 versionItem = selected
+                // File selection can re-project the peer's progress over the merged Home position.
+                if mergedScope == nil { resume = selected.resumePosition }
+                else { versionItem.resumePosition = resume }
             } else {
                 id = item.id
                 source = nil
@@ -1810,8 +1828,7 @@ public final class MacSession {
                viewer.playback.settings.shouldAskBeforeResuming(at: resume, fromBeginning: restart) {
                 fromBeginning = try await self.resumeChoice.startOver(at: resume)
                 try Task.checkCancellation()
-                guard self.viewer === viewer, self.library?.source(library.account.id) === library,
-                      library.authorized, !self.switchingProfile else { throw AppError.accessRestricted }
+                guard isCurrent() else { throw AppError.accessRestricted }
             }
             if freshPlay {
                 try await self.cinema.run(before: versionItem, startPosition: fromBeginning ? 0 : resume ?? 0,
@@ -1825,10 +1842,13 @@ public final class MacSession {
                 ? await memory.resolvedOriginalAudioLanguage(for: versionItem, policy: policy)
                 : ContentClassifier.originalAudioLanguage(for: versionItem)
             try self.mediaLinks.checkPreparation(in: self, source: library)
-            guard self.viewer === viewer, self.library?.source(library.account.id) === library, library.authorized,
-                  self.unlockRequest == nil else { throw AppError.accessRestricted }
+            guard isCurrent() else { throw AppError.accessRestricted }
             let languages = continuing?.language.map { [$0] }
                 ?? memory.preferredAudioLanguages(for: versionItem, policy: policy, originalLanguage: original)
+            // A merged rewatch must negotiate zero, not the selected server's default offset.
+            let startPosition = fromBeginning ? 0 : continuation?.position
+                ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
+                ?? (mergedScope == nil ? nil : 0)
             var request: PlaybackRequest
             if let provider = library.provider as? any StreamingQualityProviding {
                 var options = streaming
@@ -1839,14 +1859,15 @@ public final class MacSession {
                     viewer.subtitleSelection(for: versionItem, remembered: memory.rememberedSubtitle(for: versionItem))?
                         .configure(&options)
                 }
-                options.startPosition = fromBeginning ? 0 : continuation?.position
-                    ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
+                options.startPosition = startPosition
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
             } else {
                 guard quality == .original else { throw AppError.invalidResponse }
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
             }
-            if !streaming.requiresConversionPolicy {
+            if mergedScope != nil, let startPosition {
+                request.startPosition = startPosition
+            } else if !streaming.requiresConversionPolicy {
                 request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
             }
             if request.item.id == versionItem.id, request.item.kind == versionItem.kind {
@@ -2364,6 +2385,7 @@ public final class MacSession {
                          liveRoute: HomeLiveTVRoute? = nil,
                          replacing current: MacPlayer? = nil,
                          replacingStream: Bool = false,
+                         isCurrent: @escaping @MainActor () -> Bool = { true },
                          configureVideo: (@MainActor (MacPlayer, MacLibrary, PlaybackRequest) -> Void)? = nil,
                          negotiate: @escaping @MainActor (MacLibrary) async throws -> MacPlaybackRequest) {
         guard player === current, !busy else { return }
@@ -2390,10 +2412,11 @@ public final class MacSession {
             do {
                 await previous?.value
                 try mediaLinks.checkPreparation(in: self, source: library)
-                guard library.authorized else { throw AppError.unauthorized }
+                guard library.authorized, isCurrent() else { throw AppError.unauthorized }
                 let request = try await negotiate(library)
                 pending = request
                 try mediaLinks.checkPreparation(in: self, source: library)
+                guard isCurrent() else { throw AppError.accessRestricted }
                 // Keep the current player, drawer and slot intact through the version sheet.
                 if let current {
                     guard player === current, current.canChangeStream, self.library?.source(library.account.id) === library,
@@ -2422,7 +2445,9 @@ public final class MacSession {
                 default: throw AppError.invalidResponse
                 }
                 try Task.checkCancellation()
-                guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
+                guard self.library?.source(library.account.id) === library, library.authorized, isCurrent() else {
+                    throw AppError.unauthorized
+                }
                 if case .audio(let audio) = request {
                     guard musicLibrariesAvailable, !switchingProfile else { throw AppError.accessRestricted }
                     musicCursor.details = queue[queueIndex].fillingMusicDetails(from: audio.track)
@@ -2434,8 +2459,7 @@ public final class MacSession {
                 if current == nil, !replacingStream, let selectedItem, case .video(let video) = request,
                    try await MacExternalPlayer.launch(item: selectedItem, request: video, url: url, library: library,
                                                       model: externalPlayer, isCurrent: {
-                       self.viewer === library.viewer && self.library?.source(library.account.id) === library &&
-                           !self.switchingProfile && self.player == nil
+                       isCurrent() && self.player == nil
                    }) {
                     await request.release(on: library.provider)
                     return

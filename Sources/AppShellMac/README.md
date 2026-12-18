@@ -303,7 +303,9 @@ Continue Watching and Recently Added only when a row or featured titles use
 them. A server with hidden libraries waits only for its own inventory before
 fetching Recently Added. Recently Added interleaves servers before merging
 copies. Continue Watching uses the played server's position and membership
-where known. A temporary failure can retain that server's last confirmed
+where known. Play uses the shared source selector to prefer an eligible local
+copy without replacing that position. Choosing a server or file overrides
+automatic routing. A temporary failure can retain the played server's last confirmed
 history in memory; an empty response or lost access cannot.
 
 At launch the Mac can restore library tiles and Recently Added from a

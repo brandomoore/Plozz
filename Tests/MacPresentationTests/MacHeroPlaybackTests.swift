@@ -3,6 +3,7 @@ import AVFoundation
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
+import PlaybackSelectionKit
 @testable import SharedRendering
 import SwiftUI
 import XCTest
@@ -492,6 +493,16 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertEqual(source.accountID, library.account.id)
         XCTAssertEqual(source.itemID, "local")
         XCTAssertEqual(request.startPosition, 16, accuracy: 0.01)
+        try await assertDecodedResume(player, at: 16, in: window, session: session)
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Items/local/PlaybackInfo") })
+        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Videos/local/stream.mp4") })
+        XCTAssertFalse(requests.contains { $0.target.contains("/catalog") || $0.target.contains("Ids=catalog") })
+    }
+
+    private func assertDecodedResume(_ player: MacPlayer, at position: TimeInterval, in window: NSWindow,
+                                     session: MacSession) async throws {
+        XCTAssertEqual(player.engine.volume, 0)
         window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
         let engine = player.engine
         try await wait("No native video item for the resumed movie") {
@@ -514,7 +525,7 @@ final class MacHeroPlaybackTests: XCTestCase {
             return first != nil
         }
         let start = try XCTUnwrap(first)
-        XCTAssertEqual(start, 16, accuracy: 0.5)
+        XCTAssertEqual(start, position, accuracy: 0.5)
         XCTAssertEqual(engine.currentTime, start, accuracy: 0.5)
         var advanced = start
         try await wait("Resumed picture did not advance") {
@@ -525,10 +536,196 @@ final class MacHeroPlaybackTests: XCTestCase {
         print("MAC_HERO_RESUME first=\(start) advanced=\(advanced)")
         XCTAssertTrue(engine.nativePlayerLayer?.player?.currentItem === item)
         XCTAssertEqual(engine.volume, 0)
-        let requests = await listener.requests
-        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Items/local/PlaybackInfo") })
-        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Videos/local/stream.mp4") })
-        XCTAssertFalse(requests.contains { $0.target.contains("/catalog") || $0.target.contains("Ids=catalog") })
+    }
+
+    private func mergedHome(holdLocal: AsyncStream<Void>? = nil) async throws
+        -> (MacSession, MacLibrary, MacLibrary, MediaItem, LoopbackHTTPServer, LoopbackHTTPServer) {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        func server(_ id: String, position: Int) throws -> LoopbackHTTPServer {
+            let item = """
+            {"Id":"\(id)","Name":"Daybreak","Type":"Movie","ProviderIds":{"Tmdb":"42"},"RunTimeTicks":350000000,
+             "UserData":{"PlaybackPositionTicks":\(position * 10_000_000),"Played":false}}
+            """
+            return try LoopbackHTTPServer { request in
+                let path = request.target.prefix { $0 != "?" }
+                if path.hasSuffix("/Views") {
+                    return .json(#"{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}]}"#)
+                }
+                if path.hasSuffix("/Latest") { return .json("[]") }
+                if path.hasSuffix("/Resume") || request.target.contains("Ids=\(id)") {
+                    return .json(#"{"Items":[\#(item)],"TotalRecordCount":1}"#)
+                }
+                if path.hasSuffix("/Items/\(id)") { return .json(item) }
+                if path == "/Items/\(id)/PlaybackInfo" {
+                    if id == "local", request.method == "POST", let holdLocal {
+                        for await _ in holdLocal { break }
+                    }
+                    return .json("""
+                    {"MediaSources":[{"Id":"\(id)-file","Container":"mp4","SupportsDirectPlay":true,
+                     "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                    """)
+                }
+                if path == "/Videos/\(id)/stream.mp4" {
+                    return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: id)
+                }
+                if path.hasPrefix("/Sessions/Playing") { return .init(status: 204) }
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        let local = try server("local", position: 24)
+        let remote = try server("remote", position: 16)
+        addTeardownBlock { await remote.stop() }
+        let session = try await session(using: local)
+        let address = try await remote.start()
+        // IPv4-mapped loopback reaches the same test host but ranks as remote.
+        let port = try XCTUnwrap(address.port)
+        let mapped = try XCTUnwrap(URL(string: "http://[::ffff:127.0.0.1]:\(port)"))
+        session.choosingServer = true
+        let server = MediaServer(id: "remote", name: "Remote", baseURL: mapped, provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "remote", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        if holdLocal != nil {
+            let original = session.profileID
+            session.addProfile(named: "Guest", sourceIDs: [try XCTUnwrap(session.library?.account.id)])
+            XCTAssertNotEqual(session.profileID, original)
+            session.select(profile: original)
+        }
+        let root = try XCTUnwrap(session.library)
+        let peer = try XCTUnwrap(root.additional.first)
+        addTeardownBlock { @MainActor in
+            session.cancelPreparation()
+            session.closePlayer()
+            session.library?.deactivate()
+        }
+        root.playback.settings.resumeRewindInterval = .off
+        root.viewer.heroBackground.settings.trailerSources = .off
+        root.feeds.recordPlayback(MediaItem(id: "remote", title: "Daybreak", kind: .movie,
+                                            providerIDs: ["Tmdb": "42"]), owner: root)
+        await root.refresh()
+        XCTAssertEqual(root.provider.connectionLocality, .remote)
+        XCTAssertEqual(peer.provider.connectionLocality, .local)
+        let card = try XCTUnwrap(root.continuing.first)
+        XCTAssertTrue(card.usesPlaybackOriginForHistory)
+        XCTAssertEqual(card.sourceAccountID, root.account.id)
+        XCTAssertEqual(card.resumePosition, 16)
+        XCTAssertEqual(card.sources.count, 2)
+        XCTAssertEqual(card.source(forAccountID: peer.account.id)?.resumePosition, 24)
+        return (session, root, peer, card, local, remote)
+    }
+
+    func testMergedHomePlaysLocalCopyAtRemoteHistoryPosition() async throws {
+        let (session, root, peer, card, local, remote) = try await mergedHome()
+        let expected = MediaItem.retargetedForPlayback(item: card, sources: card.sources,
+                                                       activeAccountID: peer.account.id, versionID: nil)
+        XCTAssertEqual(expected.id, "local")
+        XCTAssertEqual(expected.resumePosition, 16)
+        let best = PlaybackSourceSelection.bestPlayItem(card, accounts: root.customRowAccounts, identitySources: { _ in [] })
+        XCTAssertEqual(best.id, expected.id)
+        XCTAssertEqual(best.sourceAccountID, expected.sourceAccountID)
+        XCTAssertEqual(best.resumePosition, expected.resumePosition)
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let host = NSHostingView(rootView: CatalogCarousel(titles: [card]).environment(session))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait("Merged hero never gained Resume") { try self.showsResume(in: host) }
+        try click(window, at: resumePoint(in: host))
+        try await wait("Merged playback did not prepare") { !session.busy && session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        guard case .video(let request) = player.request, case .authenticatedHTTP(let locator) = request.playbackSource else {
+            return XCTFail("Missing merged video request")
+        }
+        XCTAssertEqual(locator.accountID, expected.sourceAccountID)
+        XCTAssertEqual(locator.itemID, expected.id)
+        XCTAssertEqual(request.startPosition, expected.resumePosition)
+        XCTAssertEqual(request.streamingOptions?.startPosition, expected.resumePosition)
+        try await assertDecodedResume(player, at: 16, in: window, session: session)
+        let played = await local.requests
+        let other = await remote.requests
+        XCTAssertTrue(played.contains { $0.target.hasPrefix("/Videos/local/stream.mp4") })
+        XCTAssertFalse(other.contains { $0.target.contains("/PlaybackInfo") || $0.target.hasPrefix("/Videos/") })
+    }
+
+    func testMergedHomeHonorsExplicitFileAndExcludesHiddenOrRejectedPeers() async throws {
+        let (session, root, peer, card, local, remote) = try await mergedHome()
+        let version = MediaVersion(id: "remote-file", sourceItemID: card.id, sourceAccountID: root.account.id)
+        session.play(card, version: version)
+        try await wait("The explicit file did not prepare") { !session.busy && session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        guard case .video(let request) = player.request, case .authenticatedHTTP(let locator) = request.playbackSource else {
+            return XCTFail("Missing explicit video request")
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        XCTAssertEqual(locator.accountID, root.account.id)
+        XCTAssertEqual(locator.itemID, card.id)
+        XCTAssertEqual(locator.mediaSourceID, version.id)
+        let requests = await remote.requests
+        XCTAssertTrue(requests.contains { $0.method == "POST" && $0.target.contains("MediaSourceId=remote-file") })
+        let unused = await local.requests
+        XCTAssertFalse(unused.contains { $0.target.contains("/PlaybackInfo") })
+        session.closePlayer()
+
+        let source = try XCTUnwrap(card.source(forAccountID: peer.account.id))
+        var rejected = card
+        rejected.rejectedSourceIDs.insert(source.id)
+        XCTAssertEqual(root.mergedPlayItem(rejected)?.sourceAccountID, root.account.id)
+        root.home.setEnabled(false, for: "\(peer.account.id):films")
+        XCTAssertEqual(root.mergedPlayItem(card)?.sourceAccountID, root.account.id)
+        root.home.setEnabled(true, for: "\(peer.account.id):films")
+        root.playback.settings.resumeRewindInterval = .five
+        session.play(card)
+        try await wait("Re-enabled peer did not prepare") { !session.busy && session.player != nil }
+        guard case .video(let resumed) = session.player?.request else { return XCTFail("Missing rewound request") }
+        XCTAssertEqual(resumed.item.id, "local")
+        XCTAssertEqual(resumed.streamingOptions?.startPosition, 11)
+        XCTAssertEqual(resumed.startPosition, 11, accuracy: 0.01)
+    }
+
+    func testMergedHomeKeepsAnExplicitServerAndDoesNotBorrowProgressForARewatch() async throws {
+        let (session, root, _, card, _, _) = try await mergedHome()
+        let origin = try XCTUnwrap(card.source(forAccountID: root.account.id))
+        session.play(card.selectingSource(origin, explicit: true))
+        try await wait("The selected server did not prepare") { !session.busy && session.player != nil }
+        guard case .video(let pinned) = session.player?.request else { return XCTFail("Missing pinned request") }
+        XCTAssertEqual(pinned.item.id, origin.itemID)
+        XCTAssertEqual(pinned.startPosition, 16)
+        session.closePlayer()
+
+        var rewatch = card
+        rewatch.resumePosition = nil
+        rewatch.isPlayed = true
+        session.play(rewatch)
+        try await wait("The rewatch did not prepare") { !session.busy && session.player != nil }
+        guard case .video(let replay) = session.player?.request else { return XCTFail("Missing rewatch request") }
+        XCTAssertEqual(replay.item.id, "local")
+        XCTAssertEqual(replay.streamingOptions?.startPosition, 0)
+        XCTAssertEqual(replay.startPosition, 0)
+    }
+
+    func testMergedHomeRejectsAStreamWhenLibraryOrViewerChangesDuringNegotiation() async throws {
+        for switchViewer in [false, true] {
+            let gate = AsyncStream.makeStream(of: Void.self)
+            defer { gate.continuation.finish() }
+            let (session, _, peer, card, local, _) = try await mergedHome(holdLocal: gate.stream)
+            let original = session.profileID
+            let guest = try XCTUnwrap(session.roster.first { $0.id != original })
+            session.play(card)
+            try await wait("Local negotiation never started") {
+                await local.requests.contains { $0.method == "POST" && $0.target.hasPrefix("/Items/local/PlaybackInfo") }
+            }
+            if switchViewer {
+                session.select(profile: guest.id)
+                XCTAssertEqual(session.profileID, guest.id)
+                XCTAssertNil(session.library?.source(peer.account.id))
+            } else {
+                peer.home.setEnabled(false, for: "\(peer.account.id):films")
+            }
+            gate.continuation.finish()
+            try await wait("The old negotiation did not settle") { await local.isIdle && !session.busy }
+            XCTAssertNil(session.player)
+            let requests = await local.requests
+            XCTAssertFalse(requests.contains { $0.target.hasPrefix("/Videos/") || $0.target.hasPrefix("/Sessions/Playing") })
+        }
     }
 
     func testMountedCatalogHeroDropsLateVerificationAfterPaging() async throws {
