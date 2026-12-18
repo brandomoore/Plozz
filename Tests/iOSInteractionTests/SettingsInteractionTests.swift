@@ -2554,20 +2554,23 @@ final class SettingsInteractionTests: XCTestCase {
         priority.tap()
         XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Online"].exists)
-        let preview = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
-        ).firstMatch
-        XCTAssertFalse(preview.exists, "The settings fixture has no available Letterboxd source.")
+        let elements = app.descendants(matching: .any)
+        let other = elements["rating-preview-other"].firstMatch
+        let available = elements["rating-preview-available"].firstMatch
+        let letterboxd = NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
+        let badge = other.descendants(matching: .any).matching(letterboxd).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(available.descendants(matching: .any).matching(letterboxd).firstMatch.exists)
         let source = app.switches["Letterboxd"]
         XCTAssertTrue(source.waitForExistence(timeout: 3), app.debugDescription)
         reveal(source, fullyVisible: true)
         let original = source.value as? String
         source.tap()
         XCTAssertNotEqual(source.value as? String, original)
-        XCTAssertFalse(preview.exists)
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
         source.tap()
         XCTAssertEqual(source.value as? String, original)
-        XCTAssertFalse(preview.exists)
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {

@@ -100,12 +100,6 @@ private struct RatingSourceChoices: View {
                 }
                 .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
             }
-            if !available.isEmpty {
-                SettingsSectionGroup("Preview") {
-                    RatingSelectionPreview(settings: settings, category: category, providers: available, names: sample.names)
-                        .padding(.vertical, 8)
-                }
-            }
             if checking && !discovery.accounts.isEmpty {
                 ProgressView("Checking ratings…")
             }
@@ -114,13 +108,13 @@ private struct RatingSourceChoices: View {
             }
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
-                    rows(available)
+                    rows(available, previewID: "rating-preview-available")
                 }
             }
             if !unseen.isEmpty {
                 let checked = !sample.incomplete && sample.servers[category] != nil
                 SettingsSectionGroup(checked ? "Not provided by your servers" : "Other sources") {
-                    rows(unseen)
+                    rows(unseen, previewID: "rating-preview-other")
                 } footer: {
                     if checked {
                         Text("Based on a sample of recent titles. Selected ratings appear when available.")
@@ -139,7 +133,11 @@ private struct RatingSourceChoices: View {
         }
     }
 
-    private func rows(_ ids: [RatingProviderID]) -> some View {
+    @ViewBuilder
+    private func rows(_ ids: [RatingProviderID], previewID: String) -> some View {
+        RatingSelectionPreview(settings: settings, category: category, providers: ids, names: sample.names)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier(previewID)
         ForEach(ids, id: \.self) { id in
             let count = sample.coverage[category]?[id]?.count ?? 0
             let total = sample.servers[category]?.count ?? 0
