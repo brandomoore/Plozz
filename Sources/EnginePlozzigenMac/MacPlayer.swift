@@ -347,15 +347,22 @@ package final class MacPlayer {
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
     var scrubbing = false
+    package enum MusicOutput {
+        case native(AVPlayer)
+        case system
+    }
+
     @MainActor @Observable
-    fileprivate final class MusicTimelineState {
+    fileprivate final class MusicControls {
         var expanded = false
+        var output: MusicOutput?
     }
-    private let musicTimeline = MusicTimelineState()
+    private let musicControls = MusicControls()
     package fileprivate(set) var musicTimelineExpanded: Bool {
-        get { musicTimeline.expanded }
-        set { musicTimeline.expanded = newValue }
+        get { musicControls.expanded }
+        set { musicControls.expanded = newValue }
     }
+    package var musicOutput: MusicOutput? { musicControls.output }
     var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
@@ -568,6 +575,9 @@ package final class MacPlayer {
             case .url(let url):
                 try await engine.load(url: url, startPosition: isLive ? nil : request?.startPosition,
                                       options: options, audioSourceStreamIndex: audioIndex)
+                if isMusic, !stopped, !Task.isCancelled {
+                    musicControls.output = engine.nativeAudioOnlyPlayer.map(MusicOutput.native) ?? .system
+                }
             case .networkFile(let locator, let resolver):
                 let resolved = try await resolver.resolve(locator)
                 guard !stopped, !Task.isCancelled else {
@@ -717,6 +727,7 @@ package final class MacPlayer {
     package func stop() -> Task<Void, Never>? {
         guard !stopped else { return lastReport }
         stopped = true
+        musicControls.output = nil
         songs.stop()
         panel = nil
         panelContent = nil

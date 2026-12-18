@@ -325,9 +325,11 @@ click targets. Hover over the thin line below the song or focus it with the keyb
 to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Repeat lets both wrap around the queue. Click the speaker for volume or
-**Playback Options** (the ellipsis) to open the linked album or artist
-or clear upcoming songs. Interval skips remain available for video.
-In narrow windows, Shuffle, Repeat and Close Player move into that menu.
+**AirPlay** beside it to choose an output in the macOS route picker. For songs
+that use the software decoder, select the Mac's output in Control Center > Sound.
+**Playback Options** (the ellipsis) lets you open the linked album or artist,
+clear upcoming songs or close the player. Interval skips remain available for video.
+In narrow windows, Shuffle and Repeat move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
 server provides those links. Browsing does not interrupt playback.
@@ -358,7 +360,7 @@ the previous one immediately and replaces the pending request. The dock stays in
 place, slides changed metadata into view and keeps the last cover from the same
 account until the new artwork resolves. If a playlist omits a cover, the player
 checks the song's playback details. The cover and background share that image.
-The X cancels a pending selection.
+Use **Playback Options > Cancel** to cancel a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
 to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape

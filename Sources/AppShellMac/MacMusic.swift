@@ -1,4 +1,6 @@
 #if os(macOS)
+import class AVFoundation.AVPlayer
+import class AVKit.AVRoutePickerView
 import CoreModels
 import CoreNetworking
 import CoreImage
@@ -273,8 +275,11 @@ struct MacMusicReturnBar: View {
                 Button("Resume Music", systemImage: "play.fill") { session.resumeMusic(suspended.id) }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
                     .fixedSize()
-                Button("Close Player", systemImage: "xmark") { session.discardMusic(suspended.id) }
-                    .labelStyle(.iconOnly).buttonStyle(MacVideoButtonStyle()).font(.headline).help("Close Player")
+                Menu("Playback Options", systemImage: "ellipsis") {
+                    Button("Close Player") { session.discardMusic(suspended.id) }
+                }
+                .menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
+                .buttonStyle(MacVideoButtonStyle()).help("Playback Options")
             }
             .padding(.leading, MusicLayout.rowInset)
             .modifier(MacMusicBar())
@@ -395,6 +400,52 @@ struct MacMusicTransport: View {
     }
 }
 
+struct MacMusicOutput: View {
+    let player: MacPlayer
+    @State private var showingHelp = false
+
+    var body: some View {
+        Group {
+            switch player.musicOutput {
+            case .native(let native):
+                MusicRoutePicker(player: native)
+                    .help("AirPlay")
+            case .system:
+                Button("Audio Output", systemImage: "airplayaudio") { showingHelp = true }
+                    .buttonStyle(MacVideoButtonStyle()).labelStyle(.iconOnly)
+                    .help("Audio Output")
+                    .popover(isPresented: $showingHelp) {
+                        Text("For this song, choose an AirPlay speaker in Control Center > Sound.")
+                            .frame(width: 220).padding()
+                    }
+            case nil:
+                Color.clear.accessibilityHidden(true)
+            }
+        }
+        .frame(width: 28, height: 28)
+    }
+}
+
+private struct MusicRoutePicker: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.isRoutePickerButtonBordered = false
+        picker.setRoutePickerButtonColor(.labelColor, for: .normal)
+        picker.setAccessibilityLabel(String(localized: "AirPlay"))
+        return picker
+    }
+
+    func updateNSView(_ picker: AVRoutePickerView, context: Context) {
+        if picker.player !== player { picker.player = player }
+    }
+
+    static func dismantleNSView(_ picker: AVRoutePickerView, coordinator: ()) {
+        picker.player = nil
+    }
+}
+
 struct MacMiniPlayer: View {
     let player: MacPlayer?
     @Environment(MacSession.self) private var session
@@ -404,18 +455,16 @@ struct MacMiniPlayer: View {
         let track = session.playingTrack
         HStack(spacing: MusicLayout.rowInset) {
             MacMusicTransport(player: player, inlineModes: inlineModes).fixedSize()
-            MacNowPlaying(player: player, track: track) { if inlineModes { options } }
+            MacNowPlaying(player: player, track: track) { options }
             HStack(spacing: inlineModes ? MusicLayout.utilityGap : MusicLayout.captionSpacing) {
-                if !inlineModes { options }
                 if inlineModes { lyricsButton.help("Lyrics").disabled(player == nil) }
                 MacMusicQueueButton(player: player)
-                if inlineModes { closeButton.font(.headline).help(player == nil ? "Cancel" : "Close Player") }
                 if let player {
+                    MacMusicOutput(player: player)
                     MacPlayerVolumeButton(player: player).imageScale(.large)
-                } else if inlineModes {
-                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
                 } else {
-                    closeButton.help("Cancel")
+                    Color.clear.frame(width: 28, height: 28).accessibilityHidden(true)
+                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
                 }
             }
             .padding(.leading, inlineModes ? 6 : 0)
@@ -442,25 +491,22 @@ struct MacMiniPlayer: View {
                     Divider()
                 }
                 MacSongActions(player: player)
-                if !inlineModes {
-                    Divider()
-                    closeButton
+                Divider()
+                Button("Close Player") {
+                    if session.player === player { session.closePlayer() }
+                }
+            } else {
+                Button("Cancel") {
+                    if session.player == nil && session.preparingMusic { session.cancelPreparation() }
                 }
             }
         }
-        .disabled(player == nil)
         .menuStyle(.button).menuIndicator(.hidden).help("Playback Options")
     }
 
     private var lyricsButton: some View {
         Button("Lyrics", systemImage: "quote.bubble") {
             if session.player === player { session.musicPanel = .lyrics }
-        }
-    }
-
-    private var closeButton: some View {
-        Button(player == nil ? "Cancel" : "Close Player", systemImage: "xmark") {
-            if session.player === player { session.closePlayer() }
         }
     }
 }
