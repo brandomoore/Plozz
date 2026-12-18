@@ -330,8 +330,9 @@ In narrow windows, Shuffle, Repeat and Close Player move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
 server provides those links. Browsing does not interrupt playback.
-Use the bottom-right buttons to show Queue or Lyrics. Select the same button
-again to center the artwork. Press Space to play or pause and F to toggle
+Use the bottom-right buttons to show Queue or Lyrics. Switching between them
+crossfades the panel without moving the artwork or playback controls. Select
+the same button again to center the artwork. Press Space to play or pause and F to toggle
 full screen. Pausing shrinks the cover without moving the controls.
 The top-left X returns to browsing without stopping music.
 The cover travels between the dock and Now Playing using the iPad player's

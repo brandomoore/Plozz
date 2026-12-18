@@ -285,19 +285,22 @@ struct MacMusicReturnBar: View {
 private struct MusicModeToggle: View {
     let title: LocalizedStringKey
     let symbol: String
-    let large: Bool
+    let diameter: CGFloat?
     @Binding var isOn: Bool
 
     var body: some View {
+        let large = diameter != nil
         Toggle(isOn: $isOn) {
             Image(systemName: symbol)
                 .resizable()
                 .fontWeight(isOn ? .bold : .medium)
                 .frame(width: large ? 19 : 13, height: large ? 15 : 11)
                 .opacity(isOn ? 1 : 0.58)
-                .frame(width: large ? 30 : 26, height: large ? 36 : 28)
+                .frame(width: diameter ?? 26, height: diameter ?? 28)
         }
         .toggleStyle(.button)
+        .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 24)))
+        .frame(width: large ? 30 : nil, height: large ? 36 : nil)
         .accessibilityLabel(Text(title))
         .help(Text(title))
     }
@@ -310,25 +313,34 @@ struct MacMusicTransport: View {
     private var large: Bool { expandedWidth != nil }
     @Environment(MacSession.self) private var session
 
+    // The three original slots are 40, 36 and 40 points wide. Keep their
+    // centers fixed and limit the circles to the nearest neighboring center.
+    private var skipPitch: CGFloat { min(87, max(38, (expandedWidth ?? 0) * 0.1875)) }
+    private var diameter: CGFloat? {
+        guard let expandedWidth else { return nil }
+        let outerPitch = max(35, expandedWidth / 2 - 15 - skipPitch)
+        return 2 * (min(48, skipPitch, outerPitch) / 2).rounded(.down)
+    }
+
     var body: some View {
         @Bindable var session = session
         HStack(spacing: 0) {
             if inlineModes {
-                MusicModeToggle(title: "Shuffle", symbol: "shuffle", large: large,
+                MusicModeToggle(title: "Shuffle", symbol: "shuffle", diameter: diameter,
                                 isOn: session.shuffleBinding(for: player))
                     .disabled(session.queue.count < 2 && !session.queueShuffled)
             }
             if large { Spacer(minLength: 0) }
             transport
-                .frame(maxWidth: expandedWidth.map { min(214, $0 * 0.375 + 40) })
+                .frame(maxWidth: large ? 2 * skipPitch + 40 : nil)
                 .layoutPriority(1)
             if large { Spacer(minLength: 0) }
             if inlineModes {
-                MusicModeToggle(title: "Repeat", symbol: "repeat", large: large, isOn: $session.repeatQueue)
+                MusicModeToggle(title: "Repeat", symbol: "repeat", diameter: diameter, isOn: $session.repeatQueue)
             }
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(MacVideoButtonStyle(.pill))
+        .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 31)))
         .disabled(player == nil)
     }
 
@@ -341,6 +353,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.backward)
             }
+            .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Previous").help("Previous")
             .disabled(session.queueIndex == 0 && !session.repeatQueue)
             .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
@@ -349,8 +362,10 @@ struct MacMusicTransport: View {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .resizable().scaledToFit()
                     .frame(height: large ? 23 : 18)
-                    .frame(width: 36, height: 36)
+                    .frame(width: diameter ?? 36, height: diameter ?? 36)
             }
+            .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 40)))
+            .frame(width: 36, height: 36)
             .accessibilityLabel(playing ? "Pause" : "Play").help(playing ? "Pause" : "Play")
             .keyboardShortcut(large ? KeyboardShortcut(.space, modifiers: []) : nil)
             if large { Spacer(minLength: 0) }
@@ -359,6 +374,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.forward)
             }
+            .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Next").help("Next")
             .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)
             .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
@@ -374,7 +390,7 @@ struct MacMusicTransport: View {
                               stop: symbol.mask(alignment: .trailing) { Rectangle().frame(width: width / 2) },
                               shape: .doubleArrow)
             .environment(\.layoutDirection, .leftToRight)
-            .frame(width: large ? 40 : 29, height: 36)
+            .frame(width: diameter ?? 29, height: diameter ?? 36)
     }
 }
 

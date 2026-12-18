@@ -142,15 +142,19 @@ private struct MacFullMusicPlayer: View, Animatable {
                             .opacity(motion.bodyOpacity)
                     }
                     .frame(width: width)
-                    if let player = session.player, player.isMusic {
-                        Group {
-                            switch panel {
-                            case .artwork: EmptyView()
-                            case .queue: MacMusicQueue(player: player, embedded: true)
-                            case .lyrics: MacLyricsPanel(player: player, track: track)
+                    if panel != .artwork, let player = session.player, player.isMusic {
+                        ZStack {
+                            if panel == .queue {
+                                MacMusicQueue(player: player, embedded: true)
+                                    .transition(.opacity)
+                            } else {
+                                MacLyricsPanel(player: player, track: track)
+                                    .compositingGroup()
+                                    .transition(.opacity)
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .animation(reduceMotion ? nil : MusicPlayerMorph.panelSwap, value: panel)
                         .id(ObjectIdentifier(player))
                         .transition(.identity)
                         .offset(y: slide)

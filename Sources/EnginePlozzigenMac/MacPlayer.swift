@@ -1053,7 +1053,7 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
 
 struct MacPlayerRollover: ViewModifier {
     var pressed = false
-    var artwork = false
+    var face: MacVideoButtonStyle.Face = .pill
     var artworkAspect: CGFloat = 16 / 9
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1063,14 +1063,24 @@ struct MacPlayerRollover: ViewModifier {
         let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
         content
             .overlay(alignment: .top) {
-                if artwork {
+                switch face {
+                case .artwork:
                     let shape = CardGeometry.card
                     shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
                         .aspectRatio(artworkAspect, contentMode: .fit)
                         .allowsHitTesting(false)
-                } else {
+                case .icon, .pill:
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
+                case .circle:
+                    EmptyView()
+                }
+            }
+            .background {
+                if case .circle(let diameter) = face {
+                    Circle().fill(.primary.opacity(intensity))
+                        .frame(width: diameter, height: diameter)
+                        .allowsHitTesting(false)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
@@ -1079,7 +1089,7 @@ struct MacPlayerRollover: ViewModifier {
 }
 
 package struct MacVideoButtonStyle: ButtonStyle {
-    package enum Face { case icon, pill, artwork }
+    package enum Face: Equatable { case icon, pill, artwork, circle(CGFloat) }
     private let face: Face
     private let artworkAspect: CGFloat
     @Environment(\.isEnabled) private var enabled
@@ -1094,8 +1104,7 @@ package struct MacVideoButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: size, height: size)
             .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
-            .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
-                                        artworkAspect: artworkAspect))
+            .modifier(MacPlayerRollover(pressed: configuration.isPressed, face: face, artworkAspect: artworkAspect))
             .opacity(enabled ? 1 : 0.6)
     }
 }
