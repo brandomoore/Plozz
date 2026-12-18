@@ -5,6 +5,24 @@ import XCTest
 @testable import ProviderSilo
 
 extension SiloProviderTests {
+    func testPreviewNegotiatesClientHistoryAndClosesWithoutProgress() async throws {
+        let raw = try credential().encoded()
+        let http = SiloHTTPStub(playbackResponses())
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        var options = StreamingPlaybackOptions(quality: .original)
+        options.isCinemaPreview = true
+        let request = try await provider.playbackInfo(
+            for: "movie:1", mediaSourceID: "42", forceTranscode: false, streaming: options
+        )
+        await provider.releaseStreamingSession(request)
+        let requests = await http.requests
+        let start = try XCTUnwrap(requests.first { $0.path == "/api/v2/playback/start" })
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(start.body)) as? [String: Any])
+        XCTAssertEqual(body["progress_persistence"] as? String, "client")
+        XCTAssertFalse(requests.contains { $0.path.hasSuffix("/progress") })
+        XCTAssertEqual(requests.filter { $0.method == .delete }.map(\.path), ["/api/v2/playback/session1"])
+    }
+
     func testExternalSiloOriginalOwnsCleanupAndLeavesProgressToTheCallback() async throws {
         for options in [nil, StreamingPlaybackOptions(quality: .original)] {
             let raw = try credential().encoded()

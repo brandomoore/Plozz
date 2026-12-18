@@ -180,8 +180,10 @@ for a covered page, another item's theme, or a settings preview.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
   detail heroes open the same **Requests** sheet with per-season status, Request All
-  Missing, refresh/retry and the active request identity. Unknown/loading status
-  still opens that sheet; failures never enable a whole-series request.
+  Missing, refresh/retry and the active request identity. A disabled placeholder
+  reserves the action while Home checks library ownership and request status.
+  Failed lookups do not offer Request. Detail keeps retry access to the sheet.
+  Only confirmed missing seasons warrant **Request Seasons**.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
   When a catalog season poster is absent or fails, the row can use the show's
@@ -354,8 +356,10 @@ for a covered page, another item's theme, or a settings preview.
   Pinned Sidebar: Top Bar and native Sidebar retain their Up navigation. Detail
   pages allow it with every navigation style and briefly show "Up for playback
   controls" above the hero after two seconds of eligible focus. The hint reuses
-  Showcase's upward chevron and never adds a focus stop. The Trailer button uses
-  the same presentation when that title's ambient trailer is already playing;
+  Showcase's upward chevron and never adds a focus stop. Up gets the same
+  minimum visibility time as manually opening controls during playback.
+  The Trailer button uses the same presentation with controls hidden when
+  that title's ambient trailer is already playing;
   otherwise its existing provider/external-link route remains available.
   The same player, item and decoded video layer are lent to Plozz's shared
   transport UI, with a cross-dissolve instead of a sliding modal. Reduced Motion

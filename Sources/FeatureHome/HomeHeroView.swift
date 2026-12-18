@@ -1091,7 +1091,7 @@ struct HomeHeroView: View {
                     let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
                     RatingsBadgeRow(
                         ratings: settings.ratingPreferences.headerRatings(
-                            from: item.ratings, isAnime: presentation.isAnime, hidesRatings: false
+                            from: item.ratings, kind: presentation.kind, isAnime: presentation.isAnime, hidesRatings: false
                         ),
                         familyGuidanceAge: settings.ratingPreferences.headerFamilyGuidanceAge(
                             from: presentation.familyGuidanceAge, hidesRatings: false

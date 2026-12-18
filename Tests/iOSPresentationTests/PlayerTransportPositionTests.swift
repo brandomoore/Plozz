@@ -11,6 +11,161 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testVideoDoesNotLayOutTransportBeforeInputEvenWithImmediateOrDisabledAutoHide() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let key = PlaybackControlsDelay.storageKey
+        let original = UserDefaults.standard.object(forKey: key)
+        let suite = "PlayerTransportPositionTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            UserDefaults.standard.set(original, forKey: key)
+            defaults.removePersistentDomain(forName: suite)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        UserDefaults.standard.set(0.0, forKey: key)
+        let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        for mode in [PlaybackControlsAutoHide.whilePlaying, .never] {
+            settings.settings.controlsAutoHide = mode
+            let model = PlayerViewModel(provider: LayoutProvider(), itemID: "fixture")
+            model.controls.duration = 1200
+            let layout = model.controls.subtitleLayout
+            let keyboard = PlozziOSPlayerKeyboardActions()
+            // Observe before mounting: polling after the first frame misses a zero-delay flash.
+            let transport = expectation(description: "Unexpected startup transport for \(mode)")
+            transport.isInverted = true
+            withObservationTracking {
+                _ = layout.frames
+            } onChange: {
+                transport.fulfill()
+            }
+            window.rootViewController = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+                viewModel: model, keyboardActions: keyboard,
+                hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+            ).environment(settings).environment(\.scenePhase, .active))
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            await fulfillment(of: [transport], timeout: 0.2)
+            XCTAssertNotNil(keyboard.playPause)
+            window.rootViewController = nil
+        }
+    }
+
+    func testCinemaTransportStartsHiddenAndKeyboardSkipCrossesClipsWhilePaused() async throws {
+        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), line: line)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let session = CinemaPreviewSession()
+        let intro = MediaItem(id: "intro", title: "Studio", kind: .video, runtime: 3)
+        let trailer = MediaItem(id: "trailer", title: "Trailer", kind: .video, runtime: 60)
+        let last = MediaItem(id: "last", title: "Last trailer", kind: .video, runtime: 30)
+        let advertised = MediaItem(id: "advertised", title: "Advertised movie", kind: .movie)
+        var landings: [TimeInterval] = []
+        let run = Task {
+            try await session.run(feature: .init(id: "movie", title: "Movie", kind: .movie), discover: {
+                [.init(clip: intro), .init(clip: trailer, advertised: advertised, isTrailer: true),
+                 .init(clip: last, advertised: advertised, isTrailer: true)]
+            }, isCurrent: { true }, makePlayer: { clip, position in
+                let engine = BackgroundRecoveryEngine()
+                engine.duration = try XCTUnwrap(clip.runtime)
+                let request = PlaybackRequest(
+                    item: clip, streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/clip.mp4"))
+                )
+                let model = PlayerViewModel(
+                    provider: LayoutProvider(), itemID: clip.id, startPosition: position,
+                    engineFactory: .init(makeNative: { _ in engine }),
+                    adoptedResolved: .init(itemID: clip.id, request: request, engineKind: .native),
+                    cinemaSession: session
+                )
+                model.controls.skipGesture.forwardInterval = .ten
+                landings.append(position)
+                return model
+            }, markWatched: { _ in XCTFail("A keyboard skip is not a playthrough") })
+        }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            session.cancel()
+            run.cancel()
+        }
+
+        try await wait { session.player?.phase == .ready }
+        let model = try XCTUnwrap(session.player)
+        let layout = model.controls.subtitleLayout
+        let keyboard = PlozziOSPlayerKeyboardActions()
+        let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: keyboard,
+            hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+        )
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.themePalette, .dark))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await wait { keyboard.playPause != nil }
+        XCTAssertNil(layout.frame(for: .timeline))
+        XCTAssertNil(layout.frame(for: .topControls))
+        try XCTUnwrap(keyboard.playPause)()
+        try await wait { layout.frame(for: .timeline) != nil && layout.frame(for: .tab("cinema")) != nil }
+        XCTAssertNil(layout.frame(for: .tab("info")), "An intro has no movie metadata")
+        try XCTUnwrap(keyboard.skip)(.forward)
+        try await wait { session.index == 1 && session.player?.phase == .ready }
+        XCTAssertEqual(landings, [0, 7])
+        XCTAssertTrue(session.player?.controls.intendsPause == true)
+        func checkRow(_ size: CGSize) async throws -> CGFloat {
+            let preview = try XCTUnwrap(session.player)
+            preview.controls.infoCard.overview = "Synopsis"
+            preview.controls.infoCard.cast = [.init(id: "person", name: "Person", role: "Character")]
+            let frames = preview.controls.subtitleLayout
+            let strip = PlayerTouchCardStrip(
+                model: preview.controls, availableSize: size, isCardOpen: .constant(false), player: preview,
+                onRestart: {}, onNextEpisode: {}, onPreviousEpisode: {}
+            )
+            .frame(width: size.width - 2 * PlayerTouchLayout.horizontalInset)
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.themePalette, .dark)
+            let stripHost = UIHostingController(rootView: strip)
+            stripHost.safeAreaRegions = []
+            window.rootViewController = stripHost
+            try await wait {
+                frames.frame(for: .tab("cinema")) != nil && frames.frame(for: .tab("cast")) != nil
+            }
+            let info = try XCTUnwrap(frames.frame(for: .tab("info")))
+            let cast = try XCTUnwrap(frames.frame(for: .tab("cast")))
+            let buttons = try XCTUnwrap(frames.frame(for: .tab("cinema")))
+            XCTAssertEqual(info.midY, buttons.midY, accuracy: 1)
+            XCTAssertEqual(cast.midY, buttons.midY, accuracy: 1)
+            XCTAssertLessThan(cast.maxX, buttons.minX)
+            XCTAssertGreaterThanOrEqual(buttons.height, 44)
+            XCTAssertEqual(buttons.maxX - info.minX, size.width - 2 * PlayerTouchLayout.horizontalInset, accuracy: 1)
+            window.rootViewController = nil
+            try await wait { frames.frame(for: .tab("cinema")) == nil }
+            return buttons.width
+        }
+        let sizes = [CGSize(width: 375, height: 812), .init(width: 812, height: 375), .init(width: 1194, height: 834)]
+        var widths: [CGFloat] = []
+        for size in sizes { widths.append(try await checkRow(size)) }
+        session.skip()
+        try await wait { session.index == 2 && session.player?.phase == .ready }
+        for (size, width) in zip(sizes, widths) {
+            let finalWidth = try await checkRow(size)
+            XCTAssertLessThan(finalWidth, width, "The last trailer should have only one action")
+        }
+        session.skip()
+        try await run.value
+    }
+
     func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
         func wait(for condition: () -> Bool, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)

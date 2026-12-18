@@ -164,6 +164,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         var starts = 0
         var failures: [LiveChannelFailureReport] = []
         var showsControls = true
+        var revealedControls = false
         let host = UIHostingController(rootView: LiveChannelPlayerView(
             channelID: "station", title: "Night Signal Radio", input: .stream(url: url, httpHeaders: [:]), logoURL: nil,
             makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
@@ -172,6 +173,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             isAudible: false, countsAsWatching: true,
             presentationControls: { context in
                 showsControls = context.showsControls
+                if context.showsControls { revealedControls = true }
                 return AnyView(EmptyView())
             },
             program: artworkURL.map {
@@ -207,6 +209,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             XCTAssertGreaterThan(engine.currentTime, 6.9)
             XCTAssertFalse(engine.isAudioOnlyPlaybackReady)
             XCTAssertEqual(starts, 0, "The video-carriage fallback must not report successful radio playback.")
+            XCTAssertFalse(revealedControls, "Waiting for video must not flash the transport.")
             XCTAssertFalse(engine.hasPresentedVideoFrame)
             XCTAssertTrue(failures.isEmpty)
             let capture = try radioCapture(window)
@@ -228,6 +231,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         while showsControls, failures.isEmpty, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
+        XCTAssertTrue(revealedControls, "Audio-only stations should still open with controls.")
         XCTAssertFalse(showsControls, "Exercise the real HUD inactivity transition.")
         var capture = try radioCapture(window)
         let caption = artworkURL == nil ? "Night Signal Radio" : "After Hours"

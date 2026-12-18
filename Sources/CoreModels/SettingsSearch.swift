@@ -134,7 +134,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .playbackAdvanced: ["Playback", "Advanced"]
         case .streamingAdvanced: ["Playback", "Streaming quality", "Advanced"]
         case .metadataDiagnostics: ["Metadata Providers", "Diagnostics"]
-        case .detailRatingSources: ["Screens & Navigation", "Movie & show details", "Rating sources & order"]
+        case .detailRatingSources: ["Screens & Navigation", "Movie & show details", "Rating sources"]
         case .liveTVGuide: ["Live TV", "Guide preferences"]
         case .liveTVVisibility: ["Live TV", "Channel visibility"]
         case .profileAppearance: ["Profiles", "Appearance"]
@@ -152,8 +152,8 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         switch self {
         case .playback, .playerTabs, .externalPlayer, .skipMarkers, .playbackAdvanced, .streamingAdvanced: "play.rectangle"
         case .subtitles, .subtitleStyle, .liveSubtitleStyle: "captions.bubble"
-        case .theme, .cards, .artwork, .circadian, .cardLabels: "paintpalette"
         case .heroTrailers: "film.stack"
+        case .theme, .cards, .artwork, .circadian, .cardLabels: "paintpalette"
         case .allScreens, .navigation, .home, .hero, .detail, .heroContent, .heroRatings,
              .heroDiscovery, .heroLibraries, .heroCollections, .homeRows, .homeRowStyle,
              .homeFiltering, .homeLabels, .continueWatching, .libraries, .musicPlayer, .topShelf, .detailRatingSources,
@@ -486,6 +486,8 @@ public enum SettingsSearchCatalog {
               keywords: "iptv channel pause rewind timeshift dvr temporary storage"),
         .init("skip-intros", page: .playback, title: "Skip intros, credits & more",
               keywords: "opening ending credits recap automatically skip intro markers"),
+        .init("cinema-previews", page: .heroTrailers, title: CinemaPreviewSettings.title,
+              keywords: "cinema trailers intros pre-roll pre-rolls server before movies episodes watched libraries order", requiresAdultProfile: true),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
         .init("background-audio", page: .playback, title: "Background Audio",
@@ -560,8 +562,8 @@ public enum SettingsSearchCatalog {
         .init("hero-enabled", page: .hero, title: "Show hero",
               keywords: "home hero carousel spotlight banner featured showcase enable disable turn on off hide",
               preferredQueries: ["hero", "home banner", "spotlight"]),
-        .init("detail-background", page: .heroTrailers, title: "Detail background",
-              keywords: "movie show details hero trailer theme music behind artwork"),
+        .init("detail-background", page: .heroTrailers, title: "Autoplay on detail pages",
+              keywords: "movie show details hero trailer theme music behind artwork detail background"),
         .init("detail-size", page: .detail, title: "Logo & text size",
               keywords: "movie show details title logo synopsis description bigger larger smaller"),
         .init("detail-ratings", page: .detail, title: "Show ratings",
@@ -663,12 +665,12 @@ public enum SettingsSearchCatalog {
               keywords: "hero review scores stars ratings"),
         .init("hero-age", page: .heroRatings, title: "Show Common Sense age",
               keywords: "hero family guidance children recommended age"),
-        .init("hero-rating-count", page: .heroRatings, title: "Maximum ratings shown",
-              keywords: "hero review scores number limit"),
-        .init("trailer-sources", page: .heroTrailers, title: "Trailers",
+        .init("hero-rating-count", page: .heroRatings, title: "Rating sources",
+              keywords: "hero review scores providers IMDb TMDB anime"),
+        .init("trailer-sources", page: .heroTrailers, title: "Trailer sources",
               keywords: "trailers music youtube server only off disable manual button sources"),
-        .init("hero-trailers", page: .heroTrailers, title: "Home autoplay",
-              keywords: "hero background video preview motion autoplay"),
+        .init("hero-trailers", page: .heroTrailers, title: "Autoplay in Home hero",
+              keywords: "hero background video preview motion autoplay on home trailer"),
         .init("hero-trailers-muted", page: .heroTrailers, title: "Start muted",
               keywords: "hero trailer sound audio silent background"),
         .init("hero-content", page: .hero, title: "Hero content sources",
@@ -691,8 +693,8 @@ public enum SettingsSearchCatalog {
               keywords: "showcase row review scores stars ratings", platform: .television),
         .init("showcase-age", page: .homeRowStyle, title: "Show Common Sense age",
               keywords: "showcase row family guidance children recommended age", platform: .television),
-        .init("showcase-rating-count", page: .homeRowStyle, title: "Maximum ratings shown",
-              keywords: "showcase row review scores number limit", platform: .television),
+        .init("showcase-rating-count", page: .homeRowStyle, title: "Rating sources",
+              keywords: "showcase row review scores providers IMDb TMDB anime", platform: .television),
         .init("showcase-discovery-row", page: .homeRowStyle, title: "Discovery row",
               keywords: "showcase discover recommendations suggestions", platform: .television,
               requiresAdultProfile: true),

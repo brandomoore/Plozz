@@ -396,6 +396,8 @@ public struct SettingsView: View {
         }
         .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
         .environment(themeMusic)
+        .environment(playback)
+        .environment(\.cinemaPreviewSupport, cinemaPreviewSupport)
         .task { await reloadLibraries() }
         .task(id: seer.connectionRevision) {
             guard !activeProfile.isKids else { return }
@@ -422,8 +424,19 @@ public struct SettingsView: View {
         }
     }
 
+    private var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
+        CinemaPreviewSettingsSupport(
+            isKids: activeProfile.isKids,
+            accounts: accounts.filter { isAccountIncludedInActiveProfile($0.id) },
+            libraries: librariesStore.state, disabledLibraryKeys: homeVisibility.visibility.disabledKeys
+        )
+    }
+
     private var settingsRoot: some View {
-        SettingsSearchTelevisionView(isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured) {
+        SettingsSearchTelevisionView(
+            isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured,
+            supportsCinemaPreviews: cinemaPreviewSupport != nil
+        ) {
             VStack(alignment: .leading, spacing: 28) {
                 // The active profile's own container comes FIRST. Almost
                 // everything anyone opens Settings to change is in here —
@@ -1103,7 +1116,9 @@ public struct SettingsView: View {
                 heroBackground: heroBackground
             )
         case .trailersAndMusic:
-            TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
+            TrailersAndMusicSettingsView(
+                background: heroBackground, themeMusic: themeMusic, backIdentifier: "settings-category-back"
+            )
         case .playback, .subtitles:
             PlaybackDetailView(
                 playback: playback,

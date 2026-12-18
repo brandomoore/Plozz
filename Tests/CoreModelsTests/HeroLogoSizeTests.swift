@@ -40,7 +40,6 @@ final class HeroLogoSizeTests: XCTestCase {
         )
         XCTAssertEqual(detail.logoSize, .default)
         XCTAssertFalse(detail.showsHeaderRatings)
-        XCTAssertEqual(detail.maxHeaderRatings, 4)
     }
 
     @MainActor

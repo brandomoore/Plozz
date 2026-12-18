@@ -920,7 +920,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         try focus(app.buttons["settings-group-detail-page-hero-mode"], in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Trailers & music"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Trailers & theme music"].waitForExistence(timeout: 5))
         func select(_ value: String, in pickerID: String) throws {
             try focus(app.buttons[pickerID], in: app)
             XCUIRemote.shared.press(.select)
@@ -981,7 +981,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         press(.down, expecting: text)
         XCUIRemote.shared.press(.down)
         let trailers = app.buttons["settings-group-detail-page-hero-mode"]
-        XCTAssertTrue(hasFocus(trailers), "Down from Text size must reach Trailers & music.")
+        XCTAssertTrue(hasFocus(trailers), "Down from Text size must reach Trailers & theme music.")
         do {
             try focus(trailers, in: app)
             press(.up, expecting: text)
@@ -1431,7 +1431,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertFalse(section("general", in: app).exists)
         XCTAssertFalse(section("customizeHome", in: app).exists)
         XCTAssertFalse(app.buttons["settings-page-theme"].exists)
-        let profileRows = ["playback", "subtitles", "liveTV", "myLibraries", "appearance",
+        let profileRows = ["playback", "subtitles", "trailersAndMusic", "liveTV", "myLibraries", "appearance",
                            "screensNavigation", "integrations", "language"].map { section($0, in: app) }
         XCTAssertTrue(profileRows.allSatisfy(\.exists), app.debugDescription)
         let positions = profileRows.map(\.frame.minY)
@@ -1441,7 +1441,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertTrue(section("subtitles", in: app).isSelected, app.debugDescription)
 
         for (index, name) in [
-            "subtitles", "liveTV", "myLibraries", "appearance", "screensNavigation", "integrations",
+            "subtitles", "trailersAndMusic", "liveTV", "myLibraries", "appearance", "screensNavigation", "integrations",
             "servers", "profile", "parentalPIN", "seerr", "syncSetup", "metadata", "help"
         ].enumerated() {
             let target = section(name, in: app)
@@ -2321,7 +2321,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(ratings, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(age.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Maximum ratings shown"].exists)
+        XCTAssertTrue(app.buttons["Rating sources"].exists)
         XCTAssertTrue(showcase.exists, "Editing ratings must stay on the Row style page.")
         try focus(classic, in: app)
         XCUIRemote.shared.press(.select)
@@ -2971,7 +2971,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             capture("hero-stepper-\(label)", in: app)
         }
         for (page, content) in [
-            ("titles", "Content sources"), ("ratings", "Ratings"), ("trailers", "Trailers & music")
+            ("titles", "Content sources"), ("ratings", "Ratings"), ("trailers", "Trailers & theme music")
         ] {
             let link = app.buttons["hero-settings-\(page)"]
             try focus(link, in: app)
@@ -3689,25 +3689,21 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }, "Back must be inside the page scroll view, not overlaid above it.")
         capture("detail-page-scrolling-back", in: app)
         try focus(showScores, in: app)
-        let countLabel = app.staticTexts.matching(NSPredicate(
-            format: "label ==[c] %@", "Maximum ratings shown"
-        )).firstMatch
-        XCTAssertTrue(countLabel.exists, app.debugDescription)
-        XCTAssertGreaterThan(countLabel.frame.minY, showScores.frame.maxY)
-        XCTAssertLessThanOrEqual(countLabel.frame.minY - showScores.frame.maxY, 40,
-                                "Related review-score controls must use the compact shared gap.")
-        let countControl = app.buttons["Maximum ratings shown"]
-        try focus(countControl, in: app)
-        let originalCount = countControl.value as? String
-        XCTAssertNotNil(originalCount)
-        XCTAssertGreaterThan(countControl.frame.width, 800)
-        XCTAssertTrue(countControl.frame.contains(countLabel.frame))
-        XCUIRemote.shared.press(originalCount == "10" ? .left : .right)
-        XCTAssertNotEqual(countControl.value as? String, originalCount)
-        XCTAssertTrue(hasFocus(countControl))
-        XCUIRemote.shared.press(originalCount == "10" ? .right : .left)
-        XCTAssertEqual(countControl.value as? String, originalCount)
-        capture("compact-review-score-controls", in: app)
+        let sources = app.buttons["Rating sources"]
+        try focus(sources, in: app)
+        XCUIRemote.shared.press(.select)
+        let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
+        XCTAssertTrue(imdb.waitForExistence(timeout: 5), app.debugDescription)
+        try focus(imdb, in: app)
+        let original = imdb.value as? String
+        capture("rating-sources-focused", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertNotEqual(imdb.value as? String, original)
+        XCTAssertTrue(hasFocus(imdb))
+        capture("rating-sources-toggled", in: app)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
         let age = app.switches["Show Common Sense age"]
         try focus(age, in: app)
         XCTAssertTrue(scroll.buttons["settings-workspace-back"].exists)

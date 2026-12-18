@@ -39,15 +39,17 @@ final class PlayerRotationInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 2")
     }
 
-    func testShortPlayDelaysStillAllowRevealingAndUsingControls() {
-        for delay in ["0", "0.25"] {
+    func testPlaybackStartsHiddenAndShortDelaysApplyOnlyAfterResume() {
+        for delay in ["0", "0.25", "10"] {
             app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = delay
             launch("--auto", "--gesture-player-fixture")
             app.buttons["Open rotation player"].tap()
             let rate = app.staticTexts["gesture-rate"]
             XCTAssertTrue(rate.wait(for: \.label, toEqual: "1.0", timeout: 25))
             let pause = app.buttons["Pause"]
-            XCTAssertTrue(pause.waitForNonExistence(timeout: 2))
+            XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 2))
+            XCTAssertFalse(pause.exists)
+            XCTAssertFalse(app.otherElements["player-timeline"].exists)
             let video = app.otherElements["rotation-video-surface"].firstMatch
             video.tap()
             XCTAssertTrue(pause.waitForExistence(timeout: 2))
@@ -55,8 +57,13 @@ final class PlayerRotationInteractionTests: XCTestCase {
             XCTAssertTrue(rate.wait(for: \.label, toEqual: "0.0", timeout: 3))
             app.buttons["Play"].tap()
             XCTAssertTrue(rate.wait(for: \.label, toEqual: "1.0", timeout: 3))
-            XCTAssertTrue(pause.waitForNonExistence(timeout: 2))
-            video.tap()
+            if delay == "10" {
+                XCTAssertTrue(pause.exists)
+                XCTAssertTrue(app.otherElements["player-timeline"].exists)
+            } else {
+                XCTAssertTrue(pause.waitForNonExistence(timeout: 2))
+                video.tap()
+            }
             let options = app.buttons["player-playback-options"]
             XCTAssertTrue(options.waitForExistence(timeout: 2))
             options.tap()
@@ -186,7 +193,7 @@ final class PlayerRotationInteractionTests: XCTestCase {
         XCTAssertLessThan(version.frame.midY, fourK.frame.midY)
         assertOrientation(landscape: false, player: false)
         version.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
         assertOrientation(landscape: phone)
         XCTAssertEqual(app.staticTexts["rotation-selected-version"].label, "rotation-1080")
         closePlayer()
@@ -217,7 +224,10 @@ final class PlayerRotationInteractionTests: XCTestCase {
         let loading = close.frame
         XCTAssertLessThan(loading.midX, app.windows.firstMatch.frame.midX)
         XCTAssertEqual(loading.width, 44, accuracy: 1)
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertFalse(close.exists)
+        revealControls()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
         XCTAssertEqual(close.frame.minX, loading.minX, accuracy: 1)
         XCTAssertEqual(close.frame.minY, loading.minY, accuracy: 1)
         closePlayer()
@@ -363,12 +373,17 @@ final class PlayerRotationInteractionTests: XCTestCase {
     private func openPlayer() {
         app.buttons["Open rotation player"].tap()
         XCTAssertTrue(app.otherElements["rotation-video-surface"].firstMatch.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 25), app.debugDescription)
+        if app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] != "1" {
+            XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
+            revealControls()
+        }
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func revealControls() {
-        if !app.buttons["Playback options"].isHittable {
-            app.otherElements["rotation-video-surface"].firstMatch.tap()
+        let reveal = app.buttons["Show controls"]
+        if reveal.exists {
+            reveal.tap()
         }
     }
 
@@ -384,7 +399,9 @@ final class PlayerRotationInteractionTests: XCTestCase {
     }
 
     private func closePlayer() {
-        revealControls()
+        if !app.buttons["Close player"].isHittable {
+            app.otherElements["rotation-video-surface"].firstMatch.tap()
+        }
         app.buttons["Close player"].tap()
         XCTAssertTrue(app.buttons["Open rotation player"].wait(
             for: \.isHittable, toEqual: true, timeout: 10

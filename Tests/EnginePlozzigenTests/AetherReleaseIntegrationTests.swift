@@ -59,6 +59,37 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
     }
 
+    func testUntaggedTransportMoviePrefersFirstProgramMixWithoutOverridingKnownTracks() {
+        let first = TrackInfo(id: 1, name: "1", codec: "dca", language: nil, channels: 8, isDefault: false, sampleRate: 48000)
+        let later = TrackInfo(id: 6, name: "6", codec: "dca", language: nil, channels: 6, isDefault: false, sampleRate: 48000)
+        let tracks = [first, later]
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: tracks, override: nil, preferredLanguages: ["ja"],
+                                                    defaultIndex: 6, transportMovie: true), 1)
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: tracks, override: 6, preferredLanguages: ["ja"],
+                                                    defaultIndex: 6, transportMovie: true), 6)
+        XCTAssertNil(AetherEngine.selectAudioIndex(tracks: tracks, override: nil, preferredLanguages: [], defaultIndex: 6))
+        let tagged = TrackInfo(id: 3, name: "3", codec: "ac3", language: "eng", channels: 6, isDefault: true)
+        XCTAssertNil(AetherEngine.selectAudioIndex(tracks: [first, tagged], override: nil, preferredLanguages: ["ja"],
+                                                  defaultIndex: 3, transportMovie: true))
+        XCTAssertEqual(AetherEngine.selectAudioIndex(tracks: [first, tagged], override: nil, preferredLanguages: ["en"],
+                                                    defaultIndex: 3, transportMovie: true), 3)
+    }
+
+    func testMovieBoostUsesSelectedRemuxForConvertedAndMultichannelSoundtracks() {
+        for spatial in [false, true] {
+            XCTAssertTrue(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .bridged,
+                                                          channels: 2, spatial: spatial))
+            XCTAssertTrue(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .streamCopy,
+                                                          channels: 6, spatial: spatial))
+        }
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: true, delivery: .bridged,
+                                                       channels: 6, spatial: false))
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .loopback, live: false, delivery: .streamCopy,
+                                                       channels: 2, spatial: false))
+        XCTAssertFalse(AetherEngine.usesCachedMovieGain(route: .remoteBypass, live: false, delivery: .playerManaged,
+                                                       channels: 6, spatial: false))
+    }
+
     func testStreamingBoostUsesTheSelectedTrackAndPreservesTheSpatialChoice() {
         let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
                               isDefault: true, sampleRate: 48_000, channelLayout: "stereo")
@@ -141,9 +172,247 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertTrue(player.currentItem === item)
     }
 
+    func testBoostClockIgnoresRateJitterButFollowsStallsSpeedChangesAndDrift() {
+        var clock = StreamingGainClock()
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 1.00001, drift: 0), 1)
+        for tick in 1...24 {
+            let effective: Float = tick.isMultiple(of: 2) ? 0.99998 : 1.00002
+            XCTAssertNil(clock.anchorRate(playerRate: 1, effectiveRate: effective, drift: 0.006))
+        }
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 0, drift: 0), 0)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1, effectiveRate: 0.99999, drift: 0), 1)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1.5, effectiveRate: 1.49999, drift: 0), 1.5)
+        XCTAssertEqual(clock.anchorRate(playerRate: 1.5, effectiveRate: 1.5, drift: -0.05), 1.5)
+        XCTAssertEqual(clock.anchorRate(playerRate: 0, effectiveRate: 0, drift: 0), 0)
+    }
+
+    func testRemuxBoostAnchorsToThePictureWhenAudioStartsLateOnResume() throws {
+        let picture = try XCTUnwrap(RemuxGainSamples.pictureStart(
+            advertised: 184.184, loaded: 184.1919888888889, audioLeadIn: 0.008
+        ))
+        XCTAssertEqual(picture, 184.184, accuracy: 1.0 / 48_000)
+        XCTAssertEqual(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4, audioLeadIn: 0.012), 4)
+        XCTAssertNil(RemuxGainSamples.pictureStart(advertised: 4, loaded: 4.032, audioLeadIn: 0.012),
+                     "A seek target inside a segment isn't its opening picture")
+    }
+
     @MainActor
-    func testOlderRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
-        if #available(tvOS 27, iOS 27, macOS 27, *) { throw XCTSkip("Exercises pre-sample-output playback") }
+    func testCopiedAACBoostFindsTheOpeningFragmentWhenTheItemRoundsDownOneTick() async throws {
+        final class RoundedItem: AVPlayerItem, @unchecked Sendable {
+            let start: CMTime
+            init(url: URL, boundary: Double) {
+                start = CMTime(seconds: boundary, preferredTimescale: 90_000) - CMTime(value: 1, timescale: 90_000)
+                super.init(asset: AVURLAsset(url: url), automaticallyLoadedAssetKeys: nil)
+            }
+            override var loadedTimeRanges: [NSValue] {
+                [NSValue(timeRange: .init(start: start, duration: CMTime(value: 2, timescale: 1)))]
+            }
+        }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"))
+        let session = HLSVideoEngine(url: url)
+        defer { session.stop() }
+        let playlist = try session.start()
+        XCTAssertEqual(session.audioDelivery, .streamCopy)
+        try await waitForAudio { session.cache?.peekURL(index: 1) != nil }
+        let first = try XCTUnwrap(session.gainSegmentSource(atSeconds: 0))
+        let boundary = first.startSeconds + first.durationSeconds
+        let item = RoundedItem(url: playlist, boundary: boundary)
+        XCTAssertEqual(session.gainSegmentSource(atSeconds: item.start.seconds)?.segmentIndex, 0)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: AtomicPresentationAxisMap()
+        )
+        let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                      layout: kAudioChannelLayoutTag_AAC_5_1)
+        let playhead = boundary + 0.5
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            if let packet = try reader.next(at: playhead) {
+                XCTAssertLessThanOrEqual(packet.start, playhead + 1.0 / 48_000)
+                XCTAssertGreaterThan(packet.start + Double(packet.count) / 48_000, playhead)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("The previous fragment must not be treated as this run's opening picture")
+    }
+
+    @MainActor
+    func testSpatialMovieBoostStaysAppliedAcrossRemuxSegments() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false))
+        defer { engine.stop() }
+        await engine.load(request: .init(item: .init(id: "spatial", title: "Spatial", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(engine.nowPlayingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        player.isMuted = true
+        player.volume = 0.375
+        try await waitForAudio { engine.currentTime >= 2 && engine.capabilities.contains(.surroundVolumeBoost) }
+        XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
+        engine.setVolumeBoost(.double, replacingSpatialAudio: true)
+        let prompt = try XCTUnwrap(engine.spatialBoostPrompt)
+        XCTAssertEqual(player.volume, 0.375)
+        engine.resolveSpatialBoost(prompt, keepOn: true)
+        try await waitForAudio { engine.volumeBoost == .double }
+        if #available(iOS 27, tvOS 27, macOS 27, *) {
+            XCTAssertFalse(item.outputs.contains { $0 is AVPlayerItemSampleBufferOutput },
+                           "Spatial movie boost must not depend on the device's decoded audio output")
+        }
+        let start = player.currentTime().seconds
+        var interrupted = false
+        try await waitForAudio {
+            interrupted = interrupted || engine.volumeBoost != .double || player.volume != 0
+            return player.currentTime().seconds >= start + 6
+        }
+        XCTAssertFalse(interrupted)
+        await engine.seek(to: 3)
+        try await waitForAudio { (3.5..<8).contains(engine.currentTime) && engine.volumeBoost == .double }
+        XCTAssertEqual(player.volume, 0)
+        engine.setVolumeBoost(.off, replacingSpatialAudio: true)
+        XCTAssertEqual(engine.volumeBoost, .off)
+        XCTAssertEqual(player.volume, 0.375)
+        XCTAssertTrue(player.isMuted)
+        XCTAssertTrue(player.currentItem === item)
+    }
+
+    @MainActor
+    func testMovieBoostCanStartAfterOpeningSegmentIsEvicted() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url)
+        let session = try XCTUnwrap(engine.nativeVideoSession)
+        let cache = try XCTUnwrap(session.cache)
+        let player = try XCTUnwrap(engine.currentAVPlayer)
+        player.isMuted = true
+        player.volume = 0.375
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { item.currentTime().seconds > 5 && engine.supportsSurroundVideoVolumeGain }
+        let now = item.currentTime().seconds
+        let range = try XCTUnwrap(item.loadedTimeRanges.map(\.timeRangeValue).first {
+            $0.start.seconds <= now && $0.end.seconds > now
+        })
+        let opening = try XCTUnwrap(session.gainSegmentSource(atSeconds: range.start.seconds))
+        let shift = try XCTUnwrap(engine.presentationAxisMap.shiftSeconds(atItemSeconds: now))
+        let target = now + shift - session.firstKeyframeSeconds
+        let current = try XCTUnwrap(session.gainSegmentSource(atSeconds: target))
+        XCTAssertLessThan(opening.segmentIndex, current.segmentIndex)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        func packetStart() async throws -> Double {
+            let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                          layout: kAudioChannelLayoutTag_AAC_5_1)
+            let deadline = ContinuousClock.now + .seconds(2)
+            while ContinuousClock.now < deadline {
+                if let packet = try reader.next(at: now) { return packet.start }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTFail("No cached audio at the moving playhead")
+            throw CancellationError()
+        }
+        let reference = try await packetStart()
+        cache.evictBelow(current.segmentIndex)
+        XCTAssertNil(session.gainSegmentSource(atSeconds: range.start.seconds))
+        XCTAssertEqual(session.gainSegmentSource(atSeconds: target)?.identity, current.identity)
+        let recovered = try await packetStart()
+        XCTAssertEqual(recovered, reference, accuracy: 1.0 / 48_000)
+        XCTAssertTrue(engine.setSurroundVideoVolumeGain(4))
+        try await waitForAudio { engine.appliedStreamingVideoGain == 4 || item.currentTime().seconds > now + 2 }
+        XCTAssertEqual(engine.appliedStreamingVideoGain, 4)
+        XCTAssertEqual(player.volume, 0)
+        XCTAssertTrue(engine.setSurroundVideoVolumeGain(1))
+        XCTAssertEqual(player.volume, 0.375)
+        XCTAssertTrue(player.currentItem === item && player.isMuted)
+    }
+
+    @MainActor
+    func testSpatialBoostReadsCompleteFragmentsBeforeTheMovieSegmentSeals() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "movie-boost-joc", withExtension: "ts", subdirectory: "Fixtures"))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        var options = LoadOptions()
+        options.progressiveSegmentDelivery = true
+        try await engine.load(url: url, options: options)
+        let player = try XCTUnwrap(engine.currentAVPlayer)
+        player.isMuted = true
+        let item = try XCTUnwrap(player.currentItem)
+        let session = try XCTUnwrap(engine.nativeVideoSession)
+        let cache = try XCTUnwrap(session.cache)
+        try await waitForAudio {
+            item.status == .readyToPlay && !item.loadedTimeRanges.isEmpty && cache.peekURL(index: 1) != nil
+        }
+        player.pause()
+        let source = try XCTUnwrap(session.scrubThumbnailSource(atSeconds: 0))
+        let bytes = try XCTUnwrap(cache.peek(index: 0))
+        let ends = FragmentedMP4RandomAccess.children(bytes, from: 0, to: bytes.count)
+            .filter { $0.type == "mdat" }.map { $0.payload.upperBound }
+        guard ends.count >= 3 else { return XCTFail("The fixture needs multiple progressive fragments") }
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        let reader = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                      layout: kAudioChannelLayoutTag_AAC_5_1)
+        struct Output {
+            let gain = VideoVolumeGain(previous: 2)
+            var timestamps = [Int]()
+            var samples = Data()
+        }
+        func read(through seconds: Double, into output: inout Output) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while Double(output.timestamps.last ?? -1) < seconds * 48_000 {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail("Audio stopped at \(output.timestamps.last ?? -1) before \(seconds)s")
+                    throw CancellationError()
+                }
+                if let packet = try reader.next(at: 0) {
+                    let rendered = packet.render(0, 2, output.gain) { pcm in
+                        guard let block = pcm.dataBuffer else { return XCTFail("Missing boosted PCM") }
+                        var data = Data(count: block.dataLength)
+                        let status = data.withUnsafeMutableBytes {
+                            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+                        }
+                        XCTAssertEqual(status, noErr)
+                        output.samples.append(data)
+                        output.timestamps.append(Int((pcm.presentationTimeStamp.seconds * 48_000).rounded()))
+                    }
+                    XCTAssertTrue(rendered)
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        var reference = Output()
+        try await read(through: source.durationSeconds + 0.2, into: &reference)
+        reader.reset()
+
+        // Replay the muxer's actual output with the next mdat deliberately unfinished.
+        let staging = cache.sessionDir.appendingPathComponent(UUID().uuidString)
+        try bytes.prefix(ends[1] - 1).write(to: staging)
+        let writer = try FileHandle(forWritingTo: staging)
+        defer { try? writer.close() }
+        try writer.seekToEnd()
+        cache.evictBelow(1)
+        cache.beginInProgress(index: 0, stagingPath: staging)
+        XCTAssertNil(session.scrubThumbnailSource(atSeconds: 0))
+        var progressive = Output()
+        try await read(through: 0.2, into: &progressive)
+        try writer.write(contentsOf: bytes[(ends[1] - 1)..<ends[1]])
+        try await read(through: 0.7, into: &progressive)
+        XCTAssertNil(cache.peekURL(index: 0))
+        try writer.write(contentsOf: bytes[ends[1]...])
+        XCTAssertTrue(cache.adopt(index: 0, stagingPath: staging, byteCount: bytes.count))
+        try await read(through: source.durationSeconds + 0.2, into: &progressive)
+        XCTAssertFalse(reference.samples.isEmpty)
+        XCTAssertEqual(progressive.timestamps, reference.timestamps)
+        XCTAssertEqual(progressive.samples, reference.samples)
+    }
+
+    @MainActor
+    func testMultichannelRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
         // Annex-B keeps AVPlayer's native remux route even without a hardware
         // decoder in the simulator. Its channel-only E-AC-3 does not require consent.
         let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
@@ -170,6 +439,10 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         engine.setVolumeBoost(.half)
         XCTAssertNil(engine.spatialBoostPrompt)
         try await waitForAudio { engine.volumeBoost == .half }
+        if #available(tvOS 27, iOS 27, macOS 27, *) {
+            XCTAssertFalse(item.outputs.contains { $0 is AVPlayerItemSampleBufferOutput },
+                           "Copied surround audio must work without AVPlayer's decoded output")
+        }
         XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
         XCTAssertEqual(player.volume, 0)
         XCTAssertTrue(engine.isPaused)
@@ -223,8 +496,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let native = AVPlayerItemSampleBufferOutput(configuration: configuration)
         item.add(native)
         defer { item.remove(native) }
-        let cached = RemuxGainSamples(session: session, timeline: .onDemand(item, planOrigin: session.firstKeyframeSeconds),
-                                     sampleRate: 48_000, layout: kAudioChannelLayoutTag_AAC_5_1)
+        let timeline = RemuxGainSamples.Timeline.onDemand(
+            item, planOrigin: session.firstKeyframeSeconds, axis: engine.presentationAxisMirror
+        )
+        let cached = RemuxGainSamples(session: session, timeline: timeline, sampleRate: 48_000,
+                                     layout: kAudioChannelLayoutTag_AAC_5_1)
 
         func leftChannel(_ pcm: CMSampleBuffer) -> [Float] {
             guard let block = pcm.dataBuffer, block.dataLength == pcm.numSamples * 24 else { return [] }
@@ -235,10 +511,9 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             return status == noErr ? stride(from: 0, to: channels.count, by: 6).map { channels[$0] } : []
         }
         try await waitForAudio { item.status == .readyToPlay && !engine.presentationAxisMap.isEmpty }
-        // Fetch isolated runs in both directions, then play through the same
-        // boundary and seek within the contiguous run. They have different origins.
-        for (target, seek, origin) in [(2.0, true, 0.0), (10.0, true, 8.0), (2.0, true, 0.0),
-                                       (10.0, false, 0.0), (3.0, true, 0.0)] {
+        // AVPlayer can retain a contiguous run or discard it after a seek.
+        // Compare the actual waveform in either case, not a predicted eviction.
+        for (target, seek) in [(2.0, true), (10.0, true), (2.0, true), (10.0, false), (3.0, true)] {
             if seek {
                 await engine.seek(to: target, exact: true)
                 cached.reset()
@@ -263,7 +538,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             let windowTime = Double(window) / 48_000
             try await waitForAudio {
                 item.loadedTimeRanges.map(\.timeRangeValue).contains {
-                    abs($0.start.seconds - origin) < 0.001 && $0.start.seconds <= windowTime && windowTime < $0.end.seconds
+                    $0.start.seconds <= windowTime && windowTime < $0.end.seconds
                 }
             }
             let length = reference.count + 2 * radius
@@ -442,7 +717,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let base = try await server.start()
         let url = try XCTUnwrap(URL(string: "/variables.m3u8?media=sub%2Fmain", relativeTo: base)?.absoluteURL)
         let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true))
+                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let client = URLSession(configuration: .ephemeral)
         defer { client.invalidateAndCancel() }
@@ -564,7 +839,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let url = try await server.start().appendingPathComponent("master.m3u8")
         let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true))
+                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let media = try XCTUnwrap(relay.server.relay?.gainMedia)
         let player = AVPlayer(url: relay.masterURL)
@@ -1403,11 +1678,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let cases: [(PlaybackVideoUpscaling, Int, Int, Bool, Bool, UpscaleScaler?)] = [
             (.off, 1280, 720, true, false, nil),
             (.off, 1920, 1080, true, false, nil),
-            (.standard, 1280, 720, true, false, .automatic),
+            (.standard, 1280, 720, true, false, .lanczos),
             (.standard, 1920, 800, true, false, .lanczos),
             (.standard, 1920, 1080, true, false, .lanczos),
             (.automatic(isAnimation: false), 720, 480, true, false, .automatic),
-            (.automatic(isAnimation: false), 1280, 720, true, false, .automatic),
+            (.automatic(isAnimation: false), 1280, 720, true, false, .lanczos),
             (.automatic(isAnimation: true), 1280, 720, true, true, .lineArt),
             (.automatic(isAnimation: false), 1282, 720, true, false, nil),
             (.automatic(isAnimation: true), 1280, 722, true, false, nil),
@@ -1417,7 +1692,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             (.automatic(isAnimation: true), 1920, 1080, true, true, nil),
             (.animation, 1920, 1080, true, false, .lineArt),
             (.animation, 1920, 1080, true, true, .lineArt),
-            (.standard, 1280, 720, true, true, nil),
+            (.standard, 1280, 720, true, true, .lanczos),
             (.animation, 3840, 2160, true, false, nil),
             (.standard, 3840, 2160, true, false, nil),
             (.animation, 1280, 720, false, true, nil),
@@ -1519,7 +1794,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.78.0")
+        XCTAssertEqual(AetherEngine.version, "7.82.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })

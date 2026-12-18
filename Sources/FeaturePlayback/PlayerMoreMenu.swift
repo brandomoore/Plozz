@@ -7,6 +7,7 @@ import UIKit
 
 public enum PlayerMenuDestination: String, Identifiable {
     case subtitleSearch, subtitleAdvanced, audioSync, speed, zoom, quality, versions, multiview
+    case cinemaRequest
     case discMenu, discVideos, playVideo, discRegion
     public var id: Self { self }
 }
@@ -60,21 +61,33 @@ public final class PlayerMenuPresentation {
     public private(set) var destination: PlayerMenuDestination?
     public private(set) var generation: UInt64 = 0
     private var pending: PlayerMenuDestination?
-    @ObservationIgnored private var owners = Set<UUID>()
+    @ObservationIgnored private var owners: [UUID: PlayerOptionsMenuButton.Kind] = [:]
     private let defaultOwner = UUID()
     public var isBusy: Bool { isPresented || pending != nil || destination != nil }
 
     public init() {}
 
-    public func setPresented(_ presented: Bool, owner: UUID? = nil) {
+    public func setPresented(_ presented: Bool, owner: UUID? = nil, kind: PlayerOptionsMenuButton.Kind = .playbackOptions) {
         let owner = owner ?? defaultOwner
-        if presented { owners.insert(owner) }
-        else if owners.remove(owner) == nil { return }
+        if presented { owners[owner] = kind }
+        else if owners.removeValue(forKey: owner) == nil { return }
         isPresented = !owners.isEmpty
         if !isPresented, let pending {
             self.pending = nil
             destination = pending
         }
+    }
+
+    fileprivate func optionsChanged(_ sections: [PlayerMenuSection]) {
+        // A late option in More must not tear down an independent, still-valid track menu.
+        if !owners.isEmpty, owners.values.allSatisfy({ kind in
+            switch kind {
+            case .audio: sections.contains(.audio)
+            case .subtitles: sections.contains(.subtitles)
+            default: false
+            }
+        }) { return }
+        reset()
     }
 
     public func request(_ destination: PlayerMenuDestination, generation: UInt64) {
@@ -136,6 +149,7 @@ public struct PlayerMoreMenuAvailability {
 
 @MainActor
 public struct PlayerMoreMenuActions {
+    public var cinema: (any CinemaPreviewActions)?
     public var isCurrent: () -> Bool = { true }
     public var selectAudio: (Int) -> Void = { _ in }
     public var selectSubtitle: (Int) -> Void = { _ in }
@@ -235,21 +249,23 @@ public enum PlayerMoreMenu {
                 let choices = PlayerVolumeBoost.allCases.map { boost in
                     let title = boost == .off ? localized("Off")
                         : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
-                    return UIAction(title: title, state: model.volumeBoost == boost ? .on : .off) { _ in
+                    return UIAction(title: title, identifier: .init("player.boost.\(boost.rawValue)"),
+                                    attributes: .keepsMenuPresented, state: model.volumeBoost == boost ? .on : .off) { _ in
                         guard actions.isCurrent(), model.audioOptions.first(where: \.isSelected)?.id == track,
+                              model.engineCapabilities.contains(.volumeBoost),
                               model.engineCapabilities.contains(.surroundVolumeBoost) == surround else { return }
                         actions.setVolumeBoost(boost, surround)
                     }
                 }
-                audio.append(UIMenu(title: localized("Volume Boost"),
-                                    options: .singleSelection, children: choices))
+                // UIKit's singleSelection would check a requested level before audio takes over.
+                audio.append(UIMenu(title: localized("Volume Boost"), identifier: .init("player.boost"), children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {
                 audio.append(UIMenu(options: .displayInline, children: [
                     destination("Audio Sync…", .audioSync)
                 ]))
             }
-            entries[.audio] = UIMenu(title: menu.title, children: audio)
+            entries[.audio] = UIMenu(title: menu.title, identifier: .init("player.audio"), children: audio)
         }
         if let maximum = availability.maximumSpeed, model.engineCapabilities.contains(.playbackSpeed) {
             let speeds = speedPresets.filter { $0 <= maximum }.map { speed in
@@ -337,6 +353,22 @@ public enum PlayerMoreMenu {
         }
         let sections = sections(model, availability: availability)
         var items = settingsOnly ? [] : sections.filter { $0.kind != nil }.compactMap { entries[$0] }
+        if !settingsOnly, let cinema = actions.cinema {
+            var movie: [UIMenuElement] = []
+            if let action = cinema.watchlistAction {
+                movie.append(UIAction(title: localized(action.title), image: UIImage(systemName: action.systemImage)) { _ in
+                    guard actions.isCurrent() else { return }
+                    cinema.performWatchlist(action)
+                })
+            }
+            if cinema.canRequest {
+                movie.append(UIAction(title: localized(cinema.requestTitle), image: UIImage(systemName: "plus.circle")) { _ in
+                    guard actions.isCurrent(), cinema.canRequest else { return }
+                    actions.request(.cinemaRequest)
+                })
+            }
+            if !movie.isEmpty { items.insert(UIMenu(options: .displayInline, children: movie), at: 0) }
+        }
         let secondary = sections.filter { $0.kind == nil }.compactMap { entries[$0] }
         if !secondary.isEmpty { items.append(UIMenu(options: .displayInline, children: secondary)) }
         return UIMenu(identifier: .init("player.more"), children: items)
@@ -464,47 +496,53 @@ public struct PlayerMoreMenuButton: View {
     public var body: some View {
         let sections = PlayerMoreMenu.sections(model, availability: availability)
         let separateTracks = layout == .separate && sections.contains { $0.kind != nil }
-        PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
-            .background(alignment: .topTrailing) {
-                if separateTracks, sections.contains(where: { $0.kind == nil }) {
-                    // Keep the native menu's origin outside the glass capsule so
-                    // UIKit doesn't expand the menu over the whole control row.
-                    PlayerOverflowSurface(origin: overflowOrigin)
-                        .frame(width: 1, height: 1)
-                        .offset(y: -9)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+        HStack(spacing: 0) {
+            if let cinema = actions.cinema {
+                cinema.controls(showButtons: layout == .separate)
             }
-            .onChange(of: layout) { presentation.reset() }
-            .onChange(of: sections) { presentation.reset() }
-            .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.reset() }
-            .onChange(of: availability.quality) { presentation.reset() }
-            .onChange(of: availability.qualitySupport) { presentation.reset() }
+            if !sections.isEmpty || (layout == .consolidated &&
+                (actions.cinema?.watchlistAction != nil || actions.cinema?.canRequest == true)) {
+                PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
+                    .background(alignment: .topTrailing) {
+                        if separateTracks, sections.contains(where: { $0.kind == nil }) {
+                            // Keep the native menu's origin outside the glass capsule so
+                            // UIKit doesn't expand the menu over the whole control row.
+                            PlayerOverflowSurface(origin: overflowOrigin)
+                                .frame(width: 1, height: 1)
+                                .offset(y: -9)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
+        }
+        .onChange(of: layout) { presentation.reset() }
+        .onChange(of: sections) { presentation.optionsChanged(sections) }
+        .onChange(of: model.circadian.map(ObjectIdentifier.init)) { presentation.optionsChanged(sections) }
+        .onChange(of: availability.quality) { presentation.optionsChanged(sections) }
+        .onChange(of: availability.qualitySupport) { presentation.optionsChanged(sections) }
     }
 
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
         HStack(spacing: 0) {
-            if !sections.isEmpty {
-                if layout == .consolidated {
+            if layout == .consolidated {
+                PlayerNativeSectionMenu(
+                    model: model, availability: availability, presentation: presentation, section: nil,
+                    identifier: accessibilityIdentifier, actions: actions
+                )
+            } else {
+                ForEach(sections.filter { $0.kind != nil }) { section in
+                    PlayerNativeSectionMenu(
+                        model: model, availability: availability, presentation: presentation, section: section,
+                        identifier: identifier(section.rawValue), actions: actions
+                    )
+                }
+                if sections.contains(where: { $0.kind == nil }) {
                     PlayerNativeSectionMenu(
                         model: model, availability: availability, presentation: presentation, section: nil,
-                        identifier: accessibilityIdentifier, actions: actions
+                        settingsOnly: true, overflowOrigin: separateTracks ? overflowOrigin : nil,
+                        identifier: identifier("settings"), actions: actions
                     )
-                } else {
-                    ForEach([PlayerMenuSection.audio, .subtitles].filter(sections.contains)) { section in
-                        PlayerNativeSectionMenu(
-                            model: model, availability: availability, presentation: presentation, section: section,
-                            identifier: identifier(section.rawValue), actions: actions
-                        )
-                    }
-                    if sections.contains(where: { $0.kind == nil }) {
-                        PlayerNativeSectionMenu(
-                            model: model, availability: availability, presentation: presentation, section: nil,
-                            settingsOnly: true, overflowOrigin: separateTracks ? overflowOrigin : nil,
-                            identifier: identifier("settings"), actions: actions
-                        )
-                    }
                 }
             }
         }
@@ -530,16 +568,19 @@ private struct PlayerNativeSectionMenu: View {
     let identifier: String
     let actions: PlayerMoreMenuActions
     @Environment(\.locale) private var locale
+    @Environment(\.mediaRequestAnchor) private var requestAnchor
 
     var body: some View {
+        let kind = section?.kind ?? (settingsOnly ? .settings : .playbackOptions)
         PlayerOptionsMenuButton(
-            kind: section?.kind ?? (settingsOnly ? .settings : .playbackOptions),
+            kind: kind,
             accessibilityIdentifier: identifier,
-            makeMenu: {
+            makeMenu: { button in
                 let generation = presentation.generation
                 let isCurrent = { presentation.generation == generation && actions.isCurrent() }
                 guard isCurrent() else { return nil }
                 var guarded = PlayerMoreMenuActions()
+                guarded.cinema = actions.cinema
                 guarded.isCurrent = isCurrent
                 guarded.selectAudio = { if isCurrent() { actions.selectAudio($0) } }
                 guarded.selectSubtitle = { if isCurrent() { actions.selectSubtitle($0) } }
@@ -549,16 +590,23 @@ private struct PlayerNativeSectionMenu: View {
                 guarded.setQuality = { if isCurrent() { actions.setQuality($0) } }
                 guarded.setDolbyVisionFELConversion = { if isCurrent() { actions.setDolbyVisionFELConversion($0) } }
                 guarded.setVideoUpscaling = { if isCurrent() { actions.setVideoUpscaling($0) } }
-                guarded.request = { if isCurrent() { presentation.request($0, generation: generation) } }
+                guarded.request = { [weak button] destination in
+                    guard isCurrent() else { return }
+                    if destination == .cinemaRequest, let button { requestAnchor?.setSource(button) }
+                    presentation.request(destination, generation: generation)
+                }
                 return PlayerMoreMenu.make(
                     model: model, availability: availability, locale: locale, section: section,
                     settingsOnly: settingsOnly, actions: guarded
                 )
             },
-            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner) }
+            onPresentationChange: { owner, presented in presentation.setPresented(presented, owner: owner, kind: kind) }
         )
         .anchorOverflow(at: overflowOrigin)
-        .refreshingCircadianSettings(section == nil ? model.circadian?.settings : nil)
+        .refreshingOptions(
+            circadian: section == nil ? model.circadian?.settings : nil,
+            audio: kind == .audio || kind == .playbackOptions ? model.audioEffects : nil
+        )
         .frame(width: 44, height: 44)
         .id(presentation.generation)
     }

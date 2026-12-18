@@ -3,6 +3,55 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testVolumeBoostStaysOpenAndChecksOnlyAppliedLevels() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        app.launchArguments = ["--player-layout-fixture", "--live-player", "--populated-player", "--boost-menu",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            app.launch()
+            XCTAssertTrue(app.buttons["live-channel-close"].waitForExistence(timeout: 10))
+            func openBoost() {
+                let separate = app.frame.width > app.frame.height
+                let opener = app.buttons[separate ? "live-channel-audio" : "live-channel-playback-options"]
+                XCTAssertTrue(opener.waitForExistence(timeout: 5))
+                opener.tap()
+                if !separate { app.buttons["Audio"].tap() }
+                app.buttons["Volume Boost"].tap()
+            }
+            openBoost()
+            let off = app.buttons["Off"]
+            XCTAssertTrue(off.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            app.buttons["25%"].tap()
+            XCTAssertTrue(off.isSelected)
+            XCTAssertFalse(app.buttons["25%"].isSelected)
+            for (choice, previous) in [("50%", "Off"), ("300%", "50%"), ("Off", "300%")] {
+                app.buttons[choice].tap()
+                XCTAssertTrue(app.buttons[choice].wait(for: \.isSelected, toEqual: true, timeout: 5))
+                XCTAssertFalse(app.buttons[previous].isSelected)
+            }
+            if orientation.isLandscape {
+                app.buttons["100%"].tap()
+                let alert = app.alerts.firstMatch
+                XCTAssertTrue(alert.waitForExistence(timeout: 5))
+                alert.buttons["Use Volume Boost"].tap()
+                XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(off.waitForNonExistence(timeout: 5))
+                openBoost()
+                XCTAssertTrue(app.buttons["100%"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+                XCTAssertTrue(off.waitForNonExistence(timeout: 5))
+            }
+            app.terminate()
+        }
+    }
+
     func testCircadianPictureChangesWhileWarmthAndDimnessChoicesStayOpen() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
@@ -380,21 +429,23 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         }
     }
 
-    func testImmediateLiveAutoHideStillAllowsOpeningAndUsingControls() {
+    func testLiveStartsHiddenAndAllowsOpeningAndUsingControlsAtAnyDelay() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
         app.launchArguments = ["--player-layout-fixture", "--live-presentation-row", "--capture-player-landscape"]
-        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "0"
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
-        let transport = app.buttons["live-channel-play-pause"]
-        XCTAssertTrue(app.buttons["fullscreen-row-probe"].waitForExistence(timeout: 5))
-        XCTAssertTrue(transport.waitForNonExistence(timeout: 3))
-        app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(transport.waitForExistence(timeout: 3))
-        app.buttons["fullscreen-row-probe"].tap()
-        XCTAssertTrue(app.buttons["preview-row-probe"].waitForExistence(timeout: 3))
+        for delay in ["0", "0.25", "10"] {
+            app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = delay
+            app.launch()
+            let transport = app.buttons["live-channel-play-pause"]
+            XCTAssertTrue(app.buttons["fullscreen-row-probe"].waitForExistence(timeout: 10))
+            XCTAssertFalse(transport.exists)
+            app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
+            XCTAssertTrue(transport.waitForExistence(timeout: 3))
+            app.buttons["fullscreen-row-probe"].tap()
+            XCTAssertTrue(app.buttons["preview-row-probe"].waitForExistence(timeout: 3))
+            app.terminate()
+        }
     }
 
     func testCompactLivePresentationRowDropsFullscreenCameraClearance() throws {
@@ -531,8 +582,8 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                 let audio = app.buttons["\(prefix)-audio"]
                 let subtitles = app.buttons["\(prefix)-subtitles"]
                 let rate = app.buttons["\(prefix)-playback-speed"]
-                let row = live ? [app.buttons["live-channel-go-live"], audio, subtitles, options]
-                    : [audio, subtitles, options]
+                let row = live ? [app.buttons["live-channel-go-live"], subtitles, audio, options]
+                    : [subtitles, audio, options]
                 for (first, next) in zip(row, row.dropFirst()) {
                     XCTAssertTrue(first.isHittable && next.isHittable)
                     XCTAssertGreaterThanOrEqual(first.frame.width, 44)

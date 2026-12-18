@@ -154,6 +154,7 @@ final class PlayerOrientationTests: XCTestCase {
         coordinator.preference = .landscape
         coordinator.request = request
         coordinator.makeContent = { _, _ in AnyView(Color.blue.ignoresSafeArea()) }
+        anchor.view.backgroundColor = .systemBackground
         window.rootViewController = anchor
         window.makeKeyAndVisible()
         defer {
@@ -163,10 +164,18 @@ final class PlayerOrientationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        try await waitUntil { scene.activationState == .foregroundActive }
+        try await waitUntil {
+            scene.activationState == .foregroundActive && anchor.view.bounds.height > anchor.view.bounds.width
+                && anchor.view.layer.presentation() != nil
+        }
+        window.layoutIfNeeded()
         coordinator.reconcile()
         let player = try XCTUnwrap(coordinator.host)
         XCTAssertTrue(player.orientation.isPlaybackActive)
+        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
+        let underlay = try XCTUnwrap(anchor.view.subviews.first { $0.accessibilityIdentifier == "player-opening-underlay" })
+        XCTAssertGreaterThan(underlay.bounds.height, underlay.bounds.width)
+        XCTAssertFalse(underlay.isUserInteractionEnabled)
         let deadline = ContinuousClock.now + .seconds(3)
         var frames = 0
         while (player.isBeingPresented || player.view.window == nil), ContinuousClock.now < deadline {
@@ -181,6 +190,7 @@ final class PlayerOrientationTests: XCTestCase {
         XCTAssertGreaterThan(frames, 0)
         XCTAssertEqual(player.supportedInterfaceOrientations, .landscape)
         try await waitUntil { coordinator.host == nil }
+        XCTAssertNil(underlay.superview)
         if !UIAccessibility.isReduceMotionEnabled {
             XCTAssertNotNil(player.transitioningDelegate,
                             "An early Close must preserve the landscape slide even before scene geometry catches up.")
@@ -257,6 +267,7 @@ final class PlayerOrientationTests: XCTestCase {
             coordinator.reconcile()
             try await waitUntil { coordinator.host?.orientation.isAvailable == true }
             let player = try XCTUnwrap(coordinator.host)
+            XCTAssertEqual(player.orientation.isRotatingIntoPlayback, preference != .portrait)
             try await waitUntil { player.transitionCoordinator == nil }
             XCTAssertTrue(player.orientation.isPlaybackActive)
             XCTAssertEqual(player.supportedInterfaceOrientations, PlozziOSPlayerOrientation.mask(for: preference))
@@ -265,6 +276,8 @@ final class PlayerOrientationTests: XCTestCase {
                 else { return false }
                 return !PlozziOSPlayerOrientation.mask(for: preference).intersection(current).isEmpty
             }
+            try await waitUntil { !player.orientation.isRotatingIntoPlayback }
+            XCTAssertEqual(player.view.bounds.size, window.bounds.size)
             player.orientation.close()
             try await waitUntil { coordinator.host == nil && anchor.presentedViewController == nil }
             try await waitUntil { scene.effectiveGeometry.interfaceOrientation == .portrait }
@@ -412,6 +425,7 @@ final class PlayerOrientationTests: XCTestCase {
 
         // Selection resumes preparation before SwiftUI commits the sheet dismissal.
         player.orientation.beginPlayback()
+        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(scene.effectiveGeometry.interfaceOrientation, .portrait)
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
@@ -421,7 +435,7 @@ final class PlayerOrientationTests: XCTestCase {
             picker.dismiss(animated: true) { continuation.resume() }
         }
         try await waitUntil(diagnostics: { self.orientationState(player, window, scene) }) {
-            scene.effectiveGeometry.interfaceOrientation.isLandscape
+            scene.effectiveGeometry.interfaceOrientation.isLandscape && !player.orientation.isRotatingIntoPlayback
         }
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
     }
@@ -469,6 +483,7 @@ final class PlayerOrientationTests: XCTestCase {
             orientation.beginPlayback()
             if rejectsPermanently {
                 try await waitUntil { requests == 3 && orientation.hasGeometryRequestFailed }
+                try await waitUntil { !orientation.isRotatingIntoPlayback }
                 try await Task.sleep(for: .milliseconds(350))
                 XCTAssertEqual(requests, 3, "Rejected geometry must not create an unbounded retry loop.")
                 XCTAssertEqual(orientation.supportedMask, .landscape)
@@ -759,6 +774,7 @@ final class PlayerOrientationTests: XCTestCase {
         let coordinator = PlozziOSPlayerPresentation<Color>.Coordinator()
         coordinator.anchor = anchor
         coordinator.makeContent = { _, _ in AnyView(Color.blue.ignoresSafeArea()) }
+        anchor.view.backgroundColor = .systemBackground
         window.rootViewController = anchor
         window.makeKeyAndVisible()
         defer {
@@ -771,6 +787,9 @@ final class PlayerOrientationTests: XCTestCase {
         try await waitUntil { scene.activationState == .foregroundActive }
 
         for target in [UIInterfaceOrientation.portrait, .landscapeLeft, .landscapeRight] {
+            try await waitUntil { anchor.view.layer.presentation() != nil && anchor.view.window === window }
+            var scope: String? = "original"
+            coordinator.browsingIdentity = { scope }
             coordinator.preference = target == .portrait ? .portrait : .landscape
             coordinator.request = PlayerCloseProbe.makeRequest()
             coordinator.reconcile()
@@ -786,7 +805,21 @@ final class PlayerOrientationTests: XCTestCase {
                 width: min(window.bounds.width, window.bounds.height),
                 height: max(window.bounds.width, window.bounds.height)
             )
+            let frame = coordinator.returnFrame
+            let revokesAccess = target == .landscapeRight
+            if revokesAccess { scope = nil }
+            var verticalBarExit = false
+            #if canImport(SwiftUI, _version: 8.0.85)
+            if #available(iOS 27.1, *) {
+                verticalBarExit = target.isLandscape && !UIAccessibility.isReduceMotionEnabled
+                    && window.traitCollection.verticalBarEdge != .unspecified
+            }
+            #endif
             player.orientation.close()
+            if verticalBarExit {
+                XCTAssertNotNil(frame)
+                XCTAssertNotNil(transitionSnapshot(in: window), "Freeze controls before camera clearance changes.")
+            }
             XCTAssertEqual(player.modalTransitionStyle,
                            target.isLandscape && UIAccessibility.isReduceMotionEnabled ? .crossDissolve : .coverVertical)
             if target.isLandscape, !UIAccessibility.isReduceMotionEnabled {
@@ -801,6 +834,15 @@ final class PlayerOrientationTests: XCTestCase {
             while player.view.window != nil, ContinuousClock.now < dismissalDeadline {
                 if anchor.view.window != nil {
                     browsingFrames += 1
+                    if verticalBarExit, let frame {
+                        if revokesAccess {
+                            XCTAssertNil(frame.superview, "Never replay another authorization scope's browsing frame.")
+                        } else {
+                            XCTAssertTrue(frame.superview === anchor.view.superview)
+                            XCTAssertEqual(frame.frame, anchor.view.frame)
+                            XCTAssertTrue(frame.accessibilityElementsHidden)
+                        }
+                    }
                     XCTAssertEqual(window.bounds.size, browsingSize)
                     XCTAssertEqual(anchor.view.bounds.size, browsingSize,
                                    "Browsing must already be portrait when the exit first reveals it.")
@@ -808,8 +850,13 @@ final class PlayerOrientationTests: XCTestCase {
                                    "Browsing must not visibly rotate during the exit.")
                 }
                 if let snapshot = transitionSnapshot(in: window) {
-                    let layer = snapshot.layer.presentation() ?? snapshot.layer
-                    slideFrames.append(layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer))
+                    if anchor.view.window == nil {
+                        XCTAssertEqual(snapshot.convert(snapshot.bounds, to: player.view), player.view.bounds,
+                                       "Cover the player before UIKit rotates its window.")
+                    } else {
+                        let layer = snapshot.layer.presentation() ?? snapshot.layer
+                        slideFrames.append(layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer))
+                    }
                 }
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -825,6 +872,7 @@ final class PlayerOrientationTests: XCTestCase {
                 XCTAssertGreaterThan((positions.max() ?? 0) - (positions.min() ?? 0), browsingSize.width / 2)
             }
             try await waitUntil { coordinator.host == nil && anchor.presentedViewController == nil }
+            try await waitUntil { frame?.superview == nil }
             XCTAssertNil(player.orientation.host)
             XCTAssertEqual(PlozziOSWindowOrientation.supportedOrientations(for: window), .portrait)
             try await waitUntil { scene.effectiveGeometry.interfaceOrientation == .portrait }

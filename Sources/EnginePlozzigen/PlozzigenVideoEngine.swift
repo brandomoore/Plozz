@@ -615,6 +615,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 || (line.contains("[HLSLocalServer]") && line.contains("GET "))
             if handoff,
                line.contains("[TTFF]")
+                || line.contains("[VideoGain]")
                 || line.contains("[disc]")
                 || line.contains("[DisplayCriteria]")
                 || isStallDiag
@@ -1991,12 +1992,17 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
         boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: boostRoute, apply: applyVolumeBoost)
         restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit(
+            "audio BOOST requested=\(boost.rawValue) spatial=\(replacingSpatialAudio)"
+                + " prompt=\(boostState.prompt != nil) applied=\(boostState.applied.rawValue)"
+        )
     }
 
     public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
         boostState.resolve(prompt, keepOn: keepOn, route: boostRoute)
         restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit("audio BOOST keepOn=\(keepOn) applied=\(boostState.applied.rawValue)")
     }
 
     private func restoreVolumeBoostIfReady() {
@@ -2007,9 +2013,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } else {
             radioGain.stop()
         }
+        let previous = boostState.applied
         if boostState.refresh(route: boostRoute, apply: applyVolumeBoost, amplitude: {
             radioGain.appliedAmplitude ?? engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
-        }) { onTracksChanged?() }
+        }) {
+            if previous != boostState.applied {
+                HandoffDiagnostics.emit("audio BOOST applied=\(boostState.applied.rawValue) previous=\(previous.rawValue)")
+            }
+            onTracksChanged?()
+        }
     }
 
     private func applyVolumeBoost(_ boost: PlayerVolumeBoost, spatial: Bool = false) -> Bool {

@@ -1735,6 +1735,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     ) async throws -> PlaybackRequest {
         try streaming?.quality.validate()
         try Task.checkCancellation()
+        if streaming?.isCinemaPreview == true, !Self.validCinemaID(itemID) { throw AppError.invalidResponse }
         // Jellyfin needs two independent round-trips here — the item detail and
         // the playback decision (media sources). They don't depend on each other,
         // so issue them concurrently to halve the time-to-first-frame latency
@@ -1780,6 +1781,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             PlozzLog.playback.error("The server did not return a playable matching source.")
             if streaming != nil || !info.MediaSources.isEmpty { throw StreamingQualityError.sourceUnavailable }
             throw AppError.notFound
+        }
+        if streaming?.isCinemaPreview == true {
+            guard detail.Id == itemID, detail.isLocalCinemaVideo, source.isLocalCinemaSource else {
+                throw StreamingQualityError.sourceUnavailable
+            }
         }
         if let options = streaming {
             let tracks = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Audio" }.map(map(stream:))
@@ -1946,6 +1952,12 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             playSessionID: info.PlaySessionId,
             didRemux: didRemux
         )
+        if streaming?.isCinemaPreview == true {
+            guard source.isLocalCinemaSource, playbackLocator.resource.pathBase == .configuredBaseURL,
+                  playbackLocator.resource.path.lowercased().hasPrefix("videos/\(itemID.lowercased())/") else {
+                throw StreamingQualityError.sourceUnavailable
+            }
+        }
         if kind == .emby {
             await probeDescriptors.remember(itemID: itemID, sources: [originalSource])
         }

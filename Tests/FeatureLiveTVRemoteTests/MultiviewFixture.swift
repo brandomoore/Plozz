@@ -992,9 +992,8 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
         audible = policy.isAudible
         label.accessibilityValue = String(audioActivations)
     }
-    func promoteLocalRewind() -> Bool {
-        ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") && hasPresentedVideoFrame
-    }
+    // A playing pane can adopt either rewind role without retuning during a presentation handoff.
+    func promoteLocalRewind() -> Bool { hasPresentedVideoFrame }
     func demoteLocalRewind() -> Bool { hasPresentedVideoFrame }
     func presentFirstFrame() {
         liveSnapshot.firstFrameReady = true

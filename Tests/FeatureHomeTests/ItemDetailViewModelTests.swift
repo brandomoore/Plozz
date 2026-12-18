@@ -994,6 +994,31 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(model.state.value?.item.sourceAccountID, "b")
     }
 
+    func testNewEmbyMovieOpensWhenAnOlderIndexedIDIsGone() async throws {
+        let movie = MediaItem(
+            id: "202", title: "Film", kind: .movie, providerIDs: ["Tmdb": "42"], sourceAccountID: "emby"
+        )
+        let index = IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "42"): [
+                IndexedSource(accountID: "emby", itemID: "101", providerKind: .emby, kind: .movie)
+            ]
+        ])
+        let provider = FakeMediaProvider(allItems: [movie], kind: .emby, accountID: "emby")
+        let environment = DetailOpenEnvironment(
+            resolveProvider: { _ in provider }, resolveOptionalProvider: { _ in provider },
+            identitySources: { index.sourceRefs(for: $0) }, crossServerSourceResolver: nil,
+            onlineTrailerResolver: { _ in [] }
+        )
+        let model = try environment.makeViewModel(for: movie, libraryOrigin: "emby")
+        defer { model.suspendEnrichment() }
+        await model.load()
+        XCTAssertEqual(model.state.value?.item.id, movie.id)
+        await model.reload()
+        XCTAssertEqual(model.state.value?.item.id, movie.id)
+        XCTAssertFalse(model.playbackSources.contains { $0.itemID == "101" })
+        XCTAssertEqual(provider.itemCallCount(for: "101"), 1)
+    }
+
     func testCanonicalOpeningRejectsConflictingFreshIndexedCopy() async throws {
         let native = MediaItem(
             id: "b-show", title: "Show", kind: .series,

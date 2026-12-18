@@ -15,7 +15,7 @@ public enum HeroSettingsPage: String, CaseIterable {
             "Hero content sources"
             #endif
         case .ratings: "Ratings"
-        case .trailers: "Trailers & music"
+        case .trailers: SettingsCopy.trailersAndThemeMusic
         case .discovery: "Discovery"
         case .libraries: "Random libraries"
         case .collections: "Collections"
@@ -165,7 +165,7 @@ struct HeroRatingControls: View {
                 Toggle("Show Common Sense age", isOn: $hero.settings.ratingPreferences.showsHeaderFamilyGuidance)
                     .accessibilityIdentifier("hero-common-sense-age")
                     .settingsSearchAnchor(isShowcase ? "showcase-age" : "hero-age")
-                HeaderReviewScoreCountPicker(settings: $hero.settings.ratingPreferences)
+                RatingSourcesLink(settings: $hero.settings.ratingPreferences)
                     .settingsSearchAnchor(isShowcase ? "showcase-rating-count" : "hero-rating-count")
             }
         }
@@ -175,32 +175,57 @@ struct HeroRatingControls: View {
 public struct TrailersAndMusicSettingsView: View {
     @Bindable private var background: HeroBackgroundSettingsModel
     private let themeMusic: ThemeMusicSettingsModel
+    @Environment(PlaybackSettingsModel.self) private var playback: PlaybackSettingsModel?
+    @Environment(\.cinemaPreviewSupport) private var cinemaSupport
+    private let backIdentifier: String
 
-    public init(background: HeroBackgroundSettingsModel, themeMusic: ThemeMusicSettingsModel) {
+    public init(
+        background: HeroBackgroundSettingsModel, themeMusic: ThemeMusicSettingsModel,
+        backIdentifier: String = "view-customization-back"
+    ) {
         self.background = background
         self.themeMusic = themeMusic
+        self.backIdentifier = backIdentifier
     }
 
     public var body: some View {
+        let showsPlayback = playback != nil && cinemaSupport != nil
         ViewCustomizationList(
-            title: "Trailers & music", initialRowID: "trailer-sources",
+            title: SettingsCopy.trailersAndThemeMusic,
+            initialRowID: showsPlayback ? "cinema-previews" : "trailer-sources",
+            backIdentifier: backIdentifier,
             sectionSpacing: SettingsRowMetrics.formSectionSpacing, hasGroupedContent: true
         ) {
-            HeroSettingsGroup(
-                detail: background.settings.trailerSources.allowsYouTube
-                    ? "YouTube trailers open externally and never autoplay." : nil,
-                searchTargets: ["trailer-sources"]
-            ) {
-                sourcePicker
-                .accessibilityIdentifier("trailer-sources")
-                .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
-                .settingsSearchAnchor(
-                    "trailer-sources",
-                    fallbackFor: background.settings.trailerSources.allowsServerTrailers ? [] : ["hero-trailers"]
-                )
+            if let playback, let cinemaSupport {
+                HeroSettingsGroup(title: "Playback", searchTargets: ["cinema-previews"]) {
+                    SettingsPageLink {
+                        CinemaPreviewSettingsPage(model: playback)
+                    } label: {
+                        TrailerSettingsDisclosure(
+                            title: CinemaPreviewSettings.title,
+                            detail: cinemaSupport.hasServer
+                                ? "Play trailers and pre-rolls before a movie or episode."
+                                : "Play movie trailers before starting a movie or episode.",
+                            value: cinemaSupport.isEnabled(playback.settings.cinemaPreviews) ? Text("On") : Text("Off")
+                        )
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("cinema-previews")
+                    .modifier(ViewCustomizationRowFocus(id: "cinema-previews"))
+                    .settingsSearchAnchor("cinema-previews")
+                }
             }
-            HeroSettingsGroup(title: "Home", searchTargets: ["hero-trailers", "hero-trailers-muted"]) {
-                Toggle("Home autoplay", isOn: Binding(
+            TrailerAutoplayGroups {
+                sourcePicker
+                    .accessibilityIdentifier("trailer-sources")
+                    .modifier(ViewCustomizationRowFocus(id: "trailer-sources"))
+                    .settingsSearchAnchor(
+                        "trailer-sources",
+                        fallbackFor: background.settings.trailerSources.allowsServerTrailers
+                            ? [] : ["hero-trailers", "hero-trailers-muted"]
+                    )
+            } home: {
+                Toggle("Autoplay in Home hero", isOn: Binding(
                     get: { background.settings.homeTrailerPlaybackEnabled },
                     set: { background.settings.homeTrailerEnabled = $0 }
                 ))
@@ -208,26 +233,30 @@ public struct TrailersAndMusicSettingsView: View {
                 .accessibilityIdentifier("hero-trailers")
                 .modifier(ViewCustomizationRowFocus(id: "hero-trailers"))
                 .settingsSearchAnchor(
-                    "hero-trailers", fallbackFor: background.settings.homeTrailerPlaybackEnabled ? [] : ["hero-trailers-muted"]
+                    "hero-trailers", fallbackFor: background.settings.trailerSources.allowsServerTrailers
+                        && !background.settings.homeTrailerPlaybackEnabled ? ["hero-trailers-muted"] : []
                 )
                 if background.settings.homeTrailerPlaybackEnabled {
                     Toggle("Start muted", isOn: $background.settings.homeTrailerMuted)
+                        .accessibilityLabel("Start muted on Home")
                         .accessibilityIdentifier("hero-trailers-muted")
+                        .modifier(ViewCustomizationRowFocus(id: "hero-trailers-muted"))
                         .settingsSearchAnchor("hero-trailers-muted")
                 }
-            }
-            HeroSettingsGroup(
-                title: "Details", searchTargets: ["detail-background", "detail-trailer-muted", "theme-music-volume"]
-            ) {
+            } details: {
                 detailPicker
-                .accessibilityIdentifier("detail-background")
-                .settingsSearchAnchor(
-                    "detail-background",
-                    fallbackFor: (background.settings.detailTrailerEnabled ? [] : ["detail-trailer-muted"])
-                        + (background.settings.themeMusicEnabled ? [] : ["theme-music-volume"])
-                )
+                    .accessibilityIdentifier("detail-background")
+                    .modifier(ViewCustomizationRowFocus(id: "detail-background"))
+                    .settingsSearchAnchor(
+                        "detail-background",
+                        fallbackFor: (background.settings.detailTrailerEnabled ? [] : ["detail-trailer-muted"])
+                            + (background.settings.themeMusicEnabled ? [] : ["theme-music-volume"])
+                    )
                 if background.settings.detailTrailerEnabled {
                     Toggle("Start muted", isOn: $background.settings.detailTrailerMuted)
+                        .accessibilityLabel("Start muted on detail pages")
+                        .accessibilityIdentifier("detail-trailer-muted")
+                        .modifier(ViewCustomizationRowFocus(id: "detail-trailer-muted"))
                         .settingsSearchAnchor("detail-trailer-muted")
                 }
                 if background.settings.themeMusicEnabled {
@@ -238,22 +267,21 @@ public struct TrailersAndMusicSettingsView: View {
     }
 
     private var sourcePicker: some View {
-        let picker = Picker("Trailers", selection: $background.settings.trailerSources) {
-            ForEach(TrailerSourcePolicy.allCases, id: \.self) {
-                Text($0.displayName).tag($0)
+        SettingsMenuRow(
+            title: "Trailer sources", value: Text(background.settings.trailerSources.displayName),
+            subtitle: background.settings.trailerSources.allowsYouTube
+                ? "YouTube trailers open externally and never autoplay." : nil
+        ) {
+            Picker("Trailer sources", selection: $background.settings.trailerSources) {
+                ForEach(TrailerSourcePolicy.allCases, id: \.self) {
+                    Text($0.displayName).tag($0)
+                }
             }
         }
-        #if os(tvOS)
-        return SettingsMenuRow(title: "Trailers", value: Text(background.settings.trailerSources.displayName)) {
-            picker.pickerStyle(.inline)
-        }
-        #else
-        return picker.settingsMenuPicker()
-        #endif
     }
 
     private var detailPicker: some View {
-        let picker = Picker("Detail background", selection: Binding(
+        let picker = Picker("Autoplay on detail pages", selection: Binding(
             get: { background.settings.effectiveDetailMode },
             set: { background.settings.detailMode = $0 }
         )) {
@@ -261,12 +289,41 @@ public struct TrailersAndMusicSettingsView: View {
                 Text($0.displayName).tag($0)
             }
         }
+        return SettingsMenuRow(title: "Autoplay on detail pages", value: Text(background.settings.effectiveDetailMode.displayName)) {
+            picker
+        }
+    }
+}
+
+private struct TrailerAutoplayGroups<Sources: View, Home: View, Details: View>: View {
+    @ViewBuilder var sources: () -> Sources
+    @ViewBuilder var home: () -> Home
+    @ViewBuilder var details: () -> Details
+
+    var body: some View {
+        let title: LocalizedStringResource = "Home & details"
         #if os(tvOS)
-        return SettingsMenuRow(title: "Detail background", value: Text(background.settings.effectiveDetailMode.displayName)) {
-            picker.pickerStyle(.inline)
+        VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
+            Text(title).settingsSectionHeader()
+                .padding(.horizontal, SettingsFormMetrics.headingInset)
+            SettingsConnectedControlGroups {
+                sources()
+                SettingsControlRows(content: home)
+                SettingsControlRows(content: details)
+            }
+            .buttonStyle(SettingsFormButtonStyle())
         }
         #else
-        return picker.settingsMenuPicker()
+        VStack(spacing: SettingsFormMetrics.connectedGroupSpacing) {
+            SettingsSectionGroup(title, content: sources)
+                .connectedCard(first: true, last: false)
+            SettingsSectionGroup(content: home)
+                .connectedCard(first: false, last: false)
+            SettingsSectionGroup(content: details)
+                .connectedCard(first: false, last: true)
+        }
+        .settingsSearchGroup(["trailer-sources", "hero-trailers", "hero-trailers-muted",
+                              "detail-background", "detail-trailer-muted", "theme-music-volume"])
         #endif
     }
 }

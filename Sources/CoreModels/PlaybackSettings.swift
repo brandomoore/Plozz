@@ -189,6 +189,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
 
     /// How far before the end to offer Up Next unless the final credits start sooner.
     public var upNextLeadSeconds: Int
+    public var cinemaPreviews: CinemaPreviewSettings
 
     /// The profile's default audio-language preference: original spoken language
     /// (e.g. Japanese for anime), the viewer's device language (dub-friendly), or
@@ -261,6 +262,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
         upNextLeadSeconds: Int = 30,
+        cinemaPreviews: CinemaPreviewSettings = .init(),
         audioLanguagePreference: AudioLanguagePreference = .original,
         rememberAudioTrackPerSeries: Bool = true,
         rememberSubtitleTrackPerSeries: Bool = true,
@@ -313,6 +315,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
         self.upNextLeadSeconds = upNextLeadSeconds
+        self.cinemaPreviews = cinemaPreviews
         self.audioLanguagePreference = audioLanguagePreference
         self.rememberAudioTrackPerSeries = rememberAudioTrackPerSeries
         self.rememberSubtitleTrackPerSeries = rememberSubtitleTrackPerSeries
@@ -506,6 +509,7 @@ public extension PlaybackSettings {
         case autoPlayNextPlaylistItem
         case showUpNextCard
         case upNextLeadSeconds
+        case cinemaPreviews
         case audioLanguagePreference
         /// Legacy boolean predecessor of `audioLanguagePreference`, still read for
         /// migration (`true` → `.original`, `false` → `.device`).
@@ -650,6 +654,13 @@ public extension PlaybackSettings {
         self.upNextLeadSeconds =
             (try? container.decodeIfPresent(Int.self, forKey: .upNextLeadSeconds))
             .flatMap { $0 } ?? defaults.upNextLeadSeconds
+        // Only a missing preference inherits autoplay. Preserve saved Off and fail closed on unknown formats.
+        if container.contains(.cinemaPreviews) {
+            self.cinemaPreviews = (try? container.decode(CinemaPreviewSettings.self, forKey: .cinemaPreviews))
+                ?? .init(isEnabled: false)
+        } else {
+            self.cinemaPreviews = defaults.cinemaPreviews
+        }
         // Prefer the new preference; fall back to the legacy boolean (true →
         // original, false → device) so installs that predate the dropdown keep
         // their prefer-original choice; default to `.original` when neither is set.
@@ -750,6 +761,7 @@ public extension PlaybackSettings {
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)
         try container.encode(upNextLeadSeconds, forKey: .upNextLeadSeconds)
+        try container.encode(cinemaPreviews, forKey: .cinemaPreviews)
         try container.encode(audioLanguagePreference, forKey: .audioLanguagePreference)
         try container.encode(rememberAudioTrackPerSeries, forKey: .rememberAudioTrackPerSeries)
         try container.encode(rememberSubtitleTrackPerSeries, forKey: .rememberSubtitleTrackPerSeries)

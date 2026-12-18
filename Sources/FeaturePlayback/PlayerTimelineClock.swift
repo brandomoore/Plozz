@@ -81,7 +81,7 @@ public struct PlayerClockTimeline<Content: View>: View {
         if enabled {
             TimelineView(PlayerClockSchedule(paused: paused)) { context in
                 content(PlayerClockTimes(
-                    now: context.date, position: model.currentSeconds, duration: model.duration,
+                    now: context.date, position: model.timelineSeconds, duration: model.timelineDuration,
                     speed: model.playbackSpeed, locale: locale, timeZone: timeZone
                 ))
             }

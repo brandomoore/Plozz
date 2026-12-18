@@ -15,12 +15,9 @@ import CoreNetworking
 /// plex.tv for a fresh connection list. Callers never see the churn: browsing
 /// "just works" against whatever path is currently reachable.
 ///
-/// Candidates are probed **in parallel and the first to answer wins** — the
-/// resolution returns the instant a reachable address replies, without waiting
-/// for the slow/dead candidates (unreachable LAN, Docker bridges, dead relay IPs)
-/// to time out. Candidates are also probed in a sensible order (LAN before
-/// container-bridge/public addresses), and the last-known-good connection is
-/// persisted across launches so a warm server resolves immediately.
+/// Equally ranked candidates race within a locality tier. On cellular-only
+/// paths, probe remote addresses before waiting on unreachable LAN addresses.
+/// A last-known-good connection gets priority only within its own rank.
 ///
 /// A resolver with a single candidate and no refresh has nothing to choose
 /// between, so it returns that URL immediately without any network probe — this
@@ -34,6 +31,7 @@ public final class PlexConnectionResolver: Sendable {
     private let deviceProfile: PlexDeviceProfile
     private let token: String
     private let refresh: Refresh?
+    private let cellularOnlyPath: @Sendable () -> Bool
     private let onReachable: (@Sendable (URL) -> Void)?
     private let manualCandidates: [URL]
 
@@ -81,6 +79,7 @@ public final class PlexConnectionResolver: Sendable {
         token: String,
         probe: HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
         refresh: Refresh? = nil,
+        cellularOnlyPath: @escaping @Sendable () -> Bool = { false },
         reachableSeed: URL? = nil,
         onReachable: (@Sendable (URL) -> Void)? = nil
     ) {
@@ -89,6 +88,7 @@ public final class PlexConnectionResolver: Sendable {
         self.token = token
         self.probe = probe
         self.refresh = refresh
+        self.cellularOnlyPath = cellularOnlyPath
         self.onReachable = onReachable
         self.manualCandidates = manualCandidates
         self.reachableSeed = reachableSeed
@@ -283,21 +283,19 @@ public final class PlexConnectionResolver: Sendable {
 
     /// The first candidate that answers a lightweight `/identity` probe, or `nil`
     /// if none respond — **locality-tiered, then rank-ordered within a tier**:
-    /// same-LAN candidates are tried before a less-local tier (unknown hostname,
+    /// outside cellular-only paths, LAN candidates precede less-local tiers (unknown hostname,
     /// then remote / Tailscale / relay), and *within* the local tier a real home
     /// LAN address (192.168/10) is tried before a container-bridge address
-    /// (172.16/12) that shares the same RFC1918 `.local` classification. This
-    /// guarantees a reachable LAN address is chosen over a reachable remote *or*
-    /// Docker-bridge one even when the other path happens to answer first, which
-    /// is the whole point of locality-first playback (a title on both the local
-    /// box and the sister's Tailscale server must stream from the local box, and
-    /// the LAN address must win over the machine's own Docker gateway). Within a
+    /// (172.16/12) that shares the same RFC1918 `.local` classification. Within a
     /// single rank group the **first to answer wins** and losing probes are
     /// cancelled, so a dead candidate never stalls behind its connect timeout.
     private func firstReachable(among urls: [URL]) async -> URL? {
         guard !urls.isEmpty else { return nil }
         let byTier = Dictionary(grouping: urls) { SourceLocalityClassifier.classify(url: $0) }
-        for tier in [SourceLocality.local, .unknown, .remote] {
+        let tiers: [SourceLocality] = cellularOnlyPath()
+            ? [.remote, .unknown, .local]
+            : [.local, .unknown, .remote]
+        for tier in tiers {
             guard !isRetired, !Task.isCancelled else { return nil }
             guard let tierURLs = byTier[tier], !tierURLs.isEmpty else { continue }
             // The coarse locality tier can't distinguish a real LAN address from a

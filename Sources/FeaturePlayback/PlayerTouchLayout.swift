@@ -133,6 +133,7 @@ public struct PlayerTouchChromePadding: ViewModifier {
 }
 
 extension EnvironmentValues {
+    @Entry public var playerWaitsForWindowInsets: Bool = false
     @Entry var playerCameraCorners: [CGRect] = []
     @Entry var playerCornerPadding: EdgeInsets = EdgeInsets()
 }
@@ -189,6 +190,7 @@ private struct PlayerCameraSafeTimeline: ViewModifier {
 
 private struct PlayerCameraSafeRow: ViewModifier {
     let minimumHitHeight: CGFloat
+    @Environment(\.playerWaitsForWindowInsets) private var waitsForInsets
     @Environment(\.playerCameraCorners) private var corners
     @Environment(\.layoutDirection) private var direction
     @State private var row = CGRect.zero
@@ -199,6 +201,7 @@ private struct PlayerCameraSafeRow: ViewModifier {
         let left = collisions.filter { $0.midX < row.midX }.map { $0.maxX - row.minX }.max() ?? 0
         let right = collisions.filter { $0.midX >= row.midX }.map { row.maxX - $0.minX }.max() ?? 0
         content
+            .opacity(waitsForInsets && !corners.isEmpty && row == .zero ? 0 : 1)
             .padding(.leading, direction == .rightToLeft ? right : left)
             .padding(.trailing, direction == .rightToLeft ? left : right)
             // Measure the row's OUTER allocation, never the child moved by the padding.

@@ -386,13 +386,13 @@ struct DetailPageDetailView: View {
         var rows = [
             SettingsSplitRow(
                 id: "detail-page-hero-mode",
-                title: "Trailers & music",
+                title: SettingsCopy.trailersAndThemeMusic,
                 sectionStart: detailHeaderSettings == nil ? .heading(Text("Hero")) : nil
             ) {
                 SettingsPageLink {
                     TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
                 } label: {
-                    SettingsDisclosureLabel { Text("Trailers & music") }
+                    SettingsDisclosureLabel { Text(SettingsCopy.trailersAndThemeMusic) }
                 }
                 .accessibilityIdentifier("detail-trailers-music")
             }.labeledControl()
@@ -446,7 +446,7 @@ private struct DetailHeaderRatingsSettingsForm: View {
                     "detail-ratings", fallbackFor: model.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
                 )
             if model.settings.showsHeaderRatings {
-                HeaderReviewScoreCountPicker(settings: $model.settings).settingsSearchAnchor("detail-rating-count")
+                RatingSourcesLink(settings: $model.settings).settingsSearchAnchor("detail-rating-count")
             }
         }
     }

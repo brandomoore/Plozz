@@ -35,11 +35,14 @@ struct HeroRequestControlsFixture: View {
         ScrollView {
             VStack(spacing: 22) {
                 requestControl("seasons", item: series, cta: .request, availability: availability, opensSeasons: true)
-                requestControl("movie", item: movie, cta: .request)
+                requestControl("movie", item: movie, cta: .request,
+                               readiness: arguments.contains("--checking-library") ? .checking : .ready)
                 requestControl("submitting", item: movie, cta: .request, isRequesting: true)
                 requestControl("requested", item: movie, cta: .requested)
                 requestControl("downloading", item: movie, cta: .downloading(progress: 0.42))
-                requestControl("loading-seasons", item: series, cta: .request, opensSeasons: true)
+                let partial = MediaItem(id: "partial", title: "Airing Series", kind: .series,
+                                        availability: .partiallyAvailable, locallyValidatedPlayableSource: false)
+                requestControl("loading-seasons", item: partial, cta: partial.heroCTA(seerConnected: true), opensSeasons: true)
                 requestControl("pending-seasons", item: series, cta: .requested,
                                availability: Self.availableSeasons.markingRequested([1]), opensSeasons: true)
                 requestControl("submitting-seasons", item: series, cta: .request, isRequesting: true,
@@ -90,11 +93,13 @@ struct HeroRequestControlsFixture: View {
 
     private func requestControl(
         _ id: String, item: MediaItem, cta: HeroCTA, isRequesting: Bool = false,
-        availability: MediaRequestAvailability? = nil, opensSeasons: Bool = false
+        availability: MediaRequestAvailability? = nil, opensSeasons: Bool = false,
+        readiness: PlozziOSHeroRequest.Readiness = .ready
     ) -> some View {
         PlozziOSHeroRequestButton(item: item, request: .init(
             cta: cta, isRequesting: isRequesting, actingName: "Fixture Viewer",
             onRequest: { _ in requested = "movie" },
+            readiness: refreshFailed && id == "seasons" ? .retrySeasons : readiness,
             seasonAvailability: availability,
             onOpenSeasonRequests: opensSeasons ? { presentsSeasons = true } : nil
         ))
