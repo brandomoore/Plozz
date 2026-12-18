@@ -357,16 +357,28 @@ final class MacDiscoveryTests: XCTestCase {
         let session = try await fixture(http)
         let root = try XCTUnwrap(session.library)
         let seer = try XCTUnwrap(root.searchDiscovery?.seer)
-        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
-        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.enqueueStub(pathSuffix: "/status", json: "{}", status: 503)
+        http.enqueueStub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":1056}"#)
+        for service in ["radarr", "sonarr"] {
+            http.stub(pathSuffix: "/service/\(service)", json: """
+            [{"id":1,"isDefault":true,"is4k":false},{"id":2,"isDefault":true,"is4k":true}]
+            """)
+        }
         let window = offscreenWindow(size: .init(width: 900, height: 640))
         defer { window.close() }
-        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .seerr))
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .seerr)
+            .environment(\.locale, Locale(identifier: "en_US")))
         window.contentView = host
         window.orderFront(nil)
-        try await rendered("Add account", in: host)
+        try await rendered("Sign in again", in: host)
+        let retry = try await rendered("Try again", in: host)
+        XCTAssertNil(http.lastSent(pathSuffix: "/auth/me"))
+        try click(window, at: retry)
         let id = try XCTUnwrap(seer.profileConnections.selected?.id)
         try await wait { seer.preparedRequestOptions(for: id) != nil }
+        try await rendered("Movie quality", in: host)
+        try await rendered("TV quality", in: host)
         XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/auth/me") }.count, 1)
         try seer.setRequestDefaults(.init(server: .ask), connectionID: id, isTV: false,
                                     expectedRevision: seer.connectionRevision)
@@ -380,6 +392,72 @@ final class MacDiscoveryTests: XCTestCase {
         let connection = try XCTUnwrap(restored.profileConnections.selected)
         XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: false).server, .ask)
         XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: true).server, .seerr)
+    }
+
+    func testSeerrSetupSelectsDiscoveredServerFromRowWhitespaceWithoutSigningIn() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let discovery = try XCTUnwrap(session.viewer?.discovery)
+        let seer = discovery.seer
+        let connection = try XCTUnwrap(seer.profileConnections.selected)
+        try seer.removeConnection(connection.id)
+        let url = connection.baseURL
+        seer.discoverServers = { _ in AsyncStream { $0.finish() } }
+        seer.suggestedAddresses = { [url] }
+        seer.discoveryMethods = { _ in .init(initialized: true, localLogin: true) }
+        seer.authentication = { SeerAuthentication(baseURL: $0, http: http) }
+        http.stub(pathSuffix: "/settings/public", json: #"{"initialized":true,"localLogin":true}"#)
+        let host = NSHostingView(rootView: MacSeerSignIn(discovery: discovery, replacing: nil)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 520, height: 530))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let server = try await rendered("requests.example.test", in: host)
+        try click(window, at: .init(x: 400, y: server.y))
+        try await rendered("Change server", in: host)
+        XCTAssertEqual(seer.profileConnections.setupServer, SeerServerIdentity(baseURL: url))
+        XCTAssertTrue(seer.profileConnections.connections.isEmpty)
+        XCTAssertEqual(http.sentPaths, ["/api/v1/settings/public"])
+    }
+
+    func testSeerrAccountRowsExpandWithoutChangingTheRequestDestination() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let discovery = try XCTUnwrap(session.viewer?.discovery)
+        let seer = discovery.seer
+        let first = try XCTUnwrap(seer.profileConnections.selected)
+        try seer.saveAccount(.init(baseURL: first.baseURL, credential: .apiKey(key: "fixture", userID: 10, userName: "Taylor"),
+                                   user: .init(id: 10, name: "Taylor")),
+                             expectedProfileID: session.profileID, expectedRevision: seer.connectionRevision)
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.stub(pathSuffix: "/user", json: #"{"results":[{"id":10,"displayName":"Taylor"}]}"#)
+        let host = NSHostingView(rootView: MacSeerSettings(discovery: discovery)
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US"))
+            .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 600, height: 600))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let row = try await rendered("Taylor", in: host)
+        let collapsed = try await rendered("Add account", in: host)
+        XCTAssertNil(http.lastSent(pathSuffix: "/user"))
+        try click(window, at: .init(x: 420, y: row.y))
+        try await rendered("Request as", in: host)
+        XCTAssertTrue(seer.profileConnections.offersChoice)
+        XCTAssertEqual(seer.profileConnections.selected?.id, first.id)
+        try click(window, at: row)
+        let restored = try await rendered("Add account", in: host)
+        XCTAssertEqual(restored.y, collapsed.y, accuracy: 3)
+        let picker = try await rendered("Ask each time", in: host)
+        try await selectMenuItem("Viewer", replacing: "Ask each time", in: window, at: picker,
+                                 choices: ["Ask each time", "Viewer", "Taylor"])
+        try await rendered("Sign in again", in: host)
+        XCTAssertFalse(seer.profileConnections.offersChoice)
+        XCTAssertEqual(seer.profileConnections.selected?.id, first.id)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
     private func mountMissingSeerrChoices() async throws -> (MacSession, SeerRecordingHTTPClient, NSWindow) {
@@ -419,9 +497,7 @@ final class MacDiscoveryTests: XCTestCase {
         window.orderBack(nil)
         addTeardownBlock { @MainActor in window.close() }
         try await wait { seer.preparedRequestOptions(for: id) != nil }
-        host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 34, y: 525))
-        try await rendered("Sign in again", in: host)
+        try await rendered("TV quality", in: host)
         let current = try XCTUnwrap(seer.profileConnections.selected)
         XCTAssertEqual(current.configuredUserID, 10)
         XCTAssertEqual(seer.profileConnections.requestDefaults(for: current, isTV: false), missingMovie)
@@ -440,9 +516,9 @@ final class MacDiscoveryTests: XCTestCase {
         }
         let missingTV = try defaults(tv: true)
         let standard = ["Seerr default", "Ask each time"]
-        let server = CGPoint(x: 554, y: 600 - 134)
-        let quality = CGPoint(x: 554, y: 600 - 221)
-        let requester = CGPoint(x: 554, y: 600 - 105)
+        let server = CGPoint(x: 554, y: try await rendered("Movie server", in: host).y)
+        let quality = CGPoint(x: 554, y: try await rendered("TV quality", in: host).y)
+        let requester = CGPoint(x: 554, y: try await rendered("Request as", in: host).y)
         try await selectMenuItem("Archive", replacing: "Unavailable", in: window, at: server,
                                  choices: standard + ["Home", "Archive"])
         try await wait { seer.preparedRequestOptions(for: id) != nil }
@@ -472,7 +548,8 @@ final class MacDiscoveryTests: XCTestCase {
 
     func testSeerrMenusRejectSelectionsFromARetiredProfile() async throws {
         for (row, checked, replacement) in [
-            (105, "Former viewer", "Jordan"), (134, "Unavailable", "Archive"), (221, "Unavailable", "Remux")
+            ("Request as", "Former viewer", "Jordan"), ("Movie server", "Unavailable", "Archive"),
+            ("TV quality", "Unavailable", "Remux")
         ] {
             let (session, http, window) = try await mountMissingSeerrChoices()
             let original = session.profileID
@@ -480,13 +557,14 @@ final class MacDiscoveryTests: XCTestCase {
             let account = try XCTUnwrap(session.library?.account.id)
             let before = discovery.seer.profileConnections
             let connection = try XCTUnwrap(before.selected)
+            let point = CGPoint(x: 554, y: try await rendered(row, in: XCTUnwrap(window.contentView)).y)
             // Retire the owner after the menu opens but before AppKit delivers its action.
             try await choose(replacement, inspect: { menu in
                 XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [checked])
                 session.addProfile(named: "Guest", sourceIDs: [account])
                 XCTAssertNotEqual(session.profileID, original)
                 XCTAssertFalse(discovery.authorized)
-            }) { try click(window, at: .init(x: 554, y: 600 - CGFloat(row))) }
+            }) { try click(window, at: point) }
             XCTAssertEqual(session.viewer?.discovery?.seer.isConfigured, false)
             session.select(profile: original)
             let restored = try XCTUnwrap(session.viewer?.discovery?.seer.profileConnections)
@@ -594,7 +672,8 @@ final class MacDiscoveryTests: XCTestCase {
         }
     }
 
-    private func rendered(_ title: String, in host: NSView) async throws {
+    @discardableResult
+    private func rendered(_ title: String, in host: NSView) async throws -> CGPoint {
         let deadline = ContinuousClock.now + .seconds(6)
         var labels: [String] = []
         repeat {
@@ -606,8 +685,13 @@ final class MacDiscoveryTests: XCTestCase {
             request.usesLanguageCorrection = false
             try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
             labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-            if labels.contains(where: { $0.localizedCaseInsensitiveContains(title) }) { return }
+            if let match = request.results?.first(where: {
+                $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(title) == true
+            }) {
+                return CGPoint(x: match.boundingBox.midX * host.bounds.width, y: match.boundingBox.midY * host.bounds.height)
+            }
         } while ContinuousClock.now < deadline
         XCTFail("Missing \(title) in \(labels)")
+        throw CancellationError()
     }
 }

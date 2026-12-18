@@ -49,11 +49,6 @@ struct MacSeerSignIn: View {
                                 Button("Find servers") { seer.prepareSetup(force: true, resolvingAllServers: true) }
                                 if setup.isSearching { ProgressView().controlSize(.small) }
                             }
-                            ForEach(setup.servers) { server in
-                                Button { address = server.baseURL.absoluteString; start(.check) } label: {
-                                    Text(verbatim: server.baseURL.absoluteString)
-                                }
-                            }
                             if let error = setup.error { Text(error).foregroundStyle(.secondary) }
                         } else {
                             Text(verbatim: address)
@@ -67,6 +62,25 @@ struct MacSeerSignIn: View {
                         }
                     }
                     .disabled(operation != nil)
+                    if methods == nil, !setup.servers.isEmpty {
+                        Section("Found servers") {
+                            ForEach(setup.servers) { server in
+                                Button { address = server.baseURL.absoluteString; start(.check) } label: {
+                                    HStack {
+                                        Text(verbatim: server.baseURL.absoluteString)
+                                        Spacer()
+                                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .frame(minHeight: 24)
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Select server")
+                            }
+                        }
+                        .disabled(operation != nil)
+                    }
                     if let methods {
                         signIn(methods).disabled(operation != nil)
                     }
@@ -125,6 +139,7 @@ struct MacSeerSignIn: View {
         if !seer.refusesAdminRequests() {
             Section {
                 SecureField("API key", text: $key)
+                Text("An API key gives this profile administrator access.").foregroundStyle(.secondary)
                 Button("Connect") { start(.key) }.disabled(key.isEmpty)
             }
         }

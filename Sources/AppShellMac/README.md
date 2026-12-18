@@ -31,6 +31,9 @@ a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
 **Connect Seerr** is optional on the library step. Add or change accounts later
 in **Settings > Seerr**. Each profile has its own connections and request defaults.
+The default request account opens expanded. Click anywhere on an account row
+to show or hide its controls without changing where requests go. With multiple
+accounts, choose a default or **Ask each time** under **Requests**.
 If a saved user, server or quality is no longer available, it stays checked
 but disabled until you choose a replacement. Changing servers clears a
 fixed quality for that media type. Changing the request user resets both

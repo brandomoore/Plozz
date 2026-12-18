@@ -9,6 +9,7 @@ struct MacSeerSettings: View {
     @Environment(\.locale) private var locale
     @State private var editor: Editor?
     @State private var retry = UUID()
+    @State private var refreshedRevision: UUID?
     @State private var failure: LocalizedStringResource?
 
     private struct Editor: Identifiable {
@@ -21,27 +22,34 @@ struct MacSeerSettings: View {
         let state = seer.profileConnections
         let revision = seer.connectionRevision
         Form {
-            Section("Accounts") {
+            MacSettingsSection(title: "Accounts", systemImage: "person.2") {
                 if let message = seer.storageFailure {
                     Text(message).foregroundStyle(.red)
                     Button("Try again", action: discovery.retryStorage)
+                } else if state.connections.isEmpty {
+                    Text("Request movies and shows missing from your library.").foregroundStyle(.secondary)
+                    Button("Connect Seerr") { editor = Editor() }.macSetting("mac-seerr")
                 } else {
                     ForEach(state.connections) { connection in
-                        MacSeerConnection(discovery: discovery, connection: connection) {
+                        MacSeerConnection(discovery: discovery, connection: connection,
+                                          preparing: state.selected?.id == connection.id && refreshedRevision != revision) {
                             editor = Editor(replacing: connection)
                         }
                     }
                     Button("Add account") { editor = Editor() }.macSetting("mac-seerr")
                     if case .failed(let message) = seer.phase {
                         Text(message).foregroundStyle(.red)
-                        Button("Try again") { retry = UUID() }
+                        Button("Try again") {
+                            refreshedRevision = nil
+                            retry = UUID()
+                        }
                     } else if case .connected(let summary) = seer.phase {
                         Text(summary).foregroundStyle(.secondary)
                     } else if case .connecting = seer.phase { ProgressView().controlSize(.small) }
                 }
             }
             if state.connections.count > 1 {
-                Section("Requests") {
+                MacSettingsSection(title: "Requests", systemImage: "tray") {
                     Picker("Account", selection: Binding(get: { state.offersChoice ? nil : state.selected?.id }, set: { id in
                         guard discovery.authorized else { return }
                         do { try seer.setRequestAccount(id, expectedRevision: revision); failure = nil }
@@ -51,6 +59,10 @@ struct MacSeerSettings: View {
                         ForEach(state.connections) { connection in
                             Text(verbatim: connection.choiceLabel(in: state.connections, locale: locale)).tag(Optional(connection.id))
                         }
+                    }
+                    .toggleStyle(.automatic)
+                    if state.offersChoice {
+                        Text("Expand an account above to set its request options.").foregroundStyle(.secondary)
                     }
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
@@ -64,6 +76,8 @@ struct MacSeerSettings: View {
             if seer.storageFailure == nil, seer.isConfigured {
                 await seer.refreshRequestSettings()
             }
+            guard !Task.isCancelled, discovery.authorized, seer.connectionRevision == revision else { return }
+            refreshedRevision = revision
         }
     }
 }
@@ -71,8 +85,9 @@ struct MacSeerSettings: View {
 private struct MacSeerConnection: View {
     let discovery: MacDiscovery
     let connection: SeerAccountConnection
+    let preparing: Bool
     let reconnect: () -> Void
-    @State private var expanded = false
+    @State private var expanded: Bool?
     @State private var remove = false
     @State private var users: [SeerUser] = []
     @State private var options: SeerService.RequestOptions?
@@ -83,49 +98,54 @@ private struct MacSeerConnection: View {
     var body: some View {
         let seer = discovery.seer
         let revision = seer.connectionRevision
-        DisclosureGroup(isExpanded: $expanded) {
-            if expanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    if connection.requiresRelink { Text("Choose the request account again.").foregroundStyle(.red) }
-                    if case .apiKey = connection.credential, loaded == revision {
-                        requestUserMenu(revision: revision)
-                    }
-                    if loaded != revision { ProgressView().controlSize(.small) }
-                    else if let options {
-                        MacSeerDefaults(discovery: discovery, connection: connection, options: options.movies,
-                                        isTV: false, revision: revision, failure: $failure)
-                        MacSeerDefaults(discovery: discovery, connection: connection, options: options.tv,
-                                        isTV: true, revision: revision, failure: $failure)
-                    }
-                    if let failure {
-                        Text(failure).foregroundStyle(.red)
-                        Button("Try again") { retry = UUID() }
-                    }
-                    HStack {
-                        Button("Sign in again", action: reconnect)
-                        Button("Remove connection", role: .destructive) { remove = true }
-                            .confirmationDialog("Remove this connection?", isPresented: $remove) {
-                                Button("Remove", role: .destructive) {
-                                    guard discovery.authorized, seer.connectionRevision == revision else { return }
-                                    do { try seer.removeConnection(connection.id) }
-                                    catch { failure = "Couldn’t remove the Seerr connection." }
-                                }
-                            }
-                    }
+        let state = seer.profileConnections
+        let isDefault = !state.offersChoice && state.selected?.id == connection.id
+        DisclosureGroup(isExpanded: Binding(get: { expanded ?? isDefault }, set: { expanded = $0 })) {
+            VStack(alignment: .leading, spacing: 12) {
+                if connection.requiresRelink { Text("Choose the request account again.").foregroundStyle(.red) }
+                if case .apiKey = connection.credential, loaded == revision {
+                    requestUserMenu(revision: revision)
                 }
-                .task(id: [revision, retry]) { await load(revision) }
+                if loaded != revision { ProgressView().controlSize(.small) }
+                else if let options {
+                    MacSeerDefaults(discovery: discovery, connection: connection, options: options.movies,
+                                    isTV: false, revision: revision, failure: $failure)
+                    MacSeerDefaults(discovery: discovery, connection: connection, options: options.tv,
+                                    isTV: true, revision: revision, failure: $failure)
+                }
+                if let failure {
+                    Text(failure).foregroundStyle(.red)
+                    Button("Try again") { retry = UUID() }
+                }
+                HStack {
+                    Button("Sign in again", action: reconnect)
+                    Button("Remove connection", role: .destructive) { remove = true }
+                        .confirmationDialog("Remove this connection?", isPresented: $remove) {
+                            Button("Remove", role: .destructive) {
+                                guard discovery.authorized, seer.connectionRevision == revision else { return }
+                                do { try seer.removeConnection(connection.id) }
+                                catch { failure = "Couldn’t remove the Seerr connection." }
+                            }
+                        }
+                }
+            }
+            // Reuse the selected account's verified options instead of racing its status check.
+            .task(id: preparing ? nil : [revision, retry]) {
+                if !preparing { await load(revision) }
             }
         } label: {
             HStack {
                 VStack(alignment: .leading) {
                     Text(verbatim: connection.accountName).font(.headline)
-                    Text(verbatim: connection.baseURL.absoluteString).foregroundStyle(.secondary)
+                    Text(verbatim: connection.name.isEmpty ? connection.baseURL.absoluteString : connection.name)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
-                if seer.profileConnections.selected?.id == connection.id {
+                if isDefault {
                     Image(systemName: "checkmark").accessibilityLabel("Selected")
                 }
             }
         }
+        .onChange(of: isDefault) { expanded = nil }
     }
 
     private func requestUserMenu(revision: UUID) -> some View {
@@ -176,6 +196,11 @@ private struct MacSeerConnection: View {
                 guard current() else { return }
                 failure = "Couldn’t load Seerr users."
             }
+        }
+        if seer.profileConnections.selected?.id == connection.id, case .failed = seer.phase {
+            // The page already shows the failed connection and its retry action.
+            loaded = revision
+            return
         }
         if !connection.requiresRelink {
             do {
