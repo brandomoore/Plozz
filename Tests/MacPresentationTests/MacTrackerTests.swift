@@ -96,7 +96,7 @@ final class MacTrackerTests: XCTestCase {
         }
     }
 
-    private func press(_ label: String, in host: NSView) async throws {
+    private func press(_ label: String, in host: NSView, capture: String? = nil) async throws {
         let window = try XCTUnwrap(host.window)
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
@@ -111,8 +111,18 @@ final class MacTrackerTests: XCTestCase {
             let rows = request.results ?? []
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
             if let row = rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
+                if let capture {
+                    let frame = try await compositedFixture(window)
+                    let shot = XCTAttachment(data: try XCTUnwrap(frame.representation(using: .png, properties: [:])),
+                                            uniformTypeIdentifier: "public.png")
+                    shot.name = capture
+                    shot.lifetime = .keepAlways
+                    add(shot)
+                }
                 let box = row.boundingBox
-                try click(window, at: CGPoint(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height))
+                let point = CGPoint(x: box.midX * host.bounds.width,
+                                    y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
+                try click(window, at: host.convert(point, to: nil))
                 return
             }
         } while ContinuousClock.now < deadline
@@ -129,13 +139,40 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertNil(catalog.pages["tracker-enabled-wetrakr"])
         XCTAssertEqual(catalog.pages["tracker-enabled-lastfm"], .trackers)
         XCTAssertEqual(catalog.pages["tracker-enabled-simkl"], .trackers)
-        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .trackers)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session)
             .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
-        let panel = offscreenWindow(size: .init(width: 560, height: 580))
+        let panel = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.animationBehavior = .none
         panel.contentView = host
-        panel.orderFront(nil)
+        panel.makeKeyAndOrderFront(nil)
         defer { panel.close() }
-        try await press("Simkl", in: host)
+        func navigate(_ key: String, code: UInt16) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        }
+        func sidebar(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let table = sidebar(in: child) { return table }
+            }
+            return nil
+        }
+        host.layoutSubtreeIfNeeded()
+        let list = try XCTUnwrap(sidebar(in: host))
+        XCTAssertEqual(list.numberOfRows, 6)
+        XCTAssertEqual(list.selectedRow, 0)
+        list.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
+        try await press("Simkl", in: host, capture: "Settings-Trackers")
+        XCTAssertEqual(list.selectedRow, 5)
+        try navigate("[", code: 33)
+        await Task.yield()
+        try navigate("]", code: 30)
         try await press("Use Simkl", in: host)
         await Task.yield()
         XCTAssertFalse(runtime.services.simkl.trackerEnabled)
@@ -145,7 +182,7 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertFalse(relaunched.trackerEnabled)
         XCTAssertEqual(relaunched.phase, .connected(username: "Viewer"))
         try relaunched.setTrackerEnabled(true)
-        try await press("Trackers", in: host)
+        try navigate("[", code: 33)
         try await press("Use only trackers", in: host)
         await Task.yield()
         XCTAssertTrue(session.library?.provider.trackerWatchHistory?.enabled == true)
@@ -166,7 +203,7 @@ final class MacTrackerTests: XCTestCase {
         let session = try fixture.session()
         defer { fixture.close(session) }
         let runtime = try XCTUnwrap(session.trackers)
-        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, target: .simkl)
+        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.simkl))
             .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
         let panel = offscreenWindow(size: .init(width: 560, height: 580))
         panel.contentView = host

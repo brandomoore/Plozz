@@ -74,7 +74,7 @@ final class MacSettingsPolishTests: XCTestCase {
             let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
                 .environment(\.locale, Locale(identifier: "en_US")))
             host.sizingOptions = []
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580),
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580),
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
@@ -132,11 +132,11 @@ final class MacSettingsPolishTests: XCTestCase {
                 XCTAssertEqual(index.results(for: query).first?.id, id)
                 _ = try capture("\(id)-results")
                 editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-                try await wait("Return did not reveal \(id)") { field(in: host) == nil }
+                try await wait("Return did not reveal \(id)") { field(in: host)?.currentEditor() == nil }
                 let destination = try capture(id)
-                let scale = destination.pixelsWide / 560
+                let scale = destination.pixelsWide / 760
                 let outline = (52..<570).filter { y in
-                    [50, 148, 290, 362, 500].allSatisfy { x in
+                    [250, 348, 490, 562, 700].allSatisfy { x in
                         guard let color = destination.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else { return false }
                         return theme == .dark ? color.brightnessComponent > 0.60 : color.brightnessComponent < 0.48
                     }
@@ -173,7 +173,7 @@ final class MacSettingsPolishTests: XCTestCase {
         let detail = original.detailPage.settings
         let spoilers = original.spoilers.settings
         XCTAssertTrue(original.contentRatings.showsRatings)
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580), styleMask: [.titled],
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
@@ -214,7 +214,7 @@ final class MacSettingsPolishTests: XCTestCase {
         try await wait { input.string == "show content ratings" }
         input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         try await wait { editor(in: host) == nil }
-        try click(window, at: .init(x: 512, y: 580 - 289))
+        try click(window, at: .init(x: 712, y: 580 - 289))
         try await wait { !original.contentRatings.showsRatings }
         XCTAssertFalse(original.contentRatings.showsRatings)
         XCTAssertEqual(original.hero.settings, home)
@@ -305,7 +305,7 @@ final class MacSettingsPolishTests: XCTestCase {
         for reduced in [false, true] {
             let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
                 .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, reduced))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 580),
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
@@ -316,14 +316,14 @@ final class MacSettingsPolishTests: XCTestCase {
                 host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
                 // The orange sky in Home's thumbnail preview is rendered synchronously.
-                let rect = CGRect(x: 230, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
+                let rect = CGRect(x: 430, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
                 host.cacheDisplay(in: rect, to: bitmap)
                 let color = try XCTUnwrap(bitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
                 return color.redComponent - color.blueComponent
             }
             XCTAssertLessThan(try previewChroma(), 0.05)
-            try click(window, at: .init(x: 180, y: 558))
+            try click(window, at: .init(x: 90, y: 472))
             let deadline = ContinuousClock.now + .seconds(3)
             var blended = false
             while true {
@@ -359,7 +359,7 @@ final class MacSettingsPolishTests: XCTestCase {
                     .environment(\.appearsActive, active)
                     .transaction { $0.disablesAnimations = true })
                 host.sizingOptions = []
-                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 580),
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 580),
                                       styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 window.animationBehavior = .none
@@ -371,10 +371,10 @@ final class MacSettingsPolishTests: XCTestCase {
                 viewer.playback.settings.autoPlayNextEpisode = false
                 for enabled in [false, true] {
                     if enabled {
-                        try click(window, at: host.convert(.init(x: 512, y: host.isFlipped ? 112 : 468), to: nil))
+                        try click(window, at: host.convert(.init(x: 712, y: host.isFlipped ? 112 : 468), to: nil))
                         XCTAssertTrue(viewer.playback.settings.autoPlayNextEpisode)
                     }
-                    let name = "Autoplay\(enabled ? "On" : "Off")-\(active ? "active" : "inactive")-\(theme.rawValue)-560"
+                    let name = "Autoplay\(enabled ? "On" : "Off")-\(active ? "active" : "inactive")-\(theme.rawValue)-760"
                     // An occluded window can freeze the native thumb mid-animation. Check
                     // the rendered steady state separately from the interaction in that case.
                     let offscreen = enabled && !window.occlusionState.contains(.visible)
@@ -393,7 +393,7 @@ final class MacSettingsPolishTests: XCTestCase {
                         XCTAssertLessThan(min(difference, 1 - difference), 0.08, name)
                     }
                 }
-                try click(window, at: host.convert(.init(x: 66, y: host.isFlipped ? 112 : 468), to: nil))
+                try click(window, at: host.convert(.init(x: 266, y: host.isFlipped ? 112 : 468), to: nil))
                 XCTAssertFalse(viewer.playback.settings.autoPlayNextEpisode, "The visible label must also toggle Autoplay")
             }
         }
@@ -414,8 +414,8 @@ final class MacSettingsPolishTests: XCTestCase {
                 func pixel(_ x: CGFloat) throws -> NSColor {
                     try XCTUnwrap(bitmap.colorAt(x: Int(x * scale), y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
                 }
-                let thumb = try pixel(enabled ? 522 : 502)
-                let track = try pixel(enabled ? 502 : 522)
+                let thumb = try pixel(enabled ? 722 : 702)
+                let track = try pixel(enabled ? 702 : 722)
                 if min(thumb.redComponent, thumb.greenComponent, thumb.blueComponent) > 0.94,
                    min(track.redComponent, track.greenComponent, track.blueComponent) < 0.9 {
                     samples.append(track)
@@ -452,7 +452,7 @@ final class MacSettingsPolishTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         viewer.appearance.theme = .dark
         viewer.appearance.gradientEnabled = false
-        let size = CGSize(width: 560, height: 580)
+        let size = CGSize(width: 760, height: 580)
         let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
             .defaultAppStorage(defaults)
             .transaction { $0.disablesAnimations = true })
@@ -473,7 +473,7 @@ final class MacSettingsPolishTests: XCTestCase {
             // sits in the clear band between the Player labels and menu values.
             for y in stride(from: 95, through: 205, by: 3) {
                 var run = 0
-                for x in stride(from: 230, through: 330, by: 2) {
+                for x in stride(from: 430, through: 530, by: 2) {
                     let pixel = try XCTUnwrap(bitmap.colorAt(x: Int(CGFloat(x) * scale),
                                                              y: Int(CGFloat(y) * scale))?.usingColorSpace(.sRGB))
                     run = pixel.brightnessComponent > 0.8 ? run + 2 : 0

@@ -2390,17 +2390,26 @@ public struct MacPlaybackSettings: View {
             case .trackers: "Trackers"
             }
         }
+
+        var icon: (symbol: String, color: Color) {
+            switch self {
+            case .appearance: ("circle.lefthalf.filled", .gray)
+            case .home: ("house.fill", .orange)
+            case .libraries: ("books.vertical.fill", .indigo)
+            case .playback: ("play.fill", .blue)
+            case .subtitles: ("captions.bubble.fill", .teal)
+            case .trackers: ("link", .purple)
+            }
+        }
     }
 
-    @State private var page: Page = .appearance
-    @State private var searching = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let initialPage: Page
 
-    public init(session: MacSession) { self.session = session }
+    public init(session: MacSession) { self.init(session: session, page: .appearance) }
 
     init(session: MacSession, page: Page) {
         self.session = session
-        _page = State(initialValue: page)
+        initialPage = page
     }
 
     public var body: some View {
@@ -2412,55 +2421,14 @@ public struct MacPlaybackSettings: View {
             case .trackers: session.trackers != nil && session.unlockRequest == nil
             }
         }
-        let selection = $page.macPageSelection(reduceMotion: reduceMotion)
         let canSearch = session.viewer != nil && session.unlockRequest == nil && !session.needsUnlock
-        Group {
-            if searching && canSearch {
-                MacSettingsSearch(session: session, close: { searching = false }) { page, entry in
-                    settings(page, target: entry)
-                }
-                .id(session.viewer.map(ObjectIdentifier.init))
-            } else {
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        let picker = Picker("Settings", selection: selection) {
-                            ForEach(pages, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            picker.pickerStyle(.segmented).labelsHidden().fixedSize()
-                            picker.pickerStyle(.menu)
-                        }
-                        .accessibilityIdentifier("settings-page-picker")
-                        if canSearch {
-                            Button("Search settings", systemImage: "magnifyingglass") { searching = true }
-                                .keyboardShortcut("f", modifiers: .command)
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
-                                .frame(width: 24, height: 24).help("Search settings")
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    Divider()
-                    ZStack {
-                        settings(page)
-                    }
-                    .id(page)
-                    .transition(.opacity)
-                }
-            }
+        MacSettingsNavigation(session: session, pages: pages, canSearch: canSearch, initialPage: initialPage) { page, target, tracker in
+            settings(page, target: target, tracker: tracker)
         }
-        .onKeyPress(.tab, phases: .down) { press in
-            guard !searching, press.modifiers == .control || press.modifiers == [.control, .shift],
-                  let index = pages.firstIndex(of: page) else { return .ignored }
-            let step = press.modifiers.contains(.shift) ? -1 : 1
-            selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
-            return .handled
-        }
-        .onChange(of: session.viewer.map(ObjectIdentifier.init)) { searching = false; page = .appearance }
-        .onChange(of: canSearch) { if !canSearch { searching = false } }
-        .onChange(of: pages) { if !pages.contains(page) { page = .appearance } }
+        .id(session.viewer.map(ObjectIdentifier.init))
         .formStyle(.grouped)
-        .frame(width: 560, height: session.viewer == nil ? 320 : 580)
+        .frame(minWidth: 760, idealWidth: 800, minHeight: session.viewer == nil ? 320 : 480,
+               idealHeight: session.viewer == nil ? 360 : 620)
         .environment(session)
         .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
@@ -2468,7 +2436,7 @@ public struct MacPlaybackSettings: View {
         .macAppearance(session.appearance)
     }
 
-    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry? = nil) -> some View {
+    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>) -> some View {
         switch page {
         case .appearance:
             MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil,
@@ -2482,7 +2450,7 @@ public struct MacPlaybackSettings: View {
         case .playback: MacPlayerSettings(session: session)
         case .trackers:
             if let runtime = session.trackers, session.unlockRequest == nil {
-                MacTrackerSettings(runtime: runtime, target: target?.page).id(ObjectIdentifier(runtime))
+                MacTrackerSettings(runtime: runtime, selected: tracker).id(ObjectIdentifier(runtime))
             }
         case .subtitles:
             if let viewer = session.viewer {

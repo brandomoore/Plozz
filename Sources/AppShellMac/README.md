@@ -295,9 +295,11 @@ when available. Choose a season in place, open episode details, or click the
 thumbnail to play. The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Control-Tab and Control-Shift-Tab move between Settings pages.
-In Settings, press Command-F to find a control. Use the arrow keys and Return
-to reveal it without changing its value. Command-[ returns to the same results.
+Settings keeps available pages in the left sidebar. Control-Tab and
+Control-Shift-Tab cycle through them. Back and Forward (Command-[ and
+Command-]) revisit pages and tracker accounts. Press Command-F to focus
+sidebar search. Use the arrow keys and Return to reveal a control without
+changing its value. Command-[ returns to the same results.
 Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.

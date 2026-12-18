@@ -7,22 +7,13 @@ import TrackerSettingsUI
 
 struct MacTrackerSettings: View {
     let runtime: MacTrackerRuntime
-    @State private var selected: SettingsSearchPage?
-
-    init(runtime: MacTrackerRuntime, target: SettingsSearchPage?) {
-        self.runtime = runtime
-        _selected = State(initialValue: target?.trackerAccount == nil ? nil : target)
-    }
+    @Binding var selected: SettingsSearchPage?
 
     var body: some View {
         @Bindable var playback = runtime.playback
         let pages = runtime.services.pages
         Form {
-            if let selected, pages.contains(selected), let account = selected.trackerAccount {
-                Button("Trackers", systemImage: "chevron.backward") { self.selected = nil }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("tracker-back")
-                Text(verbatim: account.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if let selected, pages.contains(selected), selected.trackerAccount != nil {
                 TrackerAccountContent(page: selected, services: runtime.services, makeSession: runtime.makeSession)
                     .id(selected)
                     .environment(playback)

@@ -154,41 +154,165 @@ struct MacSettingsCatalog {
     }
 }
 
-struct MacSettingsSearch<Destination: View>: View {
+struct MacSettingsNavigation<Destination: View>: View {
+    typealias Page = MacPlaybackSettings.Page
     let session: MacSession
-    let close: () -> Void
-    @ViewBuilder let destination: (MacPlaybackSettings.Page, SettingsSearchEntry) -> Destination
+    let pages: [Page]
+    let canSearch: Bool
+    let initialPage: Page
+    @ViewBuilder let destination: (Page, SettingsSearchEntry?, Binding<SettingsSearchPage?>) -> Destination
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private struct Location: Hashable {
+        let page: Page
+        var tracker: SettingsSearchPage?
+    }
+
+    @State private var path: [Location] = []
+    @State private var forward: [Location] = []
     @State private var query = ""
     @State private var selected: String?
     @State private var opened: String?
+    @State private var focusRequest = 0
+
+    private var current: Location {
+        if let last = path.last, pages.contains(last.page) { return last }
+        return Location(page: pages.contains(initialPage) ? initialPage : .appearance)
+    }
+
+    private var searching: Bool {
+        canSearch && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        let catalog = MacSettingsCatalog(session: session)
-        if let opened, let entry = catalog.entries.first(where: { $0.id == opened }),
-           let page = catalog.pages[opened] {
+        let catalog = searching ? MacSettingsCatalog(session: session) : nil
+        let target = catalog?.entries.first { $0.id == opened }
+        let visible = target.flatMap { entry in
+            catalog?.pages[entry.id].map { Location(page: $0, tracker: entry.page.trackerAccount == nil ? nil : entry.page) }
+        } ?? (searching ? nil : current)
+        let results = catalog.map { SettingsSearchIndex(entries: $0.entries, locale: locale).results(for: query) } ?? []
+        let active = results.first { $0.id == selected } ?? results.first
+        let selection = Binding<Page?>(get: { visible?.page }, set: { next in
+            if let next { visit(Location(page: next)) }
+        })
+        let tracker = Binding<SettingsSearchPage?>(get: { visible?.tracker }, set: { next in
+            visit(Location(page: .trackers, tracker: next))
+        })
+        HStack(spacing: 0) {
             VStack(spacing: 0) {
-                HStack {
-                    Button("Search results", systemImage: "chevron.backward") { self.opened = nil }
-                        .keyboardShortcut("[", modifiers: .command)
-                    Spacer()
-                    Button("Done", action: close)
+                if canSearch {
+                    MacSettingsField(query: $query, focusRequest: focusRequest, move: { step in
+                        guard let active, let index = results.firstIndex(of: active) else { return }
+                        opened = nil
+                        selected = results[min(max(0, index + step), results.count - 1)].id
+                    }, open: { if let active { reveal(active) } }, close: clearSearch)
+                    .frame(height: 28)
+                    .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
                 }
-                .overlay { Text(page.title).font(.headline) }
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                Divider()
-                ScrollViewReader { proxy in
-                    destination(page, entry)
-                        .environment(\.macSettingsTarget, entry.anchorID)
-                        .onAppear { proxy.scrollTo(entry.anchorID, anchor: .center) }
-                }
+                MacSettingsSidebar(pages: pages, selection: selection)
             }
-            .onExitCommand { self.opened = nil }
-        } else {
-            MacSettingsMatches(catalog: catalog, index: SettingsSearchIndex(entries: catalog.entries, locale: locale),
-                               query: $query, selected: $selected, close: close, reveal: reveal)
-                .onAppear { opened = nil }
+            .frame(width: 200)
+            .background(.bar, ignoresSafeAreaEdges: .all)
+            Divider()
+            VStack(spacing: 0) {
+                MacSettingsHeader(page: visible?.page, account: visible?.tracker?.trackerAccount?.name,
+                                  back: searching || !path.isEmpty ? goBack : nil,
+                                  forward: !searching && !forward.isEmpty ? goForward : nil,
+                                  done: searching ? clearSearch : nil)
+                ZStack {
+                    if let visible {
+                        ScrollViewReader { proxy in
+                            destination(visible.page, target, tracker)
+                                .environment(\.macSettingsTarget, target?.anchorID)
+                                .onAppear {
+                                    if let target { proxy.scrollTo(target.anchorID, anchor: .center) }
+                                }
+                        }
+                        .id(target?.id)
+                        .id(visible)
+                        .transition(.opacity)
+                    } else if let catalog {
+                        MacSettingsMatches(catalog: catalog, results: results, query: query, active: active, reveal: reveal)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+        .onChange(of: query) { selected = nil; opened = nil }
+        .onChange(of: canSearch) { if !canSearch { clearSearch() } }
+        .onChange(of: pages) {
+            path.removeAll { !pages.contains($0.page) }
+            forward.removeAll { !pages.contains($0.page) }
+        }
+        .onKeyPress(.escape) {
+            guard searching else { return .ignored }
+            goBack()
+            return .handled
+        }
+        .onKeyPress(.tab, phases: .down) { press in
+            guard press.modifiers == .control || press.modifiers == [.control, .shift],
+                  let index = pages.firstIndex(of: visible?.page ?? current.page) else { return .ignored }
+            let step = press.modifiers.contains(.shift) ? -1 : 1
+            selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
+            return .handled
+        }
+    }
+
+    private func visit(_ next: Location) {
+        guard pages.contains(next.page) else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            clearSearch()
+            guard next != current else { return }
+            forward.removeAll()
+            path.append(next)
+        }
+    }
+
+    private func goBack() {
+        if searching {
+            if opened != nil { opened = nil; focusRequest += 1 } else { clearSearch() }
+        } else if let last = path.popLast() {
+            forward.append(last)
+        }
+    }
+
+    private func goForward() {
+        if let next = forward.popLast() { path.append(next) }
+    }
+
+    private struct MacSettingsHeader: View {
+        let page: MacPlaybackSettings.Page?
+        let account: String?
+        let back: (() -> Void)?
+        let forward: (() -> Void)?
+        let done: (() -> Void)?
+
+        var body: some View {
+            HStack(spacing: 12) {
+                ControlGroup {
+                    Button("Back", systemImage: "chevron.backward") { back?() }
+                        .keyboardShortcut("[").help("Back").disabled(back == nil)
+                    Button("Forward", systemImage: "chevron.forward") { forward?() }
+                        .keyboardShortcut("]").help("Forward").disabled(forward == nil)
+                }
+                .labelStyle(.iconOnly).controlSize(.large).buttonBorderShape(.capsule).fixedSize()
+                Group {
+                    if let account { Text(verbatim: account) }
+                    else if let page { Text(page.title) }
+                    else { Text("Search results") }
+                }
+                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let done { Button("Done", action: done) }
+            }
+            .padding(.horizontal, 20).frame(height: 46)
+        }
+    }
+
+    private func clearSearch() {
+        query = ""
+        selected = nil
+        opened = nil
     }
 
     private func reveal(_ entry: SettingsSearchEntry) {
@@ -198,52 +322,59 @@ struct MacSettingsSearch<Destination: View>: View {
     }
 }
 
+private struct MacSettingsSidebar: View {
+    let pages: [MacPlaybackSettings.Page]
+    @Binding var selection: MacPlaybackSettings.Page?
+
+    var body: some View {
+        List(pages, id: \.self, selection: $selection) { page in
+            Label {
+                Text(page.title).foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: page.icon.symbol)
+                    .resizable().scaledToFit().fontWeight(.medium)
+                    .foregroundStyle(.white)
+                    .frame(width: 14, height: 14)
+                    .frame(width: 21, height: 21)
+                    .background(page.icon.color.gradient, in: .rect(cornerRadius: 5))
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 4)
+            .tag(page)
+        }
+        .listStyle(.sidebar)
+        .environment(\.defaultMinListRowHeight, 34)
+        .accessibilityLabel("Settings")
+        .accessibilityIdentifier("settings-sidebar")
+    }
+}
+
 private struct MacSettingsMatches: View {
     let catalog: MacSettingsCatalog
-    let index: SettingsSearchIndex
-    @Binding var query: String
-    @Binding var selected: String?
-    let close: () -> Void
+    let results: [SettingsSearchEntry]
+    let query: String
+    let active: SettingsSearchEntry?
     let reveal: (SettingsSearchEntry) -> Void
     @Environment(\.locale) private var locale
     @State private var hovered: String?
 
     var body: some View {
-        let results = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? ["theme", "card-labels", "resume-rewind", "subtitle-size"].compactMap { id in
-                catalog.entries.first { $0.id == id }
-            }
-            : index.results(for: query)
-        let active = results.first(where: { $0.id == selected }) ?? results.first
-        VStack(spacing: 0) {
-            HStack {
-                MacSettingsField(query: $query, move: { step in
-                    guard let active, let index = results.firstIndex(of: active) else { return }
-                    selected = results[min(max(0, index + step), results.count - 1)].id
-                }, open: { if let active { reveal(active) } }, close: close)
-                .frame(height: 25)
-                Button("Cancel", action: close)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 10)
-            Divider()
-            if results.isEmpty {
-                ContentUnavailableView.search(text: query)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(results) { entry in
-                                result(entry, active: entry == active)
-                            }
-                        }.padding(12)
-                    }
-                    .onChange(of: active?.id, initial: true) { _, id in
-                        if let id { proxy.scrollTo(id) }
-                    }
+        if results.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(results) { entry in
+                            result(entry, active: entry == active)
+                        }
+                    }.padding(12)
+                }
+                .onChange(of: active?.id, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
                 }
             }
         }
-        .onChange(of: query) { selected = nil }
     }
 
     private func result(_ entry: SettingsSearchEntry, active: Bool) -> some View {
@@ -271,14 +402,19 @@ private struct MacSettingsMatches: View {
 
 private struct MacSettingsField: NSViewRepresentable {
     @Binding var query: String
+    let focusRequest: Int
     let move: (Int) -> Void
     let open: () -> Void
     let close: () -> Void
 
     final class Field: NSSearchField {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.makeFirstResponder(self)
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers == "f" {
+                selectText(nil)
+                return true
+            }
+            return super.performKeyEquivalent(with: event)
         }
     }
 
@@ -295,8 +431,12 @@ private struct MacSettingsField: NSViewRepresentable {
             switch selector {
             case #selector(NSResponder.moveDown(_:)): parent.move(1)
             case #selector(NSResponder.moveUp(_:)): parent.move(-1)
-            case #selector(NSResponder.insertNewline(_:)): parent.open()
-            case #selector(NSResponder.cancelOperation(_:)): parent.close()
+            case #selector(NSResponder.insertNewline(_:)):
+                parent.open()
+                control.window?.makeFirstResponder(nil)
+            case #selector(NSResponder.cancelOperation(_:)):
+                parent.close()
+                control.window?.makeFirstResponder(nil)
             default: return false
             }
             return true
@@ -320,8 +460,10 @@ private struct MacSettingsField: NSViewRepresentable {
             field.placeholderString = placeholder
             field.setAccessibilityLabel(placeholder)
         }
+        let focus = context.coordinator.parent.focusRequest != focusRequest
         context.coordinator.parent = self
         if field.stringValue != query { field.stringValue = query }
+        if focus { field.selectText(nil) }
     }
 }
 #endif

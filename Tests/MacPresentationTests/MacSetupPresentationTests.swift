@@ -2201,13 +2201,13 @@ final class MacSetupPresentationTests: XCTestCase {
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: true)
             viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
             for page in [MacPlaybackSettings.Page.appearance, .home, .libraries, .playback, .subtitles] {
-                try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-560",
-                                 size: CGSize(width: 560, height: 580), scheme: scheme) {
+                try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-760",
+                                 size: CGSize(width: 760, height: 580), scheme: scheme) {
                     MacPlaybackSettings(session: session, page: page).defaultAppStorage(defaults)
                 }
             }
-            try await render("PlayerTabs-\(scheme == .dark ? "dark" : "light")-560",
-                             size: CGSize(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+            try await render("PlayerTabs-\(scheme == .dark ? "dark" : "light")-760",
+                             size: CGSize(width: 760, height: 580), scheme: scheme, scrollToEnd: true) {
                 MacPlaybackSettings(session: session, page: .playback).defaultAppStorage(defaults)
             }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: false)
@@ -3083,7 +3083,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertThrowsError(try catalog.resolve(nature.route))
         XCTAssertTrue(try viewer.hiddenLiveTVAccounts().contains(family.account.id))
         viewer.appearance.theme = .light
-        try await render("LiveSources-light-560", size: CGSize(width: 560, height: 580), scheme: .light) {
+        try await render("LiveSources-light-760", size: CGSize(width: 760, height: 580), scheme: .light) {
             MacPlaybackSettings(session: session, page: .libraries)
         }
         try root.showLiveTV(true, on: family)
@@ -3094,7 +3094,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertThrowsError(try catalog.resolve(nature.route))
         XCTAssertTrue(try catalog.resolve(replacement.route).0 === family)
         viewer.appearance.theme = .dark
-        try await render("LiveBuffer-dark-560", size: CGSize(width: 560, height: 580), scheme: .dark) {
+        try await render("LiveBuffer-dark-760", size: CGSize(width: 760, height: 580), scheme: .dark) {
             MacPlaybackSettings(session: session, page: .playback)
         }
         try store.remove(id: family.account.id)
@@ -3484,8 +3484,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     MacBrowser(library: root).environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
                 }
             }
-            try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-560",
-                             size: CGSize(width: 560, height: 580), scheme: scheme) {
+            try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-760",
+                             size: CGSize(width: 760, height: 580), scheme: scheme) {
                 MacPlaybackSettings(session: session, page: .home)
             }
         }
@@ -4563,8 +4563,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     MacBrowser(library: library).environment(session).macAppearance(viewer.appearance)
                 }
                 if placeholder {
-                    try await render("SpoilerSettings-\(scheme == .dark ? "dark" : "light")-560",
-                                     size: .init(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+                    try await render("SpoilerSettings-\(scheme == .dark ? "dark" : "light")-760",
+                                     size: .init(width: 760, height: 580), scheme: scheme, scrollToEnd: true) {
                         MacPlaybackSettings(session: session)
                     }
                 }
@@ -5066,8 +5066,8 @@ final class MacSetupPresentationTests: XCTestCase {
             settings.orderFront(nil)
             defer { settings.close() }
             let content = try XCTUnwrap(settings.contentView)
-            try await waitFor("Settings didn't load") { firstView(NSSegmentedControl.self, in: content) != nil }
-            try await capture("WindowSettings-\(mode)-560", hero: false, in: settings)
+            try await waitFor("Settings didn't load") { firstView(NSSearchField.self, in: content) != nil }
+            try await capture("WindowSettings-\(mode)", hero: false, in: settings)
         }
         window.collectionBehavior = .fullScreenPrimary
         let toolbar = FullscreenToolbar()
@@ -5343,7 +5343,14 @@ final class MacSetupPresentationTests: XCTestCase {
             bitmap = try await compositedFixture(window)
         }
         if scrollToEnd {
-            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+            func detailScroll(in view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView, scroll.bounds.width > size.width / 2 { return scroll }
+                for child in view.subviews {
+                    if let scroll = detailScroll(in: child) { return scroll }
+                }
+                return nil
+            }
+            let scroll = try XCTUnwrap(detailScroll(in: host))
             let document = try XCTUnwrap(scroll.documentView)
             let clip = scroll.contentView
             let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
