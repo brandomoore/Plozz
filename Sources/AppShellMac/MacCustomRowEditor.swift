@@ -129,7 +129,7 @@ struct MacCustomRowEditor: View {
                 }
             }
             .frame(width: 214)
-            .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+            .macMediaPreferences(session.viewer)
         }
     }
 

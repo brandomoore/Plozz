@@ -8,7 +8,7 @@ import SwiftUI
 /// the artwork's rounded rectangle, the flag's outer corner is trimmed to match
 /// the poster's radius for free.
 ///
-/// Shared by `PosterCardView` (the real card mark) and
+/// Shared by media cards and
 /// `WatchStatusIndicatorSwatch` (the Settings preview) so the two never drift.
 public struct TopTrailingCornerFlag: Shape {
     public init() {}

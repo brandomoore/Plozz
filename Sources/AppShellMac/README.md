@@ -365,7 +365,12 @@ iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes a
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
 Labels follow Home by default, with an independent override for this row.
-Settings > Appearance > Cards controls progress bars and labels by surface.
+Settings > Appearance > Cards controls progress bars, labels, watch marks and
+Display Size. Choose a colored check for watched titles, a corner flag for
+unwatched titles, or neither. Series and seasons can show an attached or
+floating unwatched count instead. Hiding watch marks leaves counts and progress
+independent. Display Size changes card widths, spacing and grid columns for
+this profile on this Mac. Rows still show a quarter of the next card.
 Screens & Navigation > Libraries edits Browse and supported Playlist labels.
 Sources controls library inclusion. Profiles and iCloud Sync have separate pages.
 Click anywhere on **Card labels** to show or hide the individual pickers.

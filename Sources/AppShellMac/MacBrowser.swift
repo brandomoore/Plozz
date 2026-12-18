@@ -2272,6 +2272,7 @@ struct MacCardRail<Cards: View>: View {
     var itemCount: Int?
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
+    @Environment(\.macCardScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @State private var viewport = MacRailViewport.Reference()
@@ -2280,9 +2281,9 @@ struct MacCardRail<Cards: View>: View {
     @State private var viewportWidth: CGFloat = 900
 
     var body: some View {
-        let spacing: CGFloat = 16
+        let spacing = 16 * scale
         let width = max(0, viewportWidth - inset)
-        let count = max(2, MediaRailLayout.wholeCards(available: width, preferredSlot: preferredWidth, spacing: spacing))
+        let count = max(2, MediaRailLayout.wholeCards(available: width, preferredSlot: preferredWidth * scale, spacing: spacing))
         let cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing)
         let heading = customTitle.map { Text(verbatim: $0) } ?? title
         VStack(alignment: .leading, spacing: 12) {
@@ -2397,6 +2398,15 @@ struct MacPoster: View {
     var playlistOrigin: VideoPlaylistPlaybackOrigin?
     var open: ((MediaItem) -> Void)?
     @Environment(MacSession.self) private var session
+    @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsCount
+
+    private var accessibilityValue: Text {
+        let subtitle = Text(verbatim: source ?? "")
+        guard let count = MediaPlaybackIndicatorState(item).episodeCountAccessibilityLabel(
+            enabled: showsCount, hidesStatus: session.spoilers.shouldHideThumbnail(for: item)
+        ) else { return subtitle }
+        return source == nil ? Text(count) : subtitle + Text(verbatim: ", ") + Text(count)
+    }
 
     var body: some View {
         let title = session.spoilers.title(for: item)
@@ -2425,7 +2435,7 @@ struct MacPoster: View {
         }
         .modifier(MacBrowseCardInteraction())
         .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: source ?? ""))
+        .accessibilityValue(accessibilityValue)
         .help([title, source].compactMap { $0 }.joined(separator: " · "))
         .contextMenu { MacProviderActions(item: item) }
     }
@@ -2453,12 +2463,57 @@ private struct MacFeaturedCaption<Caption: View>: View {
     }
 }
 
+extension View {
+    func macWatchStatus(_ item: MediaItem, spoilers: SpoilerSettings, visible: Bool = true) -> some View {
+        overlay(alignment: .topTrailing) {
+            if visible {
+                MacCardWatchMark(item, spoilers: spoilers).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .clipShape(CardGeometry.card)
+    }
+}
+
+private struct MacCardWatchMark: View {
+    private let playback: MediaPlaybackIndicatorState
+    private let hidden: Bool
+    @Environment(\.plozzWatchStatusIndicator) private var indicator
+    @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsCount
+    @Environment(\.plozzEpisodeCountBadgeStyle) private var countStyle
+    @Environment(\.macCardScale) private var scale
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+
+    init(_ item: MediaItem, spoilers: SpoilerSettings) {
+        playback = MediaPlaybackIndicatorState(item)
+        hidden = item.isUpcomingUnaired || spoilers.shouldHideThumbnail(for: item)
+    }
+
+    var body: some View {
+        let factor = max(0.85, scale) * textScale / 2
+        let size = MediaWatchIndicatorStyle.badgeSize * factor
+        let inset = MediaWatchIndicatorStyle.floatingInset(for: size)
+        switch MediaPlaybackIndicatorPresentation.status(for: playback, hidesStatus: hidden, indicator: indicator,
+                                                        showsEpisodeCount: showsCount, seerConnected: false) {
+        case .episodeCount(let count):
+            MediaEpisodeCountBadge(count: count, style: countStyle, size: size, cornerRadius: CardGeometry.radius)
+                .padding(countStyle == .floating ? inset : 0)
+        case .watched:
+            MediaWatchedBadge(size: size).padding(inset)
+        case .unwatched:
+            MediaUnwatchedCorner(size: MediaWatchIndicatorStyle.flagSize * factor)
+        case .library, nil:
+            EmptyView()
+        }
+    }
+}
+
 struct MacCardFace: View {
     let item: MediaItem
     let style: CollectionSection.CardStyle
     let titleLogo: LandscapeTitleLogo
     var showsCaption = true
     var area: ArtworkArea = .homeRows
+    var showsStatus = true
     @Environment(MacSession.self) private var session
     @Environment(\.plozzShowsProgressBars) private var progressBars
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -2488,11 +2543,14 @@ struct MacCardFace: View {
                     }
                 }.accessibilityHidden(true)
             }
-        if style == .poster, !progressBars || item.resumeProgressFraction == nil {
-            face.clipShape(CardGeometry.card)
-        } else {
-            decorated(face, spoilers: spoilers)
+        Group {
+            if style == .poster, !progressBars || item.resumeProgressFraction == nil {
+                face
+            } else {
+                decorated(face, spoilers: spoilers)
+            }
         }
+        .macWatchStatus(item, spoilers: spoilers, visible: showsStatus)
     }
 
     private func decorated(_ face: some View, spoilers: SpoilerSettings) -> some View {
@@ -2542,7 +2600,20 @@ struct MacCardFace: View {
                         .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
                 }
             }
-            .clipShape(CardGeometry.card)
+    }
+}
+
+struct MacMediaGrid<Content: View>: View {
+    var landscape = false
+    @ViewBuilder let content: () -> Content
+    @Environment(\.macCardScale) private var scale
+
+    var body: some View {
+        let size = GridItem.Size.adaptive(minimum: (landscape ? 220 : 135) * scale,
+                                          maximum: (landscape ? 340 : 210) * scale)
+        LazyVGrid(columns: [GridItem(size, spacing: 16 * scale, alignment: .topLeading)],
+                  alignment: .leading, spacing: 20 * scale, content: content)
+            .padding(.horizontal, 28)
     }
 }
 
@@ -2566,8 +2637,7 @@ struct MacGrid: View {
     }
 
     var body: some View {
-        let size: GridItem.Size = landscape ? .adaptive(minimum: 220, maximum: 340) : .adaptive(minimum: 135, maximum: 210)
-        LazyVGrid(columns: [GridItem(size, spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 20) {
+        MacMediaGrid(landscape: landscape) {
             ForEach(items, id: \.stablePresentationID) { item in
                 let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
                                        captionView: captionView, open: open)
@@ -2579,7 +2649,7 @@ struct MacGrid: View {
                     poster
                 }
             }
-        }.padding(.horizontal, 28)
+        }
     }
 }
 
@@ -2922,7 +2992,8 @@ struct MacSearchLanding: View {
             library.openSearchItem(item, path: path)
         } label: {
             HStack(spacing: 14) {
-                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search).frame(width: 44).frame(width: 54)
+                MacCardFace(item: item, style: .poster, titleLogo: .off, area: .search, showsStatus: false)
+                    .frame(width: 44).frame(width: 54)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: session.spoilers.title(for: item)).font(.headline).lineLimit(2)
                     if let label = item.seasonEpisodeLabel ?? item.productionYear.map(String.init) {

@@ -246,9 +246,7 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
                         if episode.cardRuntimeIsRemaining { Text("\(runtime) left") }
                         else { Text(verbatim: runtime) }
                     }
-                    if episode.isPlayed {
-                        Label("Watched", systemImage: "checkmark.circle.fill")
-                    }
+                    if episode.isPlayed { Text("Watched") }
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
                 Text(verbatim: title).font(.headline).lineLimit(2)
@@ -294,6 +292,7 @@ private struct MacSeriesThumbnail: View {
     let episode: MediaItem
     let spoilers: SpoilerSettings
     @Environment(\.plozzShowsProgressBars) private var progressBars
+    @Environment(\.macCardScale) private var scale
 
     var body: some View {
         let url = episode.artworkReferences(for: .episodeThumbnail).compactMap { reference -> URL? in
@@ -303,7 +302,7 @@ private struct MacSeriesThumbnail: View {
         let art = MacEpisodeArtwork(episode, url: url, spoilers: spoilers)
         Rectangle().fill(.quaternary)
             .aspectRatio(16 / 9, contentMode: .fit)
-            .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25)) }
+            .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25 * scale)) }
             .overlay {
                 MacPreferredArtwork(item: episode, area: .episodes, placements: [.episodeThumbnail],
                                     local: art.url.map { [$0] } ?? []) { urls in
@@ -312,7 +311,7 @@ private struct MacSeriesThumbnail: View {
                     }
                 }
             }
-            .clipShape(CardGeometry.card)
+            .macWatchStatus(episode, spoilers: spoilers)
             .overlay {
                 Image(systemName: "play.circle.fill").font(.largeTitle)
                     .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)

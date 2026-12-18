@@ -1687,7 +1687,7 @@ enum PosterCardPresentation {
     }
 
     static func showsWatchStatus(for kind: MediaItemKind) -> Bool {
-        kind != .folder && kind != .collection && kind != .playlist
+        MediaPlaybackIndicatorPresentation.showsWatchStatus(for: kind)
     }
 
     static func showsPlaybackIndicators(for kind: MediaItemKind) -> Bool {

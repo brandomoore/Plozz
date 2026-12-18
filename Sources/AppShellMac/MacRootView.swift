@@ -2570,8 +2570,15 @@ public final class MacSession {
 
 extension View {
     func macMediaPreferences(_ viewer: MacViewer?) -> some View {
-        environment(\.plozzShowsContentRatings, viewer?.contentRatings.showsRatings ?? ContentRatingSettingsStore.defaultShowsRatings)
-            .environment(\.plozzShowsProgressBars, viewer?.watchStatus.showsProgressBars ?? WatchStatusIndicatorSettingsStore.defaultShowsProgressBars)
+        let watch = viewer?.watchStatus
+        return environment(\.plozzShowsContentRatings, viewer?.contentRatings.showsRatings ?? ContentRatingSettingsStore.defaultShowsRatings)
+            .environment(\.macCardScale, (viewer?.density.density ?? .default).scale)
+            .environment(\.plozzWatchStatusIndicator, watch?.indicator ?? .default)
+            .environment(\.plozzWatchIndicatorColor, watch?.color ?? .default)
+            .environment(\.plozzShowsUnwatchedEpisodeCount, watch?.showsUnwatchedEpisodeCount
+                         ?? WatchStatusIndicatorSettingsStore.defaultShowsUnwatchedEpisodeCount)
+            .environment(\.plozzEpisodeCountBadgeStyle, watch?.episodeCountStyle ?? .default)
+            .environment(\.plozzShowsProgressBars, watch?.showsProgressBars ?? WatchStatusIndicatorSettingsStore.defaultShowsProgressBars)
     }
 }
 
@@ -3287,12 +3294,10 @@ private struct MacAppearanceSettings: View {
                 }
             }
             if let viewer = session.viewer {
-                @Bindable var watchStatus = viewer.watchStatus
                 MacSettingsSection(title: "Cards", systemImage: "rectangle.stack") {
-                    Toggle("Show progress bars", isOn: $watchStatus.showsProgressBars)
-                        .macSetting("progress-bars")
+                    MacCardAppearanceControls(watch: viewer.watchStatus, density: viewer.density)
                     MacCardLabels(cards: viewer.cards, expanded: $labelsExpanded)
-                    MacCardStyleControl(cards: viewer.cards, watchStatus: watchStatus)
+                    MacCardStyleControl(cards: viewer.cards, watchStatus: viewer.watchStatus)
                 }
                 MacSettingsSection(title: "Liquid Glass", systemImage: "drop") {
                     MacTransparencyControl(model: viewer.transparency)

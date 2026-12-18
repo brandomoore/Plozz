@@ -354,7 +354,7 @@ struct MacPlayerShelf: View {
                 if new == nil { face = old?.person.id }
             }
             .environment(session)
-            .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+            .macMediaPreferences(session.viewer)
         }
     }
 }
@@ -603,7 +603,7 @@ struct MacPlayerEpisodeCard: View {
                             .shadow(radius: 2).padding(8)
                     }
                 }
-                .clipShape(shape)
+                .macWatchStatus(item, spoilers: spoilers, visible: !playing)
                 .overlay { if playing { shape.strokeBorder(.primary, lineWidth: 2) } }
                 .accessibilityHidden(true)
             Text(verbatim: title).font(.headline)

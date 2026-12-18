@@ -146,7 +146,7 @@ struct MacUpcomingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let style = appearance.style {
-                MacCardFace(item: release.item, style: style, titleLogo: appearance.titleLogo)
+                MacCardFace(item: release.item, style: style, titleLogo: appearance.titleLogo, showsStatus: false)
                     .environment(\.plozzShowsProgressBars, false)
                 if style != .featured {
                     Text(verbatim: session.spoilers.title(for: release.item)).font(.headline).lineLimit(1)
@@ -185,6 +185,7 @@ struct MacUpcomingLink: View {
 
 struct MacUpcomingPage: View {
     let library: MacLibrary
+    @Environment(\.macCardScale) private var scale
     @Environment(\.calendar) private var calendar
     @Environment(MacSession.self) private var session
     @State private var day = Date()
@@ -246,7 +247,8 @@ struct MacUpcomingPage: View {
                         ForEach(groups.keys.sorted(), id: \.self) { date in
                             VStack(alignment: .leading) {
                                 Text(date, format: .dateTime.weekday(.wide).month(.wide).day()).font(.title2.bold())
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150 * scale), spacing: 16 * scale)],
+                                          spacing: 20 * scale) {
                                     ForEach(groups[date] ?? []) { release in
                                         MacUpcomingLink(release: release, library: library, appearance: .init())
                                     }

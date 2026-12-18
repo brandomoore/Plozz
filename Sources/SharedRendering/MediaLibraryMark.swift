@@ -170,7 +170,7 @@ public struct MediaLibraryMarkView: View {
     /// mark comfortable on one would dominate the other. A ratio keeps its
     /// optical weight steady instead.
     public static func size(forCardWidth width: CGFloat) -> CGFloat {
-        (width * (PlozzTheme.Metrics.watchedBadgeSize / PlozzTheme.Metrics.posterWidth)).rounded()
+        (width * (MediaWatchIndicatorStyle.badgeSize / MediaWatchIndicatorStyle.posterWidth)).rounded()
     }
 }
 #endif

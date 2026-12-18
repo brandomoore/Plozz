@@ -227,6 +227,7 @@ struct MacSettingsCatalog {
         let section: LocalizedStringResource?
         switch entry.page {
         case .allScreens: section = nil
+        case .cards: section = "Cards"
         case .artwork: section = "Artwork"
         case .circadian: section = "Circadian Mode"
         case .playerTabs: section = "Player tabs"

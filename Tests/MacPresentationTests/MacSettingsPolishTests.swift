@@ -59,6 +59,21 @@ final class MacSettingsPolishTests: XCTestCase {
         try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         defer { session.library?.deactivate() }
         let viewer = try XCTUnwrap(session.viewer)
+        let cardIDs: Set<String> = ["watch-indicators", "watch-indicator-color", "episode-count",
+                                    "episode-count-style", "display-size"]
+        let catalog = MacSettingsCatalog(session: session)
+        XCTAssertTrue(ids().isSuperset(of: cardIDs))
+        XCTAssertTrue(cardIDs.allSatisfy { catalog.pages[$0] == .appearance })
+        let cards = SettingsSearchIndex(entries: catalog.entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(cards.results(for: "watch indicator color").first?.id, "watch-indicator-color")
+        XCTAssertEqual(cards.results(for: "episode count style").first?.id, "episode-count-style")
+        XCTAssertEqual(cards.results(for: "display size").first?.id, "display-size")
+        viewer.watchStatus.indicator = .hidden
+        XCTAssertFalse(ids().contains("watch-indicator-color"))
+        XCTAssertTrue(ids().contains("episode-count-style"))
+        viewer.watchStatus.showsUnwatchedEpisodeCount = false
+        XCTAssertFalse(ids().contains("episode-count-style"))
+        XCTAssertTrue(ids().isSuperset(of: ["episode-count", "progress-bars", "watch-indicators"]))
         XCTAssertTrue(ids().contains("remember-audio"))
         XCTAssertTrue(ids().isSuperset(of: ["downloads-quality", "downloads-speed", "downloads-confirm", "offline-mode"]))
         XCTAssertFalse(ids().contains("downloads-bitrate"))
@@ -113,10 +128,15 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings", "hero-rating-count", "hero-logo-size"]))
         session.addProfile(named: "Other")
         XCTAssertFalse(session.viewer === viewer)
+        XCTAssertTrue(ids().isSuperset(of: cardIDs))
         XCTAssertEqual(session.viewer?.downloadSettings.policy.quality, .original)
         XCTAssertEqual(session.viewer?.playback.settings.audioLanguagePreference, .original)
         XCTAssertEqual(session.viewer?.playback.settings.rememberAudioTrackPerSeries, true)
         XCTAssertTrue(ids().contains("auto-hide-delay"))
+        session.select(profile: viewer.profileID)
+        XCTAssertEqual(session.viewer?.watchStatus.indicator, .hidden)
+        XCTAssertEqual(session.viewer?.watchStatus.showsUnwatchedEpisodeCount, false)
+        XCTAssertTrue(ids().isDisjoint(with: ["watch-indicator-color", "episode-count-style"]))
     }
 
     func testKeyboardSearchRevealsSettingsAndReturnsWithoutEditing() async throws {
@@ -299,6 +319,45 @@ final class MacSettingsPolishTests: XCTestCase {
     private func switches(in view: NSView) -> [NSSwitch] {
         if let control = view as? NSSwitch, !control.isHiddenOrHasHiddenAncestor { return [control] }
         return view.subviews.flatMap { switches(in: $0) }
+    }
+
+    func testCardMenusPersistForTheActiveViewerOnly() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "guest", defaults: defaults)
+        let host = NSHostingView(rootView: Form {
+            MacSettingsSection(title: "Cards", systemImage: "rectangle.stack") {
+                MacCardAppearanceControls(watch: viewer.watchStatus, density: viewer.density)
+            }
+        }
+        .formStyle(.grouped)
+        .environment(\.locale, Locale(identifier: "en_US"))
+        .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 560, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let frames = switches(in: host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
+        XCTAssertEqual(frames.count, 2)
+        let count = try XCTUnwrap(frames.first)
+        let progress = try XCTUnwrap(frames.last)
+        let row = (count.midY - progress.midY) / 2
+        try await selectMenuItem("Green", replacing: "White", in: window, at: .init(x: count.midX, y: count.midY + row))
+        try await selectMenuItem("Floating", replacing: "Attached", in: window, at: .init(x: count.midX, y: count.midY - row))
+        try await selectMenuItem("Huge", replacing: "Default", in: window, at: .init(x: progress.midX, y: progress.midY - row))
+        try click(window, at: .init(x: count.midX, y: count.midY))
+        await Task.yield()
+        let restored = MacViewer(profileID: "guest", defaults: defaults)
+        XCTAssertEqual(restored.watchStatus.color, .green)
+        XCTAssertEqual(restored.watchStatus.episodeCountStyle, .floating)
+        XCTAssertFalse(restored.watchStatus.showsUnwatchedEpisodeCount)
+        XCTAssertEqual(restored.density.density, .extraLarge)
+        XCTAssertEqual(UIDensitySettingsStore(defaults: defaults).load(), .default)
     }
 
     func testDefaultPlayerKeepsUnavailableChoicesDisabledAndPlozzSelectionDeviceWide() async throws {

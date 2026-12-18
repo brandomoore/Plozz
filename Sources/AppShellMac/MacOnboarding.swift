@@ -383,6 +383,7 @@ final class MacViewer {
     private(set) var home: HomeLibraryVisibilityModel
     private(set) var watchlistBrowse: WatchlistBrowseModel
     private(set) var cards: CardStyleSettingsModel
+    let density: UIDensitySettingsModel
     private(set) var watchStatus: WatchStatusIndicatorSettingsModel
     private(set) var contentRatings: ContentRatingSettingsModel
     let hero: HeroSettingsModel
@@ -427,6 +428,7 @@ final class MacViewer {
             captionStore: CardCaptionSettingsStore(defaults: defaults, namespace: namespace),
             artworkStore: ArtworkSettingsStore(defaults: defaults, namespace: namespace)
         )
+        density = UIDensitySettingsModel(store: UIDensitySettingsStore(defaults: defaults, namespace: namespace))
         watchStatus = WatchStatusIndicatorSettingsModel(
             store: WatchStatusIndicatorSettingsStore(defaults: defaults, namespace: namespace)
         )

@@ -26,8 +26,6 @@ import UniformTypeIdentifiers
     static let utilityGap: CGFloat = 9
     static let playerMargin: CGFloat = 16
     nonisolated static let inlineModesWidth: CGFloat = 560
-    static let columns = [GridItem(.adaptive(minimum: 145, maximum: DesktopMediaRailLayout.posterMaximum),
-                                   spacing: gridSpacing)]
 }
 
 struct MacMusicCover: View {
@@ -1166,6 +1164,7 @@ private struct MacMusicGroup<Content: View>: View {
     let title: LocalizedStringKey
     let compact: Bool
     @ViewBuilder let content: () -> Content
+    @Environment(\.macCardScale) private var scale
 
     var body: some View {
         if compact {
@@ -1174,7 +1173,9 @@ private struct MacMusicGroup<Content: View>: View {
                 content()
             }
         } else {
-            LazyVGrid(columns: MusicLayout.columns, alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+            let size = GridItem.Size.adaptive(minimum: 145 * scale, maximum: DesktopMediaRailLayout.posterMaximum * scale)
+            LazyVGrid(columns: [GridItem(size, spacing: MusicLayout.gridSpacing * scale)],
+                      alignment: .leading, spacing: MusicLayout.sectionSpacing * scale) {
                 content()
             }
         }

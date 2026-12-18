@@ -33,7 +33,7 @@ private enum PreviewTileState {
 /// A tiny mock "poster row" painted with fixed colours: a faux title bar over
 /// three poster tiles representing a finished title, an in-progress series (always
 /// follows the progress-bar preference) and a brand-new title. Which tiles wear a corner mark is
-/// driven by `indicator`, so the two option cards differ only in *where* the mark
+/// driven by `indicator`, so the option cards differ only in *where* the mark
 /// lands — exactly the choice the setting makes. Fills whatever frame the caller
 /// gives it and stays proportionate at the compact and full sizes.
 private struct WatchIndicatorMini: View {

@@ -49,6 +49,51 @@ struct MacTransparencyControl: View {
     }
 }
 
+struct MacCardAppearanceControls: View {
+    @Bindable var watch: WatchStatusIndicatorSettingsModel
+    @Bindable var density: UIDensitySettingsModel
+
+    var body: some View {
+        MacPreviewPicker(options: WatchStatusIndicator.allCases, selection: $watch.indicator, title: \.displayName,
+                         identifier: "watch-indicator", detail: \.detail) { indicator in
+            WatchStatusIndicatorSwatch(indicator: indicator, cornerRadius: CardGeometry.contentRadius)
+                .frame(height: MacAppearanceMetrics.regularHeight)
+        }
+        .accessibilityLabel("Watch indicators")
+        .macSetting("watch-indicators")
+        if watch.indicator != .hidden {
+            Picker("Color", selection: $watch.color) {
+                ForEach(WatchIndicatorColor.allCases) { color in
+                    Label {
+                        Text(color.displayName)
+                    } icon: {
+                        Image(systemName: "circle.fill").foregroundStyle(MediaWatchIndicatorStyle.fill(color))
+                    }
+                    .tag(color)
+                }
+            }
+            .macSetting("watch-indicator-color")
+        }
+        Toggle("Show unwatched episode count", isOn: $watch.showsUnwatchedEpisodeCount)
+            .macSetting("episode-count")
+        if watch.showsUnwatchedEpisodeCount {
+            Picker(LocalizedStringResource("episodeCountStyle.label", defaultValue: "Episode count style"),
+                   selection: $watch.episodeCountStyle) {
+                ForEach(EpisodeCountBadgeStyle.allCases) { style in Text(style.displayName).tag(style) }
+            }
+            .macSetting("episode-count-style")
+        }
+        Toggle("Show progress bars", isOn: $watch.showsProgressBars)
+            .macSetting("progress-bars")
+        Picker("Display Size", selection: $density.density) {
+            ForEach(UIDensity.allCases) { size in
+                Label(size.displayName, systemImage: size.symbolName).tag(size)
+            }
+        }
+        .macSetting("display-size")
+    }
+}
+
 struct MacCardStyleControl: View {
     @Bindable var cards: CardStyleSettingsModel
     let watchStatus: WatchStatusIndicatorSettingsModel

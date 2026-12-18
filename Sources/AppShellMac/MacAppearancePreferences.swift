@@ -5,6 +5,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var macTransparencyPreference: TransparencyPreference = .default
+    @Entry var macCardScale: CGFloat = UIDensity.default.scale
 
     var macReduceTransparency: Bool {
         macTransparencyPreference.reducesTransparency(systemReduceTransparency: accessibilityReduceTransparency)
@@ -66,7 +67,9 @@ enum MacAppearanceSearch {
     @MainActor
     static func targets(for viewer: MacViewer) -> [String] {
         let settings = viewer.nightShift.settings
-        let base = ["liquid-glass", "card-style", "circadian"]
+        var base = ["liquid-glass", "card-style", "circadian", "watch-indicators", "episode-count", "display-size"]
+        if viewer.watchStatus.indicator != .hidden { base.append("watch-indicator-color") }
+        if viewer.watchStatus.showsUnwatchedEpisodeCount { base.append("episode-count-style") }
         guard settings.isEnabled else { return base }
         let hidden = SettingsSearchCatalog.circadianScheduleFallbacks(isEnabled: true, mode: settings.scheduleMode)
         return base + SettingsSearchCatalog.targets(on: .circadian).filter {
