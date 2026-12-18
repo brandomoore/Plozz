@@ -68,8 +68,10 @@ final class MacTrackerTests: XCTestCase {
                                                    tokenStore: InMemoryTrackerTokenStore(), namespace: namespace),
                 publicMetaDB: PublicMetaDBService(credentials: Keys(), http: http, namespace: namespace,
                                                   defaults: defaults, watchlistReceiptStore: state),
-                anilist: AniListService(config: .init(), http: http, tokenStore: InMemoryAniListTokenStore(), namespace: namespace),
-                mal: MALService(config: .init(), http: http, tokenStore: InMemoryMALTokenStore(), namespace: namespace),
+                anilist: AniListService(config: .init(clientID: "fixture"), http: http,
+                                        tokenStore: InMemoryAniListTokenStore(), namespace: namespace),
+                mal: MALService(config: .init(clientID: "fixture"), http: http,
+                                tokenStore: InMemoryMALTokenStore(), namespace: namespace),
                 lastfm: LastFmServiceFactory.make(config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: music,
                                                  tokenStore: musicTokens, namespace: namespace)
             )
@@ -96,7 +98,7 @@ final class MacTrackerTests: XCTestCase {
         }
     }
 
-    private func press(_ label: String, in host: NSView) async throws {
+    private func press(_ label: String, in host: NSView, capture name: String? = nil) async throws {
         let window = try XCTUnwrap(host.window)
         var labels: [String] = []
         let deadline = ContinuousClock.now + .seconds(4)
@@ -110,13 +112,81 @@ final class MacTrackerTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
             let rows = request.results ?? []
             labels = rows.compactMap { $0.topCandidates(1).first?.string }
-            if let row = rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
+            let exact = rows.last { $0.topCandidates(1).first?.string == label }
+            if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
+                if let name { try capture(bitmap, name: name) }
                 let box = row.boundingBox
                 try click(window, at: CGPoint(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height))
                 return
             }
         } while ContinuousClock.now < deadline
         XCTFail("Missing rendered control \(label): \(labels)")
+    }
+
+    private func capture(_ bitmap: NSBitmapImageRep, name: String) throws {
+        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func verifyApprovalCode(in host: NSView, expected: String, name: String) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scan = VNDetectBarcodesRequest()
+            scan.symbologies = [.qr]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
+            if let payload = scan.results?.first?.payloadStringValue {
+                XCTAssertEqual(payload, expected)
+                try capture(bitmap, name: name)
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("Couldn’t decode the mounted \(name) QR code")
+    }
+
+    func testMountedLastFmApprovalDisplaysTheCurrentRequestAndAcceptsBrowserApproval() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        try fixture.musicTokens.clear()
+        fixture.music.stubSequence(pathSuffix: "/2.0/", jsons: [
+            #"{"token":"fixture-approval"}"#, #"{"error":14,"message":"Pending"}"#,
+            #"{"session":{"key":"fixture-session","name":"Listener"}}"#
+        ])
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        for page in runtime.services.pages { await runtime.services.refresh(page) }
+        let service = try XCTUnwrap(runtime.services.lastfm)
+        var browser: URL?
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .trackers)
+            .environment(\.openURL, OpenURLAction { browser = $0; return .handled })
+            .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
+        let panel = offscreenWindow(size: .init(width: 560, height: 580))
+        panel.contentView = host
+        panel.orderFront(nil)
+        defer { panel.close() }
+        try await press("Last.fm", in: host, capture: "Tracker accounts")
+        try await press("Connect Last.fm", in: host, capture: "Last.fm connection")
+        let deadline = ContinuousClock.now + .seconds(8)
+        while case .disconnected = service.phase, ContinuousClock.now < deadline { await Task.yield() }
+        guard case .connecting(let approval, _) = service.phase else { return XCTFail("No active approval") }
+        try await verifyApprovalCode(in: host, expected: approval, name: "Last.fm approval")
+        try await press("Authorize on Last.fm", in: host)
+        XCTAssertEqual(browser?.absoluteString, approval)
+        while service.historyConnectionID == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(service.phase, .connected(username: "Listener"))
+        XCTAssertEqual(fixture.music.sentPaths.count, 3)
+        try await press("Disconnect", in: host, capture: "Last.fm connected")
+        await Task.yield()
+        XCTAssertNil(fixture.musicTokens.load())
     }
 
     func testMountedSettingsUseSharedCatalogAndPersistPauseWithoutDisconnecting() async throws {
@@ -161,7 +231,7 @@ final class MacTrackerTests: XCTestCase {
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
         try fixture.simklTokens.clear()
         fixture.simkl.stub(pathSuffix: "/oauth/pin", json: """
-            {"user_code":"fixture","verification_url":"https://example.invalid","expires_in":600,"interval":60}
+            {"user_code":"FIXTURE","verification_url":"https://simkl.com/pin","expires_in":600,"interval":60}
             """)
         let session = try fixture.session()
         defer { fixture.close(session) }
@@ -176,6 +246,7 @@ final class MacTrackerTests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(3)
         while case .disconnected = runtime.services.simkl.phase, ContinuousClock.now < deadline { await Task.yield() }
         guard case .connecting = runtime.services.simkl.phase else { return XCTFail("No pending device code") }
+        try await verifyApprovalCode(in: host, expected: "https://simkl.com/pin/FIXTURE", name: "Simkl device code")
         session.addProfile(named: "Second")
         XCTAssertFalse(runtime.authorized)
         XCTAssertEqual(runtime.services.simkl.phase, .disconnected)
@@ -229,6 +300,48 @@ final class MacTrackerTests: XCTestCase {
         stale(request, progress, .start)
         await restored.reports?.value
         XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/start" }.count, 1)
+    }
+
+    func testApprovedLastFmSessionSurvivesKeychainReopenAndCanDisconnect() async throws {
+        let namespace = UUID().uuidString
+        let serviceID = "com.plozz.fixture.\(UUID().uuidString)"
+        let http = StubHTTPClient()
+        http.stubSequence(pathSuffix: "/2.0/", jsons: [
+            #"{"token":"fixture-approval"}"#,
+            #"{"session":{"name":"Fixture","key":"fixture-session"}}"#
+        ])
+        func connection() -> LastFmService {
+            LastFmService(config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: http,
+                          tokenStore: KeychainLastFmTokenStore(service: serviceID, namespace: namespace), namespace: namespace)
+        }
+        let initial = connection()
+        defer {
+            do {
+                try KeychainLastFmTokenStore(service: serviceID, namespace: namespace).clear()
+                for key in UserDefaults.standard.dictionaryRepresentation().keys
+                    where key.hasPrefix("com.plozz.tracker.activation.lastfm.") && key.hasSuffix(".\(namespace)") {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+            catch { XCTFail("Fixture cleanup: \(error)") }
+        }
+        initial.connect()
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < deadline {
+            if case .connected = initial.phase { break }
+            if case .error = initial.phase { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(initial.phase, .connected(username: "Fixture"))
+        XCTAssertNil(KeychainLastFmTokenStore(service: serviceID, namespace: "other").load())
+        let restored = connection()
+        await restored.refreshStatus()
+        XCTAssertEqual(restored.phase, .connected(username: "Fixture"))
+        XCTAssertTrue(restored.trackerEnabled)
+        await restored.disconnect()
+        await initial.refreshStatus()
+        XCTAssertEqual(initial.phase, .disconnected)
+        XCTAssertEqual(http.sentPaths.count, 2)
     }
 
     func testMusicUsesLastFmOnlyAndStopsOnAccountChange() async throws {

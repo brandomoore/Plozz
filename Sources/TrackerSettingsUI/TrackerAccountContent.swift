@@ -19,6 +19,16 @@ package struct TrackerAccountContent: View {
     let services: TrackerServices
     let makeSession: @MainActor (any TrackerHistorySyncReading) -> TrackerHistoryImportSession
 
+    /// Mac groups a lone connect action with the service introduction. Keep
+    /// the same button and search anchor as the regular account section.
+    package var showsConnectOnly: Bool {
+        #if os(macOS)
+        page != .publicMetaDB && services.rowPhase(for: page) == .disconnected
+        #else
+        false
+        #endif
+    }
+
     package init(page: SettingsSearchPage, services: TrackerServices,
                  makeSession: @escaping @MainActor (any TrackerHistorySyncReading) -> TrackerHistoryImportSession) {
         self.page = page
@@ -44,7 +54,12 @@ package struct TrackerAccountContent: View {
             case .myanimelist:
                 account(services.mal) { MALSettingsContent(service: services.mal) }
             case .lastfm:
-                if let music = services.lastfm { LastFmSettingsContent(service: music) }
+                if let music = services.lastfm {
+                    if let connection = music.historyConnectionID {
+                        TrackerActivationRow(tracker: music, trackerID: "lastfm").id(connection)
+                    }
+                    credentialsSection { LastFmSettingsContent(service: music) }
+                }
             default: EmptyView()
             }
         }
@@ -58,7 +73,16 @@ package struct TrackerAccountContent: View {
             TrackerAccountSettingsRows(tracker: tracker, makeSession: { makeSession(tracker) }).id(connection)
         }
 
-        SettingsSectionGroup("Account", content: credentials)
+        credentialsSection(content: credentials)
+    }
+
+    @ViewBuilder private func credentialsSection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if os(macOS)
+        if showsConnectOnly { content() }
+        else { SettingsSectionGroup("Account", content: content) }
+        #else
+        SettingsSectionGroup("Account", content: content)
+        #endif
     }
 }
 
@@ -66,29 +90,29 @@ private struct LastFmSettingsContent: View {
     let service: LastFmService
 
     var body: some View {
-        if let connection = service.historyConnectionID {
-            TrackerActivationRow(tracker: service, trackerID: "lastfm").id(connection)
-        }
-        SettingsSectionGroup("Account") {
-            switch service.phase {
-            case .unknown: loadingStatus
-            case .unavailable: unavailableStatus
-            case .disconnected: connect
-            case .connecting(let url, _):
-                if let destination = URL(string: url) { Link("Authorize on Last.fm", destination: destination) }
-                Button("Cancel", role: .cancel) { service.cancelConnect() }.settingsActionRow()
-            case .connected(let username):
-                connectedStatus(username: username)
-                Button("Disconnect", role: .destructive) { Task { await service.disconnect() } }.settingsActionRow()
-            case .error(let message):
-                errorStatus(message)
-                connect
-            }
+        switch service.phase {
+        case .unknown: loadingStatus
+        case .unavailable: unavailableStatus
+        case .disconnected: connect
+        case .connecting(let url, let expiresAt):
+            #if os(macOS)
+            MacTrackerPairing(url: url, action: "Authorize on Last.fm", expiresAt: expiresAt, cancel: service.cancelConnect)
+            #else
+            if let destination = URL(string: url) { Link("Authorize on Last.fm", destination: destination) }
+            Button("Cancel", role: .cancel) { service.cancelConnect() }.settingsActionRow()
+            #endif
+        case .connected(let username):
+            connectedStatus(username: username)
+            Button("Disconnect", role: .destructive) { Task { await service.disconnect() } }.settingsActionRow()
+        case .error(let message):
+            errorStatus(message)
+            connect
         }
     }
 
     private var connect: some View {
-        Button("Connect Last.fm") { service.connect() }.settingsActionRow().trackerConnectionSearchTarget(.lastfm)
+        Button("Connect Last.fm", systemImage: "link", action: service.connect)
+            .settingsActionRow().trackerConnectionSearchTarget(.lastfm)
     }
 }
 
@@ -108,7 +132,11 @@ private struct TraktSettingsContent: View {
             Button("Reconnect Trakt", role: .destructive, action: connect)
             Button("Cancel", role: .cancel) {}
         } message: {
+            #if os(macOS)
+            Text("Reconnecting replaces this profile’s Trakt connection on this Mac.")
+            #else
             Text("Try Retry first. Reconnecting replaces this profile's Trakt connection on all your Plozz devices. Other profiles are not affected.")
+            #endif
         }
         .onChange(of: service.phase) { _, _ in
             confirmingReconnect = false
@@ -130,7 +158,12 @@ private struct TraktSettingsContent: View {
                 service.cancelConnect()
             }
             .settingsActionRow()
-        case let .connecting(userCode, verificationURL, _):
+        case let .connecting(userCode, verificationURL, expiresAt):
+            #if os(macOS)
+            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode),
+                              action: "Open Trakt", code: userCode, expiresAt: expiresAt,
+                              lifetime: service.codeLifetime, cancel: service.cancelConnect)
+            #else
             Text("Enter this code on Trakt:")
                 .plozzForeground(.secondary)
             Text(userCode)
@@ -146,6 +179,7 @@ private struct TraktSettingsContent: View {
                 service.cancelConnect()
             }
             .settingsActionRow()
+            #endif
         case let .connected(username):
             connectedStatus(username: username)
             Button("Disconnect", role: .destructive) {
@@ -203,7 +237,11 @@ private struct WetrakrSettingsContent: View {
                 Button("Reconnect WeTrakr", role: .destructive, action: connect)
                 Button("Cancel", role: .cancel) {}
             } message: {
+                #if os(macOS)
+                Text("Reconnecting replaces this profile’s WeTrakr connection on this Mac.")
+                #else
                 Text("Try Retry first. Reconnecting replaces this profile's WeTrakr connection on all your Plozz devices. Other profiles are not affected.")
+                #endif
             }
             .onChange(of: service.phase) { _, _ in
                 confirmingReconnect = false
@@ -224,7 +262,12 @@ private struct WetrakrSettingsContent: View {
             loadingStatus
             Button("Cancel", role: .cancel) { service.cancelConnect() }
                 .settingsActionRow()
-        case let .connecting(code, verificationURL, _):
+        case let .connecting(code, verificationURL, expiresAt):
+            #if os(macOS)
+            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: code),
+                              action: "Open WeTrakr", code: code, expiresAt: expiresAt,
+                              lifetime: service.codeLifetime, cancel: service.cancelConnect)
+            #else
             Text("Enter this code on WeTrakr:")
                 .plozzForeground(.secondary)
             Text(code)
@@ -236,6 +279,7 @@ private struct WetrakrSettingsContent: View {
             }
             Button("Cancel", role: .cancel) { service.cancelConnect() }
                 .settingsActionRow()
+            #endif
         case let .connected(username):
             connectedStatus(username: username)
             Button("Disconnect", role: .destructive) { Task { await service.disconnect() } }
@@ -280,7 +324,12 @@ private struct SimklSettingsContent: View {
             unavailableStatus
         case .disconnected:
             connectButton
-        case let .connecting(userCode, verificationURL, _):
+        case let .connecting(userCode, verificationURL, expiresAt):
+            #if os(macOS)
+            MacTrackerPairing(url: TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode),
+                              action: "Open Simkl", code: userCode, expiresAt: expiresAt,
+                              lifetime: service.codeLifetime, cancel: service.cancelConnect)
+            #else
             Text("Enter this code on Simkl:")
                 .plozzForeground(.secondary)
             Text(userCode)
@@ -296,6 +345,7 @@ private struct SimklSettingsContent: View {
                 service.cancelConnect()
             }
             .settingsActionRow()
+            #endif
         case let .connected(username):
             connectedStatus(username: username)
             Button("Disconnect", role: .destructive) {
@@ -366,6 +416,9 @@ private struct AniListSettingsContent: View {
         submitButtonTitle: String,
         submit: @escaping () -> Void
     ) -> some View {
+        #if os(macOS)
+        MacTrackerPairing(url: authorizationURL, action: "Open AniList")
+        #else
         Text("Authorize in your browser, then enter the short code shown there.")
             .plozzForeground(.secondary)
         if let url = URL(string: authorizationURL) {
@@ -374,6 +427,7 @@ private struct AniListSettingsContent: View {
             }
             .settingsActionRow()
         }
+        #endif
         TextField("Authorization code", text: $code)
             #if os(iOS)
             .textInputAutocapitalization(.characters)
@@ -403,6 +457,9 @@ private struct MALSettingsContent: View {
         case .disconnected:
             connectButton
         case let .awaitingAuthorizationCode(authorizationURL):
+            #if os(macOS)
+            MacTrackerPairing(url: authorizationURL, action: "Open MyAnimeList")
+            #else
             Text("Authorize in your browser, then enter the short code shown there.")
                 .plozzForeground(.secondary)
             if let url = URL(string: authorizationURL) {
@@ -411,10 +468,11 @@ private struct MALSettingsContent: View {
                 }
                 .settingsActionRow()
             }
+            #endif
             TextField("Authorization code", text: $code)
                 #if os(iOS)
-            .textInputAutocapitalization(.characters)
-            #endif
+                .textInputAutocapitalization(.characters)
+                #endif
                 .autocorrectionDisabled()
             Button("Redeem Code") {
                 service.submitAuthorizationCode(code)

@@ -38,7 +38,15 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
                                   fallbackToPerUser: false, synchronizable: true),
             local: KeychainStore(service: service, userIndependent: false,
                                  fallbackToPerUser: false),
-            allowsSync: { SyncSetupFeatureFlag().allowsAutomaticSignInSync },
+            allowsSync: {
+                #if os(macOS)
+                // The native Mac app has no Sync & Setup flow or shared Keychain
+                // entitlement. Missing onboarding state is not legacy sync consent.
+                false
+                #else
+                SyncSetupFeatureFlag().allowsAutomaticSignInSync
+                #endif
+            },
             synchronizableAttribute: { Self.storedSynchronizable(service: service, account: $0) }
         )
     }
