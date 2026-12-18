@@ -3151,7 +3151,7 @@ public struct MacPlaybackSettings: View {
             if let viewer = session.viewer {
                 MacAmbientSettings(session: session, background: viewer.heroBackground, theme: viewer.themeMusic)
             }
-        case .playback: MacPlayerSettings(session: session)
+        case .playback: MacPlayerSettings(session: session, customPlayerExpanded: target?.id == "external-template")
         case .musicPlayer:
             if let model = session.musicPlayer { MacMusicSettings(model: model) }
         case .trackers:
@@ -3407,6 +3407,7 @@ private struct MacLibrarySettings: View {
 
 private struct MacPlayerSettings: View {
     let session: MacSession
+    let customPlayerExpanded: Bool
 
     var body: some View {
         Form {
@@ -3481,6 +3482,7 @@ private struct MacPlayerSettings: View {
                 if session.library != nil {
                     MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
                         MacExternalPlayerPicker(legacy: playback.settings.externalPlayer, model: session.externalPlayer)
+                        MacCustomPlayerEditor(model: session.externalPlayer, expanded: customPlayerExpanded)
                     }
                 }
                 MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {

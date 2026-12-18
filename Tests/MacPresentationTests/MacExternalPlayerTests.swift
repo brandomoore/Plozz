@@ -39,7 +39,7 @@ final class MacExternalPlayerTests: XCTestCase {
             var opened: URL?
             let launched = try await MacExternalPlayer.launch(
                 item: request.item, request: request, url: url, library: library, model: model,
-                applicationURL: { player in player == .infuse ? self.application : nil },
+                applicationURL: { $0.player == .infuse ? self.application : nil },
                 open: { link, app in
                     XCTAssertEqual(app, self.application)
                     opened = link
@@ -62,7 +62,7 @@ final class MacExternalPlayerTests: XCTestCase {
         model.settings.player = .infuse
         let launched = try await MacExternalPlayer.launch(
             item: request.item.requestingExternalPlayer(.vlc), request: request, url: url, library: library, model: model,
-            applicationURL: { player in player == .vlc ? self.application : nil },
+            applicationURL: { $0.player == .vlc ? self.application : nil },
             open: { link, app in
                 XCTAssertEqual(link, url)
                 XCTAssertEqual(app, self.application)
@@ -70,6 +70,62 @@ final class MacExternalPlayerTests: XCTestCase {
         )
         XCTAssertTrue(launched)
         XCTAssertEqual(model.settings.player, .infuse)
+    }
+
+    func testCustomPlayWithUsesOneEncodedValueWithoutCallbacksOrChangingTheDefault() async throws {
+        let (library, model, request, url) = try fixture(.plex)
+        defer { library.deactivate() }
+        let template = "fixture-player://play?source={url}&mode=video"
+        model.settings = .init(player: .builtIn, customURLTemplate: template)
+        var opened: URL?
+        let launched = try await MacExternalPlayer.launch(
+            item: request.item.requestingExternalPlayer(.custom), request: request, url: url, library: library, model: model,
+            applicationURL: { choice in
+                XCTAssertEqual(choice.player, .custom)
+                XCTAssertEqual(MacExternalPlayer.customSchemeURL(choice.customURLTemplate)?.absoluteString, "fixture-player://")
+                return self.application
+            },
+            open: { link, app in
+                XCTAssertEqual(app, self.application)
+                opened = link
+            }, isCurrent: { true }
+        )
+        XCTAssertTrue(launched)
+        let link = try XCTUnwrap(opened)
+        XCTAssertEqual(link.scheme, "fixture-player")
+        XCTAssertFalse(link.absoluteString.contains("+"))
+        let query = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(query, [.init(name: "source", value: url.absoluteString), .init(name: "mode", value: "video")])
+        XCTAssertEqual(model.settings.player, .builtIn)
+        XCTAssertEqual(model.settings.customURLTemplate, template)
+    }
+
+    func testCustomTemplateRejectsInvalidLinksAndFallsBackIfItsHandlerDisappears() async throws {
+        let (library, model, request, url) = try fixture(.emby)
+        defer { library.deactivate() }
+        let template = "fixture-player://play?source={url}"
+        for invalid in ["https://example.invalid/?url={url}", "plozz://play/{url}", template + "&again={url}"] {
+            model.settings = .init(player: .custom, customURLTemplate: invalid)
+            let launched = try await MacExternalPlayer.launch(
+                item: request.item, request: request, url: url, library: library, model: model,
+                applicationURL: { _ in XCTFail("Invalid template reached app lookup"); return nil },
+                open: { _, _ in XCTFail("Invalid URL opened") }, isCurrent: { true }
+            )
+            XCTAssertFalse(launched)
+        }
+        model.settings = .init(player: .custom, customURLTemplate: template)
+        XCTAssertEqual(MacExternalPlayer.playWithOptions(model.settings, applicationURL: { _ in nil }), [.builtIn])
+        var attempts = 0
+        for installed in [false, true] {
+            let launched = try await MacExternalPlayer.launch(
+                item: request.item, request: request, url: url, library: library, model: model,
+                applicationURL: { _ in installed ? self.application : nil },
+                open: { _, _ in attempts += 1; throw ExternalPlayerError.unavailable }, isCurrent: { true }
+            )
+            XCTAssertFalse(launched)
+            XCTAssertEqual(model.settings, .init(player: .custom, customURLTemplate: template))
+        }
+        XCTAssertEqual(attempts, 1)
     }
 
     func testOnlyDirectManagedVideoFromTheSelectedAccountCanLeavePlozz() throws {
@@ -121,18 +177,20 @@ final class MacExternalPlayerTests: XCTestCase {
     func testViewerChangeDuringFailedOpenCancelsInsteadOfStartingBuiltInPlayback() async throws {
         let (library, model, request, url) = try fixture()
         defer { library.deactivate() }
-        model.settings.player = .infuse
-        var current = true
-        do {
-            _ = try await MacExternalPlayer.launch(
-                item: request.item, request: request, url: url, library: library, model: model,
-                applicationURL: { _ in self.application },
-                open: { _, _ in
-                    current = false
-                    throw ExternalPlayerError.unavailable
-                }, isCurrent: { current }
-            )
-            XCTFail("An obsolete request must not start another player.")
-        } catch is CancellationError {}
+        for player in [ExternalPlayer.infuse, .custom] {
+            model.settings = .init(player: player, customURLTemplate: "fixture-player://play?source={url}")
+            var current = true
+            do {
+                _ = try await MacExternalPlayer.launch(
+                    item: request.item, request: request, url: url, library: library, model: model,
+                    applicationURL: { _ in self.application },
+                    open: { _, _ in
+                        current = false
+                        throw ExternalPlayerError.unavailable
+                    }, isCurrent: { current }
+                )
+                XCTFail("An obsolete request must not start another player.")
+            } catch is CancellationError {}
+        }
     }
 }

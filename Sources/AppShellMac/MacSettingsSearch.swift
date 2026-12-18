@@ -138,7 +138,8 @@ struct MacSettingsCatalog {
                                            keywords: "music lyrics LRCLIB"))
             }
             add(.subtitles, ["subtitle-remember", "subtitle-default", "subtitle-separate", "subtitle-language", "subtitle-sdh"])
-            add(.playback, ["audio-separate", "external-player", "ask-before-resuming", "show-up-next-card", "skip-intros"])
+            add(.playback, ["audio-separate", "external-player", "external-template", "ask-before-resuming",
+                            "show-up-next-card", "skip-intros"])
             if viewer.playback.settings.showUpNextCard { add(.playback, ["up-next-lead"]) }
             if viewer.playback.settings.skipMarkersEnabled {
                 add(.playback, ["skip-default"])
@@ -230,6 +231,7 @@ struct MacSettingsCatalog {
         case .cards: section = "Cards"
         case .artwork: section = "Artwork"
         case .circadian: section = "Circadian Mode"
+        case .externalPlayer: section = PlaybackFormSection.advanced.title
         case .playerTabs: section = "Player tabs"
         case .continueWatching: section = "Continue Watching"
         case .heroContent: section = "Hero content sources"

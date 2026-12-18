@@ -127,13 +127,19 @@ server with standard options restores the full menu without changing saved choic
 Video buffer and Prefer lossless audio belong to the Mac. Video upscaling,
 the resume prompt, skip modes, Up Next and track choices belong to the profile.
 
-**Default player** applies to everyone on this Mac. Choose Plozz, Infuse or
-VLC. An unavailable saved player stays checked but disabled until you choose
+**Default player** applies to everyone on this Mac. Choose Plozz, Infuse, VLC
+or a custom player. An unavailable saved player stays checked but disabled until you choose
 a replacement. Use **Play With** on Details to choose an app for one video.
 Direct Jellyfin, Emby and Plex links can include a server access token. Only
 choose an app you trust. External apps do not return watch progress on Mac;
-VLC opens the file without a resume position. Unsupported sources, conversions
+VLC and custom players open the file without a resume position. Unsupported sources, conversions
 and unavailable apps keep using the built-in player.
+
+In **Playback > Advanced > Custom player**, enter the app's URL template with
+exactly one `{url}` placeholder, such as `myplayer://play?url={url}`. Plozz
+encodes the entire video URL as one value. Don't include credentials in the
+template. Saving selects the custom player. Choosing Plozz again keeps the
+template available in **Play With** when its app is installed.
 
 **Preferred audio language** in Settings > Playback uses the same title and
 profile rules as mobile and TV. Original uses known title metadata, then the

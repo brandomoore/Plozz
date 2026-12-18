@@ -3230,13 +3230,13 @@ struct MacDetailActions: View {
             .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true))
             .help(Text(MediaItemAction.goToSeason.title))
         }
-        if video, versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0 {
+        let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
+            ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
+        if video, !players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0 {
             Menu {
-                if [.jellyfin, .emby, .plex].contains(library.provider.kind) {
-                    MacExternalPlayerActions(session: session) { player in
-                        session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
-                                     quality: quality, playlistOrigin: playlistOrigin)
-                    }
+                MacExternalPlayerActions(players: players) { player in
+                    session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
+                                 quality: quality, playlistOrigin: playlistOrigin)
                 }
                 if (item.resumePosition ?? 0) > 0 {
                     Button("Start Over", systemImage: "arrow.counterclockwise") {

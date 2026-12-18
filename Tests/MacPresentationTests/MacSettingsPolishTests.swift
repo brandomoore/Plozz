@@ -48,6 +48,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
+        XCTAssertFalse(ids().contains("external-template"))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["icloud-sync"], .sync)
         XCTAssertTrue(ids().contains("audio-language"))
         XCTAssertFalse(ids().contains("remember-audio"))
@@ -113,6 +114,8 @@ final class MacSettingsPolishTests: XCTestCase {
             XCTAssertEqual(routes[id]?.section.title, ProfileSettingsCategory.screensNavigation.localizedTitle)
         }
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(index.results(for: "Player URL template").first?.id, "external-template")
+        XCTAssertEqual(routes["external-template"], .playback)
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertFalse(ids().contains("live-buffer"))
         viewer.hero.settings.isEnabled = true
@@ -361,9 +364,12 @@ final class MacSettingsPolishTests: XCTestCase {
     }
 
     func testDefaultPlayerKeepsUnavailableChoicesDisabledAndPlozzSelectionDeviceWide() async throws {
-        for (saved, title) in [(ExternalPlayer.infuse, "Infuse (not installed)"),
-                               (.vlc, "VLC (not installed)"),
-                               (.nativePlayer, "Native Player (unavailable)"), (.custom, "Custom (unavailable)")] {
+        let cases: [(ExternalPlayer, String, String)] = [
+            (.infuse, "", "Infuse (not installed)"), (.vlc, "", "VLC (not installed)"),
+            (.nativePlayer, "", "Native Player (unavailable)"), (.custom, "", "Custom (unavailable)"),
+            (.custom, "fixture-player://open?source={url}", "Custom (not installed)")
+        ]
+        for (saved, template, title) in cases {
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
@@ -376,8 +382,9 @@ final class MacSettingsPolishTests: XCTestCase {
             func settings(_ session: MacSession, legacy: ExternalPlayer) -> some View {
                 Form {
                     MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
-                        MacExternalPlayerPicker(legacy: .init(player: legacy), model: session.externalPlayer) { player in
-                            player == installed ? URL(fileURLWithPath: "/Applications/Fixture.app") : nil
+                        MacExternalPlayerPicker(legacy: .init(player: legacy, customURLTemplate: template),
+                                                model: session.externalPlayer) { choice in
+                            choice.player == installed ? URL(fileURLWithPath: "/Applications/Fixture.app") : nil
                         }
                     }
                 }
@@ -411,6 +418,7 @@ final class MacSettingsPolishTests: XCTestCase {
             let point = CGPoint(x: 512, y: 310 - 68)
             try await selectMenuItem("Plozz", replacing: title, in: window, at: point, choices: available)
             XCTAssertEqual(session.externalPlayer.settings.player, .builtIn)
+            XCTAssertEqual(session.externalPlayer.settings.customURLTemplate, template)
             XCTAssertEqual(ExternalPlayerSettingsModel(defaults: defaults).settings.player, .builtIn)
             session.addProfile(named: "Guest")
             XCTAssertNotEqual(session.profileID, original)
@@ -431,6 +439,75 @@ final class MacSettingsPolishTests: XCTestCase {
             XCTAssertEqual(restored.externalPlayer.settings.player, .builtIn)
             try await selectMenuItem("Plozz", replacing: "Plozz", in: window, at: point, choices: available)
         }
+    }
+
+    func testCustomPlayerEditorAndPlayWithShareTheSavedDeviceTemplate() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = try playbackSession(defaults: defaults, store: store)
+        defer { session.library?.deactivate() }
+        let model = session.externalPlayer
+        let template = "fixture-player://open?source={url}"
+        let lookup: MacExternalPlayer.ApplicationLookup = { settings in
+            settings.player == .custom && settings.customURLTemplate == template
+                ? URL(fileURLWithPath: "/Applications/Fixture.app") : nil
+        }
+        let host = NSHostingView(rootView: Form {
+            MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
+                MacExternalPlayerPicker(legacy: .init(), model: model, applicationURL: lookup)
+                MacCustomPlayerEditor(model: model, expanded: true)
+            }
+        }
+        .formStyle(.grouped)
+        .environment(\.locale, Locale(identifier: "en_US"))
+        .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 560, height: 440))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func input(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = input(in: child) { return field }
+            }
+            return nil
+        }
+        func submit(_ text: String) async throws {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let field = try XCTUnwrap(input(in: host))
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.insertText(text, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        try await submit("https://example.invalid/play?url={url}")
+        XCTAssertEqual(ExternalPlayerSettingsModel(defaults: defaults).settings, .init())
+        try await submit(template)
+        XCTAssertEqual(model.settings, .init(player: .custom, customURLTemplate: template))
+        try await selectMenuItem("Plozz", replacing: "Custom player", in: window,
+                                 at: .init(x: 512, y: 440 - 68), choices: ["Plozz", "Custom player"])
+        session.addProfile(named: "Guest")
+        let saved = ExternalPlayerSettingsModel(defaults: defaults).settings
+        XCTAssertEqual(saved, .init(player: .builtIn, customURLTemplate: template))
+        XCTAssertEqual(session.externalPlayer.settings, saved)
+        let options = MacExternalPlayer.playWithOptions(saved, applicationURL: lookup)
+        var selection: ExternalPlayer?
+        let actions = NSHostingView(rootView: Menu("More actions") {
+            MacExternalPlayerActions(players: options) { selection = $0 }
+        }.environment(\.locale, Locale(identifier: "en_US")).frame(width: 560, height: 440))
+        window.contentView = actions
+        await Task.yield()
+        actions.layoutSubtreeIfNeeded()
+        try await choose("Custom player", in: "Play With") { try click(window, at: .init(x: 280, y: 220)) }
+        XCTAssertEqual(selection, .custom)
+        XCTAssertEqual(model.settings, saved)
     }
 
     func testSubtitleFontMenuFollowsProfileAndRestoresOnRelaunch() async throws {
