@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import CoreImage
 import EnginePlozzigenMac
+import FeatureMusicCore
 import ImageIO
 import SharedRendering
 import SwiftUI
@@ -31,8 +32,6 @@ struct MacMusicCover: View {
     let kind: MusicItemKind
     var compact = false
     var playerArtwork = false
-    @Environment(MacSession.self) private var session
-
     private var symbol: String {
         switch kind {
         case .artist: "music.mic"
@@ -51,9 +50,6 @@ struct MacMusicCover: View {
                            retainWhileLoading: playerArtwork) { image in
                     if let image {
                         image.resizable().scaledToFill()
-                    } else if playerArtwork, !compact, let url,
-                              let thumbnail = session.library?.artwork.cached(url, maxPixels: 112) {
-                        thumbnail.resizable().scaledToFill()
                     } else {
                         Image(systemName: symbol).font(compact ? .headline : .largeTitle).foregroundStyle(.secondary)
                     }
@@ -75,6 +71,14 @@ private struct MacMusicSource: View {
                 .font(.subheadline).foregroundStyle(.secondary)
         }
     }
+}
+
+@MainActor @Observable
+final class MacMusicPresentationState {
+    var panel: MacSession.MusicPanel?
+    var navigation: MacMusicRoute?
+    var direction = MusicSkipDirection.forward
+    var generation = 0
 }
 
 struct MacMusicDock: View {
@@ -154,14 +158,9 @@ struct MacSongLabel: View {
 }
 
 struct MacMusicRoute: Hashable {
-    enum Target: Hashable {
-        case album(MusicAlbum)
-        case artist(MusicArtist)
-    }
-
     let accountID: String
     let sectionID: String
-    let target: Target
+    let target: MusicTrackLinks.Destination
 
     @MainActor func scope(in session: MacSession) -> MacMusicScope? {
         guard let library = session.library, let owner = library.source(accountID),
@@ -202,14 +201,9 @@ struct MacSongMenu: View {
         let label = MacSongLabel(title: track?.title ?? player?.title ?? "", subtitle: track?.subtitle,
                                  failed: player?.failed == true, large: large)
         if let track, let account = track.sourceAccountID, let section = session.playingMusicSectionID,
-           track.linkedAlbum != nil || track.linkedArtist != nil {
+           MusicTrackLinks.available(for: track) {
             Menu {
-                if let album = track.linkedAlbum {
-                    Button("Go to Album") { open(.init(accountID: account, sectionID: section, target: .album(album))) }
-                }
-                if let artist = track.linkedArtist {
-                    Button("Go to Artist") { open(.init(accountID: account, sectionID: section, target: .artist(artist))) }
-                }
+                MacSongLinks(player: player, track: track, account: account, section: section)
             } label: {
                 label.contentShape(.rect)
             }
@@ -220,12 +214,39 @@ struct MacSongMenu: View {
             label.allowsHitTesting(large)
         }
     }
+}
 
-    private func open(_ route: MacMusicRoute) {
-        guard let player, session.player === player, session.playingMusicSectionID == route.sectionID,
-              session.canQueueMusic(from: route.accountID), route.scope(in: session) != nil else { return }
-        session.musicPanel = nil
-        session.musicNavigation = route
+private struct MacSongLinks: View {
+    let player: MacPlayer?
+    let track: MusicTrack
+    let account: String
+    let section: String
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        MusicTrackLinks(track: track) { target in
+            let route = MacMusicRoute(accountID: account, sectionID: section, target: target)
+            guard let player, session.player === player, session.playingMusicSectionID == section,
+                  session.canQueueMusic(from: account), route.scope(in: session) != nil else { return }
+            session.musicPanel = nil
+            session.musicNavigation = route
+        }
+    }
+}
+
+struct MacSongActions: View {
+    let player: MacPlayer
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        if let track = session.playingTrack, let account = track.sourceAccountID,
+           let section = session.playingMusicSectionID, session.canQueueMusic(from: account) {
+            MacSongLinks(player: player, track: track, account: account, section: section)
+        }
+        Button("Clear Up Next", systemImage: "text.badge.minus") {
+            session.editQueue(.clearUpNext, for: player)
+        }
+        .disabled(session.queueIndex + 1 >= session.queue.count)
     }
 }
 
@@ -318,7 +339,7 @@ struct MacMusicTransport: View {
             Button {
                 if session.player === player { session.advance(by: -1) }
             } label: {
-                skipIcon("backward.fill")
+                skipIcon(.backward)
             }
             .accessibilityLabel("Previous").help("Previous")
             .disabled(session.queueIndex == 0 && !session.repeatQueue)
@@ -336,7 +357,7 @@ struct MacMusicTransport: View {
             Button {
                 if session.player === player { session.advance(by: 1) }
             } label: {
-                skipIcon("forward.fill")
+                skipIcon(.forward)
             }
             .accessibilityLabel("Next").help("Next")
             .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)
@@ -344,10 +365,15 @@ struct MacMusicTransport: View {
         }
     }
 
-    private func skipIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .resizable().scaledToFit()
-            .frame(width: large ? 30 : 21)
+    private func skipIcon(_ travel: MusicSkipDirection) -> some View {
+        let width: CGFloat = large ? 30 : 21
+        let symbol = Image(systemName: "forward.fill").resizable().scaledToFit().frame(width: width, height: width)
+        let state = session.musicPresentation
+        return MusicSkipGlyph(size: width, travel: travel, direction: state.direction, generation: state.generation,
+                              arrow: symbol.mask(alignment: .leading) { Rectangle().frame(width: width / 2) },
+                              stop: symbol.mask(alignment: .trailing) { Rectangle().frame(width: width / 2) },
+                              shape: .doubleArrow)
+            .environment(\.layoutDirection, .leftToRight)
             .frame(width: large ? 40 : 29, height: 36)
     }
 }
@@ -358,8 +384,7 @@ struct MacMiniPlayer: View {
     @State private var inlineModes = false
 
     var body: some View {
-        let queue = session.queue
-        let track = queue.indices.contains(session.queueIndex) ? queue[session.queueIndex] : nil
+        let track = session.playingTrack
         HStack(spacing: MusicLayout.rowInset) {
             MacMusicTransport(player: player, inlineModes: inlineModes).fixedSize()
             MacNowPlaying(player: player, track: track) { if inlineModes { options } }
@@ -399,7 +424,7 @@ struct MacMiniPlayer: View {
                     Toggle("Repeat", systemImage: "repeat", isOn: $session.repeatQueue)
                     Divider()
                 }
-                MacPlayerSkipActions(player: player)
+                MacSongActions(player: player)
                 if !inlineModes {
                     Divider()
                     closeButton
@@ -703,14 +728,18 @@ struct MacMusic: View {
 
 private struct MacMusicLibrary: View {
     let scope: MacMusicScope
-    @State private var kind = MusicItemKind.album
+    @State private var kind: MusicItemKind?
     @State private var query = ""
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         Group {
             if term.isEmpty {
-                MacMusicPage(scope: scope, selection: $kind).id(kind)
+                if let kind {
+                    MacMusicPage(scope: scope, selection: $kind).id(kind)
+                } else {
+                    MacMusicHome(scope: scope, selection: $kind)
+                }
             } else {
                 MacMusicPage(scope: scope, term: term)
             }
@@ -719,9 +748,186 @@ private struct MacMusicLibrary: View {
     }
 }
 
+private struct MacMusicHeader: View {
+    let scope: MacMusicScope
+    @Binding var selection: MusicItemKind?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: MusicLayout.gridSpacing) {
+                heading
+                Spacer(minLength: 0)
+                picker
+            }
+            VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                heading
+                picker
+            }
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+            scope.section.displayName.font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            MacMusicSource(accountID: scope.accountID)
+        }
+    }
+
+    private var picker: some View {
+        Picker("Browse", selection: $selection) {
+            Text("Home").tag(nil as MusicItemKind?)
+            Text("Albums").tag(MusicItemKind.album)
+            Text("Artists").tag(MusicItemKind.artist)
+            Text("Songs").tag(MusicItemKind.track)
+            Text("Playlists").tag(MusicItemKind.playlist)
+        }
+        .labelsHidden().pickerStyle(.segmented)
+        .frame(maxWidth: DesktopMediaRailLayout.landscapeMaximum)
+    }
+}
+
+private struct MacMusicHome: View {
+    let scope: MacMusicScope
+    @Binding var selection: MusicItemKind?
+    @Environment(MacSession.self) private var session
+    @State private var model: MusicLandingViewModel
+    @State private var retry = 0
+    @State private var lastReport: Int
+    private let sections: [MusicLandingSection]
+
+    init(scope: MacMusicScope, selection: Binding<MusicItemKind?>) {
+        self.scope = scope
+        _selection = selection
+        _lastReport = State(initialValue: scope.owner.musicHistoryRevision)
+        let viewer = scope.owner.viewer
+        sections = MusicLandingLayoutStore(defaults: viewer.defaults, namespace: viewer.namespace).load().visibleSections
+        let context = MusicContext(accounts: [.init(account: scope.owner.account, provider: scope.owner.provider)],
+                                   visibleLibraryIDs: [scope.accountID: [scope.section.id]], profileID: scope.owner.profileID)
+        _model = State(initialValue: MusicLandingViewModel(context: context))
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: MusicLayout.sectionSpacing) {
+                MacMusicHeader(scope: scope, selection: $selection)
+                    .padding(.horizontal, MusicLayout.pageInset)
+                switch model.state {
+                case .idle, .loading:
+                    ForEach(sections.filter { $0 != .browse }, id: \.self) { section in
+                        MacCardRail(title: Text(section.title), customTitle: nil) { width in
+                            ForEach(0..<10, id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
+                                    RoundedRectangle(cornerRadius: section == .artists ? width / 2 : CardGeometry.radius)
+                                        .fill(.quaternary).frame(width: width, height: width)
+                                    Text("Loading music…").font(.headline).redacted(reason: .placeholder)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityHidden(true).allowsHitTesting(false)
+                case .empty:
+                    ContentUnavailableView("No music found", systemImage: "music.note")
+                case .failed(let error):
+                    VStack {
+                        Text(error.userMessage)
+                        Button("Retry") { retry += 1 }
+                    }.frame(maxWidth: .infinity)
+                case .loaded(let content):
+                    if scope.isCurrent(in: session) {
+                        ForEach(sections, id: \.self) { section in
+                            rail(section, content: content)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, MusicLayout.pageInset)
+        }
+        .task(id: retry) {
+            guard scope.isCurrent(in: session) else { return }
+            lastReport = scope.owner.musicHistoryRevision
+            await model.load()
+        }
+        .task(id: scope.owner.musicHistoryRevision) {
+            guard scope.owner.musicHistoryRevision != lastReport else { return }
+            guard scope.isCurrent(in: session) else { return }
+            lastReport = scope.owner.musicHistoryRevision
+            await model.refreshAfterPlay()
+        }
+    }
+
+    @ViewBuilder private func rail(_ section: MusicLandingSection, content: MusicLandingViewModel.Content) -> some View {
+        switch section {
+        case .recentlyPlayed where !content.recentlyPlayed.isEmpty:
+            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.recentlyPlayed.count) { width in
+                ForEach(content.recentlyPlayed) { item in
+                    switch item {
+                    case .album(let album): albumLink(album, width: width)
+                    case .playlist(let playlist): playlistLink(playlist, width: width)
+                    case .track(let song):
+                        Button {
+                            scope.play([song], startingAt: 0, in: session)
+                        } label: {
+                            VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
+                                MacMusicCover(url: song.artworkURL, kind: .track)
+                                VStack(alignment: .leading, spacing: MusicLayout.captionSpacing) {
+                                    Text(verbatim: song.title).font(.headline)
+                                    if let subtitle = song.subtitle {
+                                        Text(verbatim: subtitle).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .lineLimit(1).frame(width: width, alignment: .leading).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).help("Play Song").accessibilityHint("Play Song")
+                        .contextMenu {
+                            if let player = session.player, session.canQueueMusic(from: scope.accountID) {
+                                MacQueueActions(scope: scope, tracks: [song], player: player)
+                            }
+                        }
+                    }
+                }
+            }
+        case .albums where !content.albums.isEmpty:
+            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.albums.count) { width in
+                ForEach(content.albums) { album in albumLink(album, width: width) }
+            }
+        case .playlists where !content.playlists.isEmpty:
+            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.playlists.count) { width in
+                ForEach(content.playlists) { playlist in playlistLink(playlist, width: width) }
+            }
+        case .artists where !content.artists.isEmpty:
+            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.artists.count) { width in
+                ForEach(content.artists) { artist in
+                    MacMusicLink(title: artist.name, kind: .artist, url: artist.artworkURL,
+                                 compact: false, count: artist.albumCount) {
+                        MacMusicPage(scope: scope, artist: artist)
+                    }.frame(width: width)
+                }
+            }
+        default: EmptyView()
+        }
+    }
+
+    private func albumLink(_ album: MusicAlbum, width: CGFloat) -> some View {
+        MacMusicLink(title: album.title, kind: .album, url: album.artworkURL, compact: false,
+                     subtitle: album.artistName) {
+            MacAlbum(scope: scope, id: album.id, title: album.title, artworkURL: album.artworkURL,
+                     duration: album.totalDuration, artist: album.artistName, year: album.year)
+        }.frame(width: width)
+    }
+
+    private func playlistLink(_ playlist: MusicPlaylist, width: CGFloat) -> some View {
+        MacMusicLink(title: playlist.title, kind: .playlist, url: playlist.artworkURL,
+                     compact: false, count: playlist.trackCount) {
+            MacAlbum(scope: scope, id: playlist.id, title: playlist.title, artworkURL: playlist.artworkURL,
+                     duration: playlist.totalDuration, isPlaylist: true)
+        }.frame(width: width)
+    }
+}
+
 private struct MacMusicPage: View {
     let scope: MacMusicScope
-    var selection: Binding<MusicItemKind>?
+    var selection: Binding<MusicItemKind?>?
     var artist: MusicArtist?
     var term = ""
     @Environment(MacSession.self) private var session
@@ -748,17 +954,7 @@ private struct MacMusicPage: View {
                     }
                     Text("Albums").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 } else if let selection {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: MusicLayout.gridSpacing) {
-                            heading
-                            Spacer(minLength: 0)
-                            picker(selection)
-                        }
-                        VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                            heading
-                            picker(selection)
-                        }
-                    }
+                    MacMusicHeader(scope: scope, selection: selection)
                 } else {
                     heading
                 }
@@ -845,16 +1041,6 @@ private struct MacMusicPage: View {
         }
     }
 
-    private func picker(_ selection: Binding<MusicItemKind>) -> some View {
-        Picker("Browse", selection: selection) {
-            Text("Albums").tag(MusicItemKind.album)
-            Text("Artists").tag(MusicItemKind.artist)
-            Text("Songs").tag(MusicItemKind.track)
-            Text("Playlists").tag(MusicItemKind.playlist)
-        }
-        .labelsHidden().pickerStyle(.segmented)
-        .frame(maxWidth: DesktopMediaRailLayout.landscapeMaximum)
-    }
 }
 
 private struct MacMusicGroup<Content: View>: View {
@@ -1434,8 +1620,10 @@ struct MacArtwork<Content: View>: View {
 
     var body: some View {
         let library = session.library.flatMap { $0.active ? $0 : nil }
+        let awaitingMetadata = retainWhileLoading && urls.isEmpty && session.preparingMusic
         let request = library.flatMap { owner in
-            urls.isEmpty ? nil : Request(urls: urls, maxPixels: maxPixels, blurred: blurred, owner: owner.artwork.id)
+            if awaitingMetadata, resolved?.request.owner == owner.artwork.id { return resolved?.request }
+            return urls.isEmpty ? nil : Request(urls: urls, maxPixels: maxPixels, blurred: blurred, owner: owner.artwork.id)
         }
         let current = resolved?.request == request
         let url = current ? resolved?.url : library?.artwork.preferredURL(in: urls, maxPixels: maxPixels, blurred: blurred)
@@ -1446,7 +1634,10 @@ struct MacArtwork<Content: View>: View {
         Group {
             if retainWhileLoading {
                 let held = !unavailable && visible == nil && resolved?.request.owner == request?.owner
-                let shown = held ? resolved?.image : visible
+                let thumbnail = maxPixels > 112 && visible == nil ? url.flatMap {
+                    library?.artwork.cachedBitmap($0, maxPixels: 112, blurred: false)
+                } : nil
+                let shown = (held ? resolved?.image : visible) ?? thumbnail
                 let identity = held ? resolved?.url : url
                 content(shown, identity, unavailable)
                     .contentTransition(.opacity)

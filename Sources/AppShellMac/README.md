@@ -313,12 +313,19 @@ behind one engine seek. The video timeline and volume use the small native slide
 style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
+Each music library opens on **Home**. Recently Played combines songs, albums
+and playlists in listening order, newest first, when the server supplies
+history. Click a song to play it or an album or playlist to browse its tracks.
+The shared Music landing model also loads Playlists, Albums and Artists.
+The other tabs open the full catalog, and Search stays scoped to this library.
+
 The music player floats above the bottom of the content pane, clear of the
 sidebar. Hover over the thin line below the song or focus it with the keyboard
 to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Repeat lets both wrap around the queue. Click the speaker for volume or
-**Playback Options** (the ellipsis) to skip by the configured intervals.
+**Playback Options** (the ellipsis) to open the linked album or artist
+or clear upcoming songs. Interval skips remain available for video.
 In narrow windows, Shuffle, Repeat and Close Player move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
@@ -328,7 +335,8 @@ again to center the artwork. Press Space to play or pause and F to toggle
 full screen. Pausing shrinks the cover without moving the controls.
 The top-left X returns to browsing without stopping music.
 The cover travels between the dock and Now Playing using the iPad player's
-spring and fades. Reduce Motion makes both transitions immediate.
+spring and fades. Previous and Next use the same arrow animation as iPad.
+Reduce Motion skips these animations.
 
 Music, videos, local files and Live TV also use macOS **Now Playing** for
 system media controls. macOS decides where these appear. The card follows
@@ -346,7 +354,9 @@ title, artist, album and duration to LRCLIB. Playback doesn't depend on either l
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. The dock stays in
 place, slides changed metadata into view and keeps the last cover from the same
-account until the new artwork resolves. The X cancels a pending selection.
+account until the new artwork resolves. If a playlist omits a cover, the player
+checks the song's playback details. The cover and background share that image.
+The X cancels a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
 to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape

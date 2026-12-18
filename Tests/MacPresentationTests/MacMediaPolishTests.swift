@@ -93,6 +93,15 @@ final class MacMediaPolishTests: XCTestCase {
         let album = #"{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","ProductionYear":2025}"#
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if request.target.contains("DatePlayed") {
+                if request.target.contains("IncludeItemTypes=Audio") {
+                    return .json(#"{"Items":[{"Id":"song","Type":"Audio","Name":"Driftwood","Artists":["Echo Grove"],"UserData":{"LastPlayedDate":"2026-06-03T00:00:00Z"}}]}"#)
+                }
+                if request.target.contains("MusicAlbum") {
+                    return .json(#"{"Items":[{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","UserData":{"LastPlayedDate":"2026-06-02T00:00:00Z"}}]}"#)
+                }
+                return .json(#"{"Items":[{"Id":"road","Type":"Playlist","Name":"Echoes on the road","UserData":{"LastPlayedDate":"2026-06-01T00:00:00Z"}}]}"#)
+            }
             if path.hasPrefix("/Audio/") { return .init(status: 404) }
             if path.contains("/Images/") {
                 for (id, data) in covers where path.contains("/\(id)/") {
@@ -210,6 +219,21 @@ final class MacMediaPolishTests: XCTestCase {
         }
 
         let red: (NSColor) -> Bool = { $0.redComponent > $0.greenComponent + 0.42 && $0.redComponent > $0.blueComponent + 0.42 }
+        _ = try await rendered("Recent song", rows: 100..<270, capture: false, matches: red)
+        _ = try await rendered("Recent album", x: 248, rows: 100..<270, capture: false) {
+            $0.redComponent > $0.blueComponent + 0.45 && $0.greenComponent > 0.3
+        }
+        _ = try await rendered("Recently Played", x: 404, rows: 100..<270) {
+            $0.blueComponent > $0.redComponent + 0.45
+        }
+        let recents = await server.requests.filter { $0.target.contains("DatePlayed") }
+        XCTAssertEqual(recents.count, 3)
+        XCTAssertTrue(recents.allSatisfy { $0.target.contains("IsPlayed") })
+        XCTAssertTrue(recents.filter { !$0.target.contains("Playlist") }.allSatisfy { $0.target.contains("ParentId=shelf") })
+        let homePicker = try XCTUnwrap(picker(in: host))
+        XCTAssertEqual(homePicker.segmentCount, 5)
+        homePicker.selectedSegment = 1
+        XCTAssertTrue(homePicker.sendAction(homePicker.action, to: homePicker.target))
         _ = try await rendered("Albums", rows: 95..<210) { $0.redComponent > $0.blueComponent + 0.45 }
         if search {
             func field(in view: NSView) -> NSSearchField? {
@@ -269,7 +293,7 @@ final class MacMediaPolishTests: XCTestCase {
             XCTAssertTrue(session.queue.isEmpty)
             let requests = await server.requests
             let songPages = requests.filter {
-                $0.target.contains("IncludeItemTypes=Audio") && $0.target.contains("ParentId=shelf")
+                $0.target.contains("IncludeItemTypes=Audio") && $0.target.contains("ParentId=shelf") && !$0.target.contains("DatePlayed")
             }
             XCTAssertEqual(songPages.count, 2)
             XCTAssertTrue(songPages.last?.target.contains("StartIndex=1") == true)
@@ -283,7 +307,7 @@ final class MacMediaPolishTests: XCTestCase {
         }
         for index in 1...3 {
             let control = try XCTUnwrap(picker(in: host))
-            control.selectedSegment = index
+            control.selectedSegment = index + 1
             XCTAssertTrue(control.sendAction(control.action, to: control.target))
             switch index {
             case 1:

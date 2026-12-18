@@ -85,6 +85,7 @@ final class MacLibrary {
     var subtitles: SubtitleStyleModel { viewer.subtitles }
     let resolver = ManagedAuthenticatedHTTPResolver()
     let artwork = MacArtworkCache()
+    var musicHistoryRevision = 0
     var libraries: [MediaLibrary] = []
     var liveTV: ServerLiveTVAvailability? {
         didSet {
@@ -702,12 +703,20 @@ public final class MacSession {
         var index = 0
         var suspended: MusicReturn?
         var preparing: MacLibrary?
+        var playbackArtwork: URL?
     }
 
     private var musicCursor = MusicCursor()
     enum MusicPanel { case artwork, queue, lyrics }
-    var musicPanel: MusicPanel?
-    var musicNavigation: MacMusicRoute?
+    let musicPresentation = MacMusicPresentationState()
+    var musicPanel: MusicPanel? {
+        get { musicPresentation.panel }
+        set { musicPresentation.panel = newValue }
+    }
+    var musicNavigation: MacMusicRoute? {
+        get { musicPresentation.navigation }
+        set { musicPresentation.navigation = newValue }
+    }
     var playingMusicSectionID: String? {
         guard queueOccurrences.indices.contains(queueIndex) else { return nil }
         let occurrence = queueOccurrences[queueIndex]
@@ -724,6 +733,12 @@ public final class MacSession {
     var queueOccurrences: [Int] { musicOrder.occurrences }
     var queueShuffled: Bool { musicOrder.isShuffled }
     var queueIndex: Int { musicCursor.index }
+    var playingTrack: MusicTrack? {
+        guard musicLibrariesAvailable else { return nil }
+        var track = queue[queueIndex]
+        if track.artworkURL == nil { track.artworkURL = musicCursor.playbackArtwork }
+        return track
+    }
     var repeatQueue = false {
         didSet { if repeatQueue != oldValue { refreshMusicCommands() } }
     }
@@ -1482,7 +1497,8 @@ public final class MacSession {
         startMusic(order, at: shuffled ? 0 : index, sections: sections)
     }
 
-    private func startMusic(_ order: MusicQueueOrder, at index: Int, sections: [String: Set<Int>]) {
+    private func startMusic(_ order: MusicQueueOrder, at index: Int, sections: [String: Set<Int>],
+                            travel: MusicSkipDirection? = nil) {
         let tracks = order.tracks
         guard let library, tracks.indices.contains(index), !busy || preparingMusic, unlockRequest == nil,
               player == nil || player?.isMusic == true else { return }
@@ -1504,6 +1520,10 @@ public final class MacSession {
         musicOrder = order
         musicSections = sections
         musicCursor = MusicCursor(index: index)
+        if let travel {
+            musicPresentation.direction = travel
+            musicPresentation.generation &+= 1
+        }
         prepareMusic(owner: owner)
     }
 
@@ -1628,11 +1648,12 @@ public final class MacSession {
         guard player?.isMusic == true, musicCursor.suspended == nil, !busy, unlockRequest == nil else { return }
         guard musicLibrariesAvailable else { retireUnavailableMusic(); return }
         let next = queueIndex + offset
-        if queue.indices.contains(next) { startMusic(musicOrder, at: next, sections: musicSections) }
+        let travel: MusicSkipDirection = offset < 0 ? .backward : .forward
+        if queue.indices.contains(next) { startMusic(musicOrder, at: next, sections: musicSections, travel: travel) }
         else if repeatQueue {
             var order = musicOrder
             if offset > 0 { order.reshuffle(avoiding: queueIndex) }
-            startMusic(order, at: offset > 0 ? 0 : queue.count - 1, sections: musicSections)
+            startMusic(order, at: offset > 0 ? 0 : queue.count - 1, sections: musicSections, travel: travel)
         }
         else { closePlayer() }
     }
@@ -1681,6 +1702,17 @@ public final class MacSession {
             musicCursor.suspended = nil
         }
         player.volume = volume
+        if player.isMusic, let owner {
+            player.onMusicStopReport = { [weak self, weak owner] progress in
+                guard let self, let owner, self.library?.source(owner.account.id) === owner,
+                      owner.profileID == self.profileID, owner.authorized else { return }
+                do { _ = try await owner.provider.recordCompletedMusicPlay(progress, event: .stop) }
+                catch { PlozzLog.playback.error("Couldn’t record the completed music play.") }
+                guard self.library?.source(owner.account.id) === owner, owner.profileID == self.profileID,
+                      owner.authorized else { return }
+                owner.musicHistoryRevision &+= 1
+            }
+        }
         if publishesSystemPlayback {
             let requiresOwner = owner != nil
             player.enableSystemPlayback { [weak self, weak player, weak owner] in
@@ -1689,7 +1721,7 @@ public final class MacSession {
                 guard let owner else { return !requiresOwner }
                 return self.library?.source(owner.account.id) === owner && owner.authorized && self.profileID == owner.profileID
             }
-            player.setSystemMedia(track: player.isMusic && musicLibrariesAvailable ? queue[queueIndex] : nil)
+            player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
         self.player = player
         refreshMusicCommands()
@@ -1761,7 +1793,10 @@ public final class MacSession {
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
-                if case .audio = request, !musicLibrariesAvailable || unlockRequest != nil { throw AppError.accessRestricted }
+                if case .audio(let audio) = request {
+                    guard musicLibrariesAvailable, unlockRequest == nil else { throw AppError.accessRestricted }
+                    musicCursor.playbackArtwork = audio.track.artworkURL
+                }
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
                 }
@@ -2163,10 +2198,12 @@ public struct MacMediaCommands: Commands {
         CommandMenu("Playback") {
             Group {
                 Button("Play/Pause") { session?.player?.toggle() }
-                Button("Skip Back") { session?.player?.skipBackward() }
-                    .disabled(session?.player?.isLive == true)
-                Button("Skip Forward") { session?.player?.skipForward() }
-                    .disabled(session?.player?.isLive == true)
+                if session?.player?.isMusic != true {
+                    Button("Skip Back") { session?.player?.skipBackward() }
+                        .disabled(session?.player?.isLive == true)
+                    Button("Skip Forward") { session?.player?.skipForward() }
+                        .disabled(session?.player?.isLive == true)
+                }
                 Divider()
                 if session?.player?.isMusic == true {
                     Button("Now Playing") { session?.musicPanel = .artwork }

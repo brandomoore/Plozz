@@ -28,3 +28,13 @@ package struct MusicPlayerMorph: Sendable {
         start + (end - start) * progress
     }
 }
+
+package enum MusicBackdropPalette {
+    package static func fallbackColors(seed: String) -> [Color] {
+        let hue = Double(seed.hashValue.magnitude % 360) / 360.0
+        return (0..<9).map { index in
+            let h = (hue + Double(index % 3) * 0.03).truncatingRemainder(dividingBy: 1)
+            return Color(hue: h, saturation: 0.5, brightness: 0.42 - Double(index / 3) * 0.10)
+        }
+    }
+}

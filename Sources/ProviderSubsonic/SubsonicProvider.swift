@@ -179,6 +179,27 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         }
     }
 
+    public func recentlyPlayed(limit: Int) async throws -> [MusicAlbum] {
+        try await recentlyPlayed(limit: limit, libraryIDs: nil)
+    }
+
+    public func recentlyPlayed(limit: Int, libraryIDs: [String]?) async throws -> [MusicAlbum] {
+        guard limit > 0, libraryIDs?.contains("music") != false else { return [] }
+        let count = min(limit, 500)
+        let response = try await client.request("getAlbumList2", [
+            .init(name: "type", value: "recent"), .init(name: "size", value: String(count))
+        ])
+        guard let list = response.albumList2 else { throw AppError.invalidResponse }
+        return (list.album ?? []).prefix(count).map { album in
+            var result = mapAlbum(album)
+            if let played = album.played {
+                result.lastPlayedAt = (try? Date(played, strategy: .iso8601))
+                    ?? (try? Date(played, strategy: .iso8601.time(includingFractionalSeconds: true)))
+            }
+            return result
+        }
+    }
+
     public func artist(id: String) async throws -> MusicArtist { mapArtist(try await artistNode(id)) }
     public func album(id: String) async throws -> MusicAlbum { mapAlbum(try await albumNode(id)) }
 

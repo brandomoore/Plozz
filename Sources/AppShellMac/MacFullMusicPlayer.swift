@@ -35,8 +35,8 @@ struct MacMusicPresentation: View {
 
     var body: some View {
         ZStack {
-            if let panel = dock.presented, session.queue.indices.contains(session.queueIndex) {
-                MacFullMusicPlayer(track: session.queue[session.queueIndex], panel: panel,
+            if let panel = dock.presented, let track = session.playingTrack {
+                MacFullMusicPlayer(track: track, panel: panel,
                                    dock: dock, progress: dock.progress)
                     .allowsHitTesting(session.musicPanel != nil)
                     .accessibilityHidden(session.musicPanel == nil)
@@ -177,7 +177,7 @@ private struct MacFullMusicPlayer: View, Animatable {
             .padding(.vertical, 10)
             .frame(width: geometry.size.width, height: geometry.size.height)
             .background {
-                MacMusicBackdrop(url: track.artworkURL)
+                MacMusicBackdrop(track: track)
                     .id(session.library?.source(track.sourceAccountID)?.artwork.id)
                     .opacity(motion.solidBackground)
                     .background { Rectangle().fill(.regularMaterial) }
@@ -201,17 +201,23 @@ private struct MacFullMusicPlayer: View, Animatable {
     }
 
     private struct MacMusicBackdrop: View {
-        let url: URL?
+        let track: MusicTrack
         @Environment(\.accessibilityReduceTransparency) private var opaque
 
         var body: some View {
             Color(nsColor: .windowBackgroundColor)
                 .overlay {
                     if !opaque {
-                        MacArtwork(url: url, maxPixels: 112, retainWhileLoading: true) { image in
-                            image?.resizable().scaledToFill().blur(radius: 72, opaque: true)
+                        // Match the cover's cache key so both share one transfer and decoded image.
+                        MacArtwork(url: track.artworkURL, maxPixels: 560, retainWhileLoading: true) { image in
+                            if let image {
+                                image.resizable().scaledToFill().blur(radius: 72, opaque: true)
+                                    .overlay(.black.opacity(0.58))
+                            } else {
+                                LinearGradient(colors: MusicBackdropPalette.fallbackColors(seed: track.albumID ?? track.id),
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                            }
                         }
-                        .overlay(.black.opacity(0.58))
                     }
                 }
                 .clipped().accessibilityHidden(true)
@@ -243,7 +249,7 @@ private struct MacExpandedTransport: View {
                 Spacer(minLength: 0)
                 if let player {
                     Menu("Playback Options", systemImage: "ellipsis") {
-                        MacPlayerSkipActions(player: player)
+                        MacSongActions(player: player)
                         Divider()
                         Button("Close Player", systemImage: "xmark") {
                             if session.player === player { session.closePlayer() }

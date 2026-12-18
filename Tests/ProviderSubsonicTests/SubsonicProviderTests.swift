@@ -112,6 +112,19 @@ final class SubsonicProviderTests: XCTestCase {
         XCTAssertTrue(page.hasMore)
     }
 
+    func testRecentAlbumsUseServerHistoryAndRespectLibraryScope() async throws {
+        let provider = try makeProvider(StubHTTP { endpoint in
+            XCTAssertEqual(endpoint.path, "/rest/getAlbumList2.view")
+            XCTAssertEqual(endpoint.queryItems.first { $0.name == "type" }?.value, "recent")
+            XCTAssertEqual(endpoint.queryItems.first { $0.name == "size" }?.value, "2")
+            return #"{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"one","name":"One","played":"2026-06-01T12:00:00Z"},{"id":"two","name":"Two"}]}}}"#
+        })
+        let recent = try await provider.recentlyPlayed(limit: 2, libraryIDs: ["music"])
+        XCTAssertEqual(recent.map(\.id), ["one", "two"])
+        XCTAssertNotNil(recent.first?.lastPlayedAt)
+        XCTAssertNil(recent.last?.lastPlayedAt)
+    }
+
     func testDisabledLibraryDoesNotRequestServer() async throws {
         let provider = try makeProvider(StubHTTP { _ in
             XCTFail("Disabled library must not be queried")
@@ -119,6 +132,8 @@ final class SubsonicProviderTests: XCTestCase {
         })
         let page = try await provider.musicItems(in: "", kind: .album, page: .init(), libraryIDs: [])
         XCTAssertEqual(page.count, 0)
+        let recent = try await provider.recentlyPlayed(limit: 2, libraryIDs: [])
+        XCTAssertTrue(recent.isEmpty)
     }
 
     func testTrackCatalogueUsesAlbumWalkAndRetainsDuplicatePlaylistEntries() async throws {

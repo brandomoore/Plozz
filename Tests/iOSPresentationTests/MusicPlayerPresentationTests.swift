@@ -189,10 +189,10 @@ final class MusicPlayerPresentationTests: XCTestCase {
             id: "song", title: "Song", albumTitle: "Album", albumID: "album",
             artistName: "Artist", artistID: "artist", sourceAccountID: "account"
         )
-        XCTAssertTrue(TrackNavigationButtons.canNavigate(.init(source: source), surface: .player))
+        XCTAssertTrue(TrackNavigationButtons.canNavigate(.init(source: source)))
         var noAccount = source
         noAccount.sourceAccountID = nil
-        XCTAssertFalse(TrackNavigationButtons.canNavigate(.init(source: noAccount), surface: .player))
+        XCTAssertFalse(TrackNavigationButtons.canNavigate(.init(source: noAccount)))
         let navigation = MusicNavigation()
         navigation.open(.album(MusicAlbum(id: "album", title: "Album", sourceAccountID: "account")))
         XCTAssertEqual(navigation.path, [.album(MusicAlbum(id: "album", title: "Album", sourceAccountID: "account"))])

@@ -19,7 +19,7 @@ enum AppIcon {
     case lyrics, queue, overflow
     /// The two halves of the skip glyph, on a shared grid so they compose back
     /// into `skipForward`. Split so the player can drive the arrow into the end
-    /// bar on a skip while the bar holds still — see `TransportGlyph`.
+    /// bar on a skip while the bar holds still — see `MusicSkipGlyph`.
     case skipArrow, skipBar
 
     private var customName: String? {

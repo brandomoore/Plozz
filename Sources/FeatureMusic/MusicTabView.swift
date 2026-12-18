@@ -289,23 +289,14 @@ func playbackReporter(for provider: any MusicProvider, isAuthorized: @escaping @
         PlozzLog.playback.debug("Music playback reporting disabled — provider is not a MediaProvider")
         return nil
     }
-    // Plex's /:/timeline keeps the now-playing dashboard and resume point fresh
-    // but never increments a track's play count / lastViewedAt — so timeline pings
-    // alone never surface a track in "Recently Played". Plex needs an explicit
-    // /:/scrobble once the track is played past ~80% of its length. Jellyfin, by
-    // contrast, marks a track played from its /Sessions/Playing/Stopped report, so
-    // scrobbling it again would double-count — hence this is Plex-only.
-    let plexScrobbler: WatchStateProviding? =
-        media.kind == .plex ? provider as? WatchStateProviding : nil
-    let scrobbleThreshold = 0.80
-
     return { track, event, positionSeconds, durationSeconds in
         guard isAuthorized() else { return }
         let progress = PlaybackProgress(
             itemID: track.id,
             playSessionID: nil,
             positionSeconds: positionSeconds,
-            isPaused: event == .pause
+            isPaused: event == .pause,
+            durationSeconds: durationSeconds
         )
         do {
             try await media.reportPlayback(progress, event: event)
@@ -317,16 +308,9 @@ func playbackReporter(for provider: any MusicProvider, isAuthorized: @escaping @
                 "send THREW \(event.rawValue) id=\(track.id): \(error)"
             )
         }
-        // A completed play (Plex only): scrobble so the track counts as played and
-        // appears in Recently Played. A natural end reports position == duration
-        // (100%); a near-complete skip still crosses the ~80% bar. `durationSeconds`
-        // is the engine-resolved length, so a track whose metadata omitted a
-        // duration still scrobbles. Best-effort.
-        if event == .stop, isAuthorized(), let scrobbler = plexScrobbler,
-           durationSeconds > 0,
-           positionSeconds >= durationSeconds * scrobbleThreshold {
+        if event == .stop, isAuthorized() {
             do {
-                try await scrobbler.setPlayed(true, itemID: track.id)
+                guard try await media.recordCompletedMusicPlay(progress, event: event) else { return }
                 MusicReportDiagnostics.emit(
                     "scrobble OK id=\(track.id) pos=\(Int(positionSeconds))s/\(Int(durationSeconds))s"
                 )

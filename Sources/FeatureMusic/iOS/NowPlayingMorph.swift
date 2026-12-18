@@ -1138,9 +1138,9 @@ struct NowPlayingMorphContainer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
         if let track = playback.currentTrack,
-           TrackNavigationButtons.canNavigate(track, surface: .player) {
+           TrackNavigationButtons.canNavigate(track) {
             Menu {
-                TrackNavigationButtons(track: track, surface: .player, showsSubtitles: true)
+                TrackNavigationButtons(track: track)
             } label: {
                 lines.contentShape(Rectangle())
             }

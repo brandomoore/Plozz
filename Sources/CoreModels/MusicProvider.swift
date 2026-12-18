@@ -110,6 +110,18 @@ public protocol MusicProvider: Sendable {
 
 // MARK: - Optional capability defaults
 //
+public extension MediaProvider {
+    /// Plex timeline updates alone don't record a listen. Other servers handle
+    /// this from their own playback reports and would count a second submission.
+    func recordCompletedMusicPlay(_ progress: PlaybackProgress, event: PlaybackEvent) async throws -> Bool {
+        guard kind == .plex, event == .stop, let writer = self as? any WatchStateProviding,
+              let duration = progress.durationSeconds, duration.isFinite, duration > 0,
+              progress.positionSeconds.isFinite, progress.positionSeconds >= duration * 0.8 else { return false }
+        try await writer.setPlayed(true, itemID: progress.itemID)
+        return true
+    }
+}
+
 // Sensible no-op/empty defaults so conformers can implement incrementally
 // (e.g. browse before playback) without breaking the build, exactly like the
 // optional subtitle defaults on `MediaProvider`.

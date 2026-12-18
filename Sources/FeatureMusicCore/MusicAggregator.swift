@@ -138,7 +138,7 @@ public final class MusicAvailabilityModel {
         await probe(accounts: accounts, visibility: visibility, retryDelays: [.seconds(2), .seconds(8)])
     }
 
-    func probe(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility, retryDelays: [Duration]) async {
+    package func probe(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility, retryDelays: [Duration]) async {
         probeRevision += 1
         let revision = probeRevision
         let eligible = accounts.filter { $0.provider is MusicProvider }
