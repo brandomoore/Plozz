@@ -123,8 +123,8 @@ enum PlozziOSHomeWidgetCards {
 
     private static func references(for item: MediaItem, watching: Bool, lead: Bool, context: Context) -> [ArtworkReference] {
         // The widget cannot blur an episode frame safely: never export its bytes in either protection mode.
-        let seriesOnly = item.kind == .episode && (context.spoilers.shouldHideThumbnail(for: item)
-            || (watching && context.visibility.continueWatchingUsesSeriesArtwork))
+        let protected = context.spoilers.shouldHideThumbnail(for: item)
+        let seriesOnly = protected || (item.kind == .episode && watching && context.visibility.continueWatchingUsesSeriesArtwork)
         let area: ArtworkArea = watching ? .continueWatching : .homeRows
         let subject = seriesOnly ? ArtworkRouter.seriesArtworkItem(for: item) : item
         let placements: [ArtworkPlacement]
@@ -149,10 +149,11 @@ enum PlozziOSHomeWidgetCards {
             }
         } : []
         let prefersOnline = context.artwork.prefersOnlineArtwork(in: area, placement: placements.first)
+        let candidates = (prefersOnline ? online + library : library + online)
+            + (placements == [.episodeThumbnail] ? item.seriesArtworkReferences() : [])
+        let allowed = protected ? item.excludingEpisodeStills(from: candidates) : candidates
         var seen = Set<ArtworkReference>()
-        return Array(((prefersOnline ? online + library : library + online)
-            + (placements == [.episodeThumbnail] ? item.seriesArtworkReferences() : []))
-            .filter { seen.insert($0).inserted }.prefix(6))
+        return Array(allowed.filter { seen.insert($0).inserted }.prefix(6))
     }
 
     private static func thumbnail(

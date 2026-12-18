@@ -165,7 +165,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
         let isRelease = release != nil
         return FallbackAsyncImage(
             references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.seriesArtworkReferences() : item.artworkReferences(for: .homeHero)
+                ? item.protectedSeriesArtworkReferences() : item.artworkReferences(for: .homeHero)
                     + (isRelease ? item.artworkReferences(for: .poster) : []),
             variant: .posterCard,
             previewVariant: .posterPreview,

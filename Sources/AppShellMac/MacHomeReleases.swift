@@ -198,7 +198,7 @@ private struct MacReleaseArtwork: View {
     var body: some View {
         let item = release.item
         let spoilers = session.spoilers
-        let pictures = spoilers.shouldHideThumbnail(for: item) ? item.seriesArtworkReferences()
+        let pictures = spoilers.shouldHideThumbnail(for: item) ? item.protectedSeriesArtworkReferences()
             : item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         let fontSize = (baseSize * scale).rounded()
         Rectangle().fill(.black)

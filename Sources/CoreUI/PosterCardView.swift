@@ -1246,7 +1246,7 @@ public struct PosterCardView: View {
     /// keeps the other as a last resort — a cropped poster still identifies the
     /// show, and a blank card does not.
     private var placeholderArtworkReferences: [ArtworkReference] {
-        item.seriesArtworkReferences(prefersPortrait: style == .poster)
+        item.protectedSeriesArtworkReferences(prefersPortrait: style == .poster)
     }
 
     /// Last-resort series art from the metadata router, so a show whose server

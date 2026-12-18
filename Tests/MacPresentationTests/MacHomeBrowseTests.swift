@@ -139,6 +139,69 @@ final class MacHomeBrowseTests: XCTestCase {
         }
     }
 
+    func testWideLightUpcomingCardsRejectCachedEpisodeStillsDisguisedAsSeriesArt() async throws {
+        func image(_ color: Color) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 560, height: 315)).nsImage?.tiffRepresentation)
+        }
+        let series = try image(.blue)
+        let still = try image(.red)
+        let server = try LoopbackHTTPServer { request in
+            .init(headers: ["Content-Type": "image/tiff"], body: request.target == "/series" ? series : still)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.viewer.appearance.theme = .light
+        root.viewer.cards.style = .borderless
+        root.viewer.cards.captions.setOverride(.show, for: .home)
+        root.viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
+        let original = address.appendingPathComponent("still")
+        let resized = original.appending(queryItems: [.init(name: "maxWidth", value: "400")])
+        let safe = address.appendingPathComponent("series")
+        for url in [resized, safe] {
+            _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+        }
+        let date = Date.now.addingTimeInterval(35 * 86_400)
+        let episode = UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "12"),
+                                      seasonNumber: 2, episodeNumber: 3, airDate: date,
+                                      datePrecision: .dateOnly, source: .tvmaze, refreshedAt: .now)
+        let item = MediaItem(id: "episode", title: "Betrayal", kind: .episode, parentTitle: "Orbit",
+                             seasonNumber: 2, episodeNumber: 3, posterURL: original, seriesPosterURL: safe,
+                             backdropURL: original, fallbackArtworkURL: resized,
+                             logoURL: address.appendingPathComponent("logo"), allowsTitleBasedMetadataMatching: false)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.episodes([episode], for: item).first)
+        let styles: [CollectionSection.CardStyle?] = [nil, .poster, .landscape, .featured]
+        let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
+            ForEach(styles, id: \.self) { style in
+                MacUpcomingCard(release: release, appearance: .init(style: style)).frame(width: 280)
+            }
+        }
+        .padding(30).background(Color.white).environment(session).macAppearance(root.viewer.appearance)
+        .environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 1240, height: 560))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let frame = try renderedShelf(host)
+        let scale = frame.pixelsWide / 1240
+        for (index, style) in styles.enumerated() {
+            let pixel = try XCTUnwrap(frame.colorAt(x: (170 + index * 300) * scale, y: 100 * scale)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.blueComponent - pixel.redComponent, 0.4, style?.rawValue ?? "default")
+        }
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([request])
+        let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+        XCTAssertTrue(text.contains("Orbit"), text)
+        XCTAssertFalse(text.localizedCaseInsensitiveContains(item.title), text)
+        let paths = await server.requests.map(\.target)
+        XCTAssertFalse(paths.contains("/still") || paths.contains("/logo"), "\(paths)")
+        try capture(host, "Upcoming-Light-Wide-Protected")
+    }
+
     func testUpcomingEditorUsesTheReleaseCardAtBothPreviewWidths() async throws {
         let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
         let root = try XCTUnwrap(session.library)

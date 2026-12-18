@@ -1475,20 +1475,7 @@ extension SpoilerSettings {
 
 extension MediaItem {
     func protectedSeriesURLs(portrait: Bool) -> [URL] {
-        func resource(_ url: URL?) -> URL? {
-            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  let query = parts.queryItems else { return url }
-            let remaining = query.filter { !["width", "height", "maxwidth", "maxheight", "size"].contains($0.name.lowercased()) }
-            parts.queryItems = remaining.isEmpty ? nil : remaining
-            return parts.url ?? url
-        }
-        let still = resource(posterURL)
-        return seriesArtworkReferences(prefersPortrait: portrait).compactMap { reference in
-            guard case let .remote(candidate) = reference, let identity = resource(candidate), identity != still else { return nil }
-            // Plex publishes its series fallback as both the parent artwork and the episode backdrop.
-            if candidate == fallbackArtworkURL { return candidate }
-            return identity == resource(backdropURL) || identity == resource(heroBackdropURL) ? nil : candidate
-        }
+        protectedSeriesArtworkReferences(prefersPortrait: portrait).macArtworkURLs
     }
 }
 

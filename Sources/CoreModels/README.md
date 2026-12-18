@@ -638,6 +638,9 @@ changes playback identity or server authentication.
 
 `seriesArtworkReferences` excludes episode stills and tries genuine series
 sidecars before remote series fallbacks, including on landscape surfaces.
+Spoiler-protected cards use `protectedSeriesArtworkReferences` to also reject
+resized copies of the episode frame. Widget snapshots apply the same filter
+after combining library and online candidates, before reading cached images.
 Online-first presentation remains the shared renderer's responsibility.
 
 Multi-role consumers pair their library-reference ladder with
