@@ -364,8 +364,9 @@ struct MacMusicTransport: View {
             .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
             if large { Spacer(minLength: 0) }
             Button { player?.toggle() } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .resizable().scaledToFit()
+                MusicPlayPauseGlyph(playing: playing,
+                                    play: Image(systemName: "play.fill").resizable().scaledToFit(),
+                                    pause: Image(systemName: "pause.fill").resizable().scaledToFit())
                     .frame(height: large ? 23 : 18)
                     .frame(width: diameter ?? 36, height: diameter ?? 36)
             }
