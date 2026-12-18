@@ -350,7 +350,7 @@ let package = Package(
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
                 "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
-                "FeatureWatchlistCore"
+                "FeatureWatchlistCore", "CloudSyncRuntime", "FeatureSyncCloud", "FeatureSyncSetup"
             ]
         ),
         .target(
@@ -613,14 +613,17 @@ let package = Package(
             dependencies: ["CoreModels", "CoreNetworking", "SeerService"]
         ),
 
-        // Non-secret config auto-sync over CloudKit (CKSyncEngine, private DB).
-        // Isolated here because it imports CloudKit; the pure snapshot<->records
-        // core lives in CoreModels. Propagates the shared household setup
-        // (descriptors, profiles, per-profile settings + membership) across one
-        // Apple ID's devices. NEVER carries tokens/passwords (that's pairing).
+        // One private-database engine. Credential channels are separate from config.
         .target(
             name: "FeatureSyncCloud",
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "TraktService"]
+        ),
+        .target(
+            name: "CloudSyncRuntime",
+            dependencies: [
+                "CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureAuthCore", "FeatureSyncCloud",
+                "FeatureLiveTVCore", "FeatureWatchlistCore", "FeatureSyncSetup", "ProviderSilo", "TraktService"
+            ]
         ),
 
         // MARK: Music (browse + audio playback engine)
@@ -937,6 +940,7 @@ let package = Package(
         .target(
             name: "AppRuntime",
             dependencies: [
+                "CloudSyncRuntime",
                 "TrackerRuntime",
                 "ShareRuntimeCore",
                 "HeroKit",
@@ -1152,6 +1156,7 @@ let package = Package(
         .testTarget(
             name: "AppRuntimeTests",
             dependencies: [
+                "CloudSyncRuntime",
                 "AppRuntime", "TrackerRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"

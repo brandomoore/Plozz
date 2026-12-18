@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -45,6 +46,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         XCTAssertTrue(ids().contains("theme"))
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["icloud-sync"], .sync)
         XCTAssertTrue(ids().contains("audio-language"))
         XCTAssertFalse(ids().contains("remember-audio"))
         XCTAssertFalse(ids().contains("subtitle-remember"))
@@ -66,6 +68,9 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(restored.playback.settings.audioLanguagePreference, .language("pt-BR"))
         XCTAssertFalse(restored.playback.settings.rememberAudioTrackPerSeries)
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["trailer-sources"], .trailersAndMusic)
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["home-row-arrangement"]?.title,
+                       ProfileSettingsCategory.screensNavigation.localizedTitle)
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertFalse(ids().contains("live-buffer"))
@@ -154,7 +159,7 @@ final class MacSettingsPolishTests: XCTestCase {
             try await wait("Settings didn't open") { !host.subviews.isEmpty }
             func checkSelection(_ image: NSBitmapImageRep) throws {
                 let scale = image.pixelsWide / 760
-                for y in stride(from: 64, through: 230, by: 2) {
+                for y in stride(from: 64, through: 320, by: 2) {
                     for x in 17..<34 {
                         let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
                         guard color.saturationComponent * color.brightnessComponent < 0.15 else {
@@ -163,7 +168,7 @@ final class MacSettingsPolishTests: XCTestCase {
                     }
                 }
                 for interval in [18..<40, 46..<150] {
-                    let pixels = try (65..<88).flatMap { y in
+                    let pixels = try (213..<236).flatMap { y in
                         try interval.map { x in
                             try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB)).brightnessComponent
                         }
@@ -393,7 +398,7 @@ final class MacSettingsPolishTests: XCTestCase {
                 return color.redComponent - color.blueComponent
             }
             XCTAssertLessThan(try previewChroma(), 0.05)
-            try click(window, at: .init(x: 90, y: 472))
+            try click(window, at: .init(x: 90, y: 580 - 262))
             let deadline = ContinuousClock.now + .seconds(3)
             var blended = false
             while true {

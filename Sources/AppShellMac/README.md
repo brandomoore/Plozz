@@ -3,7 +3,8 @@
 `PlozzMac` is a development target for macOS 15 and later. It is separate from
 the iPad app running on Apple silicon. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
-its own sandbox and requires a fresh sign-in. It is not a distribution target.
+its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
+It is not a distribution target.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -14,7 +15,11 @@ linked into the Mac app.
 The native target uses the [shared localization pipeline](../../docs/localization.md),
 including profile and music resources and the iOS local-network permission prompt.
 
-Onboarding opens the server chooser with a default profile created silently.
+On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
+the server chooser. **Not now** keeps setup local. Existing Mac installations
+stay local until you enable **Settings > iCloud Sync**.
+
+The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
 empty. **Manage Profiles** controls server and library access, Kids profiles,
 the household PIN and adding Plex Home viewers. Connect a server and choose
@@ -56,7 +61,7 @@ artwork behind the toolbar without scaling the controls.
 
 **Settings > Appearance > Movie & show details** adjusts logo and text size,
 age guidance, rating count, sources and order. The featured area has its own
-controls under **Settings > Home**. Server-ordered scores keep their order.
+controls under **Settings > Screens & Navigation**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
 **Appearance > All screens > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
@@ -133,14 +138,14 @@ Burned-in and system-rendered captions cannot be restyled by the overlay.
 | Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Stopped and interrupted files restart from the beginning. Offline progress stays local. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-Settings > Libraries controls Live TV sources per profile. Enable **Live TV**
+Settings > Live TV controls Live TV sources per profile. Enable **Live TV**
 in Customize Home to show channels from those sources. Use the guide's star
 to change favorites, or the channel menu to hide a channel. Choose **Hidden**
 to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
 only after a frame appears and playback advances.
 
-Settings > Playback sets the live buffer for this Mac. The Home row and guide
+Settings > Live TV sets the live buffer for this Mac. The Home row and guide
 use the same source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
@@ -181,8 +186,25 @@ the iPad account controls and the sync controls used on TV. Add tracker
 capabilities there, not in a separate Mac service list. `MacTrackerRuntime`
 binds those modules to one viewer activation and retires on lock or switch.
 
-This is not yet an iPad replacement. Cloud sync and the full mobile
-customization and discovery surfaces are not implemented. Kids profiles disable
+**Settings > iCloud Sync** uses the same CloudKit container and `CloudSyncRuntime`
+as iPhone, iPad and Apple TV. It syncs profiles, explicit source membership,
+transferable settings, Watchlist, media aliases, Live TV and supported sign-ins.
+Credentials use separate encrypted channels, not the profile records. Existing
+sign-ins need permission to upload. Local files, downloads, device preferences,
+and generated SSH private keys stay on the Mac. Plex Home grants are resolved
+locally. Turning sync off does not erase the household.
+
+Use **Device Setup** to transfer setup directly over the local network. Compare
+codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
+that still need access appear under **Servers to Set Up**. **Sync Now** fetches
+before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
+replaces cloud data from this device. **Erase Sync Data** deletes shared data
+and resets local accounts and profiles. Builds without the entitlement and
+hosted tests never construct a CloudKit container.
+
+Not all mobile customization and discovery surfaces are implemented. The Mac
+honors the trailer source setting for manual playback, not background autoplay
+or theme music. Kids profiles disable
 Discovery. Content restrictions come from the server user, not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
@@ -217,8 +239,8 @@ At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
-Settings > Home controls featured titles separately from the rows below.
-Open **Customize Home** from the Home toolbar or Settings > Home. Under
+Settings > Screens & Navigation controls featured titles separately from the rows below.
+Open **Customize Home** from the Home toolbar or Settings > Screens & Navigation. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
@@ -236,7 +258,7 @@ are discovered when the editor opens. Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Settings > Home. Select
+Choose **Customize Home > Add row** from Home or Settings > Screens & Navigation. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, recommendations, Continue Watching, Watchlist and Recently Added.
 Reorder sources to change how their titles interleave. You can also sort the
@@ -248,7 +270,7 @@ In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
 A sorted or filtered row waits for every source before showing results.
 
-Settings > Home and the Continue Watching row editor preview the same three
+Settings > Screens & Navigation and the Continue Watching row editor preview the same three
 card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.

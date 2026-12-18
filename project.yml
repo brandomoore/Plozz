@@ -99,11 +99,13 @@ targets:
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSBonjourServices:
           - _emby._tcp
+          - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac
+        CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""

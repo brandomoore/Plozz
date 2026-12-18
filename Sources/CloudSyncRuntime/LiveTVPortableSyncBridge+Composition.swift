@@ -35,12 +35,12 @@ extension LiveTVPortableSyncBridge {
         let bridge = LiveTVPortableSyncBridge(
             profiles: profiles, directory: directory, followsMainSync: true, sourceStore: sources,
             definitions: { profileID in
-                LiveTVLibraryStorage.definitions(
+                LiveTVSyncLibraryStorage.definitions(
                     profileID: profileID,
                     namespace: profileID == profiles.rootNamespaceOwnerID ? nil : profileID
                 )
             },
-            snapshots: LiveTVLibraryStorage.snapshots,
+            snapshots: LiveTVSyncLibraryStorage.snapshots,
             guideCache: { LiveTVCatalogStorage.existingCache(profileID: $0) },
             captureIdentityHints: { profileID in
                 guard let cache = LiveTVCatalogStorage.existingCache(profileID: profileID) else { return nil }

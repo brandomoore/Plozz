@@ -1017,23 +1017,7 @@ final class PlozziOSAppModel {
             },
             isConfigured: { !accountsProviders.accounts.isEmpty },
             configProvider: {
-                let memberships = try profiles.confirmedAccountMemberships()
-                return .init(
-                    accounts: accountsProviders.accounts,
-                    profiles: profiles.profiles,
-                    profileSettings: profiles.profiles.map { p in
-                        ProfileSettingsSnapshot(
-                            profileID: p.id,
-                            entries: ProfileSettingsTransfer.capture(
-                                namespace: p.settingsNamespace(isDefault: profiles.isDefault(p))
-                            )
-                        )
-                    },
-                    // Carry each profile's EXPLICIT server-membership choice (only
-                    // profiles that chose one; a profile that never chose is absent,
-                    // preserving the unset/empty/subset tri-state on the receiver).
-                    profileMemberships: memberships
-                )
+                try .household(accounts: accountsProviders.accounts, profiles: profiles)
             },
             secretsProvider: { [accountsProviders, accountStore] in
                 PlozziOSAppModel.buildSecretsBundle(accounts: accountsProviders.accounts, accountStore: accountStore)

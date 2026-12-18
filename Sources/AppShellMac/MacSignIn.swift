@@ -14,6 +14,7 @@ struct MacSignIn: View {
     let connect: (UserSession) throws -> Void
     let connectMany: ([UserSession]) throws -> Void
     let connectShare: MacShareForm.Connect
+    let suggestedServer: SyncedAccountDescriptor?
     @State private var kind: ProviderKind
     @State private var plex: PlexAuthViewModel?
     @State private var subsonic: SubsonicAuthViewModel?
@@ -24,12 +25,14 @@ struct MacSignIn: View {
         connect: @escaping (UserSession) throws -> Void,
         connectMany: @escaping ([UserSession]) throws -> Void,
         initialProvider: ProviderKind?,
+        suggestedServer: SyncedAccountDescriptor? = nil,
         connectShare: @escaping MacShareForm.Connect
     ) {
         self.deviceID = deviceID
         self.connect = connect
         self.connectMany = connectMany
         self.connectShare = connectShare
+        self.suggestedServer = suggestedServer
         _kind = State(initialValue: initialProvider ?? .jellyfin)
         _selected = State(initialValue: initialProvider != nil)
     }
@@ -59,7 +62,8 @@ struct MacSignIn: View {
             }
             #if DEBUG
             if kind == .subsonic {
-                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: "", onAuthenticated: connect)
+                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: suggestedServer?.candidateBaseURLs.first?.absoluteString ?? "",
+                                                 onAuthenticated: connect)
             }
             #endif
         }
@@ -112,7 +116,7 @@ struct MacSignIn: View {
         } else if kind == .plex || kind == .iptv || kind == .subsonic {
             MacProviderSheet(title: title) { ProgressView() } actions: {}
         } else {
-            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect)
+            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect, suggestedURL: suggestedServer?.candidateBaseURLs.first)
         }
     }
 }
@@ -129,11 +133,13 @@ struct MacManagedSignIn: View {
     @FocusState private var addressFocused: Bool
 
     init(kind: ProviderKind, deviceID: String, connect: @escaping (UserSession) throws -> Void,
-         picker: ServerPickerViewModel? = nil) {
+         picker: ServerPickerViewModel? = nil, suggestedURL: URL? = nil) {
         self.kind = kind
         self.deviceID = deviceID
         self.connect = connect
-        _picker = State(initialValue: picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore()))
+        let model = picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore())
+        if let suggestedURL { model.manualURLText = suggestedURL.absoluteString }
+        _picker = State(initialValue: model)
     }
 
     var body: some View {

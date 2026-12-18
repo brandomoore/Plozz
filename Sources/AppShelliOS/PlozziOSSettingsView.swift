@@ -380,6 +380,8 @@ private struct PlozziOSProfileSettingsPage: View {
                 behavior: appModel.settings.subtitleBehavior, policy: appModel.settings.subtitlePolicy,
                 style: appModel.settings.subtitleStyle, playback: appModel.settings.playback
             )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic)
         case .liveTV:
             LiveTVSettingsView(
                 store: LiveTVViewSettingsStore(namespace: appModel.profiles.activeNamespace),
@@ -1479,10 +1481,7 @@ private struct PlozziOSSettingsSearchDestination: View {
             )
         case .navigation: PlozziOSNavigationSettingsView(appModel: appModel)
         case .searchScreen: SearchScreenSettingsView().environment(appModel.settings.navigation)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(
-                background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
-            )
+        case .heroTrailers: profilePage(.trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             PlozziOSHomeSettingsView(

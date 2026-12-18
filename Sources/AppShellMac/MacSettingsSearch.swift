@@ -38,6 +38,7 @@ struct MacSettingsCatalog {
         func add(_ page: Page, _ ids: [String]) {
             for id in ids { routes[id] = page }
         }
+        if session.canManageSync { add(.sync, ["icloud-sync"]) }
         if let runtime = session.trackers, runtime.authorized {
             add(.trackers, ["tracker-only-watch-history"])
             if !viewer.playback.settings.trackerOnlyWatchHistory { add(.trackers, ["cross-server-watch-sync"]) }
@@ -78,6 +79,7 @@ struct MacSettingsCatalog {
             add(.subtitles, ["dual-size", "dual-color"])
         }
         if let library, library.active, library.profileID == viewer.profileID {
+            add(.trailersAndMusic, ["trailer-sources"])
             add(.subtitles, ["subtitle-remember"])
             if viewer.hero.allowsDiscovery { add(.appearance, ["mac-related"]) }
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
@@ -89,7 +91,7 @@ struct MacSettingsCatalog {
                 add(.playback, ["version-selection", "remember-series-version"])
             }
             if !library.liveTVAccounts.isEmpty {
-                add(.playback, ["live-buffer"])
+                if canManage { add(.liveTV, ["live-buffer"]) }
                 add(.subtitles, ["live-subtitle-style"])
             }
             add(.home, ["home-row-arrangement", "continue-artwork-layout", "continue-playback-details",

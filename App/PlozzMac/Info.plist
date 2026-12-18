@@ -55,6 +55,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_emby._tcp</string>
+		<string>_plozz-pair._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>

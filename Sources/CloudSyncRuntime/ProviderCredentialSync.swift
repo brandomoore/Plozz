@@ -107,6 +107,8 @@ public final class ProviderCredentialSync {
         enroll: @escaping @Sendable (SiloSyncCredential, Account, String) async throws -> UserSession = { credential, account, deviceID in
             #if os(tvOS)
             let platform = "tvos"
+            #elseif os(macOS)
+            let platform = "macos"
             #else
             let platform = "ios"
             #endif
@@ -223,14 +225,19 @@ public final class ProviderCredentialSync {
         }
     }
 
-    public func cancel() {
-        publicationGeneration &+= 1
+    package func cancelRestoration() {
         generation &+= 1
         task?.cancel()
         task = nil
+        needsReconciliation = false
+        isRestoringSignIn = false
+    }
+
+    public func cancel() {
+        publicationGeneration &+= 1
+        cancelRestoration()
         authorityConfirmed = false
         latestSequence = nil
-        isRestoringSignIn = false
         cloudAccountID = nil
         publicationPermission = nil
         verificationFence.renew()

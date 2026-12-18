@@ -185,6 +185,16 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return accounts
     }
 
+    /// A partial Keychain read is not a household deletion.
+    package func confirmedSyncAccounts() throws -> [Account] {
+        lock.lock()
+        defer { lock.unlock() }
+        synchronizeCredentialCacheGenerationLocked()
+        let result = visibleAccountsResultLocked()
+        guard result.complete else { throw AppError.unauthorized }
+        return result.accounts
+    }
+
     public func activeAccountIDs() -> [String] {
         lock.lock()
         defer { lock.unlock() }

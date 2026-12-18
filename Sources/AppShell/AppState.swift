@@ -1368,55 +1368,12 @@ public final class AppState {
             },
             isConfigured: { !syncAccounts.accounts.isEmpty },
             configProvider: {
-                let memberships = try syncProfiles.confirmedAccountMemberships()
-                return .init(
-                    accounts: syncAccounts.accounts,
-                    profiles: syncProfiles.profiles,
-                    profileSettings: syncProfiles.profiles.map { p in
-                        ProfileSettingsSnapshot(
-                            profileID: p.id,
-                            entries: ProfileSettingsTransfer.capture(
-                                namespace: p.settingsNamespace(isDefault: syncProfiles.isDefault(p))
-                            )
-                        )
-                    },
-                    // Carry each profile's EXPLICIT server-membership choice (absent
-                    // when a profile never chose — preserves the tri-state).
-                    profileMemberships: memberships
-                )
+                try .household(accounts: syncAccounts.accounts, profiles: syncProfiles)
             },
             secretsProvider: {
-                var accts: [AccountSecret] = []
-                var shares: [ShareSecret] = []
-                for account in syncAccounts.accounts {
-                    guard account.server.provider.permitsCredentialTransfer else { continue }
-                    if account.server.provider == .mediaShare {
-                        if let envelope = try? syncStore.mediaShareCredential(for: account.id) {
-                            if case .generatedKey = envelope.authentication {
-                                // SSH key is device-local (Keychain) and never
-                                // travels; don't advertise a share that couldn't
-                                // authenticate on the other device.
-                                PlozzLog.auth.info("Sync setup: skipping generated-key SFTP share \(account.id) — key is device-local")
-                            } else if let encoded = try? MediaShareCredentialCodec.encode(envelope) {
-                                shares.append(ShareSecret(accountID: account.id, credentialEnvelope: encoded))
-                            }
-                        }
-                        continue
-                    }
-                    guard let token = syncStore.token(for: account.id) else { continue }
-                    accts.append(AccountSecret(
-                        accountID: account.id,
-                        provider: account.server.provider,
-                        token: token,
-                        deviceID: account.deviceID,
-                        trustedOrigin: LocalAuthorization.origin(of: account.server.baseURL)
-                    ))
-                }
-                return SyncSecretsBundle(
-                    accounts: accts,
-                    shares: shares,
-                    seerrProfiles: Self.currentSeerrProfiles()
-                )
+                var bundle = SyncSecretsBundle.portable(accounts: syncAccounts.accounts, store: syncStore)
+                bundle.seerrProfiles = Self.currentSeerrProfiles()
+                return bundle
             }
         )
 

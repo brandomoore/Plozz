@@ -936,8 +936,7 @@ public struct SettingsView: View {
         case .allScreens: authorizedDestination(for: .allScreens)
         case .navigation: authorizedDestination(for: .navigationLayout)
         case .searchScreen: authorizedDestination(for: .searchScreen)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
+        case .heroTrailers: authorizedDestination(for: .trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             HomeRowsSettingsView(
@@ -1103,6 +1102,8 @@ public struct SettingsView: View {
                 themeMusic: themeMusic,
                 heroBackground: heroBackground
             )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
         case .playback, .subtitles:
             PlaybackDetailView(
                 playback: playback,
@@ -1479,6 +1480,7 @@ private extension ProfileSettingsCategory {
         switch self {
         case .playback: .playback
         case .subtitles: .subtitles
+        case .trailersAndMusic: .trailersAndMusic
         case .liveTV: .liveTV
         case .libraries: .myLibraries
         case .appearance: .appearance

@@ -1548,6 +1548,24 @@ public final class ProfilesModel {
         return accountSelections.filter { known.contains($0.key) }
     }
 
+    /// Refresh a long-lived sync projection after a local shell writes through ProfileStore.
+    /// Never interpret an unavailable roster as an instruction to delete the household.
+    package func refreshPersistedHousehold() throws {
+        let current = try store.readProfiles()
+        guard !current.isEmpty, Set(current.map(\.id)).count == current.count else {
+            throw AccountSelectionError.unavailable
+        }
+        if current != profiles { profiles = current }
+        let selected = store.activeProfileID(in: current)
+        hasRememberedSelection = selected != nil
+        if let id = selected ?? current.first?.id, activeProfileID != id { activeProfileID = id }
+        rootNamespaceOwnerID = store.rootNamespaceOwnerID().flatMap { id in
+            current.contains { $0.id == id && $0.pendingSyncedDeletion != true } ? id : nil
+        }
+        refreshAccountSelections()
+        guard unconfirmedAccountSelectionProfileIDs.isEmpty else { throw AccountSelectionError.unavailable }
+    }
+
     /// An unreadable or not-yet-migrated selection is not a peer edit.
     /// Fallback bytes are for sync only; they never authorize local access.
     public func captureAccountMembership(for profileID: String, fallback: Data?) -> Data? {

@@ -115,6 +115,23 @@ private struct MacSetupProfiles: View {
     }
 }
 
+private struct MacPendingServers: View {
+    let session: MacSession
+
+    var body: some View {
+        if session.canManageSync, !session.cloud.pending.isEmpty {
+            Menu("Servers to Set Up") {
+                ForEach(session.cloud.pending) { server in
+                    Button { session.signIn(to: server) } label: {
+                        Text(verbatim: "\(server.serverName) · \(server.userName)")
+                    }
+                }
+            }
+            .fixedSize()
+        }
+    }
+}
+
 struct MacWelcome: View {
     @Environment(MacSession.self) private var session
     @State private var editingPIN = false
@@ -143,6 +160,7 @@ struct MacWelcome: View {
                         Button("Add Profile") { addingProfile = true }
                         Button("Manage Profiles") { managingProfiles = true }
                     }
+                    MacPendingServers(session: session)
                     MacProviderChoices { provider in
                         session.initialProvider = provider
                         session.choosingServer = true
@@ -343,32 +361,35 @@ struct MacLibraryChoices: View {
 final class MacViewer {
     let profileID: String
     let defaults: UserDefaults
-    var namespace: String? { profileID == ProfileStore.defaultProfileID ? nil : profileID }
+    let namespace: String?
     var step: ProfileSetupCheckpoint?
-    let appearance: ThemeSettingsModel
+    private(set) var appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
     var trackers: MacTrackerRuntime?
-    let audioPolicy: AudioPolicyModel
+    private(set) var audioPolicy: AudioPolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
-    let home: HomeLibraryVisibilityModel
-    let watchlistBrowse: WatchlistBrowseModel
-    let cards: CardStyleSettingsModel
-    let watchStatus: WatchStatusIndicatorSettingsModel
-    let contentRatings: ContentRatingSettingsModel
-    let hero: HeroSettingsModel
-    let spoilers: SpoilerSettingsModel
-    let detailPage: DetailPageSettingsModel
+    private(set) var home: HomeLibraryVisibilityModel
+    private(set) var watchlistBrowse: WatchlistBrowseModel
+    private(set) var cards: CardStyleSettingsModel
+    private(set) var watchStatus: WatchStatusIndicatorSettingsModel
+    private(set) var contentRatings: ContentRatingSettingsModel
+    private(set) var hero: HeroSettingsModel
+    private(set) var heroBackground: HeroBackgroundSettingsModel
+    private(set) var spoilers: SpoilerSettingsModel
+    private(set) var detailPage: DetailPageSettingsModel
     let related: MacRelatedPreference
     let liveTVSuppression: LiveTVServerEnrollmentSuppressionStore
     let liveTVSources: LiveTVApprovalAwareSourcesStore
     let liveTVPreferences: LiveTVPreferencesStore
 
-    init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil) {
+    init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil,
+         ownsRoot: Bool? = nil) {
         self.profileID = profileID
         self.defaults = defaults
-        let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
+        let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
+        self.namespace = namespace
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
@@ -388,6 +409,7 @@ final class MacViewer {
         )
         contentRatings = ContentRatingSettingsModel(store: ContentRatingSettingsStore(defaults: defaults, namespace: namespace))
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
+        heroBackground = HeroBackgroundSettingsModel(store: HeroBackgroundSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
         related = MacRelatedPreference(defaults: defaults, namespace: namespace)
@@ -396,8 +418,28 @@ final class MacViewer {
         liveTVSources = LiveTVApprovalAwareSourcesStore(
             underlying: liveTVStorage.map { LiveTVSourcesStore(secureStore: $0, namespace: namespace) }
                 ?? LiveTVSourceStorage.store(namespace: namespace),
-            approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID)
+            approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID, namespace: namespace)
         )
+    }
+
+    func refreshSyncedSettings() {
+        let fresh = MacViewer(profileID: profileID, defaults: defaults, ownsRoot: namespace == nil)
+        let allowed = hero.allowsDiscovery
+        fresh.hero.setDiscoveryPolicy { allowed }
+        appearance = fresh.appearance
+        audioPolicy = fresh.audioPolicy
+        home = fresh.home
+        watchlistBrowse = fresh.watchlistBrowse
+        cards = fresh.cards
+        watchStatus = fresh.watchStatus
+        contentRatings = fresh.contentRatings
+        hero = fresh.hero
+        heroBackground = fresh.heroBackground
+        spoilers = fresh.spoilers
+        detailPage = fresh.detailPage
+        // The running player and tracker services hold these two model references.
+        playback.reloadStoredValues()
+        subtitles.reloadStoredValues()
     }
 
     func trackMemory(accountID: String?) -> SeriesTrackMemory {
@@ -446,6 +488,7 @@ struct MacFirstRun: View {
                         .id(profile.id)
                 case .source:
                     MacWelcomeHeader(compact: compact)
+                    MacPendingServers(session: session)
                     if let library = session.library {
                         Label { Text(verbatim: library.account.server.name) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)

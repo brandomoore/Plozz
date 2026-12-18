@@ -74,6 +74,7 @@ struct MacBrowser: View {
     @State private var pinAction: PINAction?
     @State private var plexSelection: (PlexHomeUser, Account)?
     @State private var signingOut = false
+    @State private var removingEverywhere = false
 
     var body: some View {
         let liveAccounts = library.liveTVAccounts
@@ -135,6 +136,12 @@ struct MacBrowser: View {
             .environment(\.defaultMinListRowHeight, 34)
             .toolbar(removing: .sidebarToggle)
             .task(id: library.liveTVRevision) { await library.discoverLiveTV() }
+            .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidApply)
+                .receive(on: DispatchQueue.main)) { notification in
+                guard session.library === library, notification.object as? String == library.profileID else { return }
+                library.liveCatalog.model.reloadPreferences()
+                session.recheckLiveTVAccess()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
                 .receive(on: DispatchQueue.main)) { notification in
                 guard session.library === library, notification.object as? String == library.profileID else { return }
@@ -228,7 +235,19 @@ struct MacBrowser: View {
                 }
                 .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
                 .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
-                    Button("Sign Out", role: .destructive, action: session.disconnect)
+                    if session.cloud.enabled && session.canManageSync {
+                        Button("This Device Only", role: .destructive) { session.disconnect() }
+                        Button("All Devices", role: .destructive) { removingEverywhere = true }
+                    } else {
+                        Button("Sign Out", role: .destructive) { session.disconnect() }
+                    }
+                }
+                .confirmationDialog("Remove this account from all devices?", isPresented: $removingEverywhere,
+                                    titleVisibility: .visible) {
+                    Button("Remove from All Devices", role: .destructive) {
+                        guard session.library === library else { return }
+                        session.disconnect(everywhere: true)
+                    }
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -3113,11 +3132,13 @@ struct MacDetail: View {
 
     var body: some View {
         let selectedVersion = versions.first { $0.id == versionID }
+        let policy = library.viewer.heroBackground.settings.trailerSources
+        let visibleExtras = extras.filter { $0.kind != .trailer || policy.allows($0.playbackItem) }
         let actions = resolved.map { media in
             MacDetailActions(
                 library: library, item: media,
                 downloadVersion: selectedVersion ?? (inventory != nil && versions.count == 1 ? versions.first : media.selectedVersion),
-                trailer: session.spoilers.shouldHideText(for: media) ? nil : extras.first { $0.kind == .trailer }?.playbackItem,
+                trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
                 versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: $quality,
                 loadingVersions: $loadingVersions, update: update
             )
@@ -3147,7 +3168,7 @@ struct MacDetail: View {
                     MacDetailChildren(library: library, subject: resolved, items: children)
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
-                        if !extras.isEmpty { MacDetailExtras(extras: extras) }
+                        if !visibleExtras.isEmpty { MacDetailExtras(extras: visibleExtras) }
                         if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
                             let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
                             MacRelatedTitles(owner: library, item: resolved.taggingLibrary(resolved.libraryID ?? origin))

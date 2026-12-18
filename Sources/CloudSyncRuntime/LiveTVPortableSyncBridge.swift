@@ -6,7 +6,7 @@ import FeatureLiveTVCore
 import Foundation
 import Observation
 
-/// Shared composition for both shells. Portable state and encrypted source
+/// Shared composition for all shells. Portable state and encrypted source
 /// transfer are separate channels on the existing CloudKit engine.
 @MainActor
 @Observable

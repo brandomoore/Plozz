@@ -132,6 +132,7 @@ public enum SettingsRoute: Hashable {
     case nightShift
     case playback
     case subtitles
+    case trailersAndMusic
     case subtitleStyle(liveTV: Bool)
     case spoilers
     case integrations

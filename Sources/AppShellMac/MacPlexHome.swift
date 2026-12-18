@@ -31,6 +31,8 @@ final class MacPlexHome {
         let selection: MacSession.Selection
         let members: [Account]
         var grants: [String: MacPlexGrant] = [:]
+        var choices: [PlexHomeUser] = []
+        var selections: [String: String] = [:]
         init(selection: MacSession.Selection, members: [Account]) {
             self.selection = selection
             self.members = members
@@ -57,7 +59,12 @@ final class MacPlexHome {
     func advance(_ request: Switch, store: AccountStore, challenge: Account? = nil,
                  pin: String? = nil) async throws -> Account? {
         for account in request.members where request.grants[account.id] == nil {
-            guard let binding = request.selection.target.homeUserBinding(forPlexAccount: account.id) else { continue }
+            let profile = request.selection.target
+            let binding = profile.homeUserBinding(forPlexAccount: account.id)
+            let origin = profile.plexHomeImportIdentity
+            let imported = origin?.ownerUserID == account.userID ? origin?.homeUserID : nil
+            guard account.server.provider == .plex,
+                  binding != nil || imported != nil || profile.pendingIdentityAccountIDs.contains(account.id) else { continue }
             func check() throws {
                 try Task.checkCancellation()
                 guard pending === request, store.loadAccounts().contains(account) else { throw CancellationError() }
@@ -65,7 +72,13 @@ final class MacPlexHome {
             try check()
             let roster = try await users(for: account, store: store)
             try check()
-            guard let user = roster.first(where: { $0.id == binding.homeUserID }), user.pinRequirementVerified == true,
+            guard let userID = binding?.homeUserID ?? imported ?? request.selections[account.id] else {
+                request.choices = roster.filter { $0.pinRequirementVerified == true && (!profile.isKids || $0.isRestricted) }
+                guard !request.choices.isEmpty else { throw AppError.accessRestricted }
+                return account
+            }
+            guard let user = roster.first(where: { $0.id == userID }), user.pinRequirementVerified == true,
+                  !profile.isKids || binding != nil || imported != nil || user.isRestricted,
                   let ownerToken = store.token(for: account.id) else { throw AppError.accessRestricted }
             let response = challenge == account && user.requiresPIN ? pin : nil
             if user.requiresPIN && response == nil { return account }
@@ -96,12 +109,23 @@ struct MacPlexUnlock: View {
             if running { ProgressView() }
             else if let challenge {
                 Text(verbatim: challenge.server.name)
-                SecureField("Plex PIN", text: $pin).textFieldStyle(.roundedBorder)
+                if request.choices.isEmpty {
+                    SecureField("Plex PIN", text: $pin).textFieldStyle(.roundedBorder)
+                } else {
+                    Text("Which Plex user are you?")
+                    List(request.choices) { user in
+                        Button {
+                            request.selections[challenge.id] = user.id
+                            request.choices = []
+                            running = true
+                        } label: { Text(verbatim: user.name) }.buttonStyle(.plain)
+                    }.frame(height: 180)
+                }
             }
             if failed { Text("Couldn’t unlock this profile.") }
             HStack {
                 Button("Cancel") { session.cancelPlexSwitch() }.keyboardShortcut(.cancelAction)
-                if !running {
+                if !running && request.choices.isEmpty {
                     Button(challenge == nil ? "Retry" : "Unlock") { running = true }
                         .keyboardShortcut(.defaultAction)
                         .disabled(challenge != nil && !ProfileLock.isValidPIN(pin))

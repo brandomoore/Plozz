@@ -48,6 +48,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     private lazy var connectivity = WatchOutboxConnectivity { [weak self] in self?.retry() }
     private let metadata: MetadataProviderSettingsStore
     private let transient: Bool
+    private weak var cloud: MacCloudSync?
     lazy var delivery = VideoTrackerDelivery(services: services)
     lazy var identityIndex = IdentityIndexModel(
         activeAccounts: { [weak self] in self?.resolvedActiveAccounts ?? [] },
@@ -65,6 +66,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
 
     init(viewer: MacViewer, root: MacLibrary?, profiles: ProfilesModel, services: TrackerServices,
          store: DurableLocalStateStore?, directory: URL?, flags: RuntimeFeatureFlags = .buildDefault,
+         cloud: MacCloudSync? = nil,
          isCurrent: @escaping @MainActor () -> Bool) throws {
         self.root = root
         self.profiles = profiles
@@ -76,8 +78,9 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         metadata = MetadataProviderSettingsStore(defaults: viewer.defaults, namespace: viewer.namespace)
         transient = directory == nil
         universalWatchlistStorageDirectory = directory?.appendingPathComponent("Watchlist", isDirectory: true)
-        universalWatchlist = WatchlistModel(storageDirectory: universalWatchlistStorageDirectory)
-        mediaAliasLedger = MediaAliasLedgerModel(storageDirectory: directory?.appendingPathComponent("Aliases", isDirectory: true))
+        self.cloud = cloud
+        universalWatchlist = cloud?.watchlist ?? WatchlistModel(storageDirectory: universalWatchlistStorageDirectory)
+        mediaAliasLedger = cloud?.aliases ?? MediaAliasLedgerModel(storageDirectory: directory?.appendingPathComponent("Aliases", isDirectory: true))
         if let store {
             outbox = try DurableWatchMutationStore(store: store, profileID: viewer.profileID) {
                 PlozzLog.app.error("Mac watch outbox unavailable; preserving corrupt state")
@@ -127,9 +130,9 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     var trackerWatchlistDestinations: [any WatchlistDestination] { services.destinations }
     var trackersAreScopedToActiveProfile: Bool { authorized }
     var activeProfileAwaitsUnlock: Bool { !authorized }
-    // Mac constructs an immutable registry per activation, with local-only storage.
+    // Each activation constructs a registry for just that viewer.
     func ensureTrackersScopedToActiveProfile() async {}
-    func scheduleCloudPublish() {}
+    func scheduleCloudPublish() { cloud?.schedulePublish() }
 
     func isCurrentWatchMutationServerScope(_ scope: WatchMutationServerScope?, isPlexIdentityResolved: (String) -> Bool) -> Bool {
         guard authorized, let scope, scope.profileID == profiles.activeProfileID else { return false }
