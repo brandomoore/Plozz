@@ -3,11 +3,12 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
-    private func openEditor(pageHero: Bool = false) -> (XCUIApplication, (String) -> Void) {
+    private func openEditor(pageHero: Bool = false, holdRefresh: Bool = false) -> (XCUIApplication, (String) -> Void) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if pageHero { app.launchArguments += ["--minute-hero", "--editor-hero-pair"] }
+        if holdRefresh { app.launchArguments.append("--hold-editor-refresh") }
         app.launch()
         addTeardownBlock { @MainActor in app.terminate() }
         func tap(_ identifier: String) {
@@ -58,7 +59,7 @@ final class HomeScrollGestureTests: XCTestCase {
         let first = rows.firstMatch
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
         let resume = app.buttons["home-edit-home-continueWatching"]
-        let empty = "No titles yet. This row is hidden on Home."
+        let empty = "Nothing to resume right now."
         let explained = expectation(for: NSPredicate(format: "value == %@", empty), evaluatedWith: resume)
         wait(for: [explained], timeout: 5)
         XCTAssertNotEqual(app.buttons["home-edit-home-upcoming"].value as? String, empty)
@@ -114,7 +115,7 @@ final class HomeScrollGestureTests: XCTestCase {
     }
 
     func testEditHomeDragMovesTheCardWithoutOpeningItsSettings() {
-        let (app, tap) = openEditor()
+        let (app, tap) = openEditor(holdRefresh: true)
         let watching = app.buttons["home-edit-home-continueWatching"]
         let watchlist = app.buttons["home-edit-home-watchlist"]
         XCTAssertTrue(watchlist.wait(for: \.isHittable, toEqual: true, timeout: 8))
@@ -126,6 +127,12 @@ final class HomeScrollGestureTests: XCTestCase {
             watching.frame.minY > watchlist.frame.minY
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+        let release = app.buttons["release-editor-refresh"]
+        XCTAssertTrue(release.waitForExistence(timeout: 5))
+        XCTAssertEqual(watching.value as? String, "Nothing to resume right now.")
+        release.tap()
+        XCTAssertTrue(release.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(watching.value as? String, "Nothing to resume right now.")
         XCTAssertFalse(app.buttons["home-edit-close"].exists)
         tap("home-edit-done")
     }

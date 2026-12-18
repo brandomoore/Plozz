@@ -14,6 +14,7 @@ struct DenseHomeScrollFixture: View {
     @State private var trailer = HeroTrailerController()
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     @State private var gate: PublicationGate?
+    @State private var editorRefresh: PublicationGate?
     @State private var minute: MinuteDelivery?
 
     var body: some View {
@@ -28,6 +29,12 @@ struct DenseHomeScrollFixture: View {
                 .environment(\.themePalette, .dark)
                 .environment(\.plozzMetrics, .touch(density: .standard))
                 .overlay(alignment: .bottomTrailing) { ScrollControls(home: home, gate: gate, minute: minute) }
+                .overlay(alignment: .bottomLeading) {
+                    if let editorRefresh, home.isRefreshingContinueWatching {
+                        Button("Finish refresh") { editorRefresh.open() }
+                            .accessibilityIdentifier("release-editor-refresh")
+                    }
+                }
             } else {
                 ProgressView()
             }
@@ -90,9 +97,16 @@ struct DenseHomeScrollFixture: View {
             } else {
                 store = NoOpHomeContentStore()
             }
+            let refresh = ProcessInfo.processInfo.arguments.contains("--hold-editor-refresh") ? PublicationGate() : nil
+            self.editorRefresh = refresh
             self.home = HomeViewModel(
                 accounts: app.accountsProviders.homeAccounts, layoutStore: InMemoryHomeLayoutStore(),
-                contentStore: store, currentVisibility: { app.settings.homeVisibility.visibility }
+                contentStore: store, currentVisibility: { app.settings.homeVisibility.visibility },
+                prepareVisibility: {
+                    if let refresh, app.settings.homeVisibility.visibility.rowCustomization?.defaults == .custom {
+                        await refresh.waitUntilOpen()
+                    }
+                }
             )
             self.app = app
         }
@@ -255,14 +269,18 @@ private final class PublicationGate: @unchecked Sendable {
             return !immediateKeys.contains(key)
         }
         if deferred {
-            await withCheckedContinuation { waiter in
-                let ready = lock.withLock {
-                    if !opened { pending.append(waiter) }
-                    return opened
-                }
-                if ready { waiter.resume() }
-            }
+            await waitUntilOpen()
             try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    func waitUntilOpen() async {
+        await withCheckedContinuation { waiter in
+            let ready = lock.withLock {
+                if !opened { pending.append(waiter) }
+                return opened
+            }
+            if ready { waiter.resume() }
         }
     }
 

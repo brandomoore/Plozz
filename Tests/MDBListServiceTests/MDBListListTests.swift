@@ -1,4 +1,5 @@
 import CoreModels
+import CoreNetworking
 import Foundation
 @testable import MDBListService
 @testable import TestSupportNetworking
@@ -119,6 +120,46 @@ final class MDBListListTests: XCTestCase {
             _ = try await client.listItems(id: 3, offset: 0, limit: 10)
             XCTFail("Access denial is not an offline fallback")
         } catch AppError.accessRestricted {}
+    }
+
+    func testOwnedListsOnlyShowsEmptyForAValidEmptyResponse() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/user"
+        http.stub(pathSuffix: path, json: "[]")
+        http.stub(pathSuffix: path, json: #"{"error":"unavailable"}"#)
+        http.stub(pathSuffix: path, json: "[]")
+        let empty = try await client.ownedLists()
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertEqual(http.sentPaths, [path])
+        let recovered = try await client.ownedLists()
+        XCTAssertTrue(recovered.isEmpty)
+        XCTAssertEqual(http.sentPaths, [path, path, path])
+        XCTAssertTrue(http.sent[1].queryItems.contains(URLQueryItem(name: "unified", value: "true")))
+        XCTAssertTrue(http.sent[2].queryItems.isEmpty)
+    }
+
+    func testOwnedListsKeepsUnreadableResultsAndAccessFailuresDistinctFromEmpty() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/user"
+        http.stub(pathSuffix: path, json: "null")
+        http.stub(pathSuffix: path, json: #"[{"name":"Confidential fixture"}]"#)
+        http.stub(pathSuffix: path, json: "[]", status: 403)
+        do {
+            _ = try await client.ownedLists()
+            XCTFail("Malformed lists must offer Retry")
+        } catch AppError.decoding {}
+        do {
+            _ = try await client.ownedLists()
+            XCTFail("Access denial must reach the picker")
+        } catch AppError.accessRestricted {}
+        XCTAssertEqual(http.sentPaths, [path, path, path])
+        let report = ServerConnectionDiagnostics.shared.export(scope: DiagnosticExportScope())
+        let json = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        XCTAssertTrue(json.contains("mdbListOwnedLists"))
+        XCTAssertTrue(json.contains("missingKey"))
+        XCTAssertFalse(json.contains("Confidential fixture"))
     }
 
     func testOwnedAndLikedListsPreserveAllKindsAndOrderForHomeWithoutMembershipRequests() async throws {

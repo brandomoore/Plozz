@@ -1,13 +1,13 @@
 import CoreModels
 import Foundation
 
-/// Recent setup attempts, shared only through the user's explicit diagnostic submission.
+/// Recent connection and account reads, shared only through the user's explicit diagnostic submission.
 public final class ServerConnectionDiagnostics: Sendable {
     public static let shared = ServerConnectionDiagnostics()
 
     public enum Stage: String, Encodable, Sendable {
         case addressValidation, passwordSignIn, quickConnectBegin, quickConnectApproval
-        case mdbListDeviceCode, mdbListApproval, mdbListBrowserExchange
+        case mdbListDeviceCode, mdbListApproval, mdbListBrowserExchange, mdbListOwnedLists
     }
 
     private enum Scheme: String, Encodable, Sendable { case http, https, other }
@@ -40,9 +40,12 @@ public final class ServerConnectionDiagnostics: Sendable {
         _ work: @Sendable () async throws -> Value
     ) async throws -> Value {
         let started = ProcessInfo.processInfo.systemUptime
-        let captured = await HTTPResponseDiagnostics.$route.withValue(
-            stage == .addressValidation ? .serverDiscovery : .serverAuthentication
-        ) {
+        let route: ResponseDecodingDiagnostic.Route = switch stage {
+        case .addressValidation: .serverDiscovery
+        case .mdbListOwnedLists: .other
+        default: .serverAuthentication
+        }
+        let captured = await HTTPResponseDiagnostics.$route.withValue(route) {
             await HTTPResponseDiagnostics.capture(retainingSuccessfulRequests: true, work)
         }
         if !captured.isCancelled, !Task.isCancelled {

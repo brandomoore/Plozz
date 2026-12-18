@@ -104,7 +104,10 @@ public struct MDBListClient: Sendable {
         let (data, response) = try await send(endpoint)
         let value: T
         do { value = try JSONDecoder().decode(type, from: data) }
-        catch is DecodingError { throw AppError.decoding }
+        catch let error as DecodingError {
+            HTTPResponseDiagnostics.recordDecodeFailure(error, data: data, response: response)
+            throw AppError.decoding
+        }
         try await validateConnection()
         return (value, response)
     }

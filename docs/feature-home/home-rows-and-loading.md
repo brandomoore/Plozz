@@ -614,8 +614,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   drifts on both axes with independent phases. The fixed Hero stays still and
   previews the current slide across the card, without playback controls or
   trailers. Home shrinks into the editor and expands back on **Done**.
-  Continue Watching stays editable when empty. After a successful empty load,
-  its preview explains why it isn't visible on Home.
+  Continue Watching stays editable when empty. Its empty message stays visible
+  through reorder refreshes until a live result supplies titles or reports a failure.
   The top-left **Add row** menu opens **Custom row** or **Existing row** directly
   and can restore a hidden Hero. The editor scrolls to the new row as the sheet
   closes, then the card settles into its slot. Reduce Motion skips the

@@ -46,8 +46,11 @@ render key nor a previous successful status lookup authorizes a new request.
 
 ## Lists and title ratings
 
-The Home picker reads the connected account's own and liked lists. Only profiles
-allowed to discover titles can search public lists. Search requires an explicit
+The Home picker reads the connected account's own and liked lists. If it cannot
+decode the ranked, combined My Lists response, it requests the original lists
+once without those options. Only an empty array means no lists. A second
+failure offers Retry and retains redacted response facts for Send Diagnostics.
+Only profiles allowed to discover titles can search public lists. Search requires an explicit
 nonempty query; there are no suggestions. `/lists/search` returns an array,
 with `X-Has-More` or `X-Total-Items` for pagination. Without either header,
 a full page offers another request. Public `https://mdblist.com/lists/owner/slug`

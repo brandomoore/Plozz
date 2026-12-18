@@ -291,7 +291,7 @@ struct PlozziOSHomeEditor: View {
             }
         } card: { choice, lifted in
             let presentation = byID[choice.id]
-            let emptyMessage = emptyMessage(for: choice.id, presentation: presentation)
+            let emptyMessage = emptyMessage(for: choice.id)
             let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
                 ?? presentation?.choice.displayName ?? choice.displayName
             let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
@@ -335,12 +335,11 @@ struct PlozziOSHomeEditor: View {
         }
     }
 
-    private func emptyMessage(for id: HomeRowID, presentation: HomePresentationRow?) -> Text? {
-        // Home omits a successfully empty Continue Watching row, but keeps loading and failure rows.
-        guard id == .global(.continueWatching), presentation == nil,
-              !viewModel.isRefreshingContinueWatching, viewModel.hasLiveContinueWatching,
+    private func emptyMessage(for id: HomeRowID) -> Text? {
+        // A reorder refreshes Home without invalidating its last live result.
+        guard id == .global(.continueWatching), viewModel.hasLiveContinueWatching,
               viewModel.rowFailures[.continueWatching] == nil, content.continueWatching.isEmpty else { return nil }
-        return Text("No titles yet. This row is hidden on Home.")
+        return Text("Nothing to resume right now.")
     }
 
     @ViewBuilder

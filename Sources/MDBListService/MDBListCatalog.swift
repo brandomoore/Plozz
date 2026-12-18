@@ -1,4 +1,5 @@
 import CoreModels
+import CoreNetworking
 import Foundation
 
 public struct MDBListCatalogEntry: Decodable, Sendable, Identifiable {
@@ -108,10 +109,19 @@ public extension MDBListClient {
     }
 
     func ownedLists() async throws -> [MDBListCatalogEntry] {
-        try await get("/lists/user", query: [
-            URLQueryItem(name: "sort", value: "ranked"),
-            URLQueryItem(name: "unified", value: "true")
-        ])
+        try await ServerConnectionDiagnostics.shared.capture(
+            provider: nil, stage: .mdbListOwnedLists, baseURL: MDBListConfig.apiBaseURL
+        ) {
+            do {
+                return try await get("/lists/user", query: [
+                    URLQueryItem(name: "sort", value: "ranked"),
+                    URLQueryItem(name: "unified", value: "true")
+                ])
+            } catch AppError.decoding {
+                // Ask for the original lists without twin-list merging. Only a valid array confirms emptiness.
+                return try await get("/lists/user")
+            }
+        }
     }
 
     func likedLists(offset: Int = 0) async throws -> MDBListLikedPage {
