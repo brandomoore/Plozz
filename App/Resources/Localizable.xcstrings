@@ -236476,6 +236476,238 @@
         }
       }
     },
+    "Based on a sample of recent titles. Selected ratings appear when available." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استنادًا إلى عينة من العناوين الحديثة. تظهر التقييمات المحددة عند توفرها."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Въз основа на извадка от скорошни заглавия. Избраните оценки се показват, когато са налични."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সাম্প্রতিক শিরোনামের একটি নমুনার ভিত্তিতে। নির্বাচিত রেটিং পাওয়া গেলে দেখানো হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Segons una mostra de títols recents. Les valoracions seleccionades es mostren quan estan disponibles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na základě vzorku nedávných titulů. Vybraná hodnocení se zobrazí, pokud jsou k dispozici."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Baseret på et udvalg af nyere titler. Valgte bedømmelser vises, når de er tilgængelige."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basierend auf einer Stichprobe neuerer Titel. Ausgewählte Bewertungen werden angezeigt, wenn verfügbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Βάσει δείγματος πρόσφατων τίτλων. Οι επιλεγμένες βαθμολογίες εμφανίζονται όταν είναι διαθέσιμες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basado en una muestra de títulos recientes. Las puntuaciones seleccionadas se muestran cuando están disponibles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بر اساس نمونه‌ای از عنوان‌های اخیر. امتیازهای انتخاب‌شده در صورت وجود نمایش داده می‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Perustuu viimeaikaisten nimikkeiden otokseen. Valitut arviot näkyvät, kun niitä on saatavilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basé sur un échantillon de titres récents. Les notes sélectionnées s’affichent lorsqu’elles sont disponibles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "מבוסס על מדגם של כותרים מהזמן האחרון. הדירוגים שנבחרו יוצגו כשיהיו זמינים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "हाल के शीर्षकों के नमूने पर आधारित। चुनी गई रेटिंग उपलब्ध होने पर दिखाई जाती हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na temelju uzorka novijih naslova. Odabrane ocjene prikazuju se kad su dostupne."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A legutóbbi címekből vett minta alapján. A kiválasztott értékelések akkor jelennek meg, ha elérhetők."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berdasarkan sampel judul terbaru. Penilaian yang dipilih ditampilkan jika tersedia."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "In base a un campione di titoli recenti. Le valutazioni selezionate vengono mostrate quando disponibili."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "最近の作品の一部を調べた結果です。選択した評価は、利用可能な場合に表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "최근 작품 일부를 확인한 결과입니다. 선택한 평점은 제공되는 경우 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Berdasarkan sampel judul terkini. Penilaian yang dipilih dipaparkan apabila tersedia."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basert på et utvalg nyere titler. Valgte vurderinger vises når de er tilgjengelige."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gebaseerd op een steekproef van recente titels. Geselecteerde beoordelingen worden getoond wanneer ze beschikbaar zijn."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na podstawie próbki najnowszych tytułów. Wybrane oceny są wyświetlane, gdy są dostępne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Com base em uma amostra de títulos recentes. As avaliações selecionadas aparecem quando disponíveis."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pe baza unui eșantion de titluri recente. Evaluările selectate apar când sunt disponibile."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На основе выборки недавних фильмов и сериалов. Выбранные рейтинги отображаются, если доступны."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na základe vzorky nedávnych titulov. Vybrané hodnotenia sa zobrazia, ak sú dostupné."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na podlagi vzorca nedavnih naslovov. Izbrane ocene se prikažejo, ko so na voljo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na osnovu uzorka novijih naslova. Izabrane ocene se prikazuju kada su dostupne."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Baserat på ett urval av de senaste titlarna. Valda betyg visas när de finns tillgängliga."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "อิงจากตัวอย่างผลงานล่าสุด คะแนนที่เลือกจะแสดงเมื่อมีข้อมูล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yakın tarihli yapımlardan oluşan bir örnekleme dayanır. Seçilen puanlar, mevcut olduğunda gösterilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На основі вибірки нещодавніх матеріалів. Вибрані оцінки показуються за наявності."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حالیہ مواد کے نمونے پر مبنی۔ منتخب درجہ بندیاں دستیاب ہونے پر نظر آئیں گی۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dựa trên mẫu các tựa phim gần đây. Điểm đánh giá đã chọn sẽ hiển thị khi có."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "根据近期作品的抽样结果。所选评分会在可用时显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "根據近期作品的抽樣結果。所選評分會在可用時顯示。"
+          }
+        }
+      }
+    },
     "Batch Completed" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -289514,6 +289746,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "正在檢查播放清單"
+          }
+        }
+      }
+    },
+    "Checking ratings…" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "جارٍ التحقق من التقييمات…"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверка на оценките…"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "রেটিং যাচাই করা হচ্ছে…"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "S’estan comprovant les valoracions…"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrola hodnocení…"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrollerer bedømmelser…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bewertungen werden geprüft…"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Έλεγχος βαθμολογιών…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comprobando puntuaciones…"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در حال بررسی امتیازها…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tarkistetaan arvioita…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vérification des notes…"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בדיקת דירוגים…"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "रेटिंग की जाँच हो रही है…"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Provjera ocjena…"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Értékelések ellenőrzése…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Memeriksa penilaian…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Controllo delle valutazioni…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "評価を確認中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "평점 확인 중…"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Menyemak penilaian…"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sjekker vurderinger…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beoordelingen controleren…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sprawdzanie ocen…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verificando avaliações…"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se verifică evaluările…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверка рейтингов…"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrolujú sa hodnotenia…"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Preverjanje ocen…"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Provera ocena…"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kontrollerar betyg…"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "กำลังตรวจสอบคะแนน…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puanlar kontrol ediliyor…"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перевірка оцінок…"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "درجہ بندیاں جانچی جا رہی ہیں…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đang kiểm tra điểm đánh giá…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "正在检查评分…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "正在檢查評分…"
           }
         }
       }
@@ -459098,6 +459562,7 @@
       }
     },
     "Enable as many sources as you want, then tap Edit to set their priority. Not every title has every score. The header shows the first available enabled sources, up to your chosen maximum. AniList is used only for anime." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -648490,6 +648955,7 @@
       }
     },
     "Maximum ratings shown" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -712487,6 +712953,238 @@
         }
       }
     },
+    "No ratings selected" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لم يتم تحديد أي تقييمات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Няма избрани оценки"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কোনো রেটিং নির্বাচন করা হয়নি"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hi ha valoracions seleccionades"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nejsou vybrána žádná hodnocení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen bedømmelser valgt"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine Bewertungen ausgewählt"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν έχουν επιλεγεί βαθμολογίες"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hay puntuaciones seleccionadas"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هیچ امتیازی انتخاب نشده است"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arvioita ei ole valittu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucune note sélectionnée"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא נבחרו דירוגים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कोई रेटिंग नहीं चुनी गई"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nijedna ocjena nije odabrana"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nincs kiválasztott értékelés"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak ada penilaian yang dipilih"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nessuna valutazione selezionata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "評価が選択されていません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "선택한 평점 없음"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiada penilaian dipilih"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen vurderinger valgt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geen beoordelingen geselecteerd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie wybrano ocen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhuma avaliação selecionada"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicio evaluare selectată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Рейтинги не выбраны"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie sú vybrané žiadne hodnotenia"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nobena ocena ni izbrana"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nijedna ocena nije izabrana"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inga betyg valda"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ยังไม่ได้เลือกคะแนน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puan seçilmedi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Оцінки не вибрано"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کوئی درجہ بندی منتخب نہیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chưa chọn điểm đánh giá nào"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "未选择评分"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "未選取評分"
+          }
+        }
+      }
+    },
     "No re-encoding" : {
       "localizations" : {
         "ar" : {
@@ -728976,6 +729674,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "不在你的待看清單中"
+          }
+        }
+      }
+    },
+    "Not provided by your servers" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لا توفرها خوادمك"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не се предоставят от вашите сървъри"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনার সার্ভারগুলো থেকে পাওয়া যায় না"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Els vostres servidors no les proporcionen"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vaše servery je neposkytují"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Leveres ikke af dine servere"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nicht von deinen Servern bereitgestellt"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν παρέχονται από τους διακομιστές σας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No las proporcionan tus servidores"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "توسط سرورهای شما ارائه نمی‌شوند"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palvelimesi eivät tarjoa näitä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non fournies par vos serveurs"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא מסופקים על ידי השרתים שלך"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आपके सर्वरों द्वारा उपलब्ध नहीं कराई जातीं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vaši poslužitelji ih ne pružaju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A kiszolgálóid nem biztosítják"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak disediakan oleh server Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non fornite dai tuoi server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "サーバーから提供されていません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "서버에서 제공하지 않음"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak disediakan oleh pelayan anda"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ikke levert av serverne dine"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Niet aangeboden door je servers"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nieudostępniane przez twoje serwery"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não fornecidas pelos seus servidores"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu sunt furnizate de serverele tale"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не предоставляются вашими серверами"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vaše servery ich neposkytujú"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vaši strežniki jih ne zagotavljajo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vaši serveri ih ne pružaju"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tillhandahålls inte av dina servrar"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เซิร์ฟเวอร์ของคุณไม่ได้ให้ข้อมูล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sunucularınız tarafından sağlanmıyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не надаються вашими серверами"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آپ کے سرورز یہ فراہم نہیں کرتے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Máy chủ của bạn không cung cấp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "您的服务器未提供"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "您的伺服器未提供"
           }
         }
       }
@@ -860924,6 +861854,238 @@
         }
       }
     },
+    "Rating order" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ترتيب التقييمات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ред на оценките"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "রেটিংয়ের ক্রম"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordre de les valoracions"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pořadí hodnocení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rækkefølge for bedømmelser"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reihenfolge der Bewertungen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Σειρά βαθμολογιών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orden de las puntuaciones"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ترتیب امتیازها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arvioiden järjestys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordre des notes"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סדר הדירוגים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "रेटिंग का क्रम"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redoslijed ocjena"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Értékelések sorrendje"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Urutan penilaian"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordine delle valutazioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "評価の表示順"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "평점 순서"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Susunan penilaian"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rekkefølge for vurderinger"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volgorde van beoordelingen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kolejność ocen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordem das avaliações"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ordinea evaluărilor"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Порядок рейтингов"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poradie hodnotení"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vrstni red ocen"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Redosled ocena"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Betygsordning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ลำดับคะแนน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Puan sırası"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Порядок оцінок"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "درجہ بندیوں کی ترتیب"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thứ tự điểm đánh giá"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "评分顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "評分順序"
+          }
+        }
+      }
+    },
     "Rating removed from PublicMetaDB" : {
       "localizations" : {
         "ar" : {
@@ -861389,6 +862551,7 @@
       }
     },
     "Rating sources & order" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1013369,6 +1014532,238 @@
         }
       }
     },
+    "Selected ratings appear when available." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تظهر التقييمات المحددة عند توفرها."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Избраните оценки се показват, когато са налични."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "নির্বাচিত রেটিং পাওয়া গেলে দেখানো হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les valoracions seleccionades es mostren quan estan disponibles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vybraná hodnocení se zobrazí, pokud jsou k dispozici."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valgte bedømmelser vises, når de er tilgængelige."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausgewählte Bewertungen werden angezeigt, wenn verfügbar."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Οι επιλεγμένες βαθμολογίες εμφανίζονται όταν είναι διαθέσιμες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Las puntuaciones seleccionadas se muestran cuando están disponibles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "امتیازهای انتخاب‌شده در صورت وجود نمایش داده می‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valitut arviot näkyvät, kun niitä on saatavilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les notes sélectionnées s’affichent lorsqu’elles sont disponibles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הדירוגים שנבחרו יוצגו כשיהיו זמינים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "चुनी गई रेटिंग उपलब्ध होने पर दिखाई जाती हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odabrane ocjene prikazuju se kad su dostupne."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A kiválasztott értékelések akkor jelennek meg, ha elérhetők."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penilaian yang dipilih ditampilkan jika tersedia."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le valutazioni selezionate vengono mostrate quando disponibili."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "選択した評価は、利用可能な場合に表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "선택한 평점은 제공되는 경우 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penilaian yang dipilih dipaparkan apabila tersedia."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valgte vurderinger vises når de er tilgjengelige."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geselecteerde beoordelingen worden getoond wanneer ze beschikbaar zijn."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wybrane oceny są wyświetlane, gdy są dostępne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As avaliações selecionadas aparecem quando disponíveis."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Evaluările selectate apar când sunt disponibile."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Выбранные рейтинги отображаются, если доступны."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vybrané hodnotenia sa zobrazia, ak sú dostupné."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Izbrane ocene se prikažejo, ko so na voljo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Izabrane ocene se prikazuju kada su dostupne."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valda betyg visas när de finns tillgängliga."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "คะแนนที่เลือกจะแสดงเมื่อมีข้อมูล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seçilen puanlar, mevcut olduğunda gösterilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вибрані оцінки показуються за наявності."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "منتخب درجہ بندیاں دستیاب ہونے پر نظر آئیں گی۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Điểm đánh giá đã chọn sẽ hiển thị khi có."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "所选评分会在可用时显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "所選評分會在可用時顯示。"
+          }
+        }
+      }
+    },
     "Selected server" : {
       "localizations" : {
         "ar" : {
@@ -1023362,6 +1024757,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "來自你其他裝置的伺服器"
+          }
+        }
+      }
+    },
+    "Servers that specify their own order keep it." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تحتفظ الخوادم التي تحدد ترتيبًا خاصًا بها بهذا الترتيب."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сървърите със собствен ред го запазват."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "নিজস্ব ক্রম নির্ধারণ করা সার্ভারগুলো সেই ক্রম বজায় রাখে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Els servidors que especifiquen un ordre propi el mantenen."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servery, které určují vlastní pořadí, si ho zachovají."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servere, der angiver deres egen rækkefølge, beholder den."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server mit eigener Reihenfolge behalten diese bei."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Οι διακομιστές που ορίζουν δική τους σειρά τη διατηρούν."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los servidores que definen su propio orden lo conservan."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سرورهایی که ترتیب خود را مشخص می‌کنند، آن را حفظ می‌کنند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palvelimet, jotka määrittävät oman järjestyksensä, säilyttävät sen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les serveurs qui définissent leur propre ordre le conservent."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שרתים שמגדירים סדר משלהם שומרים עליו."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपना क्रम तय करने वाले सर्वर वही क्रम बनाए रखते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poslužitelji koji određuju vlastiti redoslijed zadržavaju ga."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A saját sorrendet megadó kiszolgálók megtartják azt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server yang menentukan urutannya sendiri tetap menggunakan urutan tersebut."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I server che specificano un proprio ordine lo mantengono."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "サーバーが独自の順序を指定している場合は、その順序が使われます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "서버에서 자체 순서를 지정한 경우 해당 순서가 유지됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pelayan yang menentukan susunannya sendiri mengekalkan susunan itu."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servere som angir egen rekkefølge, beholder den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servers die een eigen volgorde opgeven, behouden die."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serwery, które określają własną kolejność, zachowują ją."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os servidores que definem uma ordem própria a mantêm."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serverele care își stabilesc propria ordine o păstrează."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Серверы с собственным порядком сохраняют его."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servery, ktoré určujú vlastné poradie, si ho zachovajú."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Strežniki, ki določajo svoj vrstni red, ga ohranijo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serveri koji određuju sopstveni redosled zadržavaju ga."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servrar som anger en egen ordning behåller den."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เซิร์ฟเวอร์ที่กำหนดลำดับของตนเองจะยังคงใช้ลำดับนั้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kendi sırasını belirten sunucular bu sırayı korur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сервери, які вказують власний порядок, зберігають його."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "جو سرورز اپنی ترتیب بتاتے ہیں، ان کی ترتیب برقرار رہتی ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Máy chủ có quy định thứ tự riêng sẽ giữ nguyên thứ tự đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "服务器指定的评分顺序将予以保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "伺服器指定的評分順序會予以保留。"
           }
         }
       }
@@ -1046044,6 +1047671,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "收合"
+          }
+        }
+      }
+    },
+    "Show for" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار لـ"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване за"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "যে ধরনের জন্য দেখাবেন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra per a"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit pro"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis for"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anzeigen für"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση για"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar para"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش برای"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä luokassa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher pour"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגה עבור"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "इनके लिए दिखाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži za"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Megjelenítés ehhez"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan untuk"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra per"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "表示対象"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "표시 대상"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Paparkan untuk"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis for"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tonen voor"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokaż dla"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar para"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează pentru"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать для"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť pre"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži za"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži za"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa för"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงสำหรับ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Şunun için göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати для"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اس کے لیے دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiển thị cho"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "显示类别"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "顯示類別"
           }
         }
       }
@@ -1091713,6 +1093572,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "播放清單中指定的部分節目表未自動加入。此來源最多可使用 32 個偏好的節目表 URL，其頻道仍可使用。"
+          }
+        }
+      }
+    },
+    "Some ratings couldn’t be checked. Reopen this page to try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذر التحقق من بعض التقييمات. أعد فتح هذه الصفحة للمحاولة مجددًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Някои оценки не можаха да бъдат проверени. Отворете отново тази страница, за да опитате пак."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কিছু রেটিং যাচাই করা যায়নি। আবার চেষ্টা করতে এই পৃষ্ঠাটি পুনরায় খুলুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s’han pogut comprovar algunes valoracions. Torneu a obrir aquesta pàgina per tornar-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Některá hodnocení se nepodařilo ověřit. Zkuste to znovu opětovným otevřením této stránky."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nogle bedømmelser kunne ikke kontrolleres. Åbn denne side igen for at prøve igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einige Bewertungen konnten nicht geprüft werden. Öffne diese Seite erneut, um es noch einmal zu versuchen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατός ο έλεγχος ορισμένων βαθμολογιών. Ανοίξτε ξανά αυτή τη σελίδα για νέα προσπάθεια."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudieron comprobar algunas puntuaciones. Vuelve a abrir esta página para reintentarlo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برخی امتیازها قابل بررسی نبودند. برای تلاش دوباره، این صفحه را دوباره باز کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Joitakin arvioita ei voitu tarkistaa. Yritä uudelleen avaamalla tämä sivu uudestaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Certaines notes n’ont pas pu être vérifiées. Rouvrez cette page pour réessayer."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן היה לבדוק חלק מהדירוגים. יש לפתוח מחדש את הדף כדי לנסות שוב."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कुछ रेटिंग की जाँच नहीं हो सकी। फिर से कोशिश करने के लिए यह पेज दोबारा खोलें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neke ocjene nije bilo moguće provjeriti. Ponovno otvorite ovu stranicu i pokušajte ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Egyes értékeléseket nem sikerült ellenőrizni. Az újrapróbálkozáshoz nyisd meg újra ezt az oldalt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beberapa penilaian tidak dapat diperiksa. Buka kembali halaman ini untuk mencoba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile controllare alcune valutazioni. Riapri questa pagina per riprovare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "一部の評価を確認できませんでした。再試行するには、このページを開き直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "일부 평점을 확인하지 못했습니다. 다시 시도하려면 이 페이지를 다시 여세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sesetengah penilaian tidak dapat disemak. Buka semula halaman ini untuk mencuba lagi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noen vurderinger kunne ikke sjekkes. Åpne denne siden på nytt for å prøve igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sommige beoordelingen konden niet worden gecontroleerd. Open deze pagina opnieuw om het nogmaals te proberen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się sprawdzić niektórych ocen. Otwórz tę stronę ponownie, aby spróbować jeszcze raz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível verificar algumas avaliações. Reabra esta página para tentar novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Unele evaluări nu au putut fi verificate. Redeschide această pagină pentru a încerca din nou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось проверить некоторые рейтинги. Откройте эту страницу заново, чтобы повторить попытку."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Niektoré hodnotenia sa nepodarilo skontrolovať. Skúste to znova opätovným otvorením tejto stránky."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nekaterih ocen ni bilo mogoče preveriti. Za ponovni poskus znova odprite to stran."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neke ocene nije bilo moguće proveriti. Ponovo otvorite ovu stranicu da biste pokušali opet."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vissa betyg kunde inte kontrolleras. Öppna sidan igen för att försöka på nytt."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตรวจสอบคะแนนบางรายการไม่ได้ เปิดหน้านี้อีกครั้งเพื่อลองใหม่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bazı puanlar kontrol edilemedi. Tekrar denemek için bu sayfayı yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося перевірити деякі оцінки. Відкрийте цю сторінку знову, щоб повторити спробу."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کچھ درجہ بندیاں جانچی نہیں جا سکیں۔ پھر کوشش کرنے کے لیے یہ صفحہ دوبارہ کھولیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể kiểm tra một số điểm đánh giá. Mở lại trang này để thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "部分评分无法检查。重新打开此页面可重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "部分評分無法檢查。重新開啟此頁面可重試。"
           }
         }
       }
@@ -1414944,6 +1417035,7 @@
       }
     },
     "hero review scores number limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1415171,6 +1417263,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "主橫幅 影評評分 數量 上限"
+          }
+        }
+      }
+    },
+    "hero review scores providers IMDb TMDB anime" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "العرض الرئيسي مراجعات تقييمات مصادر IMDb TMDB أنمي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "основен банер рецензии оценки източници IMDb TMDB аниме"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্রধান ব্যানার পর্যালোচনা স্কোর উৎস IMDb TMDB অ্যানিমে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "capçalera ressenyes puntuacions proveïdors IMDb TMDB anime"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hlavní banner recenze skóre poskytovatelé IMDb TMDB anime"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hovedbanner anmeldelser bedømmelser udbydere IMDb TMDB anime"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "titelbühne hero rezensionen bewertungen wertungen anbieter IMDb TMDB anime"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "κεντρική προβολή κριτικές βαθμολογίες πάροχοι IMDb TMDB άνιμε anime"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "portada cabecera reseñas puntuaciones valoraciones proveedores IMDb TMDB anime"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بنر اصلی نقد امتیازها ارائه‌دهندگان IMDb TMDB انیمه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nosto pääbanneri arvostelut arviot arvosanat tarjoajat IMDb TMDB anime"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bannière critiques notes évaluations fournisseurs IMDb TMDB anime"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "באנר ראשי ביקורות ציונים ספקים IMDb TMDB אנימה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "हीरो समीक्षा स्कोर प्रदाता IMDb TMDB एनीमे"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "istaknuti banner recenzije ocjene pružatelji IMDb TMDB anime"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "főkép kritikák pontszámok szolgáltatók IMDb TMDB anime"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner utama ulasan skor penyedia IMDb TMDB anime"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "in evidenza recensioni punteggi fornitori IMDb TMDB anime"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ヒーロー レビュー 評価 プロバイダー IMDb TMDB アニメ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "히어로 리뷰 평점 제공자 IMDb TMDB 애니메이션"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sorotan utama ulasan skor penyedia IMDb TMDB anime"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner anmeldelser vurderinger leverandører IMDb TMDB anime"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "uitgelichte banner recensies beoordelingen aanbieders IMDb TMDB anime"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "baner główny recenzje oceny dostawcy IMDb TMDB anime"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner principal críticas notas provedores IMDb TMDB anime"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "banner principal recenzii scoruri furnizori IMDb TMDB anime"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "главный баннер рецензии оценки источники IMDb TMDB аниме"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hlavný banner recenzie skóre poskytovatelia IMDb TMDB anime"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "glavna pasica recenzije ocene ponudniki IMDb TMDB anime"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "glavni baner recenzije ocene izvori IMDb TMDB anime"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huvudbild recensioner poäng källor IMDb TMDB anime"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แบนเนอร์เด่น รีวิว คะแนน แหล่งคะแนน IMDb TMDB อนิเมะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vitrin inceleme puanlar kaynaklar IMDb TMDB anime"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "головний банер рецензії оцінки джерела IMDb TMDB аніме"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہیرو جائزے اسکور فراہم کنندگان IMDb TMDB اینیمے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nổi bật đánh giá điểm nguồn IMDb TMDB anime"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "主横幅 影评评分 来源 IMDb TMDB 动漫"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "主橫幅 影評評分 來源 IMDb TMDB 動漫"
           }
         }
       }
@@ -1446368,6 +1448692,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "電影 影集 詳細資料頁面 焦點橫幅 主橫幅 預告片 主題音樂 主視覺 背景圖 詳細資訊 背景"
+          }
+        }
+      }
+    },
+    "movie show details review scores providers IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فيلم مسلسل تفاصيل مراجعات تقييمات مصادر IMDb TMDB أنمي Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "филм сериал подробности рецензии оценки източници IMDb TMDB аниме Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "চলচ্চিত্র টিভি শো বিস্তারিত পর্যালোচনা স্কোর উৎস IMDb TMDB অ্যানিমে Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pel·lícula sèrie detalls ressenyes puntuacions proveïdors IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál podrobnosti recenze skóre poskytovatelé IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie detaljer anmeldelser bedømmelser udbydere IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie details rezensionen bewertungen wertungen anbieter IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ταινία σειρά λεπτομέρειες κριτικές βαθμολογίες πάροχοι IMDb TMDB άνιμε anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "película serie detalles reseñas puntuaciones valoraciones proveedores IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم سریال جزئیات نقد امتیازها ارائه‌دهندگان IMDb TMDB انیمه Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "elokuva sarja tiedot arvostelut arviot arvosanat tarjoajat IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film série détails critiques notes évaluations fournisseurs IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סרט סדרה פרטים ביקורות ציונים ספקים IMDb TMDB אנימה Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "मूवी टीवी शो विवरण समीक्षा स्कोर प्रदाता IMDb TMDB एनीमे Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija pojedinosti recenzije ocjene pružatelji IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film sorozat részletek kritikák pontszámok szolgáltatók IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film acara TV detail ulasan skor penyedia IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie dettagli recensioni punteggi fornitori IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画 テレビシリーズ 詳細 レビュー 評価 プロバイダー IMDb TMDB アニメ Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화 TV 프로그램 상세 정보 리뷰 평점 제공자 IMDb TMDB 애니메이션 Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filem siri TV butiran ulasan skor penyedia IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serier detaljer anmeldelser vurderinger leverandører IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film series details recensies beoordelingen aanbieders IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial szczegóły recenzje oceny dostawcy IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filme série detalhes críticas notas provedores IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial detalii recenzii scoruri furnizori IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фильм сериал сведения рецензии оценки источники IMDb TMDB аниме Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál podrobnosti recenzie skóre poskytovatelia IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija podrobnosti recenzije ocene ponudniki IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija detalji recenzije ocene izvori IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serier detaljer recensioner poäng källor IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพยนตร์ รายการทีวี รายละเอียด รีวิว คะแนน แหล่งคะแนน IMDb TMDB อนิเมะ Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film dizi ayrıntılar inceleme puanlar kaynaklar IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фільм серіал подробиці рецензії оцінки джерела IMDb TMDB аніме Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم شو تفصیلات جائزے اسکور فراہم کنندگان IMDb TMDB اینیمے Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "phim chương trình truyền hình chi tiết đánh giá điểm nguồn IMDb TMDB anime Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "电影 剧集 详情 影评评分 来源 IMDb TMDB 动漫 Rotten Tomatoes Metacritic AniList Letterboxd"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "電影 影集 詳細資訊 影評評分 來源 IMDb TMDB 動漫 Rotten Tomatoes Metacritic AniList Letterboxd"
           }
         }
       }
@@ -1498949,6 +1501505,7 @@
       }
     },
     "showcase row review scores number limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1499176,6 +1501733,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "展示 橫列 影評分數 評分 數量 上限"
+          }
+        }
+      }
+    },
+    "showcase row review scores providers IMDb TMDB anime" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عرض مميز صف مراجعات تقييمات مصادر IMDb TMDB أنمي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "представяне ред рецензии оценки източници IMDb TMDB аниме"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্রদর্শনী সারি পর্যালোচনা স্কোর উৎস IMDb TMDB অ্যানিমে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "presentació fila ressenyes puntuacions proveïdors IMDb TMDB anime"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prezentace řádek recenze skóre poskytovatelé IMDb TMDB anime"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "præsentation række anmeldelser bedømmelser udbydere IMDb TMDB anime"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "präsentation reihe rezensionen bewertungen wertungen anbieter IMDb TMDB anime"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "παρουσίαση σειρά κριτικές βαθμολογίες πάροχοι IMDb TMDB άνιμε anime"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "destacados fila reseñas puntuaciones valoraciones proveedores IMDb TMDB anime"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمای ویژه ردیف نقد امتیازها ارائه‌دهندگان IMDb TMDB انیمه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esittely rivi arvostelut arviot arvosanat tarjoajat IMDb TMDB anime"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "présentation rangée critiques notes évaluations fournisseurs IMDb TMDB anime"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תצוגת ראווה שורה ביקורות ציונים ספקים IMDb TMDB אנימה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "शोकेस पंक्ति समीक्षा स्कोर प्रदाता IMDb TMDB एनीमे"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "izlog redak recenzije ocjene pružatelji IMDb TMDB anime"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bemutató sor kritikák pontszámok szolgáltatók IMDb TMDB anime"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "etalase baris ulasan skor penyedia IMDb TMDB anime"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vetrina riga recensioni punteggi fornitori IMDb TMDB anime"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ショーケース 横列 レビュー 評価 プロバイダー IMDb TMDB アニメ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "쇼케이스 행 리뷰 평점 제공자 IMDb TMDB 애니메이션"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sorotan baris ulasan skor penyedia IMDb TMDB anime"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "fremhevet rad anmeldelser vurderinger leverandører IMDb TMDB anime"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "uitgelicht rij recensies beoordelingen aanbieders IMDb TMDB anime"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "wyróżnione rząd recenzje oceny dostawcy IMDb TMDB anime"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "destaque linha críticas notas provedores IMDb TMDB anime"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prezentare rând recenzii scoruri furnizori IMDb TMDB anime"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "витринный вид ряд рецензии оценки источники IMDb TMDB аниме"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prezentácia riadok recenzie skóre poskytovatelia IMDb TMDB anime"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "predstavitev vrstica recenzije ocene ponudniki IMDb TMDB anime"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prezentacija red recenzije ocene izvori IMDb TMDB anime"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "presentation rad recensioner poäng källor IMDb TMDB anime"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แบบจัดแสดง แถว รีวิว คะแนน แหล่งคะแนน IMDb TMDB อนิเมะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vitrin düzeni satır inceleme puanlar kaynaklar IMDb TMDB anime"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "вітринний вигляд рядок рецензії оцінки джерела IMDb TMDB аніме"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمائش قطار جائزے اسکور فراہم کنندگان IMDb TMDB اینیمے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "trưng bày hàng đánh giá điểm nguồn IMDb TMDB anime"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "展示 内容栏 影评评分 来源 IMDb TMDB 动漫"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "展示 橫列 影評評分 來源 IMDb TMDB 動漫"
           }
         }
       }
