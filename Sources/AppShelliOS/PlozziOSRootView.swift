@@ -3,6 +3,7 @@ import AppRuntime
 import CoreModels
 import CoreUI
 import CrashReporting
+import DownloadRuntime
 import FeatureAuth
 import FeatureHomeCore
 import FeatureLiveTV

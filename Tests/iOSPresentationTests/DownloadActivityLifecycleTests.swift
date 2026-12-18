@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreModels
+@testable import DownloadRuntime
 import Foundation
 import MediaDownloads
 import MediaTransportCore

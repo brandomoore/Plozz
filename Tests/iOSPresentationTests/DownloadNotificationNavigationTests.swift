@@ -2,6 +2,7 @@
 import CoreModels
 import CoreSecureStore
 import CoreUI
+@testable import DownloadRuntime
 import FeatureAuthCore
 import FeatureHomeCore
 import Foundation

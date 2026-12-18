@@ -4,6 +4,15 @@ import SwiftUI
 @main
 struct PlozzMacApp: App {
     @State private var session = MacSession()
+    @Environment(\.openWindow) private var openWindow
+
+    private static var isTesting: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
+    }
+
+    init() {
+        if !Self.isTesting { MacSession.activateDownloadNotifications() }
+    }
 
     // Hosted tests can exercise the real scene without restoring the signed-in account.
     @MainActor @Observable
@@ -14,7 +23,7 @@ struct PlozzMacApp: App {
     static let hostedWindow = HostedWindow()
 
     private var windowSession: MacSession? {
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
+        if Self.isTesting {
             return Self.hostedWindow.session
         }
         return session
@@ -32,6 +41,9 @@ struct PlozzMacApp: App {
         .defaultSize(width: 1240, height: 800)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .onChange(of: session.downloadNotificationID) { _, id in
+            if !Self.isTesting, id != nil { openWindow(id: "main") }
+        }
         .commands { MacMediaCommands() }
         Settings { MacPlaybackSettings(session: session) }
             .windowStyle(.hiddenTitleBar)

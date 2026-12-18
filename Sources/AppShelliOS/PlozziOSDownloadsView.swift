@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import DownloadRuntime
 import MediaDownloads
 import SwiftUI
 import UIKit

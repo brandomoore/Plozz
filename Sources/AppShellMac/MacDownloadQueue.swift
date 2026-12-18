@@ -157,7 +157,9 @@ final class MacDownloads {
     weak var session: MacSession?
     let settings: MacDownloadSettings
     let account: Account
+    let catalog: String
     private(set) var records: [DownloadedMediaRecord] = []
+    private(set) var hasLoadedRecords = false
     private(set) var speedSampler = DownloadTransferSampler()
     var failure: LocalizedStringResource?
     private var maintenance: Task<Void, Never>?
@@ -190,6 +192,7 @@ final class MacDownloads {
         }
         let identity = try JSONEncoder().encode(components)
         let scope = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+        catalog = scope
         let storage = storageOverride ?? PlatformDownloadStorageLocator(subdirectory: "PlozzDownloads/\(scope)")
         self.storage = storage
         let history = library.playback.trackerWatchHistory
@@ -249,7 +252,8 @@ final class MacDownloads {
     func reload() async {
         let all = await registry.all()
         guard !Task.isCancelled else { return }
-        records = available ? all.filter { $0.belongs(to: account) } : []
+        hasLoadedRecords = available
+        records = hasLoadedRecords ? all.filter { $0.belongs(to: account) } : []
         speedSampler.update(records)
     }
 
@@ -265,6 +269,7 @@ final class MacDownloads {
     func retire() {
         generation = UUID()
         access.library = nil
+        hasLoadedRecords = false
         records = []
         maintenance?.cancel()
         artworkTask?.cancel()
@@ -552,17 +557,24 @@ final class MacDownloads {
         }
     }
 
+    func notificationRequest(for notice: DownloadNotification) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: notice.kind == .failed ? "Download Failed" : "Download Complete")
+        if notice.kind != .failed {
+            content.userInfo = DownloadNotificationTarget(profileID: access.profileID, notice: notice, catalog: catalog).userInfo
+        }
+        return UNNotificationRequest(identifier: "plozz.download.\(notice.id)", content: content, trigger: nil)
+    }
+
     private func deliverNotifications() async {
         for notice in await registry.pendingNotifications() {
             guard available, !Task.isCancelled else { return }
             do {
                 if settings.preferences.allows(notice.kind), await registry.notificationIsCurrent(notice),
-                   await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized {
+                   await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized,
+                   settings.preferences.allows(notice.kind), await registry.notificationIsCurrent(notice) {
                     guard available, !Task.isCancelled else { return }
-                    let content = UNMutableNotificationContent()
-                    content.title = String(localized: notice.kind == .failed ? "Download Failed" : "Download Complete")
-                    try await UNUserNotificationCenter.current().add(.init(identifier: "plozz.download.\(notice.id)",
-                                                                          content: content, trigger: nil))
+                    try await UNUserNotificationCenter.current().add(notificationRequest(for: notice))
                 }
                 guard available, !Task.isCancelled else { return }
                 try await registry.acknowledgeNotification(notice.id)

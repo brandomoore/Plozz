@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import DownloadRuntime
 import MediaDownloads
 import SharedRendering
 import SwiftUI
@@ -32,6 +33,8 @@ struct MacDownloadLabel {
 
 struct MacDownloadsView: View {
     let downloads: MacDownloads
+    var notificationID: UUID?
+    @State private var notificationRoute: MacDownloadRoute?
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
 
@@ -77,12 +80,28 @@ struct MacDownloadsView: View {
             .frame(maxWidth: .infinity)
         }
         .tint(palette.accent)
+        .task(id: notificationID) {
+            guard !Task.isCancelled, let notificationID, session.library?.downloadSources.first === downloads else { return }
+            notificationRoute = session.claimDownloadRoute(notificationID)
+        }
+        .navigationDestination(item: $notificationRoute) { route in
+            if let source = route.source(in: session) {
+                ScrollView {
+                    MacDownloadSection(downloads: source, multiple: sources.count > 1, destination: route.destination)
+                        .frame(maxWidth: 1_040)
+                        .padding(DownloadLayout.pageInset)
+                }
+            } else {
+                ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+            }
+        }
     }
 }
 
 private struct MacDownloadSection: View {
     let downloads: MacDownloads
     let multiple: Bool
+    var destination: DownloadNotificationDestination = .library
     @Environment(MacSession.self) private var session
     @Environment(\.macBrowserPath) private var path
     @State private var removal: [DownloadedMediaRecord] = []
@@ -90,11 +109,46 @@ private struct MacDownloadSection: View {
     @State private var editing = false
 
     var body: some View {
-        let records = downloads.records
         VStack(alignment: .leading, spacing: 0) {
             if multiple, let owner = session.library?.source(downloads.account.id) {
                 Text(verbatim: owner.sourceLabel).font(.headline)
             }
+            switch destination {
+            case .library: libraryContents
+            case let .item(key, createdAt):
+                if let record = downloads.records.first(where: {
+                    $0.identityKey == key && $0.createdAt == createdAt && $0.status == .completed
+                }) { row(record) }
+            case let .show(id, seasonID):
+                if let show = DownloadLibrary.make(from: downloads.records).shows.first(where: { $0.id == id }) {
+                    Text(verbatim: show.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    ForEach(show.seasons.filter { seasonID == nil || $0.id == seasonID }) { season in
+                        Text(verbatim: season.title).font(.headline).padding(.top, 12)
+                        ForEach(season.records) { row($0) }
+                    }
+                }
+            case .unavailable:
+                ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+            }
+        }
+        .padding(.top, DownloadLayout.sectionInset)
+        .confirmationDialog("Remove downloads?", isPresented: Binding(get: { !removal.isEmpty },
+                                                                     set: { if !$0 { removal = [] } }),
+                            titleVisibility: .visible, presenting: removal) { items in
+            Button("Remove", role: .destructive) {
+                selected.removeAll()
+                Task { for item in items { await downloads.remove(item) } }
+            }
+        } message: { items in
+            if items.count == 1, let record = items.first {
+                Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
+            } else { Text("\(items.count) downloads will be removed from this Mac.") }
+        }
+    }
+
+    private var libraryContents: some View {
+        let records = downloads.records
+        return Group {
             HStack {
                 Button(editing ? "Done" : "Edit") { editing.toggle(); selected.removeAll() }
                 if editing {
@@ -149,19 +203,6 @@ private struct MacDownloadSection: View {
                     Divider()
                 }
             }
-        }
-        .padding(.top, DownloadLayout.sectionInset)
-        .confirmationDialog("Remove downloads?", isPresented: Binding(get: { !removal.isEmpty },
-                                                                     set: { if !$0 { removal = [] } }),
-                            titleVisibility: .visible, presenting: removal) { items in
-            Button("Remove", role: .destructive) {
-                selected.removeAll()
-                Task { for item in items { await downloads.remove(item) } }
-            }
-        } message: { items in
-            if items.count == 1, let record = items.first {
-                Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
-            } else { Text("\(items.count) downloads will be removed from this Mac.") }
         }
     }
 

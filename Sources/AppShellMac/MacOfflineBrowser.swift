@@ -54,6 +54,7 @@ struct MacOfflineBrowser: View {
     let library: MacLibrary
     @Environment(MacSession.self) private var session
     @State private var selection: Destination? = .home
+    @State private var downloadNotificationID: UUID?
     @State private var query = ""
     @State private var items: [MediaItem] = []
     @State private var sections: [String: [MediaLibrary]] = [:]
@@ -97,7 +98,9 @@ struct MacOfflineBrowser: View {
             }
         } detail: {
             if selection == .downloads, let source = sources.first {
-                MacDownloadsView(downloads: source)
+                NavigationStack {
+                    MacDownloadsView(downloads: source, notificationID: downloadNotificationID)
+                }.id(downloadNotificationID)
             } else if !session.switchingProfile {
                 NavigationStack {
                     List {
@@ -116,6 +119,11 @@ struct MacOfflineBrowser: View {
                     }
                 }.id(selection)
             }
+        }
+        .task(id: session.downloadPresentationID) {
+            guard !Task.isCancelled, session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
+            downloadNotificationID = id
+            selection = .downloads
         }
         .task(id: request) {
             guard !session.switchingProfile else { items = []; sections = [:]; return }

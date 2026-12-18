@@ -65,6 +65,7 @@ struct MacBrowser: View {
     @State private var detailWidth: CGFloat?
     @State private var musicInset: CGFloat = 0
     @State private var paths: [Destination: NavigationPath] = [:]
+    @State private var downloadNotificationID: UUID?
     @State private var search = MacSearchState()
     @State private var addingProfile = false
     @State private var managingProfiles = false
@@ -81,8 +82,9 @@ struct MacBrowser: View {
     var body: some View {
         let plan = MacNavigationPlan(library: library, including: temporary)
         let current = plan.resolvedSelection(selection)
+        let activation = stackID
         let page = Binding<Destination?>(get: { current }, set: { next, transaction in
-            guard let next, selection != next, let item = plan.shortcut(for: next) else { return }
+            guard activation == stackID, let next, selection != next, let item = plan.shortcut(for: next) else { return }
             withTransaction(transaction) {
                 stackID = UUID()
                 temporary = plan.sections.disabled.contains(item.id) ? next : nil
@@ -259,7 +261,6 @@ struct MacBrowser: View {
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 205, max: 300)
         } detail: {
-            let activation = stackID
             let path = Binding(get: { paths[current] ?? NavigationPath() }, set: { path in
                 // An outgoing stack can still publish an empty path after a rapid return to the same tab.
                 guard stackID == activation, selection == current else { return }
@@ -278,7 +279,9 @@ struct MacBrowser: View {
                     case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
-                        if let downloads = library.downloadSources.first { MacDownloadsView(downloads: downloads) }
+                        if let downloads = library.downloadSources.first {
+                            MacDownloadsView(downloads: downloads, notificationID: downloadNotificationID)
+                        }
                     case .allLibraries:
                         MacAllLibraries(library: library, entries: plan.libraries)
                             .id(plan.libraries)
@@ -382,6 +385,14 @@ struct MacBrowser: View {
             }
         }
         .onChange(of: stackID) { session.mediaLinks.cancel() }
+        .task(id: session.downloadPresentationID) {
+            guard !Task.isCancelled, !session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
+            paths[.downloads] = nil
+            downloadNotificationID = id
+            stackID = UUID()
+            temporary = .downloads
+            selection = .downloads
+        }
         .onChange(of: session.musicNavigation) { _, route in
             guard let route else { return }
             session.musicNavigation = nil
@@ -395,7 +406,7 @@ struct MacBrowser: View {
             search.invalidate()
         }
         .onChange(of: plan.destinations, initial: true) { _, destinations in
-            if !destinations.contains(selection) {
+            if activation == stackID, !destinations.contains(selection) {
                 stackID = UUID()
                 temporary = nil
                 selection = plan.resolvedSelection(selection)

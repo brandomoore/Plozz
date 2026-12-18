@@ -627,6 +627,9 @@ and never falls back to streaming.
 **Settings → Downloads** controls confirmation, quality, metered connections,
 Low Data Mode, speed and notifications for the current profile. Speed limits
 apply per account. Mac file transfers can continue while the window is inactive.
+Clicking a completion notification opens the saved item, season or show in
+Downloads, even in Offline Mode or when the sidebar shortcut is hidden.
+It uses the normal profile unlock flow and never starts playback.
 After a pause or relaunch, HTTP files resume only when the server validates the
 saved representation and byte range. Otherwise the transfer must restart.
 Network shares use the transport cursor and support Original only. Managed

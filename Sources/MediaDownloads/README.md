@@ -105,6 +105,12 @@ Cancel action pauses rather than deletes downloads.
 
 ## Download navigation
 
+`DownloadRuntime` shares completion notification payloads, profile admission
+and one-shot destinations between Mac, iPhone and iPad. An item must still be
+complete with its original creation date. A batch can still open its show or
+season after the last episode is removed. Mac also binds the notification
+to its account and server-user catalog. Failure alerts have no destination.
+
 On iPhone and iPad, download row menus offer Go to Movie or Go to Show when the
 saved record identifies a connected source. These actions open the source's
 detail page without interrupting the transfer. The downloaded-show page keeps

@@ -4,6 +4,7 @@ import CloudSyncRuntime
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
+import DownloadRuntime
 import EnginePlozzigenMac
 import FeatureAuthCore
 import FeatureLiveTVCore
@@ -788,6 +789,8 @@ public final class MacSession {
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
+    let downloadNotifications: DownloadNotificationNavigation
+    @ObservationIgnored var downloadNotificationGeneration: UUID?
     let cloud: MacCloudSync
     let plexHome = MacPlexHome()
     @ObservationIgnored private var localState: DurableLocalStateStore?
@@ -959,14 +962,17 @@ public final class MacSession {
     public convenience init() {
         self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
                   trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
-                  trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live(), discovery: .production)
+                  trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live(), discovery: .production,
+                  downloadNotifications: .shared)
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil,
          publishesSystemPlayback: Bool = false,
          trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil,
-         metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil) {
+         metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil,
+         downloadNotifications: DownloadNotificationNavigation? = nil) {
+        self.downloadNotifications = downloadNotifications ?? DownloadNotificationNavigation()
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         discoveryConfiguration = discovery
         self.publishesSystemPlayback = publishesSystemPlayback
@@ -1316,16 +1322,27 @@ public final class MacSession {
     }
 
     func select(profile: String, account: String? = nil) {
+        if downloadNotifications.pending?.target.profileID != profile { downloadNotifications.cancelPending() }
         if viewer != nil || switchingProfile { mediaLinks.cancel() }
         plexHome.pending = nil
         unlockRequest = nil
         do { try activate(profile, preferring: account) }
-        catch { failure = (error as? AppError)?.userMessage ?? "Couldn’t switch libraries." }
+        catch {
+            downloadNotifications.cancelPending()
+            failure = (error as? AppError)?.userMessage ?? "Couldn’t switch libraries."
+        }
+    }
+
+    func cancelProfileUnlock() {
+        unlockRequest = nil
+        mediaLinks.cancel()
+        downloadNotifications.cancelPending()
     }
 
     func cancelPlexSwitch() {
         plexHome.pending = nil
         mediaLinks.cancel()
+        downloadNotifications.cancelPending()
     }
 
     func advancePlexSwitch(_ request: MacPlexHome.Switch, challenge: Account?, pin: String) async throws -> Account? {
@@ -2603,7 +2620,7 @@ public struct MacRootView: View {
         _session = State(initialValue: session)
     }
 
-    public var body: some View {
+    private var content: some View {
         ZStack {
             if session.cloud.service != nil && session.cloud.restoration.phase != .hidden {
                 MacCloudRestoration(cloud: session.cloud)
@@ -2721,10 +2738,16 @@ public struct MacRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
             if let runtime = session.library?.universal { session.library?.feeds.updateWatchlist(from: runtime) }
         }
-        .task(id: session.player == nil) {
+    }
+
+    public var body: some View {
+        content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
         .onOpenURL { if !session.offlineMode { session.mediaLinks.receive($0, in: session) } }
+        .onChange(of: session.downloadNotificationContext, initial: true) {
+            session.advanceDownloadNotification()
+        }
         .onChange(of: session.mediaLinks.active ? session.linkContext : nil) { _, _ in
             session.mediaLinks.update(in: session)
         }
@@ -2740,12 +2763,15 @@ public struct MacRootView: View {
                 .interactiveDismissDisabled()
         }
         .sheet(item: Binding(get: { session.unlockRequest }, set: { request in
-            if request == nil, session.unlockRequest != nil { session.mediaLinks.cancel() }
-            session.unlockRequest = request
+            if request == nil, session.unlockRequest != nil { session.cancelProfileUnlock() }
+            else { session.unlockRequest = request }
         })) { request in
             MacProfilePIN(request: request).id(request.id).environment(session)
         }
-        .sheet(item: Bindable(session.plexHome).pending) { request in
+        .sheet(item: Binding(get: { session.plexHome.pending }, set: { request in
+            if request == nil, session.plexHome.pending != nil { session.cancelPlexSwitch() }
+            else { session.plexHome.pending = request }
+        })) { request in
             MacPlexUnlock(session: session, request: request).id(request.id).macAppearance(session.appearance)
         }
         .fileImporter(isPresented: $session.importing, allowedContentTypes: [.movie, .audio, .data]) { result in
