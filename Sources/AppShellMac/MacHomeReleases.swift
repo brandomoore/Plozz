@@ -49,16 +49,22 @@ extension MacLibrary {
         return [airTime, tomorrow].compactMap { $0 }.min()
     }
 
+    func upcomingValidity(scope: String, accounts: [ResolvedAccount]) -> @MainActor @Sendable () -> Bool {
+        // The loader checks twice per title. Reopening the whole household's
+        // credential vault here serializes every concurrent lookup on the UI thread.
+        return { [weak self] in
+            guard let self, active, releaseScope == scope else { return false }
+            return accounts.allSatisfy { self.source($0.account.id)?.authorized == true }
+        }
+    }
+
     func refreshUpcoming(force: Bool = false) async {
         let scope = releaseScope
         let accounts = releaseAccounts
         let requests = hero.allowsDiscovery ? releaseRequests : nil
         let language = (viewer.appLanguage.locale ?? .current).identifier
         let region = Locale.current.region?.identifier
-        let current: @MainActor @Sendable () -> Bool = { [weak self] in
-            guard let self, active, releaseScope == scope else { return false }
-            return accounts.allSatisfy { self.source($0.account.id)?.authorized == true }
-        }
+        let current = upcomingValidity(scope: scope, accounts: accounts)
         let providers = Dictionary(uniqueKeysWithValues: accounts.map { ($0.account.id, $0.provider) })
         await upcoming.refresh(
             scope: scope, namespace: viewer.namespace, force: force,

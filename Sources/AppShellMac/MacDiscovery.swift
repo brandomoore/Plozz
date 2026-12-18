@@ -64,7 +64,7 @@ final class MacDiscovery {
     }
 
     var releaseRequests: MacHomeReleaseRequests? {
-        guard let scope = audience, seer.isConfigured, let server = seer.savedBaseURLString else { return nil }
+        guard seer.isConfigured, let server = seer.savedBaseURLString, let scope = audience else { return nil }
         let identity = seer.requestIdentity
         return MacHomeReleaseRequests(identity: identity, revision: scope.connection, serverURL: server) { [weak self] language in
             guard let self, self.audience == scope, self.seer.requestIdentity == identity,

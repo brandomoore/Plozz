@@ -2,6 +2,7 @@ import AppKit
 import CoreModels
 import FeatureAuthCore
 import FeatureSearchCore
+import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 import Vision
@@ -12,7 +13,7 @@ import XCTest
 
 @MainActor
 final class MacDiscoveryTests: XCTestCase {
-    private func fixture(_ http: SeerRecordingHTTPClient) async throws -> MacSession {
+    private func fixture(_ http: SeerRecordingHTTPClient, vault: SecureStore = InMemorySecureStore()) async throws -> MacSession {
         let server = try LoopbackHTTPServer { request in
             if request.target.contains("searchTerm=Harbor") {
                 return .json(#"{"Items":[{"Id":"local","Name":"Harbor","Type":"Movie","ProviderIds":{"Tmdb":"10"}}]}"#)
@@ -27,7 +28,7 @@ final class MacDiscoveryTests: XCTestCase {
             SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
         }
         let session = MacSession(defaults: defaults, initialVolume: 0, discovery: config)
-        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.restore { AccountStore(secureStore: vault) }
         session.choosingServer = true
         let media = MediaServer(id: "test", name: "Library", baseURL: try await server.start(), provider: .jellyfin)
         try session.connect(.init(server: media, userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture"))
@@ -45,6 +46,50 @@ final class MacDiscoveryTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
         }
         return session
+    }
+
+    private final class CountingVault: SecureStore, @unchecked Sendable {
+        private let base = InMemorySecureStore()
+        private let lock = NSLock()
+        private var reads = 0
+        var count: Int { lock.withLock { reads } }
+        func readString(for key: String) throws -> String? {
+            lock.withLock { reads += 1 }
+            return try base.readString(for: key)
+        }
+        func string(for key: String) -> String? { base.string(for: key) }
+        func setString(_ value: String, for key: String) throws { try base.setString(value, for: key) }
+        func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
+            try base.insertStringIfAbsent(value, for: key)
+        }
+        func removeValue(for key: String) throws { try base.removeValue(for: key) }
+    }
+
+    func testUpcomingChecksDoNotReadTheVaultForEveryTitle() async throws {
+        let vault = CountingVault()
+        let session = try await fixture(SeerRecordingHTTPClient(), vault: vault)
+        let root = try XCTUnwrap(session.library)
+        let accounts = [root.resolvedAccount]
+        let titles = (1...64).map { MediaItem(id: "show-\($0)", title: "Series \($0)", kind: .series,
+                                             providerIDs: ["Tvdb": String($0)], sourceAccountID: root.account.id) }
+        let before = vault.count
+        let current = root.upcomingValidity(scope: root.releaseScope, accounts: accounts)
+        let result = try await UpcomingFeedLoader.load(
+            accounts: accounts, watchlist: titles, regionCode: nil, interval: UpcomingFeedLoader.window(),
+            requestedTitles: { [] }, isCurrent: current, schedule: { item, _ in
+                [.init(seriesIdentity: .external(source: "tvdb", value: item.id), seasonNumber: 1, episodeNumber: 1,
+                       airDate: .now, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: .now)]
+            }
+        )
+        XCTAssertEqual(result.releases.count, titles.count)
+        XCTAssertEqual(result.failedSourceCount, 0)
+        XCTAssertEqual(vault.count, before)
+        session.profiles.setActiveAccountIDs([], forProfile: root.profileID)
+        XCTAssertFalse(current())
+        session.profiles.setActiveAccountIDs([root.account.id], forProfile: root.profileID)
+        XCTAssertTrue(current())
+        try AccountStore(secureStore: vault).remove(id: root.account.id)
+        XCTAssertFalse(current())
     }
 
     func testPersonalReleaseRequestsFollowConnectionAndNeverRunForKids() async throws {

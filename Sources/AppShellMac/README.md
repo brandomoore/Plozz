@@ -324,6 +324,12 @@ Watchlist rotation can favor less recently shown titles. Discovery sources and
 provider labels are available outside Kids profiles. A catalog title needs
 a verified server copy to play.
 
+Repeated checks during Upcoming, browsing and download maintenance use the
+account store's current session roster. Credential changes invalidate the
+roster across stores, and returning to the app reloads it from secure storage.
+The active profile, membership and connection scope are still checked while
+work is in flight.
+
 The **Upcoming** row shows the next matching release per title. Select its
 heading chevron or the calendar in the Home toolbar to browse dates, filter
 the agenda, or restore hidden titles. Edit the row to choose movies, series

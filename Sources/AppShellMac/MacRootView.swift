@@ -79,8 +79,8 @@ final class MacLibrary {
     private let store: AccountStore
     let shares: MacShares?
     var authorized: Bool {
-        active && store.loadAccounts().contains { $0.connectionScopeKey == (plexGrant?.source ?? account).connectionScopeKey }
-            && store.token(for: account.id) != nil
+        guard active, let current = store.sessionAccounts().first(where: { $0.id == account.id }) else { return false }
+        return current.connectionScopeKey == (plexGrant?.source ?? account).connectionScopeKey && store.token(for: account.id) != nil
     }
     let provider: any MediaProvider
     let viewer: MacViewer
@@ -828,9 +828,9 @@ public final class MacSession {
     var canOpenFile: Bool { canManageProfiles && !choosingServer }
     var canManageSync: Bool { canManageProfiles && activeProfile?.isKids == false && !choosingServer }
 
-    private func hasCurrentMembership(_ ids: [String], store: AccountStore) -> Bool {
+    private func hasCurrentMembership(_ ids: [String], visible: [Account]) -> Bool {
         let removed = RemovedAccountsStore(defaults: defaults).removedIDs
-        let local = Set(store.loadAccounts().map(\.id)).subtracting(removed)
+        let local = Set(visible.map(\.id)).subtracting(removed)
         return Set(ids).intersection(local) == Set(accounts.map(\.id))
     }
     private(set) var library: MacLibrary?
@@ -875,7 +875,7 @@ public final class MacSession {
         do {
             try validate(profiles.readProfiles())
             let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
-            return hasCurrentMembership(ids, store: store)
+            return hasCurrentMembership(ids, visible: store.sessionAccounts())
         } catch { return false }
     }
 
@@ -1243,7 +1243,7 @@ public final class MacSession {
                 do {
                     try validate(profiles.readProfiles())
                     let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
-                    return hasCurrentMembership(ids, store: store)
+                    return hasCurrentMembership(ids, visible: store.sessionAccounts())
                 } catch { return false }
             }
             if let library {
@@ -1509,7 +1509,7 @@ public final class MacSession {
         let current = try profiles.readProfiles()
         try validate(current)
         guard current == roster,
-              hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? [], store: store),
+              hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? [], visible: store.loadAccounts()),
               accounts.allSatisfy({ library?.source($0.id)?.authorized == true }) else { throw AppError.accessRestricted }
         let model = try ProfilesModel(preparingForLaunch: profiles)
         guard !model.managementRequiresParentalPIN else { throw AppError.accessRestricted }
@@ -1621,7 +1621,7 @@ public final class MacSession {
         try validate(current)
         let membership = try profiles.readActiveAccountIDs(forProfile: profileID) ?? []
         guard current == roster, profiles.activeProfileID(in: current) == profileID,
-              hasCurrentMembership(membership, store: store) else {
+              hasCurrentMembership(membership, visible: store.loadAccounts()) else {
             throw AppError.accessRestricted
         }
         return store
@@ -2698,6 +2698,8 @@ public struct MacRootView: View {
             await trackers.start()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Refresh changes made outside this process once, not while rendering each card.
+            _ = session.store?.loadAccounts()
             session.trackers?.foreground(!session.switchingProfile)
             Task { await session.cloud.foreground() }
         }
