@@ -64,7 +64,12 @@ struct MacSettingsCatalog {
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", PlayerOptionalTab.chapters.macSearchID])
         if viewer.playback.settings.controlsAutoHide != .never { add(.playback, ["auto-hide-delay"]) }
         add(.subtitles, ["subtitle-size", "subtitle-font", "subtitle-color", "style-weight", "style-text-opacity",
-                         "window-enabled", "dual-placement", "dual-gap", "dual-distinct"])
+                         "style-opacity", "subtitle-reference", "subtitle-position", "style-extra-line",
+                         "style-horizontal", "subtitle-avoid-controls", "edge-style", "outline-enabled",
+                         "window-enabled", "line-background-color", "line-background-opacity",
+                         "file-position", "file-colors", "file-emphasis", "dual-placement", "dual-gap", "dual-distinct"])
+        if viewer.subtitles.style.edge.style != .none { add(.subtitles, ["edge-color", "edge-thickness"]) }
+        if viewer.subtitles.style.border.isEnabled { add(.subtitles, ["outline-color", "outline-width"]) }
         if viewer.subtitles.style.background.isEnabled {
             add(.subtitles, ["window-color", "window-opacity", "window-corners", "window-padding-x", "window-padding-y"])
         }
@@ -146,7 +151,13 @@ struct MacSettingsCatalog {
         case .detail: section = "Movie & show details"
         case .cardLabels, .homeLabels: section = "Card labels"
         case .subtitleStyle:
-            section = entry.subtitlePage == .dual ? "Secondary" : entry.subtitlePage == .background ? "Background" : "Text"
+            section = switch entry.subtitlePage {
+            case .dual: "Secondary"
+            case .background: "Background"
+            case .outline: "Outline"
+            case .formatting: "Formatting"
+            default: "Text"
+            }
         default: section = nil
         }
         if let section { return Text(page.title) + Text(verbatim: " › ") + Text(section) }

@@ -342,7 +342,8 @@ final class MacSetupPresentationTests: XCTestCase {
         session.open(video, title: "Beyond the Horizon")
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)
-        let host = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer)
+            .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 480),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -460,6 +461,77 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let timeline = slider.convert(slider.bounds, to: nil)
         let captionsButton = CGPoint(x: host.bounds.midX + 250, y: timeline.midY)
+        func primaryWidth() throws -> Int {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let region = CGRect(x: host.bounds.midX - 220, y: host.isFlipped ? host.bounds.height - 210 : 65,
+                                width: 440, height: 145)
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: region))
+            host.cacheDisplay(in: region, to: image)
+            var left = image.pixelsWide, right = 0
+            for y in stride(from: 0, to: image.pixelsHigh, by: 3) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 3) {
+                    guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          c.brightnessComponent > 0.8, c.saturationComponent > 0.4,
+                          (0.11...0.17).contains(c.hueComponent) else { continue }
+                    left = min(left, x)
+                    right = max(right, x)
+                }
+            }
+            return right - left
+        }
+        let originalWidth = try primaryWidth()
+        XCTAssertGreaterThan(originalWidth, 0)
+        let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        func editor() -> NSWindow? {
+            NSApp.windows.first {
+                guard $0.isVisible, !existing.contains(ObjectIdentifier($0)), let content = $0.contentView else { return false }
+                return firstView(NSSegmentedControl.self, in: content)?.segmentCount == 5
+            }
+        }
+        try await waitFor("The style editor did not open above the caption control") {
+            player.subtitlePresentation == .style && editor()?.alphaValue == 1
+        }
+        let popover = try XCTUnwrap(editor())
+        let content = try XCTUnwrap(popover.contentView)
+        XCTAssertGreaterThan(popover.frame.midY, window.convertPoint(toScreen: captionsButton).y)
+        let tabs = try XCTUnwrap(firstView(NSSegmentedControl.self, in: content))
+        let tabFrame = tabs.convert(tabs.bounds, to: nil)
+        try queueClick(popover, at: CGPoint(x: tabFrame.midX + 16, y: tabFrame.midY - 122))
+        try await waitFor("The text size slider did not update the paused player") {
+            player.captionStyle.fontScale > 1 && player.captionStyle.fontScale == model.style.fontScale
+        }
+        XCTAssertEqual(model.resolvedLiveTVStyle.fontScale, 1)
+        XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).subtitles.style.fontScale,
+                       model.style.fontScale)
+        for index in 0..<tabs.segmentCount {
+            tabs.selectedSegment = index
+            XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target))
+            await Task.yield()
+            content.layoutSubtreeIfNeeded()
+            popover.displayIfNeeded()
+            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try attach(bitmap, name: "SubtitleEditor-\(index)")
+        }
+        XCTAssertGreaterThan(try primaryWidth(), originalWidth * 12 / 10)
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertEqual(model.resolvedLiveTVStyle.textColor, .white)
+        // The player can keep keyboard focus while the popover is open.
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        NSApp.sendEvent(escape)
+        try await waitFor("Escape did not end subtitle editing") { player.subtitlePresentation == nil }
+        try await waitFor("The popover stayed visible") { !popover.isVisible }
+        XCTAssertTrue(session.player === player && player.controls)
+        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await waitFor("The editor could not reopen") { editor()?.alphaValue == 1 }
+        let reopened = try XCTUnwrap(editor())
+        let bounds = try XCTUnwrap(reopened.contentView).bounds
+        try queueClick(reopened, at: .init(x: bounds.width - 60, y: bounds.height - 40))
+        try await waitFor("Done did not close the editor") { player.subtitlePresentation == nil && !reopened.isVisible }
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
         try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
@@ -2254,7 +2326,7 @@ final class MacSetupPresentationTests: XCTestCase {
                              size: CGSize(width: 430, height: 380), scheme: scheme) {
                 MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library))
             }
-            for section in [MacSubtitleSettings.Section.background, .secondary] {
+            for section in [SettingsSearchSubtitlePage.background, .dual, .outline, .formatting] {
                 try await render("Caption\(section)-\(scheme == .dark ? "dark" : "light")-560",
                                  size: CGSize(width: 560, height: 540), scheme: scheme) {
                     MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: true, live: section == .background, section: section)

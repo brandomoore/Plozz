@@ -4,24 +4,61 @@ import EnginePlozzigenMac
 import SharedRendering
 import SwiftUI
 
+struct MacPlayerSubtitleProvider: MacSubtitleEditorProvider {
+    let appearance: ThemeSettingsModel?
+
+    func editor(model: SubtitleStyleModel, live: Bool, bitmap: Bool) -> AnyView {
+        AnyView(MacPlayerSubtitleEditor(model: model, live: live, bitmap: bitmap)
+            .macAppearance(appearance))
+    }
+}
+
+private struct MacPlayerSubtitleEditor: View {
+    let model: SubtitleStyleModel
+    let live: Bool
+    let bitmap: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Customize subtitle style").font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20).padding(.top, 16)
+            MacSubtitleSettings(model: model, supportsLiveTV: live, live: live, inPlayer: true, bitmap: bitmap)
+                .formStyle(.grouped)
+        }
+        .frame(width: 510, height: bitmap ? 270 : 470)
+        .onExitCommand { dismiss() }
+        .accessibilityIdentifier("player-subtitle-editor")
+    }
+}
+
 struct MacSubtitleSettings: View {
     @Bindable var model: SubtitleStyleModel
     let supportsLiveTV: Bool
     @State var live = false
-    @State var section = Section.text
+    @State var section = SettingsSearchSubtitlePage.appearance
     var playback: PlaybackSettingsModel?
+    var inPlayer = false
+    var bitmap = false
     @State private var confirmingReset = false
     @Environment(\.themePalette) private var palette
 
-    enum Section { case text, background, secondary }
-
     var body: some View {
         let editingLive = live && supportsLiveTV
-        let inherits = editingLive && !model.usesSeparateLiveTVStyle
-        let style = editingLive ? $model.resolvedLiveTVStyle : $model.style
+        let inherits = !inPlayer && editingLive && !model.usesSeparateLiveTVStyle
+        let saved = editingLive ? $model.resolvedLiveTVStyle : $model.style
+        let style = Binding(get: { saved.wrappedValue }, set: { proposed in
+            let current = saved.wrappedValue
+            let next = current.applyingEdit(proposed, displayed: current)
+            if current != next { saved.wrappedValue = next }
+        })
         let resetTitle: LocalizedStringKey = editingLive ? "Reset Live TV subtitle style?" : "Reset library subtitle style?"
         VStack(spacing: 0) {
-            if supportsLiveTV {
+            if supportsLiveTV && !inPlayer {
                 HStack {
                     Picker("Style for", selection: $live) {
                         Text("Library").tag(false)
@@ -38,25 +75,21 @@ struct MacSubtitleSettings: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             }
-            MacSubtitlePreview(style: style.wrappedValue, dual: section == .secondary)
-                .padding(.horizontal, 20)
-            HStack {
+            if !bitmap {
+                MacSubtitlePreview(style: style.wrappedValue, section: section)
+                    .padding(.horizontal, 20)
                 Picker("Subtitle appearance", selection: $section) {
-                    Text("Text").tag(Section.text)
-                    Text("Background").tag(Section.background)
-                    Text("Secondary").tag(Section.secondary)
-                }.pickerStyle(.segmented).labelsHidden()
-                Spacer()
-                Button("Reset Style…") { confirmingReset = true }
-                    .disabled(inherits || style.wrappedValue == .default)
-                    .confirmationDialog(resetTitle, isPresented: $confirmingReset, titleVisibility: .visible) {
-                        Button("Reset Style", role: .destructive) { style.wrappedValue = .default }
-                    } message: {
-                        Text("This resets text, background and secondary subtitles.")
+                    Text("Text").tag(SettingsSearchSubtitlePage.appearance)
+                    Text("Outline").tag(SettingsSearchSubtitlePage.outline)
+                    Text("Background").tag(SettingsSearchSubtitlePage.background)
+                    if !inPlayer || !editingLive {
+                        Text("Secondary").tag(SettingsSearchSubtitlePage.dual)
                     }
+                    Text("Formatting").tag(SettingsSearchSubtitlePage.formatting)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .padding(.horizontal, 20).padding(.top, 12)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
             Form {
                 if !editingLive, let playback {
                     @Bindable var playback = playback
@@ -64,43 +97,134 @@ struct MacSubtitleSettings: View {
                         .toggleStyle(MacSettingsSwitchStyle())
                         .macSetting("subtitle-remember")
                 }
-                switch section {
-                case .text: textControls(style)
-                case .background: backgroundControls(style.background)
-                case .secondary:
-                    secondaryControls(Binding(get: { style.wrappedValue.secondary ?? .init() },
-                                              set: { style.wrappedValue.secondary = $0 }))
+                if bitmap {
+                    positionControls(style)
+                    Text("Bottom of video moves lower captions, not artwork. Image subtitles keep their original font and color.")
+                        .foregroundStyle(.secondary).font(.callout)
+                } else {
+                    switch section {
+                    case .appearance:
+                        textControls(style)
+                        positionControls(style)
+                    case .outline: outlineControls(style)
+                    case .background: backgroundControls(style)
+                    case .formatting:
+                        Toggle("Use File Positions", isOn: style.usesSourcePosition).macSetting("file-position")
+                        Toggle("Use File Colors", isOn: style.usesSourceColors).macSetting("file-colors")
+                        Toggle("Use Bold and Italic", isOn: style.usesSourceEmphasis).macSetting("file-emphasis")
+                    case .dual:
+                        secondaryControls(Binding(get: { style.wrappedValue.secondary ?? .init() },
+                                                  set: { style.wrappedValue.secondary = $0 }))
+                    }
                 }
             }
             .id(section)
+            .toggleStyle(MacSettingsSwitchStyle())
             .scrollContentBackground(.hidden)
             .disabled(inherits)
+            if !bitmap {
+                Button("Reset to App Default") { confirmingReset = true }
+                    .disabled(inherits || style.wrappedValue == style.wrappedValue.resettingAppearance)
+                    .confirmationDialog(resetTitle, isPresented: $confirmingReset, titleVisibility: .visible) {
+                        Button("Reset Style", role: .destructive) { saved.wrappedValue = saved.wrappedValue.resettingAppearance }
+                    } message: {
+                        Text("This resets text, background and secondary subtitles.")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
+            }
         }
         .padding(.top, 16)
         .tint(palette.accent)
     }
 
     @ViewBuilder private func textControls(_ style: Binding<SubtitleStyle>) -> some View {
-        Picker("Font", selection: Binding(get: { style.wrappedValue.fontFamily }, set: { family in
-            var next = style.wrappedValue
-            next.fontFamily = family
-            next.fontWeight = next.fontWeight.snapped(to: family.availableWeights)
-            style.wrappedValue = next
-        })) {
-            ForEach(SubtitleFontFamily.allCases, id: \.self) { Text($0.displayName).tag($0) }
-        }
-        .macSetting("subtitle-font")
-        Picker("Weight", selection: style.fontWeight) {
-            ForEach(style.wrappedValue.fontFamily.availableWeights, id: \.self) { Text($0.displayName).tag($0) }
+        LabeledContent("Font") {
+            Menu {
+                Picker("Font", selection: Binding(get: {
+                    style.wrappedValue.systemFont == nil ? style.wrappedValue.fontFamily : nil
+                }, set: { family in
+                    guard let family else { return }
+                    var next = style.wrappedValue
+                    next.systemFont = nil
+                    next.fontDescriptor = nil
+                    next.fontFamily = family
+                    style.wrappedValue = next
+                })) {
+                    ForEach(SubtitleFontFamily.allCases, id: \.self) { Text(verbatim: $0.displayName).tag(Optional($0)) }
+                    if style.wrappedValue.systemFont != nil {
+                        Text(verbatim: fontName(style.wrappedValue)).tag(SubtitleFontFamily?.none)
+                    }
+                }.pickerStyle(.inline).labelsHidden()
+                Divider()
+                Menu("System Fonts") {
+                    ForEach(Self.systemFonts, id: \.fontName) { font in
+                        Button { style.wrappedValue.systemFont = .named(font.fontName) } label: {
+                            Text(verbatim: font.familyName ?? font.fontName).font(Font(font))
+                        }
+                    }
+                }
+            } label: {
+                Text(verbatim: fontName(style.wrappedValue))
+            }
+        }.macSetting("subtitle-font")
+        let weights = style.wrappedValue.availableFontWeights
+        Picker("Weight", selection: Binding(get: { style.wrappedValue.fontWeight.snapped(to: weights) },
+                                            set: { style.wrappedValue.fontWeight = $0 })) {
+            ForEach(weights, id: \.self) { Text($0.displayName).tag($0) }
         }
         .macSetting("style-weight")
         percentage("Size", style.fontScale, range: SubtitleStyle.fontScaleRange, step: SubtitleStyle.fontScaleStep)
             .macSetting("subtitle-size")
         color("Text Color", style.textColor).macSetting("subtitle-color")
-        percentage("Opacity", style.opacity).macSetting("style-text-opacity")
+        percentage("Text Opacity", style.textColor.alpha).macSetting("style-text-opacity")
+        percentage("Overall Opacity", style.opacity, range: 0.2...1).macSetting("style-opacity")
     }
 
-    @ViewBuilder private func backgroundControls(_ box: Binding<SubtitleStyle.Background>) -> some View {
+    private static let systemFonts = NSFontManager.shared.availableFontFamilies
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        .compactMap { NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: NSFont.systemFontSize) }
+
+    private func fontName(_ style: SubtitleStyle) -> String {
+        if case .named(let name) = style.systemFont { return NSFont(name: name, size: 14)?.familyName ?? name }
+        return style.fontFamily.displayName
+    }
+
+    @ViewBuilder private func positionControls(_ style: Binding<SubtitleStyle>) -> some View {
+        Picker("Position", selection: style.positionReference) {
+            ForEach(SubtitleStyle.PositionReference.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        }.macSetting("subtitle-reference")
+        if !bitmap || style.wrappedValue.positionReference == .picture {
+            percentage("Vertical offset", style.verticalPosition, range: SubtitleStyle.verticalPositionRange,
+                       step: SubtitleStyle.verticalPositionStep).macSetting("subtitle-position")
+        }
+        if !bitmap {
+            Picker("Extra Line Position", selection: style.verticalAnchor) {
+                ForEach(SubtitleStyle.VerticalAnchor.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }.macSetting("style-extra-line")
+            percentage("Horizontal Offset", style.horizontalOffset, range: -1...1).macSetting("style-horizontal")
+        }
+        Toggle(isOn: style.avoidsPlayerControls) { Text(SubtitleStyle.controlAvoidanceTitle) }
+            .macSetting("subtitle-avoid-controls")
+    }
+
+    @ViewBuilder private func outlineControls(_ style: Binding<SubtitleStyle>) -> some View {
+        Picker("Text Edge", selection: style.edge.style) {
+            ForEach(SubtitleEdgeStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        }.macSetting("edge-style")
+        if style.wrappedValue.edge.style != .none {
+            color("Edge Color", style.edge.color, opacity: true).macSetting("edge-color")
+            points("Edge Thickness", style.edge.thickness, maximum: 10, step: 0.5).macSetting("edge-thickness")
+        }
+        Toggle("Outline", isOn: style.border.isEnabled).macSetting("outline-enabled")
+        if style.wrappedValue.border.isEnabled {
+            color("Outline Color", style.border.color, opacity: true).macSetting("outline-color")
+            points("Outline Width", style.border.width, maximum: 10, step: 0.5).macSetting("outline-width")
+        }
+    }
+
+    @ViewBuilder private func backgroundControls(_ style: Binding<SubtitleStyle>) -> some View {
+        let box = style.background
         Toggle("Show background", isOn: box.isEnabled)
             .toggleStyle(MacSettingsSwitchStyle())
             .macSetting("window-enabled")
@@ -111,6 +235,8 @@ struct MacSubtitleSettings: View {
             points("Horizontal padding", box.horizontalPadding).macSetting("window-padding-x")
             points("Vertical padding", box.verticalPadding).macSetting("window-padding-y")
         }
+        color("Line Background Color", style.glyphBackground).macSetting("line-background-color")
+        percentage("Line Background Opacity", style.glyphBackground.alpha).macSetting("line-background-opacity")
     }
 
     @ViewBuilder private func secondaryControls(_ second: Binding<SubtitleStyle.Secondary>) -> some View {
@@ -129,51 +255,66 @@ struct MacSubtitleSettings: View {
         }
     }
 
-    private func color(_ title: LocalizedStringKey, _ value: Binding<SubtitleColor>) -> some View {
+    private func color(_ title: LocalizedStringKey, _ value: Binding<SubtitleColor>, opacity: Bool = false) -> some View {
         ColorPicker(title, selection: Binding(get: {
             let rgba = value.wrappedValue
-            return Color(red: rgba.red, green: rgba.green, blue: rgba.blue)
+            return Color(red: rgba.red, green: rgba.green, blue: rgba.blue, opacity: opacity ? rgba.alpha : 1)
         }, set: { selection in
             guard let rgb = NSColor(selection).usingColorSpace(.sRGB) else { return }
             value.wrappedValue = .init(red: rgb.redComponent, green: rgb.greenComponent,
-                                       blue: rgb.blueComponent, alpha: value.wrappedValue.alpha)
-        }), supportsOpacity: false)
+                                       blue: rgb.blueComponent, alpha: opacity ? rgb.alphaComponent : value.wrappedValue.alpha)
+        }), supportsOpacity: opacity)
     }
 
     private func percentage(_ title: LocalizedStringKey, _ value: Binding<Double>,
                             range: ClosedRange<Double> = 0...1, step: Double = 0.05) -> some View {
-        let percent = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        let percent = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0...1)))
         return LabeledContent(title) {
-            Slider(value: value, in: range, step: step)
+            // A stepped Mac slider draws a tick for each of the 381 font sizes.
+            Slider(value: Binding(get: { value.wrappedValue }, set: { proposed in
+                value.wrappedValue = min(range.upperBound, max(range.lowerBound, (proposed / step).rounded() * step))
+            }), in: range)
                 .accessibilityLabel(Text(title)).accessibilityValue(percent)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: value.wrappedValue = min(range.upperBound, value.wrappedValue + step)
+                    case .decrement: value.wrappedValue = max(range.lowerBound, value.wrappedValue - step)
+                    @unknown default: break
+                    }
+                }
             percent.monospacedDigit().frame(minWidth: 48, alignment: .trailing).accessibilityHidden(true)
         }
     }
 
-    private func points(_ title: LocalizedStringKey, _ value: Binding<Double>, maximum: Double = 40) -> some View {
+    private func points(_ title: LocalizedStringKey, _ value: Binding<Double>, maximum: Double = 40, step: Double = 2) -> some View {
         let points = Text("\(value.wrappedValue, format: .number) pt")
         return LabeledContent(title) {
             points.monospacedDigit().accessibilityHidden(true)
-            Stepper(title, value: value, in: 0...maximum, step: 2).labelsHidden().accessibilityValue(points)
+            Stepper(title, value: value, in: 0...maximum, step: step).labelsHidden().accessibilityValue(points)
         }
     }
 }
 
 private struct MacSubtitlePreview: View {
     let style: SubtitleStyle
-    let dual: Bool
+    let section: SettingsSearchSubtitlePage
+    @Environment(\.locale) private var locale
 
     var body: some View {
         GeometryReader { canvas in
-            let size = canvas.size
-            MacCaptionStack(style: style, size: 18, dual: dual,
-                            primary: [.text(Text("Subtitle preview"))], secondary: [.text(Text("Second language"))])
-                .fixedSize()
-                .visualEffect { effect, caption in
-                    effect.scaleEffect(min(1, size.width / max(1, caption.size.width),
-                                           size.height / max(1, caption.size.height)))
-                }
-                .frame(width: size.width, height: size.height)
+            let sample = String(localized: "Subtitle preview", locale: locale)
+            let formatted = section == .formatting
+            let line = SubtitleText(runs: [.init(sample, color: formatted ? .yellow : nil)],
+                                    isItalic: formatted, isBold: formatted,
+                                    layout: formatted ? .init(alignment: .topCenter) : nil)
+            let second = SubtitleText(String(localized: "Second language", locale: locale))
+            let factor = max(1, style.fontScale / (section == .dual ? 1.25 : 2))
+            MacCaptionStack(style: style, size: 18, dual: section == .dual,
+                            primary: [.init(id: 0, start: 0, end: 1, body: .text(line))],
+                            secondary: [.init(id: 1, start: 0, end: 1, body: .text(second))],
+                            videoSize: CGSize(width: 5, height: 1))
+                .frame(width: canvas.size.width * factor, height: canvas.size.height * factor)
+                .scaleEffect(1 / factor, anchor: .topLeading)
         }
         .padding(10)
         .frame(height: 120)

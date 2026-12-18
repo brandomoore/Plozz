@@ -28,6 +28,9 @@ final class MacSettingsPolishTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         XCTAssertTrue(ids().contains("remember-audio"))
         XCTAssertTrue(ids().contains("subtitle-remember"))
+        XCTAssertTrue(ids().isSuperset(of: ["style-horizontal", "outline-width", "file-position", "line-background-opacity"]))
+        viewer.subtitles.style.border.isEnabled = false
+        XCTAssertFalse(ids().contains("outline-width"))
         viewer.playback.settings.audioLanguagePreference = .language("pt-BR")
         viewer.playback.settings.rememberAudioTrackPerSeries = false
         let restored = MacViewer(profileID: viewer.profileID, defaults: defaults)

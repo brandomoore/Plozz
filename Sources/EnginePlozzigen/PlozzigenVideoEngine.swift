@@ -2557,46 +2557,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     #endif
 
-    // MARK: - Cue bridging
-
-    /// One Aether text run as plain values. The bridge closures build these
-    /// inline because the engine class shares its module's name, which makes
-    /// Aether's own cue types unnameable in this file.
-    struct AetherRunFacts {
-        var text: String
-        var rgb: (UInt8, UInt8, UInt8)?
-        var isItalic = false
-        var isBold = false
-    }
-
-    /// Maps an Aether text cue into Plozz's model, keeping the colour runs and
-    /// the `\an`/`\pos` placement the renderer can honour (both gated by the
-    /// viewer's style). Whole-cue emphasis is kept when every visible run has it.
-    nonisolated static func bridgedText(
-        _ runs: [AetherRunFacts], alignment: Int?, position: CGPoint?
-    ) -> CoreModels.SubtitleText {
-        let visible = runs.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let layout: SubtitleCueLayout?
-        if alignment != nil || position != nil {
-            layout = SubtitleCueLayout(
-                alignment: alignment.flatMap(SubtitleAlignment.init(rawValue:)) ?? .bottomCenter,
-                anchor: position
-            )
-        } else {
-            layout = nil
-        }
-        return CoreModels.SubtitleText(
-            runs: runs.map { run in
-                CoreModels.SubtitleTextRun(run.text, color: run.rgb.map { rgb in
-                    SubtitleColor(red: Double(rgb.0) / 255, green: Double(rgb.1) / 255, blue: Double(rgb.2) / 255)
-                })
-            },
-            isItalic: !visible.isEmpty && visible.allSatisfy(\.isItalic),
-            isBold: !visible.isEmpty && visible.allSatisfy(\.isBold),
-            layout: layout
-        )
-    }
-
     // MARK: - Engine Observation (Combine)
 
     private func synchronizeNativeSubtitleOutput() {
@@ -2949,44 +2909,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 if self.assDocument != nil { self.clearASS() }
-                // Map AetherEngine cues → Plozz's cue model inline so the
-                // element type is inferred (the module and the engine class share
-                // the name `AetherEngine`, so naming `AetherEngine.SubtitleCue`
-                // explicitly is ambiguous here).
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSubtitleCues?(mapped)
+                self.onSubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
 
@@ -2994,45 +2917,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         // second subtitle stream concurrently and publishes it here, so Plozz's
         // overlay can draw a dual line straight from the container — the path that
         // enables dual subtitles for embedded tracks (Plex direct-play) that have
-        // no fetchable sidecar URL. Mapped inline for the same type-inference
-        // reason as the primary above.
+        // no fetchable sidecar URL.
         engine.$secondarySubtitleCues
             .receive(on: DispatchQueue.main)
             .sink { [weak self] cues in
                 guard let self else { return }
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSecondarySubtitleCues?(mapped)
+                self.onSecondarySubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
     }

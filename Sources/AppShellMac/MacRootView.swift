@@ -2064,6 +2064,7 @@ public struct MacRootView: View {
                 MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
                     if let player { session.finished(player) }
                 })
+                    .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance))
                     .sheet(item: Bindable(player).editingQuality) { quality in
                         if let menu = player.streamMenu, let support = menu.support {
                             MacCustomQualityEditor(quality: quality, support: support) { menu.select(.quality($0)) }
@@ -2456,8 +2457,7 @@ public struct MacPlaybackSettings: View {
             if let viewer = session.viewer {
                 MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false,
                                     live: target?.id == "live-subtitle-style",
-                                    section: target?.subtitlePage == .background ? .background
-                                        : target?.subtitlePage == .dual ? .secondary : .text,
+                                    section: target?.subtitlePage ?? .appearance,
                                     playback: session.library == nil ? nil : viewer.playback)
                     .id(ObjectIdentifier(viewer))
             }

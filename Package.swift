@@ -1370,6 +1370,7 @@ let package = Package(
             dependencies: [
                 .target(name: "DiscNavigation", condition: .when(platforms: [.iOS, .tvOS])),
                 "CoreModels",
+                "EngineTransport",
                 "EnginePlozzigen",
                 "MediaTransportCore",
                 "MediaTransportHTTP",
