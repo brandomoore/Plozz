@@ -605,6 +605,7 @@ final class MacLibrary {
         let hideWatched: Bool
         let separateNextUp: Bool
         let mergeNextUp: Bool
+        let serverHistory: [HomeServerRowDefinition]
     }
 
     var customRowSnapshotRevision: UUID { feeds.snapshotRevision }
@@ -622,7 +623,9 @@ final class MacLibrary {
             recent: feeds.contains(.recentlyAdded) || home.isGlobalRowEnabled(.recentlyAdded)
                 || (settings.isActive && settings.isEnabled(.recentlyAdded)),
             disabled: visibility.disabledKeys, hideWatched: visibility.hideWatchedRecentlyAdded,
-            separateNextUp: visibility.separatesNextUp, mergeNextUp: visibility.mergesNextUpRows
+            separateNextUp: visibility.separatesNextUp, mergeNextUp: visibility.mergesNextUpRows,
+            serverHistory: visibility.mergesNextUpRows ? [] : (visibility.rowCustomization?.availableServerRows ?? [])
+                .filter { $0.section.kind == .continueWatching && $0.section.isAccountWideHistory }
         )
     }
 
@@ -1842,6 +1845,7 @@ public struct MacRootView: View {
                     }
                 }
                     .task(id: library.homeRequest) { await library.refresh() }
+                    .task(id: library.serverHomeRequest) { await library.shelves.loadServerRows(for: library) }
                     .onChange(of: session.musicLibrariesAvailable) { session.retireUnavailableMusic() }
                     .task { await library.downloads?.observe() }
                     .onChange(of: library.downloads?.failure) { _, error in

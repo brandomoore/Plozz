@@ -13,18 +13,21 @@ public struct HomeAggregator: Sendable {
     package typealias PrepareCovers = @Sendable ([MediaItem]) async throws -> [MediaItem]
     private let prepareCovers: PrepareCovers
     private let globalRows: Set<HomeRowKind>?
+    private let includesServerRows: Bool
     package var historyOrigin = ContinueWatchingOrigin()
     package var previousHistory: [String: [MediaItem]] = [:]
 
     package init(prepareCovers: @escaping PrepareCovers) {
         self.prepareCovers = prepareCovers
         globalRows = nil
+        includesServerRows = true
     }
 
     /// For clients that schedule their own library shelves and request only the
     /// global feeds needed by visible rows, custom sections or the hero.
-    package init(globalRows: Set<HomeRowKind>) {
+    package init(globalRows: Set<HomeRowKind>, includesServerRows: Bool = false) {
         self.globalRows = globalRows
+        self.includesServerRows = includesServerRows
         prepareCovers = { $0 }
     }
 
@@ -547,7 +550,8 @@ public struct HomeAggregator: Sendable {
                 }
                 var running: [RequestLane: Int] = [:]
                 var perLibrary: [String: LibraryContent] = [:]
-                let definitions = progressive ? [] : HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility)
+                let definitions = plan.includesServerRows
+                    ? HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility) : []
                 var serverRows: [HomeRowID: HomeServerRow] = [:]
                 let collectionDefinitions = progressive ? [] : HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: visibility)
                 var collectionRows: [String: HomeCollectionRow] = [:]

@@ -176,7 +176,15 @@ credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
 Settings > Home controls featured titles separately from the rows below.
-Customize Home can reorder or hide shared and per-library rows, including
+Open **Customize Home** from the Home toolbar or Settings > Home. Under
+**Preset**, choose **Match server** to follow supported server rows or
+**Combined rows** for shared rows across libraries. Confirm to replace the
+current arrangement. New profiles start with Match server. Multiple servers
+combine common rows and keep their own recommendations. Servers without
+a Home layout use provider defaults. Manually moving or hiding rows switches
+the profile to **Custom**; names and card styles survive preset changes.
+
+Customize Home can reorder or hide shared, server and per-library rows, including
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose

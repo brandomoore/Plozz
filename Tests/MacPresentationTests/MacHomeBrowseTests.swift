@@ -35,6 +35,124 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertFalse(MacHomeBrowseRoute.supports(.init(choice: choice, source: .home(row))))
     }
 
+    func testMatchedHomeLoadsServerOrderAndRestoresItAfterCustomAndCombinedRows() async throws {
+        let server = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/DisplayPreferences/usersettings":
+                return .json("""
+                {"CustomPrefs":{"homesection0":"latestmedia","homesection1":"resume","homesection2":"librarybuttons",
+                "homesection3":"none","homesection4":"none","homesection5":"none","homesection6":"none"}}
+                """)
+            case "/Users/west/Views":
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            case "/Users/west/Items/Latest" where request.target.contains("ParentId=films"):
+                let movies = (1...24).map { #"{"Id":"m\#($0)","Name":"Film \#($0)","Type":"Movie"}"# }
+                return .json("[\(movies.joined(separator: ","))]")
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["west"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.hero.settings.isEnabled = false
+        let window = offscreenWindow(size: .init(width: 960, height: 640))
+        window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        window.orderBack(nil)
+        defer { window.close() }
+        let home = root.home
+        let row = HomeRowID.server(accountID: root.account.id, section: "web:0:latestmedia:films")
+        func enabled() -> [HomeRowID] { home.visibility.rowSections(choices: MacHome.choices(for: root)).enabled }
+        try await wait { root.loaded && root.homePresentations(saved: []).contains { $0.id == row && $0.showsHomeMedia } }
+        XCTAssertEqual(enabled(), [row, .global(.continueWatching), .libraries])
+        let shelf = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == row })
+        XCTAssertEqual(shelf.choice.title, "Cinema")
+        let route = try XCTUnwrap(MacHomeBrowseRoute(row: shelf, title: Text("Cinema"), library: root, session: session))
+        await route.model.load()
+        XCTAssertEqual(route.model.items.count, 24)
+        XCTAssertTrue(route.model.items.allSatisfy { $0.sourceAccountID == root.account.id && $0.libraryID == "films" })
+        home.setHomeRowName("Premieres", for: row)
+        XCTAssertEqual(home.rowPreset, .matchServer)
+        let choices = MacHome.choices(for: root)
+        var sections = home.visibility.rowSections(choices: choices)
+        sections.enabled.swapAt(0, 1)
+        home.applyRows(sections, choices: choices)
+        XCTAssertEqual(home.rowPreset, .custom)
+        XCTAssertEqual(enabled(), [.global(.continueWatching), row, .libraries])
+        let restored = MacViewer(profileID: root.profileID, defaults: root.viewer.defaults)
+        XCTAssertEqual(restored.home.visibility.rowCustomization?.availableServerRows.first?.id, row)
+        XCTAssertEqual(MacViewer(profileID: "other", defaults: root.viewer.defaults).home.rowPreset, .matchServer)
+        home.useRowDefaults(.combined)
+        try await wait { root.shelves.serverRows.isEmpty && enabled().contains(.global(.recentlyAdded)) }
+        XCTAssertFalse(enabled().contains(row))
+        home.useRowDefaults(.matchServer)
+        try await wait { enabled().first == row && root.shelves.serverRows.first?.items.first?.id == "m1" }
+        XCTAssertEqual(home.visibility.homeRowName(for: row), "Premieres")
+        home.setEnabled(false, for: "\(root.account.id):films")
+        try await wait { !enabled().contains(row) && root.shelves.serverRows.isEmpty }
+        XCTAssertFalse(route.model.scopeIsCurrent)
+        XCTAssertNil(MacHomeBrowseRoute(row: shelf, title: Text("Cinema"), library: root, session: session))
+    }
+
+    func testPartialLayoutFailureKeepsHealthyRowsAndRetriesOnlyInTheActiveProfile() async throws {
+        actor Layout {
+            var available = false
+            func recover() { available = true }
+        }
+        let east = Layout()
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                if request.target.contains("userId=east"), !(await east.available) { return .init(status: 403) }
+                return .json(#"{"CustomPrefs":{"homesection5":"none"}}"#)
+            }
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            }
+            if request.target.contains("/Latest") {
+                return .json(#"[{"Id":"same","Name":"Title","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["east", "west"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let other = try XCTUnwrap(root.additional.first)
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertEqual(Set(root.home.serverMatchFailures.keys), [other.account.id])
+        XCTAssertEqual(root.shelves.serverRows.flatMap(\.items).compactMap(\.sourceAccountID), [root.account.id])
+        await east.recover()
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertFalse(root.serverRowsFailed)
+        let rows = root.homePresentations(saved: []).filter { $0.choice.serverRow != nil }
+        XCTAssertEqual(Set(rows.map(\.id)).count, 2)
+        XCTAssertEqual(Set(rows.compactMap(\.choice.serverRow?.accountID)), [root.account.id, other.account.id])
+    }
+
+    func testRetiredHomeCannotAcceptLateServerLayout() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                for await _ in gate.stream { break }
+                return .json(#"{"CustomPrefs":{"homesection0":"latestmedia"}}"#)
+            }
+            return .json(#"{"Items":[{"Id":"films","Name":"Private","CollectionType":"movies"}]}"#)
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["west"])
+        let root = try XCTUnwrap(session.library)
+        let load = Task { await root.shelves.loadServerRows(for: root) }
+        defer { gate.continuation.finish(); load.cancel() }
+        try await wait { await server.requests.contains { $0.target.contains("/DisplayPreferences/") } }
+        root.deactivate()
+        gate.continuation.finish()
+        await load.value
+        XCTAssertNil(root.home.visibility.rowCustomization?.resolvedDefaults)
+        XCTAssertTrue(root.shelves.serverRows.isEmpty)
+        XCTAssertFalse(root.shelves.loadingServerRows)
+    }
+
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
         let artwork = LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
             .frame(width: 210, height: 315).overlay { Image(systemName: "moon.stars.fill").font(.system(size: 56)) }

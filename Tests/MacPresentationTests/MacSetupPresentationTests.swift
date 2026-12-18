@@ -3164,7 +3164,7 @@ final class MacSetupPresentationTests: XCTestCase {
             case "/Users/u1/Views": return .json(#"{"Items":[{"Id":"same","Name":"Series","CollectionType":"tvshows"}]}"#)
             case "/Users/u2/Views": return .json(#"{"Items":[{"Id":"same","Name":"Films","CollectionType":"movies"}]}"#)
             case "/Shows/NextUp" where request.target.contains("UserId=u1"):
-                return .json(#"{"Items":[\#(episodes)]}"#)
+                return .json(#"{"Items":[\#(episodes)],"TotalRecordCount":8}"#)
             case "/Users/u1/Items/Latest" where request.target.contains("ParentId=same"):
                 return .init(status: 403)
             case "/Users/u2/Items/Latest":
@@ -3208,7 +3208,9 @@ final class MacSetupPresentationTests: XCTestCase {
         await shelves.load(root.shelfRequests(discovering: true), for: root)
         XCTAssertEqual(Set(shelves.failures.keys), [failed])
         XCTAssertEqual(shelves.section(for: next)?.items.first?.sourceAccountID, first.accountID)
-        XCTAssertEqual(shelves.section(for: recent)?.items.first?.id, "m1")
+        let displayed = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == recent })
+        guard case .library(let shelf) = displayed.source else { return XCTFail("Missing Recently Added shelf") }
+        XCTAssertEqual(shelf.section.items.first?.id, "m1")
         XCTAssertEqual(shelves.section(for: recent)?.items.first?.sourceAccountID, second.accountID)
         XCTAssertEqual(shelves.section(for: recommendation)?.items.first?.libraryID, "same")
         let choices = MacHome.choices(for: root)
@@ -3269,6 +3271,37 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNotNil(shelves.failures[next])
         let afterRemoval = await listener.requests.count
         XCTAssertEqual(afterRemoval, requests.count)
+    }
+
+    func testHomePresetRequiresConfirmationAndRestoresServerMatching() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
+        let home = viewer.home
+        home.setGlobalRowEnabled(false, for: .watchlist)
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: HomeRowChoice.shared)
+            .macAppearance(viewer.appearance))
+        let window = offscreenWindow(size: .init(width: 430, height: 380))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        for confirm in [false, true] {
+            try await choose("Match server", inspect: { menu in
+                XCTAssertNotNil(menu.item(withTitle: "Combined rows"))
+                XCTAssertEqual(menu.item(withTitle: "Custom")?.state, .on)
+            }) { try queueClick(window, at: .init(x: 130, y: 28)) }
+            try await waitFor("Missing preset confirmation") { window.attachedSheet != nil }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            XCTAssertEqual(home.rowPreset, .custom)
+            if confirm { sheet.defaultButtonCell?.performClick(nil) }
+            else { sheet.cancelOperation(nil) }
+            try await waitFor("Preset confirmation did not close") { window.attachedSheet == nil }
+            XCTAssertEqual(home.rowPreset, confirm ? .matchServer : .custom)
+        }
+        XCTAssertEqual(MacViewer(profileID: "viewer", defaults: defaults).home.rowPreset, .matchServer)
     }
 
     func testMountedHomeEditorSavesCancelsResetsAndReordersRows() async throws {

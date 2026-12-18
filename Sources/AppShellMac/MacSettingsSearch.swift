@@ -115,10 +115,13 @@ struct MacSettingsCatalog {
             guard routes[entry.id] != nil, entry.platform == nil, !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
+            let queries = entry.id == "home-row-arrangement"
+                ? [HomeRowCustomization.Defaults.matchServer.title, HomeRowCustomization.Defaults.combined.title, "Preset"]
+                : entry.preferredQueries
             return SettingsSearchEntry(entry.id, page: entry.page, title: title, keywords: entry.keywords,
                                        minimumOSVersion: entry.minimumOSVersion, requiresAdultProfile: entry.requiresAdultProfile,
                                        anchorID: entry.anchorID, subtitlePage: entry.subtitlePage,
-                                       preferredQueries: entry.preferredQueries)
+                                       preferredQueries: queries)
         }
     }
 

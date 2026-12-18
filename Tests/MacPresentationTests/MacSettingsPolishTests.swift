@@ -34,6 +34,8 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(restored.playback.settings.audioLanguagePreference, .language("pt-BR"))
         XCTAssertFalse(restored.playback.settings.rememberAudioTrackPerSeries)
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
+        let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
+        XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertFalse(ids().contains("live-buffer"))
         viewer.hero.settings.isEnabled = true
         viewer.hero.settings.showsRatings = true

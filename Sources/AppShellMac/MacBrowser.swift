@@ -354,7 +354,7 @@ struct MacBrowser: View {
                 selection = .home
             }
         }
-        .onChange(of: [library.home.visibility.separatesNextUp, library.home.visibility.mergesNextUpRows,
+        .onChange(of: [library.home.visibility.intent.separatesNextUp, library.home.visibility.intent.mergesNextUpRows,
                        library.home.visibility.hideWatchedRecentlyAdded]) { _, _ in library.revision = UUID() }
     }
 }
@@ -811,11 +811,12 @@ struct MacHome: View {
     @State private var customizing = false
     static func choices(for library: MacLibrary) -> [HomeRowChoice] {
         let libraries = library.homeLibraries
-        return library.shelves.catalog(for: libraries).availableChoices(in: library.home.visibility).filter {
+        return library.homeCatalog.availableChoices(in: library.home.visibility).filter {
             $0.id == .global(.continueWatching) || $0.id == .global(.recentlyAdded)
                 || ($0.id == .global(.watchlist) && library.hasWatchlist)
                 || ($0.id == .liveTV && !library.liveTVAccounts.isEmpty)
                 || ($0.id == .libraries && !libraries.isEmpty) || $0.id.libraryKey != nil || $0.collectionSection != nil
+                || $0.serverRow != nil
         }
     }
 
@@ -870,7 +871,7 @@ struct MacHome: View {
                         let title = name.map { Text(verbatim: $0) } ?? choice.macTitle
                         let browse = browseAction(for: presentation, title: title)
                         let landscape = section.style.forMediaGroup(section.items) == .landscape
-                        if section.isWatchHistory && landscape && appearance.style == nil {
+                        if presentation.isWatchHistoryRow && landscape && appearance.style == nil {
                             MacContinueWatchingRail(title: title, items: section.items, style: .thumbnail,
                                 details: library.home.continueWatchingPlaybackDetails,
                                 action: library.home.continueWatchingAction, openDetails: openDetails, browse: browse)
@@ -904,7 +905,8 @@ struct MacHome: View {
                         Button("Retry") { library.revision = UUID() }
                     }.padding(.horizontal, 28)
                 }
-                if let failure = library.failure ?? (library.shelves.failures.isEmpty ? nil : "Some server rows couldn’t load.") {
+                if let failure = library.failure ?? (library.shelves.failures.isEmpty && !library.serverRowsFailed
+                                                    ? nil : "Some server rows couldn’t load.") {
                     let issues = library.homeIssues
                     VStack(alignment: .leading, spacing: 8) {
                         if issues.isEmpty { Text(failure) }
@@ -918,7 +920,7 @@ struct MacHome: View {
                     .padding(.horizontal, 28)
                 } else if heroSlot == .placeholder {
                     EmptyView()
-                } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || pending)) {
+                } else if !library.loaded || (titles.isEmpty && (library.shelves.loading || library.shelves.loadingServerRows || pending)) {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 } else if titles.isEmpty && rows.isEmpty {
                     ContentUnavailableView("Home rows are hidden", systemImage: "eye.slash")
@@ -996,10 +998,19 @@ struct MacHome: View {
         var sample: (HomeRowID) -> MacHomeRowEditor.Preview? = { _ in nil }
         @State private var editing: HomeRowChoice?
         @State private var creating = false
+        @State private var discovery = HomeSectionCatalogModel()
+        @State private var pendingPreset: HomeRowCustomization.Defaults?
         @Environment(\.dismiss) private var dismiss
 
         private var rowChoices: [HomeRowChoice] {
-            let ordinary = choices.filter { $0.collectionSection == nil }
+            var ordinary = choices.filter { $0.collectionSection == nil }
+            if home.rowPreset != .matchServer, let library {
+                let known = Set(ordinary.map(\.id))
+                ordinary += discovery.catalog.availableChoices(in: home.visibility).filter { choice in
+                    guard let row = choice.serverRow, !known.contains(choice.id) else { return false }
+                    return library.source(row.accountID)?.active == true
+                }
+            }
             let custom = home.visibility.collectionSections.map { section in
                 HomeRowChoice(collectionSection: section, library: choices.first { $0.id == section.rowID }?.library)
             }
@@ -1013,6 +1024,8 @@ struct MacHome: View {
         var body: some View {
             let rows = sections
             let entries = Dictionary(uniqueKeysWithValues: rowChoices.map { ($0.id, $0) })
+            let followsServer = home.rowPreset == .matchServer
+            let serverFailures = followsServer ? home.serverMatchFailures : discovery.serverFailures
             VStack(spacing: 16) {
                 ScrollView {
                     VStack(spacing: 16) {
@@ -1042,6 +1055,8 @@ struct MacHome: View {
                                             if let entry = choice.library {
                                                 (entry.library.displayName + Text(verbatim: " · \(entry.serverName)"))
                                                     .font(.subheadline).foregroundStyle(.secondary)
+                                            } else if let row = choice.serverRow {
+                                                Text(verbatim: row.serverName).font(.subheadline).foregroundStyle(.secondary)
                                             }
                                         }.frame(maxWidth: .infinity, alignment: .leading)
                                     }.toggleStyle(MacSettingsSwitchStyle())
@@ -1056,9 +1071,29 @@ struct MacHome: View {
                                 }
                             }
                         }
-                        if loading { ProgressView().controlSize(.small) }
-                        if failed { Text("Some server rows couldn’t load.").foregroundStyle(.secondary) }
-                        if rows.enabled.contains(where: { $0 == .global(.recentlyAdded) || $0.libraryKind == .recentlyAdded }) {
+                        if loading || discovery.isLoading || library?.shelves.loadingServerRows == true {
+                            ProgressView().controlSize(.small)
+                        }
+                        if failed || library?.serverRowsFailed == true || !serverFailures.isEmpty {
+                            HStack {
+                                if serverFailures.isEmpty {
+                                    Text("Some server rows couldn’t load.")
+                                } else {
+                                    VStack(alignment: .leading) {
+                                        ForEach(serverFailures.keys.sorted(), id: \.self) { id in
+                                            if let owner = library?.source(id), let error = serverFailures[id], error != .cancelled {
+                                                HomeSectionCatalogModel.failureMessage(server: owner.account.server.name, error: error)
+                                            }
+                                        }
+                                    }
+                                }
+                                if let library { Button("Retry") { library.revision = UUID() } }
+                            }.font(.callout)
+                        }
+                        if rows.enabled.contains(where: {
+                            $0 == .global(.recentlyAdded) || $0.libraryKind == .recentlyAdded
+                                || entries[$0]?.serverRow?.section.kind == .recentlyAdded
+                        }) {
                             Divider()
                             Toggle(isOn: Binding(
                                 get: { home.visibility.hideWatchedRecentlyAdded }, set: home.setHideWatchedRecentlyAdded
@@ -1068,8 +1103,20 @@ struct MacHome: View {
                         }
                     }.padding(.horizontal, 24).padding(.vertical, 8)
                 }
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                HStack {
+                    HomeRowPresetSelection(visibility: home, pending: $pendingPreset)
+                        .fixedSize()
+                        .accessibilityIdentifier("home-row-preset")
+                        .homeRowPresetConfirmation(home, pending: $pendingPreset)
+                    Spacer()
+                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                }.padding(.horizontal, 24)
             }.padding(.vertical, 16).frame(width: 430, height: 380).background { MacPageBackground(settings: true) }
+                .task(id: followsServer ? nil : library?.revision) {
+                    guard !followsServer, let library, library.active else { return }
+                    // The Mac shelf loader already discovers library recommendations.
+                    await discovery.load(libraries: [], accounts: library.customRowAccounts, visibility: home)
+                }
                 .sheet(item: $editing) { choice in
                     if let section = choice.collectionSection, let library {
                         MacCustomRowEditor(library: library, section: section)

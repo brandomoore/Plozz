@@ -14,6 +14,7 @@ final class MacHomeBrowseRoute: Hashable {
     let model: HomeRowBrowseModel
     let rowID: HomeRowID
     private let accountIDs: Set<String>
+    private let accountWide: Bool
 
     static func supports(_ row: HomePresentationRow) -> Bool {
         guard row.choice.collectionSection == nil,
@@ -32,6 +33,8 @@ final class MacHomeBrowseRoute: Hashable {
         let owner = row.choice.library?.accountID ?? row.choice.serverRow?.accountID
         let accounts = library.customRowAccounts.filter { owner == nil || $0.account.id == owner }
         guard !accounts.isEmpty, visibility.isHomeRowVisible(row.choice) else { return nil }
+        if let server = row.choice.serverRow,
+           !HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility).contains(server) { return nil }
         let ids = Set(accounts.map(\.account.id))
         let snapshot: (@MainActor () -> [MediaItem]?)?
         switch row.id {
@@ -53,6 +56,8 @@ final class MacHomeBrowseRoute: Hashable {
         self.title = title
         self.model = model
         self.rowID = row.id
+        accountWide = row.id == .global(.watchlist) || row.id == .global(.continueWatching)
+            || row.choice.serverRow?.section.isAccountWideHistory == true
         self.accountIDs = ids
         for id in ids { library.source(id)?.rowBrowsers.add(model) }
     }
@@ -60,7 +65,6 @@ final class MacHomeBrowseRoute: Hashable {
     func visibleItems(_ items: [MediaItem], in library: MacLibrary) -> [MediaItem] {
         guard model.scopeIsCurrent else { return [] }
         // Explicit saves and account-wide history are not library discovery.
-        let accountWide = rowID == .global(.watchlist) || rowID == .global(.continueWatching)
         let candidates = accountWide ? items : library.visibleSearchItems(items)
         return candidates.filter { $0.belongsToHomeAccounts(accountIDs) }
     }

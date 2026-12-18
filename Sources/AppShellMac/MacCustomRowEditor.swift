@@ -31,7 +31,7 @@ struct MacCustomRowDraft {
             throw AppError.conflict
         }
         guard canSave, !library.customRowSources(for: section).isEmpty else { throw AppError.notFound }
-        try library.home.saveCollectionSection(normalized, catalog: library.shelves.catalog(for: library.homeLibraries))
+        try library.home.saveCollectionSection(normalized, catalog: library.homeCatalog)
     }
 }
 

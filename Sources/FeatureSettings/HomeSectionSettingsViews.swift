@@ -863,7 +863,7 @@ struct HomeCatalogStatus: View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(accounts.filter { inventory.serverFailures[$0.account.id] != nil }, id: \.account.id) { source in
                     if let error = inventory.serverFailures[source.account.id], error != .cancelled {
-                        InlineErrorMessage(message(server: source.account.server.name, error: error))
+                        InlineErrorMessage(HomeSectionCatalogModel.failureMessage(server: source.account.server.name, error: error))
                             .accessibilityIdentifier("home-server-failure-\(source.account.id)")
                     }
                 }
@@ -880,26 +880,11 @@ struct HomeCatalogStatus: View {
             .accessibilityIdentifier("home-section-discovery-issues")
         }
     }
-
-    private func message(server: String, error: AppError) -> Text {
-        if error == .serverUnreachable { return Text("\(server) is offline.") }
-        if case .profilePINRequired = error { return Text(error.userMessage) }
-        if error.requiresSignIn { return Text("Sign in to \(server) again.") }
-        return Text("Couldn't load rows from \(server).")
-    }
 }
 
 struct HomeRowPresetPicker: View {
     let visibility: HomeLibraryVisibilityModel
     @State private var resetDefaults: HomeRowCustomization.Defaults?
-
-    private var current: HomeRowCustomization.Defaults {
-        switch visibility.visibility.rowCustomization?.defaults {
-        case .matchServer: .matchServer
-        case .combined: .combined
-        default: .custom
-        }
-    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -922,28 +907,7 @@ struct HomeRowPresetPicker: View {
             }
         }
         .frame(minHeight: 44)
-        .confirmationDialog(
-            "Replace your row arrangement?",
-            isPresented: Binding(
-                get: { resetDefaults != nil },
-                set: { if !$0 { resetDefaults = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let preset = resetDefaults {
-                Button {
-                    visibility.useRowDefaults(preset)
-                    resetDefaults = nil
-                } label: {
-                    if preset == .matchServer { Text("Match server") }
-                    else { Text("Combined rows") }
-                }
-            }
-            Button("Cancel", role: .cancel) { resetDefaults = nil }
-        } message: {
-            if resetDefaults == .matchServer { Text("Follow your servers' Home rows.") }
-            else { Text("Start with rows across all libraries.") }
-        }
+        .homeRowPresetConfirmation(visibility, pending: $resetDefaults)
     }
 
     private var presetLabel: some View {
@@ -957,7 +921,8 @@ struct HomeRowPresetPicker: View {
 
     @ViewBuilder private var picker: some View {
         Menu {
-            selectionPicker.pickerStyle(.inline).labelsHidden()
+            HomeRowPresetSelection(visibility: visibility, pending: $resetDefaults)
+                .pickerStyle(.inline).labelsHidden()
         } label: {
             HStack(spacing: 8) {
                 currentTitle.fixedSize(horizontal: false, vertical: true)
@@ -984,27 +949,6 @@ struct HomeRowPresetPicker: View {
         .settingsSearchAnchor("home-row-preset")
     }
 
-    private var currentTitle: Text {
-        switch current {
-        case .matchServer: Text("Match server")
-        case .combined: Text("Combined rows")
-        default: Text("Custom")
-        }
-    }
-
-    private var selectionPicker: some View {
-        Picker("Preset", selection: Binding(
-            get: { current },
-            set: { proposed in
-                if proposed != current, proposed != .custom { resetDefaults = proposed }
-            }
-        )) {
-            if current == .custom {
-                Text("Custom").tag(HomeRowCustomization.Defaults.custom).disabled(true)
-            }
-            Text("Match server").tag(HomeRowCustomization.Defaults.matchServer)
-            Text("Combined rows").tag(HomeRowCustomization.Defaults.combined)
-        }
-    }
+    private var currentTitle: Text { Text(visibility.rowPreset.title) }
 }
 #endif

@@ -506,6 +506,40 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNotNil(session.failure)
     }
 
+    func testMatchedPlexHomeUsesPromotedRowsAndBatchesTheLibraryRequest() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/sections", json: """
+        {"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Movies"}]}}
+        """)
+        http.stub(pathSuffix: "/hubs/promoted", json: """
+        {"MediaContainer":{"Hub":[
+          {"hubIdentifier":"movie.custom","title":"Staff picks","type":"movie","size":1,
+           "Metadata":[{"ratingKey":"pick","title":"Orbit","type":"movie","librarySectionID":1}]},
+          {"hubIdentifier":"movie.recentlyadded.1","title":"Fresh","type":"movie","size":1,
+           "Metadata":[{"ratingKey":"new","title":"Sunset","type":"movie","librarySectionID":1}]}
+        ]}}
+        """)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        let login = UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        let account = try store.registerAuthenticatedSession(login).account
+        let root = try MacLibrary(account: account, store: store, http: http, profileID: viewer.profileID, viewer: viewer)
+        defer { root.deactivate() }
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertEqual(root.homePresentations(saved: []).map(\.choice.title), ["Staff picks", "Fresh"])
+        XCTAssertEqual(root.shelves.serverRows.flatMap(\.items).map(\.id), ["pick", "new"])
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/hubs/promoted" }.count, 2)
+        XCTAssertFalse(root.serverRowsFailed)
+        root.home.setEnabled(false, for: "\(account.id):1")
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertTrue(root.homePresentations(saved: []).isEmpty)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/hubs/promoted" }.count, 2)
+    }
+
     func testPlexHomeRestoresViewerAndKeepsMusicLibrary() async throws {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/library/sections", json: """

@@ -6,6 +6,16 @@ import Observation
 
 @MainActor @Observable
 final class MacHomeShelves {
+    struct ServerRequest: Equatable {
+        let revision: UUID
+        let preset: UUID
+        let followsServer: Bool
+        let selected: Set<HomeServerRowDefinition>
+        let disabled: Set<String>
+        let hideWatched: Bool
+        let mergeNextUp: Bool
+    }
+
     struct Request: Hashable, Sendable {
         let entry: AggregatedLibrary
         let kind: LibraryHomeRowKind
@@ -26,12 +36,18 @@ final class MacHomeShelves {
     private(set) var failures: [HomeRowID: AppError] = [:]
     private(set) var loading = false
     @ObservationIgnored private var generation = UUID()
+    private(set) var serverRows: [HomeServerRow] = []
+    private(set) var loadingServerRows = false
+    @ObservationIgnored private var serverGeneration = UUID()
 
     func retire() {
         generation = UUID()
         loaded.removeAll()
         failures.removeAll()
         loading = false
+        serverGeneration = UUID()
+        serverRows = []
+        loadingServerRows = false
     }
 
     func section(for id: HomeRowID) -> LibrarySection? {
@@ -39,12 +55,56 @@ final class MacHomeShelves {
         return loaded[.library(key, kind: kind)]?.sections.first { $0.id == section }
     }
 
-    func catalog(for libraries: [AggregatedLibrary]) -> HomeSectionCatalog {
+    func catalog(for libraries: [AggregatedLibrary], serverRows: [HomeServerRowDefinition] = []) -> HomeSectionCatalog {
         var recommendations: [String: [LibrarySection]] = [:]
         for entry in libraries {
             recommendations[entry.key] = loaded[.library(entry.key, kind: .hubs)]?.sections
         }
-        return HomeSectionCatalog(libraries: libraries, recommendations: recommendations)
+        return HomeSectionCatalog(libraries: libraries, serverRows: serverRows, recommendations: recommendations)
+    }
+
+    // Layout discovery must not hold up the sidebar, hero or global history feeds.
+    func loadServerRows(for root: MacLibrary) async {
+        guard root.active, !Task.isCancelled else { return }
+        let token = UUID()
+        serverGeneration = token
+        let request = root.serverHomeRequest
+        let accounts = root.customRowAccounts
+        let owners = Set(accounts.map(\.account.id))
+        serverRows.removeAll { !owners.contains($0.definition.accountID) }
+        let current = { @MainActor [weak self, weak root] in
+            guard let self, let root, root.active, self.serverGeneration == token,
+                  request == root.serverHomeRequest else { return false }
+            let allowed = Set(accounts.compactMap { source in
+                root.source(source.account.id)?.authorized == true ? source.account.id : nil
+            })
+            guard allowed == owners else {
+                self.serverRows.removeAll { !allowed.contains($0.definition.accountID) }
+                return false
+            }
+            return true
+        }
+        loadingServerRows = true
+        defer { if serverGeneration == token { loadingServerRows = false } }
+        await root.home.prepareServerDefaults(accounts: accounts, isCurrent: current)
+        guard !Task.isCancelled, current() else { return }
+        let visibility = root.home.visibility
+        let planned = Set(HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility))
+        serverRows.removeAll { !planned.contains($0.definition) }
+        guard !planned.isEmpty else { return }
+        let loader = HomeAggregator(globalRows: [], includesServerRows: true)
+        _ = await loader.feeds(from: accounts, visibility: visibility) { [weak self] progress in
+            await self?.publishServerRows(progress.content.serverRows, current: current)
+        }
+    }
+
+    private func publishServerRows(_ rows: [HomeServerRow], current: @MainActor () -> Bool) {
+        guard !Task.isCancelled, current() else { return }
+        let previous = Dictionary(serverRows.map { ($0.definition, $0) }, uniquingKeysWith: { first, _ in first })
+        serverRows = rows.map { row in
+            guard row.isLoading, let cached = previous[row.definition], !cached.items.isEmpty else { return row }
+            return cached
+        }
     }
 
     func groups(for libraries: [AggregatedLibrary]) -> [HomeLibrarySectionGroup] {
@@ -117,10 +177,33 @@ final class MacHomeShelves {
 }
 
 extension MacLibrary {
+    var serverHomeRequest: MacHomeShelves.ServerRequest {
+        // Resolved defaults are the result of this request, never a trigger for another one.
+        let intent = home.visibility.intent
+        let selected = (intent.rowCustomization?.availableServerRows ?? []).filter {
+            intent.isHomeRowVisible(HomeRowChoice(serverRow: $0))
+        }
+        return .init(revision: revision, preset: home.rowDefaultsRevision, followsServer: home.rowPreset == .matchServer,
+                     selected: Set(selected), disabled: intent.disabledKeys, hideWatched: intent.hideWatchedRecentlyAdded,
+                     mergeNextUp: intent.mergesNextUpRows)
+    }
+
+    var homeCatalog: HomeSectionCatalog {
+        let owners = Set(([self] + additional).filter(\.active).map(\.account.id))
+        let rows = (home.visibility.rowCustomization?.availableServerRows ?? []).filter { owners.contains($0.accountID) }
+        return shelves.catalog(for: homeLibraries, serverRows: rows)
+    }
+
+    var serverRowsFailed: Bool {
+        (home.rowPreset == .matchServer && !home.serverMatchFailures.isEmpty)
+            || shelves.serverRows.contains { $0.failure != nil }
+    }
+
     var homeIssues: [HomeSectionIssue] {
-        guard !feeds.rowFailures.isEmpty || !shelves.failures.isEmpty else { return [] }
+        guard !feeds.rowFailures.isEmpty || !shelves.failures.isEmpty || serverRowsFailed else { return [] }
         let libraries = homeLibraries
-        let content = HomeContent(libraries: libraries, librarySections: shelves.groups(for: libraries))
+        let content = HomeContent(libraries: libraries, librarySections: shelves.groups(for: libraries),
+                                  serverRows: shelves.serverRows)
         return HomeSectionIssueResolver.resolve(
             content: content, failures: feeds.rowFailures, visibility: home.visibility, accounts: customRowAccounts
         ).filter { issue in
@@ -133,7 +216,8 @@ extension MacLibrary {
         let visibility = home.visibility
         let libraries = homeLibraries
         let content = HomeContent(continueWatching: continuing, latest: recent, watchlist: saved, libraries: libraries,
-                                  mergeLibraries: visibility.mergeLibrariesOnHome, librarySections: shelves.groups(for: libraries))
+                                  mergeLibraries: visibility.mergeLibrariesOnHome, librarySections: shelves.groups(for: libraries),
+                                  serverRows: shelves.serverRows)
         let rows = HomeRow.rows(for: content, isLibraryVisible: visibility.isEnabled,
                                 isLibraryTileVisible: visibility.isVisibleOnHome,
                                 isGlobalRowEnabled: visibility.isGlobalRowEnabled)
