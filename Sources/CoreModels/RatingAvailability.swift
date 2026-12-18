@@ -67,7 +67,17 @@ public struct RatingAvailability: Sendable {
             guard provider.kind != .iptv, provider.kind != .subsonic else { continue }
             let server = provider.kind.rawValue + ":" + provider.session.server.id
             do {
-                let items = try await provider.latest(limit: 40)
+                let accountID = account.account.id
+                let items: [MediaItem]
+                if scope.disabledLibraryIDs(for: accountID).isEmpty {
+                    items = try await provider.latest(limit: 40)
+                } else {
+                    let enabled = try await provider.libraries().map(\.id).filter {
+                        scope.allows(accountID: accountID, libraryID: $0)
+                    }
+                    guard !enabled.isEmpty else { continue }
+                    items = try await provider.latest(limit: 40, inLibraries: enabled)
+                }
                 var probed = Set<RatingCategory>()
                 for item in items.prefix(40) {
                     guard !Task.isCancelled else { return nil }

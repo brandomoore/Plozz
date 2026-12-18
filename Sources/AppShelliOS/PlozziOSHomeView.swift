@@ -509,6 +509,7 @@ struct PlozziOSHomeView: View {
                 accounts: appModel.accountsProviders.resolvedActiveAccounts,
                 spoilerSettings: appModel.settings.spoilers.settings
             )
+            .environment(\.ratingDiscovery, appModel.ratingDiscovery)
             .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .id(ObjectIdentifier(appModel.settings.homeVisibility))
         }

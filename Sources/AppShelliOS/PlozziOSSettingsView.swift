@@ -10,7 +10,6 @@ import FeatureProfiles
 import FeatureSettings
 import FeatureMusic
 import FeatureSyncSetup
-import RatingsService
 import SwiftUI
 import UIKit
 
@@ -70,12 +69,7 @@ struct PlozziOSSettingsView: View {
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
         .environment(appModel.settings.playback)
-        .environment(\.ratingDiscovery, RatingDiscovery(
-            scope: appModel.navigationLibrariesScopeKey,
-            accounts: appModel.isActiveProfileAuthorized && !appModel.isOfflineMode ? appModel.accountsProviders.homeAccounts : [],
-            disabledLibraries: appModel.settings.homeVisibility.visibility.disabledKeys,
-            online: appModel.isOfflineMode ? [] : RatingsServiceConfig.resolved().availableRatingSources
-        ))
+        .environment(\.ratingDiscovery, appModel.ratingDiscovery)
         .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
         .task(id: appModel.seerService.connectionRevision) {
             guard appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids else { return }

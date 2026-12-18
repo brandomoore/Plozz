@@ -85,6 +85,10 @@ final class HeroForegroundModelTests: XCTestCase {
 
     func testRatingDiscoveryScopesRecentTitlesAndSeparatesFailedServers() async throws {
         let provider = FakeMediaProvider(allItems: [], kind: .plex)
+        provider.libraryItems = [
+            MediaLibrary(id: "visible", title: "Visible", kind: .movie),
+            MediaLibrary(id: "hidden", title: "Hidden", kind: .movie)
+        ]
         var anime = movie()
         anime.libraryID = "visible"
         anime.genres = ["Anime"]
@@ -103,6 +107,7 @@ final class HeroForegroundModelTests: XCTestCase {
             .init(account: Account(id: "offline", from: offline.session), provider: offline)
         ], disabledLibraries: ["viewer:hidden"])
         let sample = try XCTUnwrap(result)
+        XCTAssertEqual(provider.latestLibraryIDs, ["visible"])
         XCTAssertTrue(sample.incomplete)
         XCTAssertEqual(sample.coverage[.anime]?[.init(.imdb)]?.count, 1)
         XCTAssertNil(sample.coverage[.movies])

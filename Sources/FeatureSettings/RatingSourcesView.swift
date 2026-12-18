@@ -90,19 +90,18 @@ private struct RatingSourceChoices: View {
         let available = providers.filter(found)
         let unseen = providers.filter { !found($0) }
         GroupedSettingsPage(title: "Rating sources", backIdentifier: "rating-sources-back") {
-            Group {
-                #if os(tvOS)
-                SettingsSegmentedPicker(options: RatingCategory.allCases, selection: $category, title: { $0.title })
-                #else
-                Picker("Show for", selection: $category) {
-                    ForEach(RatingCategory.allCases, id: \.self) { item in
-                        Text(item.title).tag(item)
-                    }
+            #if os(tvOS)
+            SettingsSegmentedPicker(options: RatingCategory.allCases, selection: $category, title: { $0.title })
+                .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
+            #else
+            Picker("Show for", selection: $category) {
+                ForEach(RatingCategory.allCases, id: \.self) { item in
+                    Text(item.title).tag(item)
                 }
-                .pickerStyle(.segmented)
-                #endif
             }
+            .pickerStyle(.segmented)
             .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
+            #endif
             if checking && !discovery.accounts.isEmpty {
                 ProgressView("Checking ratings…")
             }
@@ -114,12 +113,12 @@ private struct RatingSourceChoices: View {
                     rows(available, previewID: "rating-preview-available")
                 }
             }
-            if !unseen.isEmpty {
-                let checked = !sample.incomplete && sample.servers[category] != nil
-                SettingsSectionGroup(checked ? "Not provided by your servers" : "Other sources") {
+            if !unseen.isEmpty && (!checking || discovery.accounts.isEmpty) {
+                let sampled = sample.servers[category] != nil
+                SettingsSectionGroup(sampled ? "Not provided by your servers" : "Unavailable") {
                     rows(unseen, previewID: "rating-preview-other")
                 } footer: {
-                    if checked {
+                    if sampled {
                         Text("Based on a sample of recent titles. Selected ratings appear when available.")
                     } else {
                         Text("Selected ratings appear when available.")
@@ -152,7 +151,11 @@ private struct RatingSourceChoices: View {
                     RatingSourceName(source: id.source, name: sample.names[id])
                     Spacer()
                     if count > 0 && count < total && !discovery.online.contains(id.source) {
-                        Text("\(count) of \(total) servers").foregroundStyle(.secondary)
+                        HStack {
+                            Text("Servers")
+                            Text("\(count) of \(total)")
+                        }
+                        .foregroundStyle(.secondary)
                     }
                 }
             }

@@ -268,6 +268,15 @@ final class PlozziOSAppModel {
         else { router.reauthenticationAccount = account }
     }
 
+    var ratingDiscovery: RatingDiscovery {
+        RatingDiscovery(
+            scope: navigationLibrariesScopeKey,
+            accounts: isActiveProfileAuthorized && !isOfflineMode ? accountsProviders.homeAccounts : [],
+            disabledLibraries: settings.homeVisibility.visibility.disabledKeys,
+            online: isOfflineMode ? [] : RatingsServiceConfig.resolved().availableRatingSources
+        )
+    }
+
     var navigationLibrariesScopeKey: String {
         let credentials = accounts.map(\.connectionScopeKey).sorted().joined(separator: "|")
         let active = accountsProviders.activeAccountIDs.sorted().joined(separator: ",")
