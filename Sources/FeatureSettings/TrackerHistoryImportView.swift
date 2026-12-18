@@ -3,6 +3,40 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+// The reviewed-history tool has its own navigation host; connected accounts render the rows inline.
+struct TrackerHistorySyncNavigationRow: View {
+    let session: TrackerHistoryImportSession
+    let sync: TrackerHistorySyncController
+    var body: some View {
+        SettingsPageLink {
+            TrackerHistorySyncSettingsView(session: session, sync: sync)
+        } label: {
+            SettingsDisclosureLabel { ExperimentalTrackerLabel(title: Text("2-way sync")) }
+        }
+        .settingsActionRow()
+        .accessibilityIdentifier("tracker-history.ongoing-sync")
+    }
+}
+
+struct TrackerHistorySyncSettingsView: View {
+    let session: TrackerHistoryImportSession
+    let sync: TrackerHistorySyncController
+    @State private var reviewedPlan: TrackerHistoryImportPlan?
+
+    init(session: TrackerHistoryImportSession, sync: TrackerHistorySyncController) {
+        self.session = session
+        self.sync = sync
+        // The comparison session closes on navigation. Keep its evidence, not its authority.
+        _reviewedPlan = State(initialValue: session.plan)
+    }
+
+    var body: some View {
+        GroupedSettingsPage(title: "2-way sync", backIdentifier: "tracker-history.sync-back") {
+            TrackerTwoWaySyncRows(session: session, sync: sync, reviewedPlan: reviewedPlan)
+        }
+    }
+}
+
 public struct TrackerHistoryImportView: View {
     private let makeSession: @MainActor () -> TrackerHistoryImportSession
     @State private var session: TrackerHistoryImportSession?
@@ -282,30 +316,4 @@ private struct TrackerHistoryComparisonStatus: View {
     }
 }
 
-struct TrackerHistoryImportFailure: View {
-    let error: any Error
-    var body: some View {
-        if let failure = error as? TrackerHistorySyncError {
-            switch failure {
-            case .unavailable: Text("Ongoing sync is unavailable.")
-            case .permissionChanged: Text("Sync permission changed. Review it again.")
-            case .historyTooLarge: Text("History is too large for ongoing sync.")
-            case .timedOut: Text("Sync timed out. Unconfirmed changes need review.")
-            case .revocationFailed: Text("Sync is paused. Turn it off again before closing the app.")
-            }
-        } else if error is DurableLocalStateError {
-            Text("Sync records could not be saved or read. Review sync before retrying.")
-        } else if let failure = error as? TrackerHistoryError {
-            switch failure {
-            case .scopeChanged: Text("The profile, account, or tracker connection changed. Reopen this page to continue.")
-            case .stalePreview: Text("Watch history changed. Try again with the latest history.")
-            case .incompleteSnapshot: Text("Tracker history or the library index is incomplete. Wait for loading to finish, then try again.")
-            case .invalidObservation: Text("A tracker record could not be read safely.")
-            case .invalidSelection: Text("This selection is no longer available.")
-            }
-        } else {
-            PublicMetaDBFailureMessage(error: error)
-        }
-    }
-}
 #endif

@@ -374,6 +374,7 @@ public final class AppState {
     /// Trakt sync: owns the connection lifecycle for Settings and exposes the
     /// scrobbler the player uses to sync watches to the user's Trakt history.
     /// A no-op when no Trakt client credentials are configured.
+    let trackers: TrackerServices
     public let traktService: TraktService
 
     /// Simkl sync: device-code OAuth + history scrobble. Mirrors Trakt's pattern.
@@ -566,21 +567,6 @@ public final class AppState {
         let trackerNamespace = profile.settingsNamespace(
             isDefault: profilesModel.isDefault(profile)
         )
-        let boundTraktScrobbler = TraktServiceFactory.make(
-            namespace: trackerNamespace
-        ).scrobbler
-        let boundSimklScrobbler = SimklServiceFactory.make(
-            namespace: trackerNamespace
-        ).scrobbler
-        let boundWetrakrScrobbler = WetrakrServiceFactory.make(
-            namespace: trackerNamespace
-        ).playbackScrobbler()
-        let boundAniListScrobbler = AniListServiceFactory.make(
-            namespace: trackerNamespace
-        ).scrobbler
-        let boundMALScrobbler = MALServiceFactory.make(
-            namespace: trackerNamespace
-        ).scrobbler
         let store: any WatchMutationStoring
         if let durableLocalStateStore {
             do {
@@ -603,6 +589,8 @@ public final class AppState {
             store = InMemoryWatchMutationStore()
         }
         let applier = AppShellWatchMutationApplier(
+            trackers: VideoTrackerDelivery(namespace: trackerNamespace), services: trackers,
+            index: identityIndex.identitySnapshotStore,
             isActive: { [weak self] in
                 await MainActor.run {
                     self?.profilesModel.activeProfileID == profileID
@@ -626,48 +614,6 @@ public final class AppState {
                     )
                 }
             },
-            applyTrakt: { intent in
-                try await boundTraktScrobbler.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: intent.playbackEvent
-                )
-            },
-            applySimkl: { intent in
-                try await boundSimklScrobbler.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyAniList: { intent in
-                try await boundAniListScrobbler.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            applyMAL: { intent in
-                try await boundMALScrobbler.scrobbleResult(
-                    item: intent.makeScrobbleItem(),
-                    progress: intent.progress,
-                    event: .stop
-                )
-            },
-            trackerPlaybackAdmissions: {
-                TrackerPlaybackAdmissions.capture(trakt: boundTraktScrobbler, simkl: boundSimklScrobbler,
-                    wetrakr: boundWetrakrScrobbler, anilist: boundAniListScrobbler, mal: boundMALScrobbler)
-            },
-            wetrakrAccountIdentity: { boundWetrakrScrobbler.accountIdentity },
-            applyWetrakr: { intent, capturedAt, key, identity in
-                try await boundWetrakrScrobbler.recordWatch(
-                    item: intent.makeScrobbleItem(), capturedAt: capturedAt,
-                    idempotencyKey: key, expectedAccountIdentity: identity
-                )
-            },
-            applyTrackerPlayback: { [publicMetaDBService] delivery in
-                try await publicMetaDBService.reportPlayback(delivery)
-            },
             allAccountIDs: { [weak self] in
                 // The set the identity index actually warms and that Home/Search
                 // fan out over — `homeAccounts` (the active accounts, with the
@@ -688,21 +634,6 @@ public final class AppState {
                     }
                     return self.accountsProviders.homeAccounts.map(\.account.id)
                 }
-            },
-            indexedSeriesSources: { [identitySnapshotStore = identityIndex.identitySnapshotStore] originSeries in
-                identitySnapshotStore.current.sources(for: originSeries).filter { $0.kind == .series }
-            },
-            indexedSources: { [identitySnapshotStore = identityIndex.identitySnapshotStore] identities, kind, anchorTitle, anchorYear, rejectedSourceIDs in
-                identitySnapshotStore.current.sources(
-                    forIdentities: identities,
-                    kind: kind,
-                    anchorTitle: anchorTitle,
-                    anchorYear: anchorYear,
-                    rejectedSourceIDs: rejectedSourceIDs
-                )
-            },
-            indexedAccountIDs: { [identitySnapshotStore = identityIndex.identitySnapshotStore] in
-                identitySnapshotStore.current.indexedAccountIDs
             }
         )
         return WatchStateReconciler(
@@ -790,24 +721,14 @@ public final class AppState {
     func synchronizeTrackerHistoryOnForeground() async {
         guard accountsProviders.trackerHistorySyncIsForeground,
               trackersAreScopedToActiveProfile, isActiveProfileAuthorized else { return }
-        let scope = accountsProviders.watchMutationServerScope
-        for tracker in historySyncReaders {
-            guard !Task.isCancelled, accountsProviders.trackerHistorySyncIsForeground,
-                  trackersAreScopedToActiveProfile, isActiveProfileAuthorized,
-                  accountsProviders.watchMutationServerScope == scope else { return }
-            guard tracker.historySyncIdentity?.allowsForegroundChecks == true else { continue }
-            let session = makeTrackerHistoryImport(tracker)
-            defer { session.cancel() }
-            guard let grant = session.ongoingSync?.grant,
-                  Set(grant.scope.accounts.map(\.accountID)).isSubset(
-                    of: identityIndex.identitySnapshotStore.current.indexedAccountIDs
-                  ) else { continue }
-            await session.ongoingSync?.synchronize(manual: false)
-        }
+        await accountsProviders.checkTrackerHistory(
+            readers: historySyncReaders, index: identityIndex.identitySnapshotStore,
+            isAuthorized: { trackersAreScopedToActiveProfile && isActiveProfileAuthorized }, makeSession: makeTrackerHistoryImport
+        )
     }
 
     private var historySyncReaders: [any TrackerHistorySyncReading] {
-        [publicMetaDBService, traktService, wetrakrService, simklService, anilistService, malService]
+        trackers.historyReaders
     }
 
     func setWatchRetryActive(_ active: Bool) {
@@ -872,7 +793,7 @@ public final class AppState {
         let serverAuthorization = accountsProviders.liveTVAuthorizationID
         let serverScope = accountsProviders.watchMutationServerScope
         let initialSnapshot = identityIndex.identitySnapshotStore.current
-        let trackerConnectionID = publicMetaDBService.playbackConnectionID
+        let trackerTargets = trackers.playbackTargets(namespace: namespace)
         let isCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
             guard let self else { return false }
             return self.profilesModel.activeProfileID == profileID
@@ -919,12 +840,9 @@ public final class AppState {
                 return snapshot.sourceRefs(for: item)
             },
             trackerPlayback: { sample in
-                guard let trackerConnectionID else { return }
+                guard !trackerTargets.isEmpty else { return }
                 Task {
-                    if await reconciler.enqueueTrackerPlayback(TrackerPlaybackDelivery(
-                        sample: sample, trackerID: "publicmetadb",
-                        connectionID: trackerConnectionID, serverScope: serverScope
-                    )) { await reconciler.drain() }
+                    if await trackerTargets.enqueue(sample, scope: serverScope, on: reconciler) { await reconciler.drain() }
                 }
             },
             endWithoutProgress: { accountID, itemID in
@@ -1532,11 +1450,14 @@ public final class AppState {
         // Seed Trakt with the active profile's namespace so its scrobbler and the
         // Settings connection model read that profile's own Trakt tokens.
         TraktSharedRefreshBootstrap.install()
-        self.traktService = traktService ?? TraktServiceFactory.make(namespace: ns)
-        // Seed other trackers with the same profile namespace.
-        self.simklService = simklService ?? SimklServiceFactory.make(namespace: ns)
-        self.wetrakrService = wetrakrService ?? WetrakrServiceFactory.make(namespace: ns)
-        self.publicMetaDBService = PublicMetaDBService(namespace: ns)
+        let musicTracker = lastfmService ?? LastFmServiceFactory.make(namespace: ns)
+        let trackers = TrackerServices(namespace: ns, music: true, trakt: traktService, simkl: simklService,
+                                       wetrakr: wetrakrService, anilist: anilistService, mal: malService, lastfm: musicTracker)
+        self.trackers = trackers
+        self.traktService = trackers.trakt
+        self.simklService = trackers.simkl
+        self.wetrakrService = trackers.wetrakr
+        self.publicMetaDBService = trackers.publicMetaDB
         self.ratingsProvider = ratingsProvider ?? RatingsServiceFactory.make()
         // Seerr uses ONE shared household connection (user-independent Keychain);
         // profiles differ only by which Seerr user they request as (per request).
@@ -1555,11 +1476,11 @@ public final class AppState {
             profiles: resolvedProfilesModel.profilesForSync,
             current: { [resolvedProfilesModel] in resolvedProfilesModel.activeProfile }
         )
-        self.anilistService = anilistService ?? AniListServiceFactory.make(namespace: ns)
-        self.malService = malService ?? MALServiceFactory.make(namespace: ns)
+        self.anilistService = trackers.anilist
+        self.malService = trackers.mal
         // Last.fm is user-scoped like the trackers; seed it with the active
         // profile's namespace so each profile links its own Last.fm account.
-        self.lastfmService = lastfmService ?? LastFmServiceFactory.make(namespace: ns)
+        self.lastfmService = musicTracker
 
         // Fan the Last.fm scrobbler into the audio controller's reporting seam.
         // The scrobbler is a stable handle (never rebuilt on profile switch — only
@@ -3335,24 +3256,10 @@ public final class AppState {
             // the accounts.
             identityIndex.reset()
         }
-        guard generation == trackerProfileGeneration else { return }
-        publicMetaDBService.selectProfile(namespace: ns)
-        await traktService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await simklService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await wetrakrService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await publicMetaDBService.refreshStatus()
-        guard generation == trackerProfileGeneration else { return }
-        await seerService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await anilistService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await malService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
-        await lastfmService.setActiveProfile(namespace: ns)
-        guard generation == trackerProfileGeneration else { return }
+        guard await trackers.selectProfile(
+            namespace: ns, isCurrent: { generation == trackerProfileGeneration },
+            afterVideoAccounts: { await seerService.setActiveProfile(namespace: ns) }
+        ) else { return }
         trackerScopedNamespace = .some(ns)
         trackerScopedIdentityGeneration = identityGeneration
         if changedViewer { accountsProviders.trackerWatchHistory.requestRefresh() }

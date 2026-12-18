@@ -85,6 +85,9 @@ package final class MacPlayer {
     @ObservationIgnored private var initialSubtitles: AnyCancellable?
     @ObservationIgnored package var onVideoStart: (@MainActor (MediaItem) -> Void)?
     @ObservationIgnored package var onMusicStopReport: (@MainActor (PlaybackProgress) async -> Void)?
+    package typealias PlaybackReport = @MainActor (MacPlaybackRequest, PlaybackProgress, PlaybackEvent) -> Void
+    @ObservationIgnored package var onPlaybackReport: PlaybackReport?
+    @ObservationIgnored package var permitsPlaybackReport: @MainActor () -> Bool = { true }
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
@@ -684,7 +687,7 @@ package final class MacPlayer {
             if !started {
                 started = true
                 if case .video(let video) = request, !video.suppressOrdinaryWatchReporting,
-                   !settings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
+                   !panelSettings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
                 onVideoStart = nil
                 report(.start)
             } else if !wasPlaying { report(.unpause) }
@@ -737,22 +740,26 @@ package final class MacPlayer {
             }
             return
         }
-        guard let provider, let (itemID, sessionID) = request?.reportingIdentity else { return }
+        guard let provider, let request, let (itemID, sessionID) = request.reportingIdentity else { return }
         let progress = PlaybackProgress(itemID: itemID, playSessionID: sessionID,
                                         positionSeconds: state == .ended ? engine.duration : engine.currentTime,
                                         isPaused: state == .paused, durationSeconds: engine.duration)
         let previous = lastReport
         let music = isMusic
         let refreshHistory = event == .stop ? onMusicStopReport : nil
-        let permitsHistory = !settings.trackerOnlyWatchHistory
-        lastReport = Task {
+        let permitsHistory = !panelSettings.trackerOnlyWatchHistory
+        onPlaybackReport?(request, progress, event)
+        lastReport = Task { [permitsPlaybackReport, preferences] in
             await previous?.value
             do {
                 if music {
+                    guard permitsPlaybackReport() else { return }
                     try await provider.reportPlayback(progress, event: event)
-                    await refreshHistory?(progress)
+                    if permitsPlaybackReport() { await refreshHistory?(progress) }
+                } else {
+                    let allowed = permitsHistory && preferences?.settings.trackerOnlyWatchHistory != true && permitsPlaybackReport()
+                    try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: allowed)
                 }
-                else { try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: permitsHistory) }
             }
             catch {
                 PlozzLog.playback.error("Couldn’t report Mac playback progress.")
@@ -771,7 +778,6 @@ package final class MacPlayer {
         songs.stop()
         panel = nil
         panelContent = nil
-        preferences = nil
         editingQuality = nil
         streamMenu = nil
         streamContinuation = nil
@@ -795,6 +801,7 @@ package final class MacPlayer {
         seekTask?.cancel()
         pendingPosition = nil
         if started { report(.stop) }
+        preferences = nil
         let reader = transportReader
         transportReader = nil
         reader?.closeAllReaders()

@@ -1,7 +1,32 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import SwiftUI
+
+public struct TrackerOnlyWatchHistoryControl: View {
+    @Bindable private var playback: PlaybackSettingsModel
+
+    public init(playback: PlaybackSettingsModel) { self.playback = playback }
+
+    public var body: some View {
+        SettingsDescribedControl {
+            Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
+                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
+            }
+            .accessibilityIdentifier("tracker-only-watch-history")
+            .settingsSearchAnchor("tracker-only-watch-history")
+        } description: {
+            Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
+        }
+        if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
+            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
+        }
+    }
+}
 
 public struct TrackerAccountSettingsRows: View {
     let tracker: any TrackerHistorySyncReading
@@ -41,33 +66,19 @@ public struct TrackerHistorySyncLink: View {
 }
 
 extension TrackerHistorySyncController {
-    var hasSettingsDestination: Bool {
+    package var hasSettingsDestination: Bool {
         (!eligibleAccountIDs.isEmpty && !supportedCategories.isEmpty) || grant?.enabled == true
     }
 }
 
-// The reviewed-history tool has its own navigation host; connected accounts render the rows inline.
-struct TrackerHistorySyncNavigationRow: View {
-    let session: TrackerHistoryImportSession
-    let sync: TrackerHistorySyncController
-    var body: some View {
-        SettingsPageLink {
-            TrackerHistorySyncSettingsView(session: session, sync: sync)
-        } label: {
-            SettingsDisclosureLabel { ExperimentalTrackerLabel(title: Text("2-way sync")) }
-        }
-        .settingsActionRow()
-        .accessibilityIdentifier("tracker-history.ongoing-sync")
-    }
-}
-
-struct ExperimentalTrackerLabel: View {
+package struct ExperimentalTrackerLabel: View {
     let title: Text
+    package init(title: Text) { self.title = title }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var horizontalInset: CGFloat = 10
     @ScaledMetric(relativeTo: .caption) private var verticalInset: CGFloat = 4
 
-    var body: some View {
+    package var body: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicTypeSize.isAccessibilitySize {
                 HStack(spacing: 8) { title; badge }
@@ -87,29 +98,22 @@ struct ExperimentalTrackerLabel: View {
     }
 }
 
-struct TrackerHistorySyncSettingsView: View {
-    let session: TrackerHistoryImportSession
-    let sync: TrackerHistorySyncController
-    @State private var reviewedPlan: TrackerHistoryImportPlan?
-
-    init(session: TrackerHistoryImportSession, sync: TrackerHistorySyncController) {
-        self.session = session
-        self.sync = sync
-        // The comparison session closes on navigation. Keep its evidence, not its authority.
-        _reviewedPlan = State(initialValue: session.plan)
-    }
-
-    var body: some View {
-        GroupedSettingsPage(title: "2-way sync", backIdentifier: "tracker-history.sync-back") {
-            TrackerTwoWaySyncRows(session: session, sync: sync, reviewedPlan: reviewedPlan)
-        }
+extension TrackerHistoryImportSession.Destination {
+    package var historyDisplayName: String {
+        let user = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return user.isEmpty ? serverName : "\(serverName) · \(user)"
     }
 }
 
-private struct TrackerTwoWaySyncRows: View {
+package struct TrackerTwoWaySyncRows: View {
     let session: TrackerHistoryImportSession
     let sync: TrackerHistorySyncController
     var reviewedPlan: TrackerHistoryImportPlan? = nil
+    package init(session: TrackerHistoryImportSession, sync: TrackerHistorySyncController, reviewedPlan: TrackerHistoryImportPlan? = nil) {
+        self.session = session
+        self.sync = sync
+        self.reviewedPlan = reviewedPlan
+    }
     @State private var choosingLibraries = false
     @State private var confirmedLibraries: Set<String>?
     @State private var editingLibraries = false
@@ -142,7 +146,7 @@ private struct TrackerTwoWaySyncRows: View {
             }
         }
     }
-    var body: some View {
+    package var body: some View {
         if sync.grant?.enabled == true && !sync.isEnabled {
             SettingsSectionGroup("Watch history") {
                 Text("Your previous sync permission no longer applies.")
@@ -463,7 +467,7 @@ private struct TrackerSyncLibraryChooser: View {
                     }
                 }
             }
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { startButton }
@@ -474,6 +478,9 @@ private struct TrackerSyncLibraryChooser: View {
             #endif
         }
         .tint(palette.primaryText)
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 310)
+        #endif
     }
 
     private var startButton: some View {
@@ -494,8 +501,13 @@ private struct TrackerLibraryLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            #if os(macOS)
+            Image(systemName: "externaldrive.connected.to.line.below")
+            if let transport { Text(verbatim: transport.badgeLabel).font(.caption).foregroundStyle(.secondary) }
+            #else
             ProviderBrandMark(provider: .mediaShare, size: markSize, mediaShareTransport: transport)
                 .accessibilityHidden(true)
+            #endif
             Text(verbatim: name)
         }
         .accessibilityElement(children: .ignore)

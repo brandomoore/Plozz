@@ -1,11 +1,20 @@
 import CoreModels
 import CoreNetworking
-import FeatureHomeCore
+import HomeBrowseKit
 import FeatureWatchlistCore
 import Foundation
 import ProviderJellyfin
 import ProviderPlex
 import ProviderSilo
+
+@MainActor
+public protocol WatchlistAccountsProviding: AnyObject {
+    var accounts: [Account] { get }
+    var resolvedActiveAccounts: [ResolvedAccount] { get }
+    var homeAccounts: [ResolvedAccount] { get }
+    var credentialRevision: @MainActor (Account) -> CredentialRevision { get }
+    func provider(forAccountID id: String) -> (any MediaProvider)?
+}
 
 private struct WatchlistArtworkRequest: Hashable {
     let url: URL
@@ -51,7 +60,7 @@ public enum NativeWatchlistAccounts {
     /// one, which yields no destinations at all.
     public static func resolve(
         profiles: ProfilesModel,
-        accountsProviders: AccountsProvidersModel
+        accountsProviders: any WatchlistAccountsProviding
     ) -> [ResolvedAccount] {
         // A server whose identity question was declined is left alone entirely.
         // See `Profile.watchlistDeclinedAccountIDs`: dismissing "who are you
@@ -222,7 +231,8 @@ public protocol UniversalWatchlistHost: AnyObject {
     var universalWatchlist: WatchlistModel { get }
     var mediaAliasLedger: MediaAliasLedgerModel { get }
     var identityIndex: IdentityIndexModel { get }
-    var accountsProviders: AccountsProvidersModel { get }
+    associatedtype Accounts: WatchlistAccountsProviding
+    var accountsProviders: Accounts { get }
 
     /// The connected TRACKER destinations — Trakt, Simkl, and anything added
     /// later. Passed as destinations rather than as the services themselves so
@@ -466,6 +476,7 @@ public extension UniversalWatchlistHost {
         let index = identityIndex.identitySnapshot
         let aliases = mediaAliasLedger.activeSnapshot
         var hasher = Hasher()
+        hasher.combine(ObjectIdentifier(universalWatchlist))
         // Counts only, and only O(1) ones. `crossServerIdentityCount` looks like a
         // peer of `identityCount` but is documented diagnostics: it scans every
         // indexed identity and builds a Set per entry. It has no place on a path
@@ -1010,6 +1021,7 @@ public extension UniversalWatchlistHost {
         item: MediaItem
     ) async -> Bool {
         guard runtimeFeatureFlags.isEnabled(.universalWatchlist),
+              !activeProfileAwaitsUnlock,
               item.kind == .movie || item.kind == .series else { return false }
         let profileID = profiles.activeProfileID
         let presentationScope = universalWatchlistPresentationScope
@@ -1021,7 +1033,7 @@ public extension UniversalWatchlistHost {
                 evidence: evidence,
                 preferredAliasID: universalWatchlistPreferredAliasID(for: item)
             )
-            guard profileID == profiles.activeProfileID,
+            guard profileID == profiles.activeProfileID, !activeProfileAwaitsUnlock,
                   presentationScope == universalWatchlistPresentationScope else {
                 PlozzLog.app.info("Watchlist local mutation dropped — scope changed during identity resolution")
                 return false
@@ -1084,12 +1096,19 @@ public extension UniversalWatchlistHost {
             return
         }
         let retryScheduler = universalWatchlistRetryScheduler
-        Task {
-            try? await reconciler.enqueueFanOut(
-                profileID: profileID,
-                desiredState: adding ? .present : .absent,
-                target: target
-            )
+        Task { [weak self] in
+            guard let self, self.profiles.activeProfileID == profileID,
+                  !self.activeProfileAwaitsUnlock, self.universalWatchlistReconciler === reconciler else { return }
+            do {
+                try await reconciler.enqueueFanOut(
+                    profileID: profileID,
+                    desiredState: adding ? .present : .absent,
+                    target: target
+                )
+            } catch {
+                PlozzLog.app.error("Could not queue Watchlist changes")
+                return
+            }
             guard !OfflineMode.shared.isEnabled else { return }
             let processed = await reconciler.drain(profileID: profileID)
             await retryScheduler?.reschedule()
@@ -1210,6 +1229,7 @@ public extension UniversalWatchlistHost {
         }
         func refreshIsCurrent() -> Bool {
             profiles.activeProfileID == profileID
+                && trackersAreScopedToActiveProfile && !activeProfileAwaitsUnlock
                 && universalWatchlistReconciler === reconciler
                 && universalWatchlistRefreshGeneration == refreshGeneration
         }
@@ -2150,8 +2170,16 @@ public extension UniversalWatchlistHost {
         universalWatchlistReconciler = WatchlistReconciler(
             registry: WatchlistDestinationRegistry(destinations),
             mutationStore: mutationStore,
+            isAuthorized: { [weak self] in
+                await MainActor.run { [weak self] in
+                    guard let self, self.profiles.activeProfileID == profileID,
+                          self.universalWatchlistProfileID == reconcilerKey,
+                          self.trackersAreScopedToActiveProfile, self.mayReadUniversalWatchlist() else { return false }
+                    return self.nativeWatchlistAccounts.map(\.account.id).sorted().joined(separator: ",") == accountsKey
+                }
+            },
             onWriteSucceeded: { [weak self] completedProfileID, destinationID in
-                await MainActor.run {
+                await MainActor.run { [weak self] in
                     guard let self, self.profiles.activeProfileID == completedProfileID,
                           self.universalWatchlistProfileID == reconcilerKey,
                           let change = completedProviderChanges[destinationID] else { return }
@@ -2203,6 +2231,10 @@ public extension UniversalWatchlistHost {
     }
 
     func trackerWatchlistConnectionChanged(destination: any WatchlistDestination) async {
+        await trackerWatchlistConnectionsChanged([destination])
+    }
+
+    func trackerWatchlistConnectionsChanged(_ destinations: [any WatchlistDestination]) async {
         universalWatchlistShouldResumeAuthentication = true
         guard isUniversalWatchlistReconciliationReady,
               let reconciler = universalWatchlistReconciler else {
@@ -2211,9 +2243,11 @@ public extension UniversalWatchlistHost {
         }
         let profileID = profiles.activeProfileID
         var view = universalWatchlistNativeView
-        view.discardCachedEntries(
-            for: destination.id, unlessIdentityScopeMatches: destination.cacheIdentityScope
-        )
+        for destination in destinations {
+            view.discardCachedEntries(
+                for: destination.id, unlessIdentityScopeMatches: destination.cacheIdentityScope
+            )
+        }
         persistUniversalWatchlistNativeView(view)
         announceUniversalWatchlistDidChange()
         await resumeUniversalWatchlistAuthentication()

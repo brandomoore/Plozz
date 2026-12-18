@@ -349,7 +349,8 @@ let package = Package(
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
-                "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore"
+                "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
+                "FeatureWatchlistCore"
             ]
         ),
         .target(
@@ -584,8 +585,16 @@ let package = Package(
             dependencies: ["CoreModels", "CoreUI", "FeatureLiveTVCore"]
         ),
         .target(
+            name: "TrackerSettingsUI",
+            dependencies: [
+                "TrackerRuntime", "CoreModels", "CoreNetworking", "SharedRendering",
+                .target(name: "CoreUI", condition: .when(platforms: [.iOS, .tvOS])),
+                "TraktService", "SimklService", "WetrakrService", "PublicMetaDBService", "AniListService", "MALService", "LastFmService"
+            ]
+        ),
+        .target(
             name: "FeatureSettings",
-            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService"]
+            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
         ),
         .target(
             name: "FeatureProfiles",
@@ -918,8 +927,17 @@ let package = Package(
         ),
 
         .target(
+            name: "TrackerRuntime",
+            dependencies: [
+                "CoreModels", "CoreNetworking", "CoreSecureStore", "MetadataKit", "HomeBrowseKit", "HeroKit",
+                "FeatureWatchlistCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
+                "TraktService", "SimklService", "WetrakrService", "PublicMetaDBService", "AniListService", "MALService", "LastFmService"
+            ]
+        ),
+        .target(
             name: "AppRuntime",
             dependencies: [
+                "TrackerRuntime",
                 "ShareRuntimeCore",
                 "HeroKit",
                 "CoreModels",
@@ -1134,7 +1152,7 @@ let package = Package(
         .testTarget(
             name: "AppRuntimeTests",
             dependencies: [
-                "AppRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
+                "AppRuntime", "TrackerRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"
             ]

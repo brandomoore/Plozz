@@ -151,9 +151,30 @@ profile switching, resume and removal. Other protocols still need live Mac
 coverage. Share discovery, network disc folders and network subtitle sidecars
 are not supported on Mac yet.
 
-This is not yet an iPad replacement. Cloud sync, tracker
-integrations, universal Watchlist reconciliation and the
-full mobile customization and discovery surfaces are not implemented. Mixed
+**Settings > Trackers** connects Trakt, Simkl, WeTrakr (when configured),
+PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
+uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
+anime accounts, manual API key entry for PublicMetaDB and browser approval
+for Last.fm. Pausing tracking keeps the connection. Last.fm reports music,
+not video, and does not supply Continue Watching.
+
+**Use only trackers for watch history** replaces server watch history, not
+the library or the Watchlist. Only matched playable titles can resume.
+**2-way sync** is optional and can import history only to selected media
+shares. One-time transfers, PublicMetaDB account tools and browsing Last.fm
+history follow the [same exposure rules](../FeatureSettings/README.md) as
+the other apps. Mac keeps watch and Watchlist retry state locally. Tracker
+Watchlists are reconciled with the profile’s enabled native lists; a saved
+catalog entry alone never grants playback.
+
+`TrackerRuntime` owns service registration, watch delivery, history sessions,
+the identity index and universal Watchlist policy. `TrackerSettingsUI` shares
+the iPad account controls and the sync controls used on TV. Add tracker
+capabilities there, not in a separate Mac service list. `MacTrackerRuntime`
+binds those modules to one viewer activation and retires on lock or switch.
+
+This is not yet an iPad replacement. Cloud sync and the full mobile
+customization and discovery surfaces are not implemented. Mixed
 households can open eligible profiles with explicit account selections. A
 remembered Kids or Plex Home profile stays closed at the picker. Leaving a
 protected Kids profile requires the household PIN before the destination

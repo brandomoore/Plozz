@@ -1,5 +1,5 @@
 #if canImport(AVFoundation)
-import CoreModels
+@testable import CoreModels
 import XCTest
 
 @testable import FeaturePlayback

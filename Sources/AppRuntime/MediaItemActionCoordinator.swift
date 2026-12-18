@@ -298,19 +298,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             context: context
         )
-        return trackerOnlyWatchHistory() ? actions.filter { supportsTrackerOnlyAction($0, item: item) } : actions
-    }
-
-    private func supportsTrackerOnlyAction(_ action: MediaItemAction, item: MediaItem) -> Bool {
-        switch action {
-        case .markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching:
-            // These are source-only operations, not tracker history deletions.
-            return false
-        case .markWatched:
-            return (item.kind == .movie || item.kind == .episode) && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
-        default:
-            return true
-        }
+        return trackerOnlyWatchHistory() ? actions.filter { MediaItemActionCatalog.supportsTrackerOnlyAction($0, item: item) } : actions
     }
 
     public func watchlistAction(for item: MediaItem, context: MediaItemActionContext) -> MediaItemAction? {
@@ -327,7 +315,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
-        guard !trackerOnlyWatchHistory() || supportsTrackerOnlyAction(action, item: item) else { return }
+        guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:
             performWatchState(action, on: item, context: context)

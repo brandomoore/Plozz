@@ -10,27 +10,6 @@ import AniListService
 import MALService
 import LastFmService
 
-public struct TrackerOnlyWatchHistoryControl: View {
-    @Bindable private var playback: PlaybackSettingsModel
-
-    public init(playback: PlaybackSettingsModel) { self.playback = playback }
-
-    public var body: some View {
-        SettingsDescribedControl {
-            Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
-                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
-            }
-            .accessibilityIdentifier("tracker-only-watch-history")
-            .settingsSearchAnchor("tracker-only-watch-history")
-        } description: {
-            Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
-        }
-        if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
-            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
-        }
-    }
-}
-
 struct IntegrationsDetailView: View {
     let trakt: TraktService
     let simkl: SimklService
@@ -292,7 +271,8 @@ struct IntegrationsDetailView: View {
             #endif
             trackers.append(row)
         }
-        return trackers.filter { $0.id != "wetrakr" || wetrakr.isConfigured } + watchStatus
+        let pages = SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: true, publicMetaDB: publicMetaDB != nil)
+        return pages.compactMap { page in trackers.first { $0.id == page.trackerAccount?.rowID } } + watchStatus
     }
 
     private func statusLabel(_ phase: TrackerRowPhase) -> Text {
@@ -516,42 +496,6 @@ struct MALAuthorizationCodeEntryView: View {
                     Button("Cancel", role: .cancel) {
                         mal.cancelConnect()
                     }
-                }
-            }
-        }
-    }
-}
-
-/// Keep the credential-bearing QR payload separate from its human-readable website.
-struct TrackerPhoneEntryPanel<Controls: View>: View {
-    let instruction: LocalizedStringKey?
-    let qrPayload: String?
-    let website: String
-    @ViewBuilder let controls: Controls
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let instruction {
-                Text(instruction)
-                    .font(.callout)
-                    .plozzForeground(.secondary)
-            }
-            HStack(alignment: .center, spacing: 32) {
-                if let qrPayload {
-                    QRCodeView(qrPayload)
-                        .frame(width: 160, height: 160)
-                        .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.control))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("QR code")
-                        .accessibilityAddTraits(.isImage)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: website)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    controls
                 }
             }
         }

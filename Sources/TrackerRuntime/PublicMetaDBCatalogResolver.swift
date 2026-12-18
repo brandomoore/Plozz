@@ -1,6 +1,7 @@
 import CoreModels
 import CoreSecureStore
 import Foundation
+import HeroKit
 import MetadataKit
 import PublicMetaDBService
 
@@ -59,8 +60,10 @@ public enum PublicMetaDBCatalogResolver {
                 providerIDs: ["Tmdb": String(content.tmdbID)], availability: .unknown,
                 locallyValidatedPlayableSource: false
             )
-            let resolver = HeroDiscoveryRuntime(accounts: accounts, identitySources: identitySources)
-            let library = await resolver.resolveLibraryCopies(of: [seed], hideWatched: false, visibility: visibility)
+            let resolver = HeroLibraryResolver(accounts: accounts, identitySources: identitySources)
+            let library = await resolver.resolveLibrarySources(
+                in: [HeroLibraryResolver.publicCandidate(seed)], hideWatched: false, visibility: visibility
+            )
             try Task.checkCancellation()
             guard await isCurrent() else { throw CancellationError() }
             if let item = library.first, item.locallyValidatedPlayableSource { return item }

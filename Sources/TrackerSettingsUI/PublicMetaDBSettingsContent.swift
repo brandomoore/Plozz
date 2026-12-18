@@ -1,8 +1,72 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import PublicMetaDBService
 import SwiftUI
+
+#if !os(macOS)
+/// Keep the credential-bearing QR payload separate from its human-readable website.
+package struct TrackerPhoneEntryPanel<Controls: View>: View {
+    package init(instruction: LocalizedStringKey?, qrPayload: String?, website: String, @ViewBuilder controls: () -> Controls) {
+        self.instruction = instruction
+        self.qrPayload = qrPayload
+        self.website = website
+        self.controls = controls()
+    }
+    let instruction: LocalizedStringKey?
+    let qrPayload: String?
+    let website: String
+    @ViewBuilder let controls: Controls
+
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let instruction {
+                Text(instruction)
+                    .font(.callout)
+                    .plozzForeground(.secondary)
+            }
+            HStack(alignment: .center, spacing: 32) {
+                if let qrPayload {
+                    QRCodeView(qrPayload)
+                        .frame(width: 160, height: 160)
+                        .padding(10)
+                        .background(.white, in: RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.control))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("QR code")
+                        .accessibilityAddTraits(.isImage)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: website)
+                        .font(.title3.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    controls
+                }
+            }
+        }
+    }
+}
+#endif
+
+private struct PublicMetaDBTrackingRows: View {
+    let service: PublicMetaDBService
+    let makeHistoryImport: (@MainActor () -> TrackerHistoryImportSession)?
+
+    var body: some View {
+        TrackerActivationRow(tracker: service, trackerID: "publicmetadb", fallbackTargets: ["publicmetadb-account"])
+        if let issue = service.playbackConsent?.lastFailure {
+            PublicMetaDBPlaybackFailure(failure: issue)
+        }
+        if service.trackerEnabled, let makeHistoryImport {
+            TrackerHistorySyncLink(makeSession: makeHistoryImport)
+                .id(service.historyActivationID)
+        }
+    }
+}
 
 public struct PublicMetaDBSettingsContent: View {
     private let service: PublicMetaDBService
@@ -23,7 +87,7 @@ public struct PublicMetaDBSettingsContent: View {
 
     public var body: some View {
         if !showingEntry, service.phase == .connected, let connectionID = service.connectionID {
-            PublicMetaDBTrackingRows(service: service, connectionID: connectionID, makeHistoryImport: makeHistoryImport)
+            PublicMetaDBTrackingRows(service: service, makeHistoryImport: makeHistoryImport)
                 .id(connectionID)
         }
         SettingsSectionGroup("Account") {
@@ -149,7 +213,15 @@ public struct PublicMetaDBSettingsContent: View {
     }
 }
 
-struct PublicMetaDBKeyEntryView: View {
+public struct PublicMetaDBKeyEntryView: View {
+    public init(service: PublicMetaDBService, key: Binding<String>, onConnect: @escaping () -> Void,
+                onRetry: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        self.service = service
+        _key = key
+        self.onConnect = onConnect
+        self.onRetry = onRetry
+        self.onCancel = onCancel
+    }
     let service: PublicMetaDBService
     @Binding var key: String
     let onConnect: () -> Void
@@ -162,7 +234,7 @@ struct PublicMetaDBKeyEntryView: View {
     @FocusState private var entryFocus: EntryFocus?
     #endif
 
-    var body: some View {
+    public var body: some View {
         #if os(tvOS)
         VStack(alignment: .leading, spacing: SettingsFormMetrics.controlSpacing) {
             if manual {
@@ -226,7 +298,9 @@ struct PublicMetaDBKeyEntryView: View {
 
     private var keyField: some View {
         SecureField("API key", text: $key)
+            #if !os(macOS)
             .textInputAutocapitalization(.never)
+            #endif
             .autocorrectionDisabled()
             .accessibilityIdentifier("publicmetadb.key")
     }
@@ -257,9 +331,12 @@ struct PublicMetaDBKeyEntryView: View {
     }
 }
 
-struct PublicMetaDBConnectionStatus: View {
+package struct PublicMetaDBConnectionStatus: View {
+    package init(phase: PublicMetaDBService.Phase) {
+        self.phase = phase
+    }
     let phase: PublicMetaDBService.Phase
-    var text: Text {
+    package var text: Text {
         switch phase {
         case .disconnected: Text("Not connected")
         case .connecting: Text("Checking API key…")
@@ -269,7 +346,7 @@ struct PublicMetaDBConnectionStatus: View {
         case .credentialChangeFailed: Text("Connection change failed. Retry before closing the app.")
         }
     }
-    var body: some View {
+    package var body: some View {
         Group {
             if phase == .connected {
                 TrackerConnectedStatus()
@@ -283,5 +360,4 @@ struct PublicMetaDBConnectionStatus: View {
         .accessibilityIdentifier("publicmetadb.status")
     }
 }
-
 #endif

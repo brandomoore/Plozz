@@ -1,6 +1,10 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import SwiftUI
 
 public struct TrackerActivationRow: View {

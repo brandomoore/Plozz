@@ -4,6 +4,10 @@
 <dict>
 	<key>ATSApplicationFontsPath</key>
 	<string>Fonts</string>
+	<key>AniListClientID</key>
+	<string>$(ANILIST_CLIENT_ID)</string>
+	<key>AniListClientSecret</key>
+	<string>$(ANILIST_CLIENT_SECRET)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -26,6 +30,12 @@
 	<string>1</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.entertainment</string>
+	<key>LastFmAPIKey</key>
+	<string>$(LASTFM_API_KEY)</string>
+	<key>LastFmSharedSecret</key>
+	<string>$(LASTFM_SHARED_SECRET)</string>
+	<key>MALClientID</key>
+	<string>$(MAL_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -37,9 +47,15 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
+	<key>SimklClientID</key>
+	<string>$(SIMKL_CLIENT_ID)</string>
 	<key>TMDBBearerToken</key>
 	<string>$(TMDB_BEARER_TOKEN)</string>
 	<key>TMDBProxyBaseURL</key>
 	<string>$(TMDB_PROXY_BASE_URL)</string>
+	<key>TraktClientID</key>
+	<string>$(TRAKT_CLIENT_ID)</string>
+	<key>WetrakrClientID</key>
+	<string>$(WETRAKR_CLIENT_ID)</string>
 </dict>
 </plist>

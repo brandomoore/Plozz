@@ -1456,7 +1456,7 @@ struct MacHero: View {
                         } else {
                             if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
                                [.movie, .series].contains(item.watchlistSubject.kind),
-                               owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
+                               owner.universal != nil || owner.provider.kind != .plex || item.providerIDs["PlexGuid"] != nil || item.seriesID != nil {
                                 MacHeroWatchlist(owner: owner, item: item).id(item.stablePresentationID)
                                     .fixedSize()
                             }
@@ -2852,15 +2852,18 @@ struct MacDetailActions: View {
         let video = canPlay && [.movie, .episode, .video].contains(item.kind)
         let support = (library.provider as? any StreamingQualityProviding)?.streamingQualitySupport
         let checksVersions = library.provider.playbackInventoryRequiresEnrichment && item.kind != .video
-        if library.provider is any WatchStateProviding, canPlay, let target, [.movie, .episode].contains(target.kind) {
+        if library.provider is any WatchStateProviding, canPlay, let target, [.movie, .episode].contains(target.kind),
+           !library.playback.trackerWatchHistory.enabled ||
+            (!target.isPlayed && MediaItemActionCatalog.supportsTrackerOnlyAction(.markWatched, item: target)) {
             let action: MediaItemAction = target.isPlayed ? .markUnwatched : .markWatched
             icon(action.title, symbol: target.isPlayed ? "checkmark.circle.fill" : "eye") { update(target, false) }
         }
         if item.watchlistSubject.id != item.id, library.supportsFavorites {
             MacHeroWatchlist(owner: library, item: item).id(item.stablePresentationID)
         } else if library.canToggleFavorite(item) {
-            let action: MediaItemAction = item.isFavorite ? .removeFromWatchlist : .addToWatchlist
-            icon(action.title, symbol: item.isFavorite ? "bookmark.fill" : "bookmark") { update(item, true) }
+            let saved = library.universal?.universalWatchlistMembership(item) ?? item.isFavorite
+            let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
+            icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
         }
         if let downloads = library.downloads, canPlay, [.movie, .episode].contains(item.kind) {
             icon("Download Original", symbol: "arrow.down.circle") {
@@ -3137,7 +3140,7 @@ struct MacDetail: View {
             try Task.checkCancellation()
             resolved = updated
         } catch {
-            if !Task.isCancelled { failure = "Couldn’t load the Plex Watchlist." }
+            if !Task.isCancelled { failure = "Couldn’t load the Watchlist." }
         }
     }
 

@@ -133,9 +133,12 @@ struct MacContinueWatchingTarget {
         guard playable else { return [] }
         return MediaItemActionCatalog.actions(
             for: item, supportsWatchState: owner.provider is any WatchStateProviding,
-            supportsWatchlist: owner.canToggleFavorite(item), context: .init(isWatchHistoryRow: true)
+            supportsWatchlist: owner.canToggleFavorite(item), isWatchlisted: owner.universal?.universalWatchlistMembership(item),
+            context: .init(isWatchHistoryRow: true)
         ).filter { action in
-            switch action {
+            guard !owner.playback.trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+            else { return false }
+            return switch action {
             case .markWatched, .markUnwatched, .addToWatchlist, .removeFromWatchlist: true
             case .removeFromContinueWatching:
                 owner.provider is any ContinueWatchingRemovable && (item.kind != .episode || owner.supportsEpisodeDismissal)
@@ -179,7 +182,12 @@ struct MacContinueWatchingTarget {
                         guard await confirm(action, item) else { return }
                         try validate()
                     }
-                    try await remover.removeFromContinueWatching(itemID: item.id)
+                    if let trackers = owner.trackers {
+                        try await trackers.dismissFromHistory(item)
+                    } else {
+                        guard !owner.playback.trackerWatchHistory.enabled else { throw AppError.accessRestricted }
+                        try await remover.removeFromContinueWatching(itemID: item.id)
+                    }
                     try validate()
                     owner.revision = UUID()
                 case .addToWatchlist, .removeFromWatchlist:

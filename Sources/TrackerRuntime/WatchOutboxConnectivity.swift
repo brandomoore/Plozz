@@ -27,7 +27,7 @@ public final class WatchOutboxConnectivity {
         monitor?.cancel()
     }
 
-    func update(isConnected: Bool) {
+    package func update(isConnected: Bool) {
         guard self.isConnected != isConnected else { return }
         self.isConnected = isConnected
         if isConnected { onReconnect() }

@@ -22,6 +22,7 @@ import ProviderSubsonic
 import SharedRendering
 import ShareRuntimeCore
 import SwiftUI
+import TrackerRuntime
 import UniformTypeIdentifiers
 
 @MainActor
@@ -72,6 +73,11 @@ final class MacLibrary {
     }
     let provider: any MediaProvider
     let viewer: MacViewer
+    var trackers: MacTrackerRuntime? { viewer.trackers }
+    var universal: MacTrackerRuntime? {
+        guard let trackers, trackers.runtimeFeatureFlags.isEnabled(.universalWatchlist) else { return nil }
+        return trackers
+    }
     private let guidanceContext = UUID().uuidString
     var profileID: String { viewer.profileID }
     var home: HomeLibraryVisibilityModel { viewer.home }
@@ -369,6 +375,7 @@ final class MacLibrary {
         let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
         guard viewer == nil || viewer?.profileID == profileID else { throw AppError.accessRestricted }
         self.viewer = viewer ?? MacViewer(profileID: profileID)
+        let history = self.viewer.playback.trackerWatchHistory
         let session = try Self.session(for: account, store: store)
         switch account.server.provider {
         case .mediaShare:
@@ -377,21 +384,23 @@ final class MacLibrary {
                                           profileNamespace: namespace, serverUserID: account.userID)
             let factory = try shares.transport.makeSessionFactory(server: account.server, accountID: account.id,
                                                                    credentialRevision: account.credentialRevision)
-            provider = ShareProvider(session: session, localMediaContext: local, credentialRevision: account.credentialRevision,
+            provider = ShareProvider(session: session, localMediaContext: local, trackerWatchHistory: history,
+                                     credentialRevision: account.credentialRevision,
                                      sessionFactory: factory, catalogCoordinator: shares.catalog, durableLocalStateStore: localState)
         case .jellyfin, .emby:
             let local = LocalMediaContext(accountID: account.id, profileID: profileID,
                                           profileNamespace: namespace, serverUserID: account.userID)
             provider = JellyfinProvider(session: session, accountID: account.id,
                                         credentialRevision: account.credentialRevision, localMediaContext: local,
-                                        durableStore: localState, http: http, hybridEngineEnabled: true)
+                                        trackerWatchHistory: history, durableStore: localState, http: http, hybridEngineEnabled: true)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
-                                    credentialRevision: account.credentialRevision, http: http, hybridEngineEnabled: true,
+                                    credentialRevision: account.credentialRevision, trackerWatchHistory: history,
+                                    http: http, hybridEngineEnabled: true,
                                     connectionRefresh: PlexProvider.connectionRefresh(for: session))
         case .silo:
             let context = ProviderResolutionContext(session: session, accountID: account.id,
-                                                    credentialRevision: account.credentialRevision)
+                                                    credentialRevision: account.credentialRevision, trackerWatchHistory: history)
             provider = try SiloProvider(context: context, credentials: store, http: http)
         case .subsonic:
             provider = try SubsonicProvider(context: .init(session: session, accountID: account.id,
@@ -401,7 +410,8 @@ final class MacLibrary {
                                           profileNamespace: namespace,
                                           serverUserID: account.userID)
             let context = ProviderResolutionContext(session: session, accountID: account.id,
-                                                    credentialRevision: account.credentialRevision, localMediaContext: local)
+                                                    credentialRevision: account.credentialRevision, localMediaContext: local,
+                                                    trackerWatchHistory: history)
             provider = try IPTVProvider(context: context, durableStore: localState, cacheDirectory: playlistDirectory,
                                         guideIndex: IPTVAccountGuideIndex(context: context))
         }
@@ -441,7 +451,7 @@ final class MacLibrary {
     }
 
     var supportsFavorites: Bool {
-        provider is any WatchlistProviding
+        provider is any WatchlistProviding || (universal != nil && provider.kind.supportsVideoHistoryProjection)
     }
 
     var hasWatchlist: Bool {
@@ -449,6 +459,17 @@ final class MacLibrary {
     }
 
     func combinedWatchlist() async throws -> FanoutResult<[MediaItem]> {
+        if let universal {
+            if !universal.isUniversalWatchlistPresentationReady { await universal.prepareWatchlist() }
+            else if feeds.watchlistFailed { await universal.refreshWatchlistOnRevisit() }
+            try Task.checkCancellation()
+            guard universal.authorized, universal.isUniversalWatchlistPresentationReady else { throw AppError.accessRestricted }
+            let items = universal.resolvedUniversalWatchlistItems(candidates: feeds.recent + feeds.continuing)
+            let stale = universal.universalWatchlistNativeView.bucketsByDestinationID.compactMapValues { bucket -> AppError? in
+                bucket.isStale ? .serverUnreachable : nil
+            }
+            return FanoutResult(value: universal.rehydratedPersistedArtwork(items), failures: stale, pending: [])
+        }
         var result = try await combined(favoritesOnly: true) { [self] _, id in
             guard let owner = await source(id) else { throw AppError.unauthorized }
             return try await owner.savedItems()
@@ -502,6 +523,10 @@ final class MacLibrary {
 
     func detail(for item: MediaItem) async throws -> MediaItem {
         guard authorized, item.sourceAccountID == nil || item.sourceAccountID == account.id else { throw AppError.accessRestricted }
+        if let universal, !item.locallyValidatedPlayableSource, item.watchlistAliasID != nil {
+            guard universal.authorized, universal.universalWatchlistMembership(item) else { throw AppError.accessRestricted }
+            return item
+        }
         let id = await Self.watchlistCandidate(for: item, provider: provider)?.id ?? item.id
         try Task.checkCancellation()
         guard authorized else { throw AppError.accessRestricted }
@@ -529,12 +554,13 @@ final class MacLibrary {
 
     func heroWatchlistItem(_ item: MediaItem) async throws -> MediaItem {
         let target = item.watchlistSubject
-        guard authorized, target.sourceAccountID == account.id, [.movie, .series].contains(target.kind) else {
+        guard authorized, ownsWatchlistSubject(target), [.movie, .series].contains(target.kind) else {
             throw AppError.accessRestricted
         }
         let title = target.kind == item.kind ? target : try await detail(for: target)
         guard title.id == target.id else { throw AppError.invalidResponse }
         var result = try await resolvingFavorite(title)
+        if universal != nil { return result }
         if provider.kind != .plex, savedRequest != nil || home.isGlobalRowEnabled(.watchlist)
             || (hero.effectiveSettings.isActive && hero.effectiveSettings.isEnabled(.watchlist)) {
             result.isFavorite = try await savedItems().contains { $0.id == title.id && $0.kind == title.kind }
@@ -547,6 +573,13 @@ final class MacLibrary {
     }
 
     func resolvingFavorite(_ item: MediaItem) async throws -> MediaItem {
+        if let universal, [.movie, .series].contains(item.kind) {
+            if !universal.isUniversalWatchlistPresentationReady { await universal.prepareWatchlist() }
+            guard authorized, universal.authorized, universal.isUniversalWatchlistPresentationReady else { throw AppError.accessRestricted }
+            var result = item
+            result.isFavorite = universal.universalWatchlistMembership(item)
+            return result
+        }
         guard provider.kind == .plex, let guid = item.providerIDs["PlexGuid"],
               [.movie, .series].contains(item.kind) else { return item }
         _ = try await savedItems()
@@ -559,8 +592,15 @@ final class MacLibrary {
 
     private var plexMembership: Set<String>?
 
+    private func ownsWatchlistSubject(_ item: MediaItem) -> Bool {
+        if item.sourceAccountID == account.id { return true }
+        return item.sourceAccountID == nil && !item.locallyValidatedPlayableSource && item.watchlistAliasID != nil
+            && universal?.universalWatchlistMembership(item) == true
+    }
+
     func canToggleFavorite(_ item: MediaItem) -> Bool {
         guard supportsFavorites else { return false }
+        if let universal { return universal.authorized && [.movie, .series].contains(item.kind) }
         guard provider.kind == .plex else { return true }
         guard let guid = item.providerIDs["PlexGuid"], [.movie, .series].contains(item.kind) else { return false }
         return plexMembership?.contains(guid) == item.isFavorite
@@ -568,7 +608,11 @@ final class MacLibrary {
 
     func toggle(_ item: MediaItem, favorite: Bool) async throws {
         guard favorite else { return try await setPlayed(!item.isPlayed, for: item) }
-        guard authorized, item.sourceAccountID == account.id else { throw AppError.unauthorized }
+        guard authorized, ownsWatchlistSubject(item) else { throw AppError.unauthorized }
+        if let universal, canToggleFavorite(item) {
+            try await universal.changeWatchlist(item)
+            return
+        }
         guard canToggleFavorite(item), let source = provider as? any WatchlistProviding else { throw AppError.accessRestricted }
         try await source.setWatchlisted(!item.isFavorite, item: item)
         guard authorized else { throw AppError.unauthorized }
@@ -580,7 +624,13 @@ final class MacLibrary {
         guard item.locallyValidatedPlayableSource, let source = provider as? any WatchStateProviding else {
             throw AppError.accessRestricted
         }
-        try await source.setPlayed(played, itemID: item.id, kind: item.kind, capturedAt: Date())
+        if let trackers {
+            try await trackers.setPlayed(played, item: item)
+            if playback.trackerWatchHistory.enabled { return }
+        } else {
+            guard !playback.trackerWatchHistory.enabled else { throw AppError.accessRestricted }
+            try await source.setPlayed(played, itemID: item.id, kind: item.kind, capturedAt: Date())
+        }
         try await WatchMutationDeliveryAuthorization.check()
         guard authorized else { throw AppError.unauthorized }
         revision = UUID()
@@ -710,6 +760,9 @@ public final class MacSession {
     var choosingServer = false
     var initialProvider: ProviderKind?
     private(set) var viewer: MacViewer?
+    var trackers: MacTrackerRuntime? { viewer?.trackers }
+    private let trackerFactory: (@MainActor (String?) -> TrackerServices)?
+    private let trackerDirectory: URL?
     var needsSetup: Bool { viewer?.step != nil }
     var appearance: ThemeSettingsModel? { viewer?.appearance }
 
@@ -782,13 +835,18 @@ public final class MacSession {
 
     private let homeCacheDirectory: URL?
     public convenience init() {
-        self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true)
+        self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
+                  trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
+                  trackerFactory: { TrackerServices(namespace: $0, music: true) })
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil,
-         publishesSystemPlayback: Bool = false) {
+         publishesSystemPlayback: Bool = false,
+         trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil) {
         self.publishesSystemPlayback = publishesSystemPlayback
+        self.trackerFactory = trackerFactory
+        self.trackerDirectory = trackerDirectory
         self.homeCacheDirectory = homeCacheDirectory
         self.defaults = defaults
         self.liveTVStorage = liveTVStorage
@@ -939,6 +997,7 @@ public final class MacSession {
         cancelPreparation()
         closePlayer()
         resetMusicQueue()
+        trackers?.retire()
         library?.deactivate()
         roster = current
         unlockedProfile = target.lock == nil ? nil : target
@@ -962,6 +1021,29 @@ public final class MacSession {
         viewer.step = step
         self.viewer = viewer
         if let step { checkpoints.recordReached(step, for: id) }
+        else { configureTrackers(viewer) }
+    }
+
+    private func configureTrackers(_ viewer: MacViewer) {
+        guard let trackerFactory, self.viewer === viewer else { return }
+        do {
+            let model = try ProfilesModel(preparingForLaunch: profiles)
+            let runtime = try MacTrackerRuntime(
+                viewer: viewer, root: library, profiles: model, services: trackerFactory(viewer.namespace),
+                store: localState, directory: trackerDirectory
+            ) { [weak self, weak viewer] in
+                guard let self, let viewer, self.viewer === viewer, viewer.step == nil,
+                      unlockRequest == nil, profileID == viewer.profileID, let store else { return false }
+                do {
+                    try validate(profiles.readProfiles())
+                    let ids = try profiles.readActiveAccountIDs(forProfile: profileID) ?? store.activeAccountIDs()
+                    return Set(ids) == Set(accounts.map(\.id))
+                } catch { return false }
+            }
+            viewer.trackers = runtime
+        } catch {
+            failure = "Couldn’t open tracker settings for this profile."
+        }
     }
 
     func saveProfile(_ original: Profile, name: String, symbol: String) throws {
@@ -1018,6 +1100,7 @@ public final class MacSession {
         guard profiles.firstRunProfileSetupComplete() else { throw AppError.invalidResponse }
         checkpoints.clear(for: profileID)
         owner.step = nil
+        configureTrackers(owner)
     }
 
     func select(profile: String, account: String? = nil) {
@@ -1042,6 +1125,7 @@ public final class MacSession {
     func lockCurrentProfile() {
         unlockRequest = nil
         guard unlockedProfile != nil else { return }
+        trackers?.retire()
         cancelPreparation()
         closePlayer()
         resetMusicQueue()
@@ -1159,6 +1243,8 @@ public final class MacSession {
         do {
             try validate(profiles.readProfiles())
             try store.remove(id: library.account.id)
+            trackers?.retire()
+            viewer?.trackers = nil
             resetMusicQueue()
             if library.account.server.provider == .mediaShare { shares?.retire(library.account, removed: true) }
             library.deactivate()
@@ -1705,6 +1791,12 @@ public final class MacSession {
     }
 
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
+        if let trackers, let owner {
+            player.onPlaybackReport = trackers.reporter(for: owner)
+            player.permitsPlaybackReport = { [weak trackers, weak owner] in
+                trackers?.authorized == true && owner?.authorized == true
+            }
+        }
         if let item = selectedItem, item.kind == .episode, let model = viewer?.spoilers {
             player.episodeTitle = { model.settings.title(for: item) }
         }
@@ -1993,6 +2085,30 @@ public struct MacRootView: View {
         }
         .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)
+        .task(id: session.trackers.map(ObjectIdentifier.init)) {
+            guard let trackers = session.trackers else { return }
+            trackers.foreground(NSApp.isActive)
+            await trackers.start()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            session.trackers?.foreground(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            session.trackers?.foreground(false)
+        }
+        .onChange(of: session.unlockRequest?.id) {
+            session.trackers?.foreground(NSApp.isActive && session.unlockRequest == nil)
+        }
+        .task(id: session.trackers?.services.historyReaders.map(\.historyConnectionID)) {
+            await session.trackers?.connectionsChanged()
+        }
+        .onChange(of: session.viewer?.playback.trackerWatchHistory.revision) {
+            session.library?.feeds.invalidateHistory()
+            session.library?.revision = UUID()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
+            if let runtime = session.library?.universal { session.library?.feeds.updateWatchlist(from: runtime) }
+        }
         .task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
@@ -2262,7 +2378,7 @@ public struct MacMediaCommands: Commands {
 public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: CaseIterable {
-        case appearance, home, libraries, playback, subtitles
+        case appearance, home, libraries, playback, subtitles, trackers
 
         var title: LocalizedStringResource {
             switch self {
@@ -2271,6 +2387,7 @@ public struct MacPlaybackSettings: View {
             case .libraries: "Libraries"
             case .playback: "Playback"
             case .subtitles: "Subtitles"
+            case .trackers: "Trackers"
             }
         }
     }
@@ -2292,6 +2409,7 @@ public struct MacPlaybackSettings: View {
             case .appearance, .playback: true
             case .home, .libraries: session.library != nil
             case .subtitles: session.viewer != nil
+            case .trackers: session.trackers != nil && session.unlockRequest == nil
             }
         }
         let selection = $page.macPageSelection(reduceMotion: reduceMotion)
@@ -2362,6 +2480,10 @@ public struct MacPlaybackSettings: View {
         case .libraries:
             if let library = session.library { MacLibrarySettings(session: session, library: library) }
         case .playback: MacPlayerSettings(session: session)
+        case .trackers:
+            if let runtime = session.trackers, session.unlockRequest == nil {
+                MacTrackerSettings(runtime: runtime, target: target?.page).id(ObjectIdentifier(runtime))
+            }
         case .subtitles:
             if let viewer = session.viewer {
                 MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false,
