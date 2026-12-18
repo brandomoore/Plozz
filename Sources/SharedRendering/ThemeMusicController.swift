@@ -2,7 +2,6 @@
 import AVFoundation
 import CoreModels
 import CoreNetworking
-import CoreUI
 import Foundation
 import Observation
 #if canImport(UIKit)

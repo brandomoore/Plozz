@@ -131,10 +131,12 @@ public final class HeroTrailerController {
     /// The resolved trailer duration in seconds once known (`0` until ready).
     /// Drives the hero's dwell length so the progress bar spans the full trailer.
     public private(set) var duration: TimeInterval = 0
+    #if canImport(UIKit)
     /// One frozen frame captured immediately before Home pushes detail. It masks
     /// the few-frame gap while the shared player moves between AVPlayerLayers.
     /// Bounded to exactly one image and replaced on every handoff.
     public private(set) var handoffImage: UIImage?
+    #endif
 
     /// The underlying player, exposed only so a ``HeroTrailerVideoLayer`` can
     /// attach an `AVPlayerLayer`. Engine-agnostic callers must not depend on it.
@@ -319,6 +321,7 @@ public final class HeroTrailerController {
         activateSession()
 
         let item = AVPlayerItem(url: source.url)
+        #if canImport(UIKit)
         let output = AVPlayerItemVideoOutput(
             pixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String:
@@ -327,6 +330,7 @@ public final class HeroTrailerController {
         )
         item.add(output)
         videoOutput = output
+        #endif
         player.isMuted = muted
         isMuted = muted
         hasStartedPlayback = false
@@ -384,6 +388,7 @@ public final class HeroTrailerController {
         setMuted(!isMuted)
     }
 
+    #if canImport(UIKit)
     /// Captures the currently displayed video frame for a seamless layer handoff.
     /// A missing frame never authorizes artwork over an active trailer.
     public func captureHandoffFrame() async {
@@ -441,6 +446,7 @@ public final class HeroTrailerController {
         imageContext = context
         return context.createCGImage(image, from: image.extent).map { UIImage(cgImage: $0) }
     }
+    #endif
 
     /// Freezes/resumes the ambient trailer in lockstep with the hero's
     /// auto-advance pause so the wall-clock progress gauge and picture never
@@ -563,6 +569,7 @@ public final class HeroTrailerController {
         return id
     }
 
+    #if canImport(UIKit)
     public func fullScreenSurface(id: UUID) -> UIView? {
         guard fullScreenSession?.id == id else { return nil }
         surfaceView.playerLayer.videoGravity = .resizeAspect
@@ -574,7 +581,6 @@ public final class HeroTrailerController {
     public func prepareFullScreenReturn(id: UUID) -> UIView? {
         guard fullScreenSession?.id == id, fullScreenSession?.returning == false else { return nil }
         fullScreenSession?.returning = true
-        #if canImport(UIKit)
         let frame = decodedFrame() ?? handoffImage
         handoffImage = frame
         let cover = UIImageView(image: frame)
@@ -594,10 +600,8 @@ public final class HeroTrailerController {
         moveSurfaceToActiveHost()
         surfaceView.superview?.layoutIfNeeded()
         return cover
-        #else
-        return nil
-        #endif
     }
+    #endif
 
     /// Release full-screen ownership once the covered return has finished.
     public func endFullScreen(id: UUID) {
@@ -690,9 +694,9 @@ public final class HeroTrailerController {
             currentSession = nil
             #if canImport(UIKit)
             surfaceView.playerLayer.player = player
-            #endif
             videoOutput = nil
             handoffImage = nil
+            #endif
             isPlaying = false
             isReady = false
             requestedPaused = false

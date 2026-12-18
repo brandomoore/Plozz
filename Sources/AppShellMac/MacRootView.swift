@@ -789,6 +789,9 @@ public final class MacSession {
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
     let versionChoice = PlaybackVersionChoiceModel()
+    let resumeChoice = MacResumeChoice()
+    let ambient = MacAmbientPlayback()
+    let externalPlayer: ExternalPlayerSettingsModel
     private var playingLiveRoute: HomeLiveTVRoute?
     var failure: LocalizedStringResource?
     var importing = false
@@ -832,15 +835,19 @@ public final class MacSession {
     }
 
     private struct MusicCursor {
+        var revision = UUID()
         var index = 0
         var panel: MusicPanel?
         var navigation: MacMusicRoute?
         var suspended: MusicReturn?
         var preparing: MacLibrary?
-        var playbackArtwork: URL?
+        var owner: MacLibrary?
+        var details: MusicTrack?
+        var finished = false
     }
 
     private var musicCursor = MusicCursor()
+    var musicPlayer: MusicPlayerSettingsModel? { viewer?.musicPlayer }
     enum MusicPanel { case artwork, queue, lyrics }
     let musicSkip = MacMusicSkipState()
     var musicPanel: MusicPanel? {
@@ -861,7 +868,11 @@ public final class MacSession {
     }
     @ObservationIgnored weak var playbackWindow: NSWindow?
     var preparingMusic: Bool { musicCursor.preparing != nil }
-    private(set) var musicOrder = MusicQueueOrder()
+    var musicFinished: Bool { musicCursor.finished }
+    private(set) var musicOrder = MusicQueueOrder() {
+        didSet { musicCursor.revision = UUID() }
+    }
+    var musicQueueRevision: UUID { musicCursor.revision }
     private var musicSections: [String: Set<Int>] = [:]
     var queue: [MusicTrack] { musicOrder.tracks }
     var queueOccurrences: [Int] { musicOrder.occurrences }
@@ -869,9 +880,7 @@ public final class MacSession {
     var queueIndex: Int { musicCursor.index }
     var playingTrack: MusicTrack? {
         guard musicLibrariesAvailable else { return nil }
-        var track = queue[queueIndex]
-        if track.artworkURL == nil { track.artworkURL = musicCursor.playbackArtwork }
-        return track
+        return musicCursor.details ?? queue[queueIndex]
     }
     var repeatMode: MusicRepeatMode = .off {
         didSet { if repeatMode != oldValue { refreshMusicCommands() } }
@@ -900,6 +909,7 @@ public final class MacSession {
          publishesSystemPlayback: Bool = false,
          trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil) {
         self.publishesSystemPlayback = publishesSystemPlayback
+        externalPlayer = ExternalPlayerSettingsModel(defaults: defaults)
         self.trackerFactory = trackerFactory
         self.trackerDirectory = trackerDirectory
         cloud = MacCloudSync(defaults: defaults, directory: trackerDirectory)
@@ -1599,6 +1609,7 @@ public final class MacSession {
         guard let preparing else { return }
         preparing.cancel()
         versionChoice.cancel()
+        if let prompt = resumeChoice.prompt { resumeChoice.choose(nil, id: prompt.id) }
         // A pending song lookup owns no tuner or video lease. Keep the
         // outgoing player's report chain rather than waiting on that lookup.
         if !preparingMusic {
@@ -1616,7 +1627,7 @@ public final class MacSession {
 
     var spoilers: SpoilerSettings { viewer?.spoilers.settings ?? .default }
 
-    func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original, restart: Bool = false,
+    func play(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality? = nil, restart: Bool = false,
               playlistOrigin: VideoPlaylistPlaybackOrigin? = nil) {
         var playlist: VideoPlaylistPlaybackContext?
         if let origin = playlistOrigin, origin.containsSelection(item) {
@@ -1631,7 +1642,7 @@ public final class MacSession {
         playVideo(item, version: version, quality: quality, restart: restart, playlist: playlist)
     }
 
-    private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality: StreamingQuality = .original,
+    private func playVideo(_ item: MediaItem, version: MediaVersion? = nil, quality override: StreamingQuality? = nil,
                            restart: Bool = false, continuation: MacPlayer.StreamContinuation? = nil,
                            playlist: VideoPlaylistPlaybackContext?, slot: Int? = nil, replacing current: MacPlayer? = nil) {
         guard !busy || musicCursor.preparing != nil, !switchingProfile,
@@ -1641,6 +1652,8 @@ public final class MacSession {
             failure = "Title unavailable"
             return
         }
+        let streaming = owner.streamingOptions(for: item, quality: override)
+        let quality = streaming.quality
         suspendMusic()
         let opened = item.taggingSource(owner.account.id)
         var versionItem = opened
@@ -1651,6 +1664,7 @@ public final class MacSession {
             if let slot { playlist?.advance(to: slot) }
             self.videoPlaylist = playlist
             player.streamContinuation = continuation
+            self.configureUpNext(player, item: versionItem, owner: owner)
             self.configureStreamMenu(for: player, item: versionItem, quality: quality, owner: owner, request: request)
         }) { library in
             guard item.sourceAccountID == nil || item.sourceAccountID == library.account.id,
@@ -1693,6 +1707,15 @@ public final class MacSession {
                 id = item.id
                 source = nil
             }
+            var fromBeginning = restart
+            if current == nil, continuation == nil, slot == nil, !item.isTrailer, !item.isExtra,
+               let resume, resume.isFinite,
+               viewer.playback.settings.shouldAskBeforeResuming(at: resume, fromBeginning: restart) {
+                fromBeginning = try await self.resumeChoice.startOver(at: resume)
+                try Task.checkCancellation()
+                guard self.viewer === viewer, self.library?.source(library.account.id) === library,
+                      library.authorized, !self.switchingProfile else { throw AppError.accessRestricted }
+            }
             let memory = viewer.trackMemory(accountID: library.account.id)
             let policy = viewer.audioPolicy.resolvedPolicy(settings: viewer.playback.settings)
             let continuing = continuation?.audio
@@ -1706,9 +1729,7 @@ public final class MacSession {
                 ?? memory.preferredAudioLanguages(for: versionItem, policy: policy, originalLanguage: original)
             var request: PlaybackRequest
             if let provider = library.provider as? any StreamingQualityProviding {
-                // Emby's HEVC conversions can need the iOS/tvOS AVAsset initialization
-                // repair. The Mac URL player cannot attach that loader.
-                var options = StreamingPlaybackOptions(quality: quality, codec: library.provider.kind == .emby ? .preferH264 : .automatic)
+                var options = streaming
                 memory.configureAudio(in: &options, for: versionItem, languages: languages, continuing: continuing)
                 if let continuation {
                     continuation.configureSubtitles(in: &options)
@@ -1716,14 +1737,14 @@ public final class MacSession {
                     viewer.subtitleSelection(for: versionItem, remembered: memory.rememberedSubtitle(for: versionItem))?
                         .configure(&options)
                 }
-                options.startPosition = restart ? 0 : continuation?.position
+                options.startPosition = fromBeginning ? 0 : continuation?.position
                     ?? resume.map { library.playback.settings.resumeRewindInterval.applied(to: $0) }
                 request = try await provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false, streaming: options)
             } else {
                 guard quality == .original else { throw AppError.invalidResponse }
                 request = try await library.provider.playbackInfo(for: id, mediaSourceID: source, forceTranscode: false)
             }
-            if quality == .original {
+            if !streaming.requiresConversionPolicy {
                 request.startPosition = library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
             }
             if request.item.id == versionItem.id, request.item.kind == versionItem.kind {
@@ -1736,9 +1757,10 @@ public final class MacSession {
             request.preferredAudioLanguages = continuing?.language.map { [$0] }
                 ?? memory.preferredAudioLanguages(for: request.item, policy: policy,
                                                   originalLanguage: ContentClassifier.originalAudioLanguage(for: request.item) ?? original)
+            request.videoUpscaling = ContentClassifier.videoUpscaling(viewer.playback.settings.videoUpscaling, for: request.item)
             memory.resolveAudioTrack(in: &request, continuing: continuing)
             if let continuation { request.startPosition = continuation.position }
-            if restart || item.isTrailer || item.isExtra { request.startPosition = 0 }
+            if fromBeginning || item.isTrailer || item.isExtra { request.startPosition = 0 }
             if item.isTrailer || item.isExtra { request.suppressOrdinaryWatchReporting = true }
             return .video(request)
         }
@@ -1783,6 +1805,10 @@ public final class MacSession {
 
     func finished(_ finished: MacPlayer) {
         guard player === finished else { return }
+        if finished.isMusic {
+            if !musicFinished { advance(.ended) }
+            return
+        }
         let current = episode
         let playlist = videoPlaylist
         closePlayer()
@@ -1930,27 +1956,34 @@ public final class MacSession {
         resetMusicQueue()
     }
 
-    func playTracks(_ tracks: [MusicTrack], startingAt index: Int, shuffled: Bool = false, from scope: MacMusicScope? = nil) {
+    func playTracks(_ tracks: [MusicTrack], startingAt index: Int, shuffled: Bool = false,
+                    from scope: MacMusicScope? = nil, replaceCurrent: Bool = false) {
         guard tracks.indices.contains(index) else { return }
-        let order = MusicQueueOrder(tracks, shuffled: shuffled)
         var sections: [String: Set<Int>] = [:]
         if let scope {
             guard scope.isCurrent(in: self), tracks.allSatisfy({ $0.sourceAccountID == scope.accountID }) else {
                 failure = AppError.accessRestricted.userMessage
                 return
             }
-            sections[scope.section.id] = Set(order.occurrences)
+            sections[scope.section.id] = Set(tracks.indices)
         }
+        if !shuffled, !replaceCurrent, let player, player.isMusic, !player.failed, !musicFinished, !busy,
+           !switchingProfile, let current = playingTrack, current.isSameQueueEntry(as: tracks[index]),
+           musicCursor.owner?.authorized == true {
+            musicPanel = .artwork
+            return
+        }
+        let order = MusicQueueOrder(tracks, shuffled: shuffled)
         startMusic(order, at: shuffled ? 0 : index, sections: sections)
     }
 
     private func startMusic(_ order: MusicQueueOrder, at index: Int, sections: [String: Set<Int>],
-                            travel: MusicSkipDirection? = nil) {
+                            travel: MusicSkipDirection? = nil, position: TimeInterval? = nil) {
         let tracks = order.tracks
-        guard let library, tracks.indices.contains(index), !busy || preparingMusic, unlockRequest == nil,
+        guard let library, tracks.indices.contains(index), !busy || preparingMusic, !switchingProfile,
               player == nil || player?.isMusic == true else { return }
         let ownerID = tracks[index].sourceAccountID ?? library.account.id
-        guard let owner = library.source(ownerID), owner.authorized, owner.profileID == profileID,
+        guard let owner = library.source(ownerID), owner.authorized, owner.profileID == profileID, viewer === owner.viewer,
               musicLibrariesAvailable(sections, in: library, owner: owner),
               tracks.allSatisfy({ !$0.id.isEmpty && ($0.sourceAccountID ?? library.account.id) == ownerID }) else {
             failure = AppError.accessRestricted.userMessage
@@ -1963,9 +1996,9 @@ public final class MacSession {
         else if preparingMusic { cancelPreparation() }
         musicOrder = order
         musicSections = sections
-        musicCursor = MusicCursor(index: index, panel: panel)
+        musicCursor = MusicCursor(index: index, panel: panel, owner: owner)
         if let travel { musicSkip.record(travel) }
-        prepareMusic(owner: owner)
+        prepareMusic(owner: owner, position: position)
     }
 
     private func prepareMusic(owner: MacLibrary, position: TimeInterval? = nil) {
@@ -1974,7 +2007,7 @@ public final class MacSession {
         let track = tracks[index]
         musicCursor.preparing = owner
         prepare(title: track.title, accountID: owner.account.id) { library in
-            guard owner === library, self.musicLibrariesAvailable, self.unlockRequest == nil else {
+            guard owner === library, self.musicLibrariesAvailable, !self.switchingProfile else {
                 throw AppError.accessRestricted
             }
             guard let music = library.provider as? any MusicProvider else { throw AppError.invalidResponse }
@@ -2000,7 +2033,7 @@ public final class MacSession {
 
     var musicLibrariesAvailable: Bool {
         guard queue.indices.contains(queueIndex), let library, let owner = library.source(queue[queueIndex].sourceAccountID),
-              owner.profileID == profileID else { return false }
+              owner === musicCursor.owner, viewer === owner.viewer, owner.profileID == profileID else { return false }
         if let suspended = musicCursor.suspended, suspended.owner !== owner || !owner.authorized { return false }
         return musicLibrariesAvailable(musicSections, in: library, owner: owner)
     }
@@ -2017,7 +2050,7 @@ public final class MacSession {
     }
 
     func canQueueMusic(from accountID: String) -> Bool {
-        guard player?.isMusic == true, !busy, unlockRequest == nil, musicLibrariesAvailable else { return false }
+        guard player?.isMusic == true, !busy, !switchingProfile, musicLibrariesAvailable else { return false }
         return (queue[queueIndex].sourceAccountID ?? library?.account.id) == accountID
     }
 
@@ -2040,13 +2073,13 @@ public final class MacSession {
     }
 
     func editQueue(_ edit: MusicQueueEdit, for current: MacPlayer) {
-        guard player === current, current.isMusic, !busy, unlockRequest == nil,
+        guard player === current, current.isMusic, !busy, !switchingProfile,
               musicLibrariesAvailable, let library,
               library.source(queue[queueIndex].sourceAccountID)?.authorized == true else { return }
         switch edit {
         case .play(let id):
-            guard let index = musicOrder.occurrences.firstIndex(of: id), index != queueIndex else { return }
-            startMusic(musicOrder, at: index, sections: musicSections)
+            guard let index = musicOrder.occurrences.firstIndex(of: id), index != queueIndex || musicFinished else { return }
+            startMusic(musicOrder, at: index, sections: musicSections, travel: index < queueIndex ? .backward : .forward)
         case .move(let id, let delta):
             guard let index = musicOrder.occurrences.firstIndex(of: id), index > queueIndex else { return }
             let offset = index - queueIndex - 1
@@ -2066,7 +2099,7 @@ public final class MacSession {
 
     func musicStep(_ command: MusicTransportCommand) -> MusicQueueOrder.Step? {
         musicOrder.step(command, at: queueIndex, repeatMode: repeatMode,
-                        restartPrevious: command == .previous && player?.restartsSongOnPrevious == true)
+                        restartPrevious: command == .previous && !musicFinished && player?.restartsSongOnPrevious == true)
     }
 
     func refreshMusicCommands() {
@@ -2089,8 +2122,29 @@ public final class MacSession {
         }
     }
 
+    func toggleMusic(_ current: MacPlayer) {
+        guard player === current, current.isMusic, !busy, !switchingProfile, musicLibrariesAvailable,
+              musicCursor.owner?.authorized == true else { return }
+        if musicFinished || current.failed {
+            startMusic(musicOrder, at: queueIndex, sections: musicSections)
+        } else {
+            current.toggle()
+        }
+    }
+
+    func seekMusic(to position: TimeInterval, for current: MacPlayer) {
+        guard player === current, current.isMusic, position.isFinite, position >= 0, !busy,
+              !switchingProfile, musicLibrariesAvailable, musicCursor.owner?.authorized == true else { return }
+        if musicFinished {
+            startMusic(musicOrder, at: queueIndex, sections: musicSections, position: position)
+        } else {
+            current.seek(position)
+        }
+    }
+
     func advance(_ command: MusicTransportCommand) {
-        guard let player, player.isMusic, musicCursor.suspended == nil, !busy, unlockRequest == nil else { return }
+        guard let player, player.isMusic, musicCursor.suspended == nil, !busy, !switchingProfile,
+              command != .ended || !musicFinished else { return }
         guard musicLibrariesAvailable else { retireUnavailableMusic(); return }
         guard library?.source(queue[queueIndex].sourceAccountID)?.authorized == true else {
             closePlayer()
@@ -2108,7 +2162,12 @@ public final class MacSession {
             var order = musicOrder
             order.reshuffle(avoiding: queueIndex)
             startMusic(order, at: 0, sections: musicSections, travel: travel)
-        case .finish: closePlayer()
+        case .finish:
+            // End the reporting session once, but keep the final occurrence and
+            // edited queue visible until the listener replays or closes them.
+            musicCursor.finished = true
+            closing = player.stop()
+            closingMusicReports = true
         case nil: break
         }
     }
@@ -2123,7 +2182,7 @@ public final class MacSession {
         }
         let sameSeries = episode?.seriesID != nil && episode?.seriesID == item.seriesID
             && library?.source(episode?.sourceAccountID) === owner
-        let quality = sameSeries ? episodeQuality : .original
+        let quality = sameSeries ? episodeQuality : nil
         playVideo(item, quality: quality, playlist: nil, replacing: current)
     }
 
@@ -2154,6 +2213,7 @@ public final class MacSession {
                 }
             }
             if let item = selectedItem, let viewer {
+                player.category = ContentClassifier.subtitleCategory(for: item)
                 player.panelContent = MacPlaybackPanel(item: item, owner: owner, session: self, player: player,
                                                        spoilers: viewer.spoilers)
             }
@@ -2255,11 +2315,20 @@ public final class MacSession {
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized else { throw AppError.unauthorized }
                 if case .audio(let audio) = request {
-                    guard musicLibrariesAvailable, unlockRequest == nil else { throw AppError.accessRestricted }
-                    musicCursor.playbackArtwork = audio.track.artworkURL
+                    guard musicLibrariesAvailable, !switchingProfile else { throw AppError.accessRestricted }
+                    musicCursor.details = queue[queueIndex].fillingMusicDetails(from: audio.track)
                 }
                 if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
                     throw AppError.accessRestricted
+                }
+                if current == nil, !replacingStream, let selectedItem, case .video(let video) = request,
+                   try await MacExternalPlayer.launch(item: selectedItem, request: video, url: url, library: library,
+                                                      model: externalPlayer, isCurrent: {
+                       self.viewer === library.viewer && self.library?.source(library.account.id) === library &&
+                           !self.switchingProfile && self.player == nil
+                   }) {
+                    await request.release(on: library.provider)
+                    return
                 }
                 let player = try MacPlayer(url: url, title: title, request: request, provider: library.provider,
                                            settings: library.playback.settings, subtitles: library.subtitles,
@@ -2283,6 +2352,7 @@ public final class MacSession {
                         episode = nil
                         if musicCursor.suspended == nil || !musicLibrariesAvailable { resetMusicQueue() }
                     }
+                    guard !(error is CancellationError), (error as? AppError) != .cancelled else { return }
                     failure = (error as? StreamingQualityError)?.userMessage
                         ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
                 }
@@ -2370,6 +2440,7 @@ public struct MacRootView: View {
                         MacFirstRun(viewer: viewer, profile: profile)
                     } else {
                         MacBrowser(library: library)
+                            .modifier(MacAmbientScope(session: session, library: library))
                             .id(ObjectIdentifier(library))
                     }
                 }
@@ -2394,7 +2465,7 @@ public struct MacRootView: View {
                session.player?.isMusic == true || session.preparingMusic {
                 MacMusicPresentation(dock: musicDock).ignoresSafeArea()
             }
-            if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil {
+            if session.busy && !session.preparingMusic && session.versionChoice.prompt == nil && session.resumeChoice.prompt == nil {
                 VStack {
                     ProgressView()
                     Button("Cancel", action: session.cancelPreparation)
@@ -2463,6 +2534,7 @@ public struct MacRootView: View {
             session.mediaLinks.update(in: session)
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
+        .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },
             set: { if !$0 && session.versionChoice.prompt != nil { session.cancelPreparation() } }
@@ -2713,7 +2785,10 @@ public struct MacMediaCommands: Commands {
         }
         CommandMenu("Playback") {
             Group {
-                Button("Play/Pause") { session?.player?.toggle() }
+                Button("Play/Pause") {
+                    if let player = session?.player, player.isMusic { session?.toggleMusic(player) }
+                    else { session?.player?.toggle() }
+                }
                 if session?.player?.isMusic != true {
                     Button("Jump back") { session?.player?.skipBackward() }
                         .disabled(session?.player?.isLive == true)
@@ -2745,9 +2820,9 @@ public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: String, CaseIterable {
         case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV
-        case allScreens, home, libraryPresentation, detail, profiles, sync
+        case allScreens, home, libraryPresentation, detail, musicPlayer, profiles, sync
 
-        static let screens: [Page] = [.allScreens, .home, .libraryPresentation, .detail]
+        static let screens: [Page] = [.allScreens, .home, .libraryPresentation, .detail, .musicPlayer]
         static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) }
             + screens + [.profiles, .sync]
 
@@ -2759,6 +2834,7 @@ public struct MacPlaybackSettings: View {
             case .home: "Home"
             case .libraryPresentation: SettingsCopy.libraries
             case .detail: "Movie & show details"
+            case .musicPlayer: "Music player"
             case .profiles: "Profiles"
             default: ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync"
             }
@@ -2770,6 +2846,7 @@ public struct MacPlaybackSettings: View {
             case .home: "house"
             case .libraryPresentation: "books.vertical"
             case .detail: "film"
+            case .musicPlayer: "music.note"
             case .profiles: SettingsSearchPage.profiles.symbol
             default: ProfileSettingsCategory(rawValue: rawValue)?.symbol ?? SettingsSearchPage.sync.symbol
             }
@@ -2791,6 +2868,7 @@ public struct MacPlaybackSettings: View {
             case .appearance, .playback: true
             case .home, .libraries: session.library != nil && session.canManageProfiles
             case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
+            case .musicPlayer: session.musicPlayer != nil && session.library?.hasMusicLibrary == true && !session.switchingProfile
             case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
                 session.library?.liveTVDiscoveryFailed == true)
             case .screensNavigation, .allScreens, .detail, .subtitles: session.viewer != nil && !session.switchingProfile
@@ -2845,14 +2923,11 @@ public struct MacPlaybackSettings: View {
             if let library = session.library { MacLibrarySettings(session: session, library: library, live: page == .liveTV) }
         case .trailersAndMusic:
             if let viewer = session.viewer {
-                @Bindable var background = viewer.heroBackground
-                Form {
-                    Picker("Trailers", selection: $background.settings.trailerSources) {
-                        ForEach(TrailerSourcePolicy.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }.macSetting("trailer-sources")
-                }
+                MacAmbientSettings(session: session, background: viewer.heroBackground, theme: viewer.themeMusic)
             }
         case .playback: MacPlayerSettings(session: session)
+        case .musicPlayer:
+            if let model = session.musicPlayer { MacMusicSettings(model: model) }
         case .trackers:
             if let runtime = session.trackers, !session.switchingProfile {
                 MacTrackerSettings(runtime: runtime, selected: tracker).id(ObjectIdentifier(runtime))
@@ -2862,7 +2937,7 @@ public struct MacPlaybackSettings: View {
                 MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: session.library?.liveTVAccounts.isEmpty == false,
                                     live: target?.id == "live-subtitle-style",
                                     section: target?.subtitlePage ?? .appearance,
-                                    playback: session.library == nil ? nil : viewer.playback)
+                                    viewer: session.library == nil ? nil : viewer)
                     .id(ObjectIdentifier(viewer))
             }
         }
@@ -3099,7 +3174,6 @@ private struct MacLibrarySettings: View {
 }
 
 private struct MacPlayerSettings: View {
-    @Environment(\.locale) private var locale
     let session: MacSession
 
     var body: some View {
@@ -3112,6 +3186,15 @@ private struct MacPlayerSettings: View {
                             .macSetting("autoplay-next-episode")
                         Toggle("Autoplay next playlist item", isOn: $playback.settings.autoPlayNextPlaylistItem)
                             .macSetting("autoplay-next-playlist")
+                        Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
+                            .macSetting("show-up-next-card")
+                        if playback.settings.showUpNextCard {
+                            Picker("Show at least", selection: $playback.settings.upNextLeadSeconds) {
+                                ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
+                                    Text("\($0) sec before the end").tag($0)
+                                }
+                            }.macSetting("up-next-lead")
+                        }
                         Toggle("Identify songs", isOn: $playback.settings.identifySongs)
                             .macSetting("identify-songs")
                     }
@@ -3129,6 +3212,8 @@ private struct MacPlayerSettings: View {
                 @Bindable var playback = viewer.playback
                 MacSettingsSection(title: PlaybackFormSection.seeking.title, systemImage: "goforward") {
                     if session.library != nil {
+                        Toggle("Ask to resume or start over", isOn: $playback.settings.askBeforeResuming)
+                            .macSetting("ask-before-resuming")
                         Picker("Rewind on resume", selection: $playback.settings.resumeRewindInterval) {
                             ForEach(ResumeRewindInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
@@ -3142,7 +3227,10 @@ private struct MacPlayerSettings: View {
                         ForEach(SkipInterval.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .macSetting("skip-forward")
+                    Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
+                        .macSetting("seek-without-pausing")
                 }
+                if session.library != nil { MacSkipPreferences(playback: playback) }
                 if let library = session.library,
                    library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                     MacSettingsSection(title: PlaybackFormSection.versions.title, systemImage: "film.stack") {
@@ -3152,20 +3240,15 @@ private struct MacPlayerSettings: View {
                     }
                 }
                 MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
-                    Picker("Preferred audio language", selection: $playback.settings.audioLanguagePreference) {
-                        ForEach(AudioLanguagePreference.pickerOptions, id: \.self) { preference in
-                            switch preference {
-                            case .original: Text("Original language").tag(preference)
-                            case .device: Text("Device language").tag(preference)
-                            case .language(let code):
-                                Text(verbatim: TrackLabeling.trackLanguageName(forCode: code, in: locale) ?? code).tag(preference)
-                            }
-                        }
-                    }
-                    .macSetting("audio-language")
-                    if session.library != nil {
-                        Toggle("Remember audio per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
-                            .macSetting("remember-audio")
+                    MacAudioPreferences(playback: playback, policy: viewer.audioPolicy, hasLibrary: session.library != nil)
+                }
+                MacVideoPreferences(playback: playback).defaultAppStorage(viewer.defaults)
+                if let support = session.library?.qualitySupport {
+                    MacStreamingPreferences(settings: $playback.settings.streaming, support: support)
+                }
+                if session.library != nil {
+                    MacSettingsSection(title: PlaybackFormSection.advanced.title, systemImage: "gearshape") {
+                        MacExternalPlayerPicker(legacy: playback.settings.externalPlayer, model: session.externalPlayer)
                     }
                 }
                 MacSettingsSection(title: "Player tabs", systemImage: "rectangle.stack") {

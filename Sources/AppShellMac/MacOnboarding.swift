@@ -367,6 +367,8 @@ final class MacViewer {
     let playback: PlaybackSettingsModel
     var trackers: MacTrackerRuntime?
     private(set) var audioPolicy: AudioPolicyModel
+    private(set) var subtitleBehavior: SubtitleBehaviorModel
+    private(set) var subtitlePolicy: SubtitlePolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
@@ -377,6 +379,8 @@ final class MacViewer {
     private(set) var contentRatings: ContentRatingSettingsModel
     private(set) var hero: HeroSettingsModel
     private(set) var heroBackground: HeroBackgroundSettingsModel
+    private(set) var themeMusic: ThemeMusicSettingsModel
+    private(set) var musicPlayer: MusicPlayerSettingsModel
     private(set) var spoilers: SpoilerSettingsModel
     private(set) var detailPage: DetailPageSettingsModel
     let related: MacRelatedPreference
@@ -393,6 +397,8 @@ final class MacViewer {
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
+        subtitleBehavior = SubtitleBehaviorModel(store: SubtitleBehaviorStore(defaults: defaults, namespace: namespace))
+        subtitlePolicy = SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults, namespace: namespace))
         trackStore = SeriesTrackPreferenceStore(defaults: defaults, namespace: namespace)
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
@@ -410,6 +416,8 @@ final class MacViewer {
         contentRatings = ContentRatingSettingsModel(store: ContentRatingSettingsStore(defaults: defaults, namespace: namespace))
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
         heroBackground = HeroBackgroundSettingsModel(store: HeroBackgroundSettingsStore(defaults: defaults, namespace: namespace))
+        themeMusic = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults, namespace: namespace))
+        musicPlayer = MusicPlayerSettingsModel(store: MusicPlayerSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
         related = MacRelatedPreference(defaults: defaults, namespace: namespace)
@@ -428,6 +436,8 @@ final class MacViewer {
         fresh.hero.setDiscoveryPolicy { allowed }
         appearance = fresh.appearance
         audioPolicy = fresh.audioPolicy
+        subtitleBehavior = fresh.subtitleBehavior
+        subtitlePolicy = fresh.subtitlePolicy
         home = fresh.home
         watchlistBrowse = fresh.watchlistBrowse
         cards = fresh.cards
@@ -435,6 +445,8 @@ final class MacViewer {
         contentRatings = fresh.contentRatings
         hero = fresh.hero
         heroBackground = fresh.heroBackground
+        themeMusic = fresh.themeMusic
+        musicPlayer = fresh.musicPlayer
         spoilers = fresh.spoilers
         detailPage = fresh.detailPage
         // The running player and tracker services hold these two model references.
@@ -449,9 +461,9 @@ final class MacViewer {
     }
 
     func subtitleSelection(for item: MediaItem, remembered: RememberedSubtitleSelection?) -> SubtitleStartupSelection? {
-        guard let remembered, !item.isExtra, !item.isTrailer else { return nil }
-        let behavior = SubtitleBehaviorStore(defaults: defaults, namespace: namespace).load()
-        let policy = SubtitlePolicyStore(defaults: defaults, namespace: namespace).resolvedPolicy(behavior: behavior)
+        guard !item.isExtra, !item.isTrailer else { return nil }
+        let behavior = subtitleBehavior.settings
+        let policy = subtitlePolicy.resolvedPolicy(behavior: behavior)
         return SubtitleStartupSelection(remembered: remembered,
                                         rule: policy.effectiveRule(for: ContentClassifier.subtitleCategory(for: item)),
                                         behavior: behavior)

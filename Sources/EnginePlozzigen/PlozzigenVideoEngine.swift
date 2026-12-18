@@ -1459,18 +1459,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.foldsDolbyVisionFEL = convertsFEL
         options.dolbyVisionHandling = convertsFEL ? .profile7KnownLayers : .profile7MELOnly
         applyVideoUpscaling(videoUpscaling, to: &options)
-        // Aether uses approximately four-second segments and clamps the maximum
-        // to 2,700, retaining its free-space budget and producer backpressure.
-        switch readAhead {
-        case .automatic: options.forwardBufferSegments = nil
-        case .oneMinute: options.forwardBufferSegments = 15
-        case .fiveMinutes: options.forwardBufferSegments = 75
-        case .tenMinutes: options.forwardBufferSegments = 150
-        case .maximumAvailable: options.forwardBufferSegments = 2_700
-        }
-        // Explicit durations may exceed the automatic 2 GiB cap. The engine still
-        // clamps this request to its available-space limit and shared retention ledger.
-        options.sessionCacheByteBudget = readAhead == .automatic ? nil : Int.max
+        options.applyReadAhead(readAhead)
         applyLiveOutputPolicy(outputPolicy, to: &options)
         return options
     }
@@ -1540,16 +1529,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private nonisolated static func applyVideoUpscaling(_ selection: PlaybackVideoUpscaling, to options: inout LoadOptions) {
-        options.upscalesLowResolutionVideo = selection != .off
-        options.upscalesFullHDVideo = selection == .standard || selection == .animation
-        switch selection {
-        case .automatic(let isAnimation):
-            options.limitsUpscalingTo720p = true
-            options.upscaleScaler = isAnimation ? .lineArt : .automatic
-        case .off, .standard, .animation:
-            options.limitsUpscalingTo720p = false
-            options.upscaleScaler = selection == .animation ? .lineArt : .automatic
-        }
+        options.applyUpscaling(selection)
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {

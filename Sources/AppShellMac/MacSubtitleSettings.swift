@@ -41,7 +41,7 @@ struct MacSubtitleSettings: View {
     let supportsLiveTV: Bool
     @State var live = false
     @State var section = SettingsSearchSubtitlePage.appearance
-    var playback: PlaybackSettingsModel?
+    var viewer: MacViewer?
     var inPlayer = false
     var bitmap = false
     @State private var confirmingReset = false
@@ -92,8 +92,9 @@ struct MacSubtitleSettings: View {
                 .padding(.horizontal, 20).padding(.top, 12)
             }
             Form {
-                if !editingLive, let playback {
-                    @Bindable var playback = playback
+                if !editingLive, let viewer {
+                    @Bindable var playback = viewer.playback
+                    MacSubtitlePreferences(behavior: viewer.subtitleBehavior, policy: viewer.subtitlePolicy)
                     Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
                         .toggleStyle(MacSettingsSwitchStyle())
                         .macSetting("subtitle-remember")

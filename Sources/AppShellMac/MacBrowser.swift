@@ -1459,10 +1459,11 @@ struct MacHero: View {
     let detail: Bool
     var libraryTarget: MediaItem?
     var version: MediaVersion?
-    var quality: StreamingQuality = .original
+    var quality: StreamingQuality?
     var detailActions: MacDetailActions?
     var pager: MacHeroPager?
     var slide: MacHeroSlide?
+    var ambientEnabled = false
     var foregroundVisible = true
     var finishSlide: ((MacHeroSlide) -> Void)?
     @Environment(MacSession.self) private var session
@@ -1473,6 +1474,9 @@ struct MacHero: View {
         let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(hero: item, spoilers: spoilers)
         let target = libraryTarget ?? item
+        let trailer = session.ambient.trailer
+        let showingTrailer = ambientEnabled && slide == nil &&
+            trailer.showsVideo(on: detail ? .detail : .home, itemID: target.stablePresentationID)
         let hero = session.viewer?.hero.effectiveSettings ?? .default
         let preferences = detail ? session.viewer?.detailPage.settings ?? .default : hero.ratingPreferences
         let logoSize = detail ? preferences.logoSize : hero.logoSize
@@ -1488,7 +1492,7 @@ struct MacHero: View {
             }
             .overlay {
                 MacArtwork(url: artwork.url, maxPixels: 2560, blurred: artwork.blurred) { image in
-                    if image != nil || slide != nil {
+                    if image != nil || slide != nil || showingTrailer {
                         ZStack {
                             if let slide {
                                 MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
@@ -1499,6 +1503,7 @@ struct MacHero: View {
                                     DesktopHomeHero.artwork(image)
                                 }
                             }
+                            if showingTrailer { MacTrailerLayer(player: trailer.player) }
                             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
                                                          wash: contrast == .increased ? 0.36 : 0.12)
                                 .environment(\.heroScrimHeightScale, textSize.scrimHeightScale(
@@ -1552,6 +1557,7 @@ struct MacHero: View {
                 .accessibilityHidden(slide != nil)
             }
             .overlay(alignment: .bottom) { pager }
+            .modifier(MacHeroAmbient(item: target, detail: detail, enabled: ambientEnabled && slide == nil))
     }
 }
 
@@ -1749,7 +1755,7 @@ struct MacHeroPlay: View {
     let item: MediaItem
     let detail: Bool
     let version: MediaVersion?
-    let quality: StreamingQuality
+    let quality: StreamingQuality?
     @Environment(MacSession.self) private var session
     @Environment(\.macPlaylistOrigin) private var playlistOrigin
     @State private var resolver = MacHeroPlayback()
@@ -2956,6 +2962,12 @@ struct MacDetailActions: View {
         }
         if video, versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0 {
             Menu {
+                if [.jellyfin, .emby, .plex].contains(library.provider.kind) {
+                    MacExternalPlayerActions(session: session) { player in
+                        session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
+                                     quality: quality, playlistOrigin: playlistOrigin)
+                    }
+                }
                 if (item.resumePosition ?? 0) > 0 {
                     Button("Start Over", systemImage: "arrow.counterclockwise") {
                         session.play(item, version: versions.first { $0.id == versionID }, quality: quality, restart: true,
@@ -3118,7 +3130,7 @@ struct MacDetail: View {
     @State private var inventory: MediaItem?
     @State private var loadingVersions = false
     @State private var versionError = false
-    @State private var quality: StreamingQuality = .original
+    @State private var quality: StreamingQuality?
     @State private var extras: [MediaExtra] = []
     @Environment(MacSession.self) private var session
 
@@ -3132,6 +3144,8 @@ struct MacDetail: View {
 
     var body: some View {
         let selectedVersion = versions.first { $0.id == versionID }
+        let selectedQuality = Binding(get: { quality ?? library.streamingOptions(for: heroItem).quality },
+                                      set: { quality = $0 })
         let policy = library.viewer.heroBackground.settings.trailerSources
         let visibleExtras = extras.filter { $0.kind != .trailer || policy.allows($0.playbackItem) }
         let actions = resolved.map { media in
@@ -3139,13 +3153,14 @@ struct MacDetail: View {
                 library: library, item: media,
                 downloadVersion: selectedVersion ?? (inventory != nil && versions.count == 1 ? versions.first : media.selectedVersion),
                 trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
-                versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: $quality,
+                versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: selectedQuality,
                 loadingVersions: $loadingVersions, update: update
             )
         }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacHero(item: heroItem, detail: true, version: selectedVersion, quality: quality, detailActions: actions)
+                MacHero(item: heroItem, detail: true, version: selectedVersion, quality: quality, detailActions: actions,
+                        ambientEnabled: resolved != nil)
                     .disabled(updating || (resolved == nil && item.explicitSourceSelection))
                     .task(id: loadingVersions) {
                         guard loadingVersions, let resolved else { return }

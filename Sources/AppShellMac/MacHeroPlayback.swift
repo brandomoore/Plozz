@@ -63,7 +63,7 @@ final class MacHeroPlayback {
         return nil
     }
 
-    func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality, detail: Bool = false) async {
+    func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality?, detail: Bool = false) async {
         guard !Task.isCancelled, !resolving, !session.busy else { return }
         guard let root = session.library, let owner = Self.source(for: item, session: session) else {
             session.failure = "Title unavailable"

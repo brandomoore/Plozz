@@ -236,7 +236,7 @@ struct MacHomeCarousel: View {
 
     private struct Dwell: Equatable {
         let start: Date
-        let seconds: Int
+        let seconds: TimeInterval
         let current: String
         let next: String
     }
@@ -249,7 +249,7 @@ struct MacHomeCarousel: View {
             let running = canPage && settings.autoAdvance && !reduceMotion && !voiceOver
                 && visible && active && !focused && session.player == nil
             let dwell = running && !pointer.isPaused && pending == nil && slide == nil
-                ? Dwell(start: dwellStart, seconds: settings.autoAdvanceSeconds, current: item.stablePresentationID,
+                ? Dwell(start: dwellStart, seconds: dwellDuration, current: item.stablePresentationID,
                         next: titles[(index + 1) % titles.count].stablePresentationID) : nil
             let incoming = slide.flatMap { slide in titles.first { $0.stablePresentationID == slide.target } }
             let validSlide = incoming.map { MacEpisodeArtwork(hero: $0, spoilers: session.spoilers) } == slide?.artwork
@@ -265,7 +265,8 @@ struct MacHomeCarousel: View {
                 guard canPage, let destination = titles.firstIndex(where: { $0.stablePresentationID == target.stablePresentationID })
                 else { return }
                 select(target.stablePresentationID, forward: destination > index)
-            } : nil, slide: validSlide ? slide : nil, foregroundVisible: foregroundVisible || !validSlide,
+            } : nil, slide: validSlide ? slide : nil, ambientEnabled: !obscured && visible && pending == nil,
+                    foregroundVisible: foregroundVisible || !validSlide,
                     finishSlide: finishSlide)
             .task(id: lookup) {
                 verified = nil
@@ -302,6 +303,9 @@ struct MacHomeCarousel: View {
                 await prepare(request)
             }
             .onChange(of: running) { _, _ in resetDwell() }
+            .onChange(of: dwellDuration) { _, seconds in
+                if seconds > 0, session.ambient.trailer.isReady { resetDwell() }
+            }
             .onChange(of: settings.autoAdvanceSeconds) { _, _ in resetDwell() }
             .background {
                 if canPage && active && visible && session.player == nil {
@@ -324,7 +328,7 @@ struct MacHomeCarousel: View {
             }
             .task(id: dwell) {
                 guard let dwell else { return }
-                let deadline = dwell.start.addingTimeInterval(Double(dwell.seconds))
+                let deadline = dwell.start.addingTimeInterval(dwell.seconds)
                 do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
                 catch { return }
                 guard !Task.isCancelled, !pointer.isPaused, dwellStart == dwell.start,
@@ -334,9 +338,16 @@ struct MacHomeCarousel: View {
         }
     }
 
+    private var dwellDuration: TimeInterval {
+        let trailer = session.ambient.trailer
+        return HeroTrailerTimeline.duration(autoAdvanceSeconds: settings.autoAdvanceSeconds,
+                                            mode: trailer.activeSurfaceRole == .home && trailer.isReady ? .trailer : .off,
+                                            trailerDuration: trailer.duration)
+    }
+
     private func gauge(running: Bool, at now: Date) -> HeroGaugeState {
         .resolve(autoAdvance: running, dwellStart: dwellStart,
-                 dwellDuration: Double(settings.autoAdvanceSeconds), now: now)
+                 dwellDuration: dwellDuration, now: now)
     }
 
     private func page(from index: Int, forward: Bool) {

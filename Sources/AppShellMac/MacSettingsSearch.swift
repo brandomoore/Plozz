@@ -76,7 +76,8 @@ struct MacSettingsCatalog {
         if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
         if viewer.spoilers.settings.isEnabled { add(.allScreens, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
-        add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", PlayerOptionalTab.chapters.macSearchID])
+        add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", "read-ahead",
+                        "video-upscaling", "lossless-audio", "seek-without-pausing", PlayerOptionalTab.chapters.macSearchID])
         if viewer.playback.settings.controlsAutoHide != .never { add(.playback, ["auto-hide-delay"]) }
         add(.subtitles, ["subtitle-size", "subtitle-font", "subtitle-color", "style-weight", "style-text-opacity",
                          "style-opacity", "subtitle-reference", "subtitle-position", "style-extra-line",
@@ -93,8 +94,29 @@ struct MacSettingsCatalog {
         }
         if let library, library.active, library.profileID == viewer.profileID {
             add(.libraryPresentation, Self.libraryCaptions(session).map { "card-label-view-\($0.rawValue)" })
-            add(.trailersAndMusic, ["trailer-sources"])
-            add(.subtitles, ["subtitle-remember"])
+            let background = viewer.heroBackground.settings
+            add(.trailersAndMusic, ["trailer-sources", "detail-background"])
+            if background.trailerSources.allowsServerTrailers { add(.trailersAndMusic, ["hero-trailers"]) }
+            if background.homeTrailerPlaybackEnabled { add(.trailersAndMusic, ["hero-trailers-muted"]) }
+            if background.detailTrailerEnabled { add(.trailersAndMusic, ["detail-trailer-muted"]) }
+            if background.themeMusicEnabled { add(.trailersAndMusic, ["theme-music-volume"]) }
+            if library.hasMusicLibrary {
+                add(.musicPlayer, ["music-style", "mac-lyrics"])
+                nativeEntries.append(.init("mac-lyrics", page: .musicPlayer, title: "Look up synced lyrics",
+                                           keywords: "music lyrics LRCLIB"))
+            }
+            add(.subtitles, ["subtitle-remember", "subtitle-default", "subtitle-separate", "subtitle-language", "subtitle-sdh"])
+            add(.playback, ["audio-separate", "external-player", "ask-before-resuming", "show-up-next-card", "skip-intros"])
+            if viewer.playback.settings.showUpNextCard { add(.playback, ["up-next-lead"]) }
+            if viewer.playback.settings.skipMarkersEnabled {
+                add(.playback, ["skip-default"])
+                if viewer.playback.settings.skipIntros == .autoDelay { add(.playback, ["skip-default-delay"]) }
+            }
+            for category in ContentCategory.allCases where category != .other {
+                if !viewer.audioPolicy.overrides.isEmpty { add(.playback, ["audio-language-\(category.rawValue)"]) }
+                if !viewer.subtitlePolicy.overrides.isEmpty { add(.subtitles, ["subtitle-default-\(category.rawValue)"]) }
+            }
+            if library.qualitySupport != nil { add(.playback, ["quality-local", "quality-remote", "quality-codec", "quality-force"]) }
             if viewer.hero.allowsDiscovery { add(.detail, ["mac-related"]) }
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
                                        keywords: "recommendations similar movies shows anime TMDB AniList",
@@ -142,7 +164,8 @@ struct MacSettingsCatalog {
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
             guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
-                  entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
+                  entry.platform == nil || route == .trackers || entry.id.hasPrefix("quality-"),
+                  !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"

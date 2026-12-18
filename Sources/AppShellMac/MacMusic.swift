@@ -9,6 +9,7 @@ import FeatureMusicCore
 import ImageIO
 import SharedRendering
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor private enum MusicLayout {
     static let pageInset: CGFloat = 28
@@ -375,7 +376,7 @@ struct MacMusicTransport: View {
             .disabled(session.musicStep(.previous) == nil)
             .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
             if large { Spacer(minLength: 0) }
-            Button { player?.toggle() } label: {
+            Button { if let player { session.toggleMusic(player) } } label: {
                 MusicPlayPauseGlyph(playing: playing,
                                     play: Image(systemName: "play.fill").resizable().scaledToFit(),
                                     pause: Image(systemName: "pause.fill").resizable().scaledToFit())
@@ -571,9 +572,11 @@ private struct MacNowPlaying<Options: View>: View {
         .opacity(expanded ? 0.1 : 1)
         .allowsHitTesting(!expanded)
         .background(alignment: .bottom) {
-            if let player {
+            if session.musicFinished {
+                Capsule().fill(.primary.opacity(0.45)).frame(height: 2).padding(.bottom, 5)
+            } else if let player {
                 MacPlayerView(player: player, close: session.closePlayer, ended: {
-                    if session.player === player { session.advance(.ended) }
+                    session.finished(player)
                 })
                 .id(ObjectIdentifier(player))
             } else {
@@ -726,7 +729,7 @@ struct MacMusicQueue: View {
         let song = order.tracks[index]
         let playing = index == current
         func select() {
-            guard !playing else { return }
+            guard !playing || session.musicFinished else { return }
             if !embedded { dismiss() }
             session.editQueue(.play(id), for: player)
         }
@@ -735,11 +738,19 @@ struct MacMusicQueue: View {
             focused = id
         }
         return HStack(spacing: 6) {
+            if index > current {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.secondary).frame(width: 24)
+                    .contentShape(.rect)
+                    .draggable(MacMusicQueueDrag(revision: session.musicQueueRevision, occurrence: id))
+                    .help("Drag to reorder")
+                    .accessibilityHidden(true)
+            }
             Button(action: select) {
                 HStack(spacing: 10) {
                     if playing {
                         Image(systemName: "waveform").frame(width: 24).accessibilityHidden(true)
-                    } else {
+                    } else if index < current {
                         Text(index + 1, format: .number).monospacedDigit().foregroundStyle(.secondary).frame(width: 24)
                     }
                     MacMusicCover(url: song.artworkURL, kind: .track, compact: true).frame(width: 34, height: 34)
@@ -782,7 +793,34 @@ struct MacMusicQueue: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
+        .dropDestination(for: MacMusicQueueDrag.self) { items, _ in
+            guard items.count == 1, let drag = items.first,
+                  session.moveMusic(drag, to: id, for: player) else { return false }
+            focused = drag.occurrence
+            return true
+        }
         .id(id)
+    }
+}
+
+struct MacMusicQueueDrag: Codable, Transferable {
+    let revision: UUID
+    let occurrence: Int
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(for: Self.self, contentType: .json).visibility(.ownProcess)
+    }
+}
+
+extension MacSession {
+    @discardableResult
+    func moveMusic(_ drag: MacMusicQueueDrag, to target: Int, for current: MacPlayer) -> Bool {
+        guard drag.revision == musicQueueRevision,
+              let source = queueOccurrences.firstIndex(of: drag.occurrence),
+              let destination = queueOccurrences.firstIndex(of: target),
+              source > queueIndex, destination > queueIndex, source != destination else { return false }
+        editQueue(.move(drag.occurrence, by: destination - source), for: current)
+        return queueOccurrences[destination] == drag.occurrence
     }
 }
 
@@ -1323,7 +1361,7 @@ private struct MacMusicTracks: View {
                                  isCurrent: current?.isSameQueueEntry(as: track) == true) {
                     scope.play(tracks, startingAt: index, in: session)
                 } playOnly: {
-                    scope.play([track], startingAt: 0, in: session)
+                    session.playTracks([track], startingAt: 0, from: scope, replaceCurrent: true)
                 }
                 .accessibilityValue(Text("\(index + 1) of \(tracks.count)"), isEnabled: track.playlistEntryID != nil)
             }

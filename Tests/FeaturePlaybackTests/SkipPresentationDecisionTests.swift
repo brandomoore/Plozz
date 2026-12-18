@@ -1,6 +1,5 @@
 import XCTest
-import CoreModels
-@testable import FeaturePlayback
+@testable import CoreModels
 
 /// Tests the pure Skip-button presentation policy extracted from the player
 /// container. Pins the tricky rules: a grace-window seek offers a manual-only

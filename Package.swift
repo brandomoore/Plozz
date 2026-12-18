@@ -525,6 +525,7 @@ let package = Package(
         .target(
             name: "FeatureHomeCore",
             dependencies: [
+                "SharedRendering",
                 "HeroKit",
                 "HomeBrowseKit",
                 "PlaybackSelectionKit",
@@ -1251,6 +1252,7 @@ let package = Package(
             dependencies: [
                 "FeatureHome",
                 "FeatureHomeCore",
+                "SharedRendering",
                 "HeroUI",
                 "CoreModels",
                 "RatingsService",
@@ -1259,7 +1261,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureHomeCoreTests",
-            dependencies: ["FeatureHomeCore", "CoreModels", "MetadataKit", "ProviderJellyfin",
+            dependencies: ["FeatureHomeCore", "SharedRendering", "CoreModels", "MetadataKit", "ProviderJellyfin",
                            "CoreNetworking", "TestSupportPerformance", "TestSupportContentRefresh"]
         ),
         .testTarget(

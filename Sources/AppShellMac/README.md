@@ -110,6 +110,19 @@ than switching to another file in the same language. Embedded tracks match by
 language and role. Manually imported files stay with the original player. Local files,
 downloads and share playback keep their own routes.
 
+Settings > Playback uses the selected server's current connection to choose
+the local or remote quality limit. An explicit quality choice, including
+Maximum, overrides the saved limit for that play. Codec preference and Force
+transcoding apply to compatible servers. Video buffer and Prefer lossless audio
+belong to the Mac. Video upscaling, the resume prompt, skip modes, Up Next
+and track choices belong to the profile.
+
+Choose Infuse or VLC as the default player, or use **Play With** on Details.
+Direct Jellyfin, Emby and Plex links can include a server access token. Only
+choose an app you trust. External apps do not return watch progress on Mac;
+VLC opens the file without a resume position. Unsupported sources, conversions
+and unavailable apps keep using the built-in player.
+
 **Preferred audio language** in Settings > Playback uses the same title and
 profile rules as mobile and TV. Original uses known title metadata, then the
 shared original-language lookup; if unknown, the file default applies.
@@ -117,6 +130,8 @@ Manual movie selections are remembered. With **Remember audio per series** on,
 the next episode matches the chosen language, role and mix instead of reusing
 a stream number. Only manual changes update the preference.
 
+Audio language and subtitle mode can be set separately for movies, TV shows
+and anime. The subtitle language and SDH preference apply across categories.
 **Remember subtitles per series** in Settings > Subtitles saves a manual
 primary language or Off for the current profile. Forced selections stay off
 when the next episode has no matching forced track. Changing secondary
@@ -202,9 +217,12 @@ replaces cloud data from this device. **Erase Sync Data** deletes shared data
 and resets local accounts and profiles. Builds without the entitlement and
 hosted tests never construct a CloudKit container.
 
-Not all mobile customization and discovery surfaces are implemented. The Mac
-honors the trailer source setting for manual playback, not background autoplay
-or theme music. Kids profiles disable
+Not all mobile customization and discovery surfaces are implemented. Home and
+Details can autoplay a server trailer behind the visible hero, muted by default.
+Reduce Motion suppresses automatic video. Details can play theme music instead.
+The speaker button affects the current preview, not the saved defaults. Starting
+regular playback, switching viewers or leaving the page stops ambient playback.
+Kids profiles disable
 Discovery. Content restrictions come from the server user, not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
@@ -418,6 +436,9 @@ Previous restarts the current song after three seconds; earlier it steps back
 without wrapping past the first song. Repeat cycles through All, One and Off.
 Repeat One replays the same song when it ends but still allows manual skips.
 Repeat All starts a fresh pass at the end, reshuffling if Shuffle is on.
+With Repeat off, the final song stays ready to replay with the edited queue.
+Selecting the current song opens Now Playing without restarting it.
+Choose its appearance in **Screens & Navigation > Music player**.
 Click the speaker for volume or
 **AirPlay** beside it to choose an output in the macOS route picker. For songs
 that use the software decoder, select the Mac's output in Control Center > Sound.
@@ -446,8 +467,9 @@ seek controls. Closing playback clears the card.
 as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,
 then click to seek. Plain lyrics scroll manually. The Mac
 requests lyrics from the song's own server only while the panel is open.
-If the server has none and lyrics lookups are enabled, it can send the song's
-title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.
+If the server lacks timed lyrics and **Look up synced lyrics** is enabled, it can
+send the song's title, artist, album and duration to LRCLIB. The setting applies
+to all profiles on this Mac. Plain server lyrics remain available if no synced copy is found.
 
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. The dock stays in
@@ -457,7 +479,7 @@ checks the song's playback details. The cover and background share that image.
 Use **Playback options > Cancel** to cancel a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
-to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape
+to play it, and drag or use Option-Up or Option-Down to reorder upcoming songs. Escape
 closes the popover. Turning off Shuffle restores the original order, including
 insertions but excluding cleared songs. Moving a song while shuffled only
 changes that shuffle. Edits keep the current song, position and pause state.

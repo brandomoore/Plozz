@@ -1,8 +1,9 @@
 import AppKit
+import AVFoundation
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
-import SharedRendering
+@testable import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -72,6 +73,189 @@ final class MacHeroPlaybackTests: XCTestCase {
         try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         session.viewer?.playback.settings.versionSelectionMode = .serverOrder
         return session
+    }
+
+    func testMutedHomeTrailerTransfersToDetailAndReleasesWithoutWatchReports() async throws {
+        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/LocalTrailers") { return .json(#"[{"Id":"clip","Name":"Clip","Type":"Trailer"}]"#) }
+            if path.hasSuffix("/PlaybackInfo") {
+                return .json(#"{"MediaSources":[{"Id":"cut","Container":"mp4","SupportsDirectPlay":true}]}"#)
+            }
+            if path.hasSuffix("/stream.mp4") {
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "trailer")
+            }
+            if path.hasSuffix("/clip") { return .json(#"{"Id":"clip","Name":"Clip","Type":"Trailer"}"#) }
+            return .json(#"{"Items":[{"Id":"film","Name":"Film","Type":"Movie","LocalTrailerCount":1}]}"#)
+        }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        let viewer = library.viewer
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, sourceAccountID: library.account.id)
+        let ambient = session.ambient
+        let detail = UUID()
+        defer { ambient.trailer.stop(); library.deactivate() }
+        viewer.heroBackground.settings.trailerSources = .off
+        await ambient.play(item, role: .home, surface: UUID(), in: session)
+        let disabled = await listener.requests
+        XCTAssertTrue(disabled.isEmpty)
+        viewer.heroBackground.settings.trailerSources = .serverOnly
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let host = NSHostingView(rootView: ScrollView {
+            MacHomeCarousel(titles: [item], settings: .default, obscured: false, reduceMotion: false,
+                            selectedID: .constant(item.stablePresentationID))
+        }.environment(session).environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, false))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func layer(in view: NSView) -> AVPlayerLayer? {
+            if let video = view.layer as? AVPlayerLayer { return video }
+            for child in view.subviews {
+                if let video = layer(in: child) { return video }
+            }
+            return nil
+        }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while layer(in: host)?.isReadyForDisplay != true && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(layer(in: host)?.isReadyForDisplay == true)
+        let loaded = try XCTUnwrap(ambient.trailer.player.currentItem)
+        XCTAssertTrue(ambient.trailer.player.isMuted)
+        XCTAssertTrue(ambient.trailer.showsVideo(on: .home, itemID: item.stablePresentationID))
+        await ambient.play(item, role: .detail, surface: detail, in: session)
+        window.contentView = nil
+        await Task.yield()
+        XCTAssertTrue(ambient.trailer.player.currentItem === loaded)
+        XCTAssertTrue(ambient.trailer.showsVideo(on: .detail, itemID: item.stablePresentationID))
+        ambient.release(detail)
+        XCTAssertNil(ambient.trailer.player.currentItem)
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("/PlaybackInfo") }.count, 1)
+        XCTAssertFalse(requests.contains { $0.target.contains("/Sessions/Playing") })
+        session.busy = true
+        XCTAssertNil(session.ambientSource(for: item))
+        session.busy = false
+        XCTAssertNil(session.ambientSource(for: item.taggingSource("other")))
+        library.deactivate()
+        XCTAssertNil(session.ambientSource(for: item))
+    }
+
+    func testDetailThemeUsesAuthorizedSourceAndStopsWhenForegroundPlaybackStarts() async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/Items/film/ThemeSongs" {
+                return .json(#"{"Items":[{"Id":"song","Name":"Theme","Type":"Audio"}],"TotalRecordCount":1}"#)
+            }
+            if path.hasPrefix("/Audio/song/") {
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: "theme")
+            }
+            return .init(status: 404)
+        }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        let viewer = library.viewer
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        viewer.heroBackground.settings.detailMode = .themeMusic
+        viewer.heroBackground.settings.trailerSources = .off
+        let theme = session.ambient.theme
+        theme.player.isMuted = true
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, sourceAccountID: library.account.id)
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        let host = NSHostingView(rootView: ScrollView {
+            MacHero(item: item, detail: true, ambientEnabled: true)
+        }.modifier(MacAmbientScope(session: session, library: library))
+            .environment(session).environment(\.appearsActive, true).environment(\.scenePhase, .active))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { theme.stop(); window.close(); library.deactivate() }
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !(theme.player.currentTime().seconds > 0) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(theme.currentPlaybackID, item.stablePresentationID)
+        XCTAssertGreaterThan(theme.player.currentTime().seconds, 0)
+        XCTAssertTrue(theme.player.isMuted)
+        XCTAssertNil(session.ambient.trailer.player.currentItem)
+        session.busy = true
+        let teardown = ContinuousClock.now + .seconds(2)
+        while theme.player.currentItem != nil && ContinuousClock.now < teardown { await Task.yield() }
+        XCTAssertNil(theme.player.currentItem)
+        let requests = await listener.requests
+        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Audio/song/") })
+        XCTAssertFalse(requests.contains { $0.target.contains("/Sessions/Playing") })
+    }
+
+    func testResumeGateCancelsBeforeNegotiationAndAppliesProfileTrackAndQualityRules() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("/PlaybackInfo") {
+                return .json("""
+                {"MediaSources":[{"Id":"cut","Container":"mp4","Bitrate":500000,"SupportsDirectPlay":true,"MediaStreams":[
+                {"Index":0,"Type":"Video","Codec":"h264","Width":640,"Height":360},
+                {"Index":1,"Type":"Audio","Codec":"aac","Language":"eng","Channels":2},
+                {"Index":2,"Type":"Audio","Codec":"aac","Language":"jpn","Channels":2},
+                {"Index":3,"Type":"Subtitle","Codec":"mov_text","Language":"fra","IsForced":true}]}]}
+                """)
+            }
+            return .json(#"{"Id":"film","Name":"Film","Type":"Movie","UserData":{"PlaybackPositionTicks":420000000}}"#)
+        }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        defer { session.cancelPreparation(); session.closePlayer(); library.deactivate() }
+        let viewer = library.viewer
+        viewer.playback.settings.askBeforeResuming = true
+        viewer.playback.settings.streaming.local = .hd1080
+        viewer.playback.settings.streaming.remote = .hd720
+        viewer.playback.settings.streaming.codec = .preferH264
+        viewer.audioPolicy.overrides[.movie] = .language("ja")
+        viewer.subtitleBehavior.settings.subtitleMode = .off
+        viewer.subtitlePolicy.overrides[.movie] = .init(mode: .forcedOnly, preferredLanguages: ["de"])
+        viewer.subtitleBehavior.settings.preferredSubtitleLanguage = "fr"
+        viewer.refreshSyncedSettings()
+        let item = MediaItem(id: "film", title: "Film", originalLanguage: "en", kind: .movie, resumePosition: 42,
+                             sourceAccountID: library.account.id)
+        let version = MediaVersion(id: "cut")
+        func ask() async throws -> MacResumeChoice.Prompt {
+            session.play(item, version: version)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while session.resumeChoice.prompt == nil && session.busy && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return try XCTUnwrap(session.resumeChoice.prompt)
+        }
+        let cancelled = try await ask()
+        session.cancelPreparation()
+        let second = try await ask()
+        session.resumeChoice.choose(false, id: cancelled.id)
+        XCTAssertEqual(session.resumeChoice.prompt?.id, second.id)
+        let before = await listener.requests
+        XCTAssertTrue(before.isEmpty)
+        session.resumeChoice.choose(true, id: second.id)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while session.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .video(let request) = session.player?.request else { return XCTFail("No video request: \(String(describing: session.failure))") }
+        let options = try XCTUnwrap(request.streamingOptions)
+        XCTAssertEqual(request.startPosition, 0)
+        XCTAssertEqual(options.quality, .hd720)
+        XCTAssertEqual(library.streamingOptions(for: item).quality, .hd1080, "After the first response the connection is confirmed local")
+        XCTAssertEqual(options.codec, .preferH264)
+        XCTAssertEqual(options.subtitleTrack?.id, 3)
+        XCTAssertEqual(request.preferredAudioLanguages.first, "ja")
+        XCTAssertEqual(library.streamingOptions(for: item, quality: .original).quality, .original)
+        viewer.playback.settings.streaming.forceTranscoding = true
+        XCTAssertTrue(library.streamingOptions(for: item).forceTranscoding)
+        XCTAssertFalse(library.streamingOptions(for: item.markingAsTrailer()).requiresConversionPolicy)
+        let other = MacViewer(profileID: "other", defaults: viewer.defaults)
+        XCTAssertTrue(other.audioPolicy.overrides.isEmpty)
+        XCTAssertTrue(other.subtitlePolicy.overrides.isEmpty)
+        XCTAssertEqual(other.playback.settings.streaming, .default)
     }
 
     func testLabelUsesOnlyMatchingHistoryWithoutFetching() async throws {
