@@ -1056,12 +1056,14 @@ struct MacPlayerRollover: ViewModifier {
     var face: MacVideoButtonStyle.Face = .pill
     var artworkAspect: CGFloat = 16 / 9
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func body(content: Content) -> some View {
         let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
-        content
+        let active = enabled && (pressed || hovered)
+        label(content, active: active)
             .overlay(alignment: .top) {
                 switch face {
                 case .artwork:
@@ -1072,12 +1074,17 @@ struct MacPlayerRollover: ViewModifier {
                         .allowsHitTesting(false)
                 case .icon, .pill:
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
-                case .circle:
+                case .circle, .musicDock:
                     EmptyView()
                 }
             }
             .background {
-                if case .circle(let diameter) = face {
+                if case .musicDock(let control) = face {
+                    Circle().fill(scheme == .dark ? Color.black : Color.white)
+                        .opacity(active ? (pressed ? 0.5 : 0.32) : 0)
+                        .frame(width: control.diameter, height: control.diameter)
+                        .allowsHitTesting(false)
+                } else if case .circle(let diameter) = face {
                     Circle().fill(.primary.opacity(intensity))
                         .frame(width: diameter, height: diameter)
                         .allowsHitTesting(false)
@@ -1086,10 +1093,51 @@ struct MacPlayerRollover: ViewModifier {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
             .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
     }
+
+    @ViewBuilder private func label(_ content: Content, active: Bool) -> some View {
+        if case .musicDock(let control) = face {
+            content
+                .foregroundStyle(scheme == .dark ? Color.white : Color.black)
+                .scaleEffect(active ? control.scale : CGSize(width: 1, height: 1), anchor: control.anchor)
+        } else {
+            content
+        }
+    }
 }
 
 package struct MacVideoButtonStyle: ButtonStyle {
-    package enum Face: Equatable { case icon, pill, artwork, circle(CGFloat) }
+    package enum Face: Equatable { case icon, pill, artwork, circle(CGFloat), musicDock(DockControl) }
+
+    package enum DockControl {
+        case mode, previous, playPause, next
+
+        var diameter: CGFloat {
+            switch self {
+            case .mode: 24
+            case .previous, .next: 31
+            case .playPause: 40
+            }
+        }
+
+        // The symbol's ink, not its layout frame, determines the visible inset.
+        var scale: CGSize {
+            switch self {
+            case .mode: .init(width: 0.9, height: 0.9)
+            case .previous, .next: .init(width: 0.90, height: 0.93)
+            case .playPause: .init(width: 0.82, height: 0.87)
+            }
+        }
+
+        var anchor: UnitPoint {
+            switch self {
+            case .mode: .center
+            case .previous: .init(x: 0.25, y: 0.5)
+            case .next: .init(x: 0.75, y: 0.5)
+            case .playPause: .init(x: 0.5, y: 0.55)
+            }
+        }
+    }
+
     private let face: Face
     private let artworkAspect: CGFloat
     @Environment(\.isEnabled) private var enabled
@@ -1103,8 +1151,8 @@ package struct MacVideoButtonStyle: ButtonStyle {
         let size = face == .icon ? MacVideoLayout.button : nil
         configuration.label
             .frame(width: size, height: size)
-            .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
             .modifier(MacPlayerRollover(pressed: configuration.isPressed, face: face, artworkAspect: artworkAspect))
+            .contentShape(face == .artwork ? AnyShape(Rectangle()) : AnyShape(Capsule()))
             .opacity(enabled ? 1 : 0.6)
     }
 }

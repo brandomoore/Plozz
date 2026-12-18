@@ -299,7 +299,7 @@ private struct MusicModeToggle: View {
                 .frame(width: diameter ?? 26, height: diameter ?? 28)
         }
         .toggleStyle(.button)
-        .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 24)))
+        .buttonStyle(MacVideoButtonStyle(diameter.map { .circle($0) } ?? .musicDock(.mode)))
         .frame(width: large ? 30 : nil, height: large ? 36 : nil)
         .accessibilityLabel(Text(title))
         .help(Text(title))
@@ -340,7 +340,6 @@ struct MacMusicTransport: View {
             }
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 31)))
         .disabled(player == nil)
     }
 
@@ -353,6 +352,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.backward)
             }
+            .buttonStyle(MacVideoButtonStyle(diameter.map { .circle($0) } ?? .musicDock(.previous)))
             .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Previous").help("Previous")
             .disabled(session.queueIndex == 0 && !session.repeatQueue)
@@ -364,7 +364,7 @@ struct MacMusicTransport: View {
                     .frame(height: large ? 23 : 18)
                     .frame(width: diameter ?? 36, height: diameter ?? 36)
             }
-            .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 40)))
+            .buttonStyle(MacVideoButtonStyle(diameter.map { .circle($0) } ?? .musicDock(.playPause)))
             .frame(width: 36, height: 36)
             .accessibilityLabel(playing ? "Pause" : "Play").help(playing ? "Pause" : "Play")
             .keyboardShortcut(large ? KeyboardShortcut(.space, modifiers: []) : nil)
@@ -374,6 +374,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.forward)
             }
+            .buttonStyle(MacVideoButtonStyle(diameter.map { .circle($0) } ?? .musicDock(.next)))
             .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Next").help("Next")
             .disabled(session.queueIndex == session.queue.count - 1 && !session.repeatQueue)

@@ -60,9 +60,11 @@ final class MacPlayerChromeTests: XCTestCase {
         for (width, pitch, diameters) in layouts {
             session.repeatQueue = true
             let dock = width == 146
+            if dock { player.update(.playing) }
             let host = NSHostingView(rootView: MacMusicTransport(player: player, inlineModes: true, expandedWidth: dock ? nil : width)
                 .frame(width: width, height: 64).padding(.horizontal, 16)
-                .background(.black).environment(session).environment(\.colorScheme, .dark)
+                .background(dock ? Color(red: 0.40, green: 0.25, blue: 0.23) : .black)
+                .environment(session).environment(\.colorScheme, .dark)
                 .environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, true))
             let window = offscreenWindow(size: .init(width: width + 32, height: 64))
             window.contentView = host
@@ -81,19 +83,56 @@ final class MacPlayerChromeTests: XCTestCase {
                 // The fixture has no queue, so Shuffle is disabled.
                 guard index != 0 else { continue }
                 let radius = diameters[index] / 2
-                func lit(_ image: NSBitmapImageRep, _ dx: CGFloat, _ dy: CGFloat) -> Bool {
+                func highlighted(_ image: NSBitmapImageRep, _ dx: CGFloat, _ dy: CGFloat) -> Bool {
                     let color = image.colorAt(x: Int((frame.midX + dx) * scale), y: Int((frame.midY + dy) * scale))
-                    return (color?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.08
+                    guard let red = color?.usingColorSpace(.sRGB)?.redComponent else { return false }
+                    return dock ? red < 0.37 : red > 0.08
                 }
                 button.changed?(true)
                 try await waitFor("Missing highlight for control \(index)") {
                     guard let image = try? renderedShelf(host) else { return false }
-                    return lit(image, 0, 2 - radius)
+                    return highlighted(image, 0, 2 - radius)
                 }
                 let image = try capture(host, name: "NowPlaying-Hover-\(Int(width))-\(index)")
                 let edge = radius - 2
-                XCTAssertTrue(lit(image, edge, 0) && lit(image, -edge, 0) && lit(image, 0, edge))
-                XCTAssertFalse(lit(image, edge, edge) || lit(image, 0, radius + 1) || lit(image, radius + 1, 0))
+                XCTAssertTrue(highlighted(image, edge, 0) && highlighted(image, -edge, 0) && highlighted(image, 0, edge))
+                XCTAssertFalse(highlighted(image, edge, edge) || highlighted(image, 0, radius + 1) || highlighted(image, radius + 1, 0))
+                func glyphBounds(_ bitmap: NSBitmapImageRep) -> CGSize {
+                    var bounds = CGRect.null
+                    for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
+                        for y in Int(frame.minY * scale)..<Int(frame.maxY * scale) {
+                            if let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.greenComponent > 0.56 {
+                                bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+                            }
+                        }
+                    }
+                    return CGSize(width: bounds.width / scale, height: bounds.height / scale)
+                }
+                if dock && (index == 1 || index == 3) {
+                    XCTAssertEqual(glyphBounds(rest).width, 21, accuracy: 1)
+                    XCTAssertEqual(glyphBounds(image).width, 18.5, accuracy: 0.5)
+                }
+                if dock && (index == 2 || index == 3) {
+                    let rect = button.convert(button.bounds, to: nil)
+                    func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: rect.midX, y: rect.midY),
+                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                            clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+                    }
+                    let up = try mouse(.leftMouseUp)
+                    window.sendEvent(try mouse(.leftMouseDown))
+                    defer { window.sendEvent(up) }
+                    let x = Int(frame.midX * scale)
+                    let y = Int((frame.midY - edge) * scale)
+                    let hoverRed = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).redComponent
+                    let held = try capture(host, name: "NowPlaying-Pressed-\(index)")
+                    let pixel = held.colorAt(x: x, y: y)
+                    XCTAssertLessThan(try XCTUnwrap(pixel?.usingColorSpace(.sRGB)).redComponent, hoverRed - 0.04)
+                    let glyph = glyphBounds(held)
+                    XCTAssertEqual(glyph.width, index == 2 ? 11 : 18.5, accuracy: 0.5)
+                    XCTAssertEqual(glyph.height, index == 2 ? 15.5 : 11, accuracy: 0.5)
+                }
                 button.changed?(false)
             }
             if dock { continue }
