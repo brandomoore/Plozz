@@ -197,7 +197,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         }
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 95, y: 225))
+        try await selectPlayerTab("Cast", in: host)
         try await waitFor("Cast did not render the portrait", showsFace)
         try await waitFor("The visible cast did not finish loading") {
             guard let frame = try? renderedShelf(host) else { return false }
@@ -419,7 +419,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         }
         try await wait("No first history tab") { panel.shelf(.continueWatching) != nil }
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 119, y: 225))
+        try await selectPlayerTab("Continue Watching", in: host)
         try await wait("Early history was not visible") { tone(44) < -0.5 }
         let first = start.duration(to: .now)
         try capture("Early")

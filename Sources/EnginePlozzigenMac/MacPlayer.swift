@@ -2118,15 +2118,18 @@ struct PlayerWindow: NSViewRepresentable {
                     return event
                 }
                 guard !event.modifierFlags.contains(.shift) else { return event }
+                let choosingTab = window.firstResponder is NSSegmentedControl || window.firstResponder is NSPopUpButton
                 switch event.specialKey {
                 case .leftArrow, .rightArrow:
-                    if player.isLive || window.firstResponder is NSSlider { return event }
+                    if choosingTab || player.isLive || window.firstResponder is NSSlider { return event }
                     if event.specialKey == .leftArrow { player.skipBackward() }
                     else { player.skipForward() }
                 default:
                     switch event.charactersIgnoringModifiers?.lowercased() {
                     case "f": if !event.isARepeat { player.toggleFullscreen() }
-                    case " ": if !event.isARepeat { player.toggle() }
+                    case " ":
+                        if choosingTab { return event }
+                        if !event.isARepeat { player.toggle() }
                     case "\u{1b}":
                         if !event.isARepeat {
                             if player.dismissPanel() { return nil }

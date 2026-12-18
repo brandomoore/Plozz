@@ -37,6 +37,36 @@ func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
 }
 
 @MainActor
+@discardableResult
+func selectPlayerTab(_ title: String, in host: NSView) async throws -> NSSegmentedControl {
+    func segment(in view: NSView) -> (NSSegmentedControl, Int)? {
+        guard !view.isHidden else { return nil }
+        if let control = view as? NSSegmentedControl,
+           let index = (0..<control.segmentCount).first(where: { control.label(forSegment: $0) == title }) {
+            return (control, index)
+        }
+        for child in view.subviews {
+            if let match = segment(in: child) { return match }
+        }
+        return nil
+    }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while true {
+        host.layoutSubtreeIfNeeded()
+        if let (control, index) = segment(in: host) {
+            control.selectedSegment = index
+            XCTAssertTrue(control.sendAction(control.action, to: control.target))
+            return control
+        }
+        guard ContinuousClock.now < deadline else {
+            XCTFail("Missing player segment: \(title)")
+            throw AppError.invalidResponse
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+@MainActor
 final class MacPlayerChromeTests: XCTestCase {
     func testPlayerButtonsHighlightOnHoverWithoutActivation() async throws {
         var pressed = false
@@ -193,7 +223,9 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         _ = color()
         await Task.yield()
-        try click(window, at: .init(x: 95, y: 225))
+        let tabs = try await selectPlayerTab("Cast", in: host)
+        let frame = tabs.convert(tabs.bounds, to: nil)
+        XCTAssertEqual(tabs.segmentCount, 3)
         try await waitFor("Cast tab did not open") {
             guard let pixel = color() else { return false }
             return pixel.redComponent - pixel.blueComponent > 0.7
@@ -201,7 +233,8 @@ final class MacPlayerChromeTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
             try await captureCompositedPlayer(window, name: "Tabs-Cast")
         }
-        try click(window, at: .init(x: 162, y: 225))
+        let next = try await selectPlayerTab("Episodes", in: host)
+        XCTAssertTrue(tabs === next)
         var intermediate = false
         try await waitFor("Episodes did not replace Cast") {
             guard let pixel = color() else { return false }
@@ -211,6 +244,8 @@ final class MacPlayerChromeTests: XCTestCase {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             XCTAssertTrue(intermediate, "Switching shelves jumped to the destination")
         }
+        XCTAssertEqual(tabs.selectedSegment, 2)
+        XCTAssertEqual(tabs.convert(tabs.bounds, to: nil), frame)
         if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
             try await captureCompositedPlayer(window, name: "Tabs-Episodes")
         }
@@ -387,8 +422,20 @@ final class MacPlayerChromeTests: XCTestCase {
                              appleMusicURL: address.appending(path: "matched-track"))
         player.songs.model.state = .found(song)
         try await snapshot("Info")
-        try tap(395, 88)
+        let tabs = try await selectPlayerTab("Continue Watching", in: host)
+        XCTAssertEqual(tabs.segmentCount, 5)
         try await snapshot("ContinueWatching")
+        XCTAssertTrue(window.makeFirstResponder(tabs))
+        let position = player.engine.currentTime
+        for (key, code) in [("\u{f702}", UInt16(123)), ("\u{f703}", UInt16(124)), (" ", UInt16(49))] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            NSApp.sendEvent(event)
+        }
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertNil(player.pendingPosition)
+        XCTAssertEqual(player.engine.currentTime, position, accuracy: 0.1)
         try tap(500, 29)
         try await waitFor("Music did not replace the title drawer") { player.panel == .song }
         try await snapshot("Music")
@@ -407,7 +454,7 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Expired song left an orphaned drawer") { player.panel == nil }
         try tap(380, 29)
         try await waitFor("Title did not reopen") { player.panel == .title }
-        try tap(130, 88)
+        try await selectPlayerTab("Chapters", in: host)
         try await snapshot("Chapters")
         try tap(330, 150)
         try await waitFor("Second chapter did not seek while paused") {
@@ -420,9 +467,9 @@ final class MacPlayerChromeTests: XCTestCase {
         viewer.spoilers.settings.isEnabled = false
         try tap(380, 29)
         try await waitFor("Title did not reopen after seeking") { player.panel == .title }
-        try tap(185, 88)
+        try await selectPlayerTab("Cast", in: host)
         try await snapshot("Cast")
-        try tap(265, 88)
+        try await selectPlayerTab("Episodes", in: host)
         try await snapshot("Episodes")
         try tap(330, 150)
         try await waitFor("Episode card did not hand off to the selected video") {
@@ -646,7 +693,7 @@ final class MacPlayerChromeTests: XCTestCase {
         player.panel = .title
         try await waitFor("Player controls didn't appear") { self.timeline(in: content) != nil }
         content.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 122, y: content.bounds.height - 88))
+        try await selectPlayerTab("Playlist", in: content)
         try await waitFor("Playlist cards didn't load") { playlist.items[1]?.id == "b" }
         let slider = try XCTUnwrap(timeline(in: content))
         XCTAssertTrue(window.makeFirstResponder(slider))
@@ -901,9 +948,12 @@ final class MacPlayerChromeTests: XCTestCase {
         defer { window.close() }
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 40, y: 160))
+        try await selectPlayerTab("Info", in: host)
         await Task.yield()
         let frame = try capture(host, name: "Drawer-CleanInfo")
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Drawer-ReducedTransparency")
+        }
         let scale = frame.pixelsWide / 660
         func pixel(_ x: Int, _ y: Int) throws -> NSColor {
             try XCTUnwrap(frame.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
@@ -919,6 +969,14 @@ final class MacPlayerChromeTests: XCTestCase {
         for x in 14...66 {
             let color = try pixel(x, 17)
             XCTAssertLessThan(abs(color.blueComponent - color.redComponent), 0.08)
+        }
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            host.rootView = MacTitleDrawer(player: player, info: info)
+                .frame(width: 660, height: 190, alignment: .top).background(.black)
+                .environment(\._accessibilityReduceTransparency, false).environment(\.colorScheme, .dark)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try await captureCompositedPlayer(window, name: "Drawer-ActiveInfo")
         }
     }
 

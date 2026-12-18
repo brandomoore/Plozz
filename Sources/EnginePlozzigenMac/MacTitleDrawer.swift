@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 struct MacTitleDrawer: View {
@@ -8,7 +9,6 @@ struct MacTitleDrawer: View {
     @State private var selected: PlayerOptionalTab?
     @State private var chapters: [MediaChapter] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     private var tabs: [PlayerOptionalTab] {
         PlayerOptionalTab.allCases.filter { tab in
@@ -21,21 +21,22 @@ struct MacTitleDrawer: View {
     var body: some View {
         let available = tabs
         VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 2) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        tabButton(nil, title: "Info")
-                        ForEach(available, id: \.self) { tab in
-                            tabButton(tab, title: tab.title)
+            HStack(spacing: 8) {
+                if available.isEmpty {
+                    Text("Info").font(.headline).accessibilityAddTraits(.isHeader)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        DrawerTabs(tabs: available, selected: $selected).fixedSize()
+                        Picker("Player tabs", selection: $selected) {
+                            Text("Info").tag(nil as PlayerOptionalTab?)
+                            ForEach(available, id: \.self) { tab in
+                                Text(tab.title).tag(Optional(tab))
+                            }
                         }
+                        .labelsHidden().pickerStyle(.menu).buttonStyle(.borderless)
                     }
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
                 }
-                .contentMargins(4, for: .scrollContent)
-                .padding(-4)
-                .scrollIndicators(.hidden)
-                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
                 DrawerCloseButton(player: player)
             }
             ZStack(alignment: .topLeading) {
@@ -69,20 +70,51 @@ struct MacTitleDrawer: View {
             PlayerInfoCard(player: player, info: info)
         }
     }
+}
 
-    @ViewBuilder
-    private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
-        let button = Button { selected = tab } label: {
-            Text(title).font(.body.weight(.semibold)).underline(selected == tab)
+/// Fit each label independently instead of giving every tab the width of the longest translation.
+private struct DrawerTabs: NSViewRepresentable {
+    let tabs: [PlayerOptionalTab]
+    @Binding var selected: PlayerOptionalTab?
+    @Environment(\.locale) private var locale
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl()
+        control.trackingMode = .selectOne
+        control.segmentDistribution = .fit
+        control.segmentStyle = .rounded
+        control.controlSize = .large
+        if #available(macOS 26, *) { control.borderShape = .capsule }
+        if #available(macOS 27, *) { control.role = .tabs }
+        control.selectedSegmentBezelColor = .systemGray
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.choose(_:))
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.drawer = self
+        control.setAccessibilityLabel(LocalizedStringResource("Player tabs").macString(locale: locale))
+        let labels = [LocalizedStringResource("Info")] + tabs.map(\.title)
+        if control.segmentCount != labels.count { control.segmentCount = labels.count }
+        for (index, label) in labels.enumerated() {
+            let text = label.macString(locale: locale)
+            if control.label(forSegment: index) != text { control.setLabel(text, forSegment: index) }
         }
-        .tint(nil)
-        .focusable(true, interactions: .edit)
-        .onKeyPress(.return, phases: .down) { _ in selected = tab; return .handled }
-        .accessibilityAddTraits(selected == tab ? .isSelected : [])
-        if #available(macOS 26, *), !opaque {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
+        let index = selected.flatMap { tabs.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        if control.selectedSegment != index { control.selectedSegment = index }
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var drawer: DrawerTabs
+        init(_ drawer: DrawerTabs) { self.drawer = drawer }
+
+        @objc func choose(_ control: NSSegmentedControl) {
+            let index = control.selectedSegment
+            guard (0...drawer.tabs.count).contains(index) else { return }
+            drawer.selected = index == 0 ? nil : drawer.tabs[index - 1]
         }
     }
 }
