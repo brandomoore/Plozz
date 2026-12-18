@@ -50,7 +50,17 @@ actor TrackerFeedIndexHints {
 /// One traversal of one authenticated catalog. Cache only verified rows, in memory, for
 /// this viewer and tracker revision. No tracker identifier is ever used as a playback ID.
 public actor TrackerHistoryFeed {
-    public enum Shelf: Sendable { case resume, nextUp, combined }
+    public enum Shelf: Sendable {
+        case resume, nextUp, combined
+
+        fileprivate func includes(_ item: MediaItem) -> Bool {
+            switch self {
+            case .combined: true
+            case .resume: (item.resumePosition ?? 0) > 0
+            case .nextUp: (item.resumePosition ?? 0) == 0
+            }
+        }
+    }
 
     private let provider: any MediaProvider
     private let accountID: String?
@@ -58,10 +68,36 @@ public actor TrackerHistoryFeed {
     private let history: TrackerWatchHistory?
     private var revision: UInt64?
     private var libraries: [MediaLibrary]?
-    private var rows: [String: [MediaItem]] = [:]
+    private var rows: [String: LibraryRows] = [:]
+    private var rateLimit: (error: AppError, until: Date)?
     private var indexedIDs: [MediaItemKind: [String: Set<String>]]?
     private var preparedIndex = false
     private enum InventoryLimit: Error { case tooLarge }
+
+    private struct LibraryRows {
+        let items: [MediaItem]
+        let failure: AppError?
+    }
+
+    /// Allow an isolated lookup to fail, but don't walk a whole catalogue of failing endpoints.
+    private struct ReadFailures {
+        private var hadFailure = false
+        var libraryFailure: AppError?
+        var stopped: AppError?
+
+        mutating func record(_ error: AppError) throws {
+            switch error {
+            case .invalidResponse, .decoding, .serverUnreachable:
+                if hadFailure { stopped = error }
+            case .rateLimited:
+                stopped = error
+            default:
+                throw error
+            }
+            libraryFailure = error
+            hadFailure = true
+        }
+    }
 
     public init(provider: any MediaProvider, accountID: String?) {
         self.provider = provider
@@ -144,53 +180,93 @@ public actor TrackerHistoryFeed {
             }
             preparedIndex = true
         }
-        if libraries == nil {
-            let fresh = try await provider.libraries()
-            try await check()
-            libraries = fresh
-        }
         var result: [MediaItem] = []
+        var failures = ReadFailures()
+        if let rateLimit, rateLimit.until > Date() { failures.stopped = rateLimit.error }
+        if libraries == nil {
+            if let stopped = failures.stopped { throw stopped }
+            do {
+                let fresh = try await provider.libraries()
+                try await check()
+                libraries = fresh
+            } catch let error as AppError {
+                noteRateLimit(error)
+                throw error
+            }
+        }
+        var failure: AppError?
         for library in libraries ?? [] where library.supportsUpcomingReleases
             && library.synthesizedName != .browseFiles && !library.id.isEmpty
             && (accountID == nil || library.sourceAccountID == nil || library.sourceAccountID == accountID)
             && !excluded.contains(library.id) && libraryIDs?.contains(library.id) != false {
-            if rows[library.id] == nil {
-                let items = try await inventory(library, facts: facts, history: history)
-                try await check()
-                rows[library.id] = items
-            }
-            result += (rows[library.id] ?? []).filter {
-                switch shelf {
-                case .combined: true
-                case .resume: ($0.resumePosition ?? 0) > 0
-                case .nextUp: ($0.resumePosition ?? 0) == 0
+            let matches: LibraryRows
+            // Keep paging stable, but allow a retry when a partial library has no
+            // usable matches for this shelf (e.g. only Next Up finished).
+            if let cached = rows[library.id], cached.failure == nil || failures.stopped != nil
+                || cached.items.contains(where: shelf.includes) {
+                matches = cached
+            } else if let stopped = failures.stopped {
+                failure = stopped
+                continue
+            } else {
+                failures.libraryFailure = nil
+                var items: [MediaItem] = []
+                do {
+                    try await inventory(library, facts: facts, history: history, into: &items, failures: &failures)
+                } catch let error as AppError {
+                    if error.deniesLibraryAccess {
+                        rows.removeAll()
+                        libraries = nil
+                    }
+                    try failures.record(error)
                 }
+                try await check()
+                if let error = failures.libraryFailure { noteRateLimit(error) }
+                matches = LibraryRows(items: items, failure: failures.libraryFailure)
+                if matches.failure == nil || !items.isEmpty { rows[library.id] = matches }
             }
+            failure = matches.failure ?? failure
+            result += matches.items.filter(shelf.includes)
         }
         try await check()
+        if let failure {
+            guard !result.isEmpty else { throw failure }
+            LibraryDiagnosticJournal.shared.record(.init(
+                provider: provider.kind, operation: .homeContinueWatching,
+                failures: [.init(section: .continueWatching, error: failure)]
+            ))
+        }
         return Array(result.sorted(by: Self.recentFirst).prefix(limit))
     }
 
+    private func noteRateLimit(_ error: AppError) {
+        guard case let .rateLimited(delay) = error else { return }
+        let seconds = delay.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 60
+        rateLimit = (error, Date().addingTimeInterval(seconds))
+    }
+
     private func inventory(
-        _ library: MediaLibrary, facts: [TrackerHistoryObservation], history: TrackerWatchHistory
-    ) async throws -> [MediaItem] {
-        var result: [MediaItem] = []
+        _ library: MediaLibrary, facts: [TrackerHistoryObservation], history: TrackerWatchHistory,
+        into result: inout [MediaItem], failures: inout ReadFailures
+    ) async throws {
         if library.kind != .series, facts.contains(where: { $0.kind == .movie }) {
-            try await titles(.movie, in: library) { item in
+            try await titles(.movie, in: library, failures: &failures) { item in
                 let projected = history.project(item)
                 if Self.resumes(projected) { result.append(projected) }
             }
+            if failures.stopped != nil { return }
         }
-        guard library.kind != .movie, facts.contains(where: { $0.kind != .movie }) else { return result }
+        guard library.kind != .movie, facts.contains(where: { $0.kind != .movie }) else { return }
         let parentIDs = Set(facts.flatMap { $0.kind == .series ? $0.identities : $0.seriesIdentities })
         let hasEpisodeOnly = facts.contains { $0.kind == .episode && $0.seriesIdentities.isEmpty }
         var parents: [String: MediaItem] = [:]
         if !parentIDs.isEmpty {
-            try await titles(.series, in: library) { series in
+            try await titles(.series, in: library, failures: &failures) { series in
                 if !parentIDs.isDisjoint(with: MediaItemIdentity.identities(for: series)) {
                     parents[series.id] = series
                 }
             }
+            if failures.stopped != nil { return }
         }
         var candidates = Set(parents.keys)
         if hasEpisodeOnly {
@@ -203,38 +279,40 @@ public actor TrackerHistoryFeed {
                     if Self.resumes(projected) || projected.isPlayed { candidates.insert(id) }
                 }
             } catch AppError.notFound { /* This catalogue does not expose a library-wide episode inventory. */ }
+            catch let error as AppError {
+                try failures.record(error)
+                if failures.stopped != nil { return }
+            }
         }
-        var episodes: [String: [MediaItem]] = [:]
-        func consider(_ item: MediaItem) {
-            guard let series = item.seriesID, candidates.contains(series) else { return }
-            episodes[series, default: []].append(Self.enriched(item, parent: parents[series], history: history))
-        }
-        var usedBulk = false
         if candidates.count > 24, provider is any MediaLibraryQueryProviding {
             // In a small library a few pages replace dozens of show requests. Never
             // download a large library's complete episode inventory to save requests.
             do {
-                try await walk(.episode, in: library, maxTotal: 2_000, visit: consider)
-                usedBulk = true
+                var episodes: [String: [MediaItem]] = [:]
+                try await walk(.episode, in: library, maxTotal: 2_000) { item in
+                    guard let series = item.seriesID, candidates.contains(series) else { return }
+                    episodes[series, default: []].append(Self.enriched(item, parent: parents[series], history: history))
+                }
+                result.append(contentsOf: episodes.values.compactMap(Self.seriesEntry(in:)))
+                return
             } catch InventoryLimit.tooLarge {}
             catch AppError.notFound {}
         }
-        if !usedBulk {
-            for id in candidates.sorted() {
-                do { try await roster(for: id, in: library, visit: consider) }
-                catch AppError.notFound {
-                    episodes[id] = nil
-                    continue
+        for id in candidates.sorted() {
+            // A later page can change the successor. Never rank an incomplete roster.
+            var projected: [MediaItem] = []
+            do {
+                try await roster(for: id, in: library) { item in
+                    projected.append(Self.enriched(item, parent: parents[id], history: history))
                 }
-                if let entry = Self.seriesEntry(in: episodes.removeValue(forKey: id) ?? []) {
-                    result.append(entry)
-                }
+            } catch AppError.notFound { continue }
+            catch let error as AppError {
+                try failures.record(error)
+                if failures.stopped != nil { return }
+                continue
             }
+            if let entry = Self.seriesEntry(in: projected) { result.append(entry) }
         }
-        for roster in episodes.values {
-            if let entry = Self.seriesEntry(in: roster) { result.append(entry) }
-        }
-        return result
     }
 
     private static func enriched(_ item: MediaItem, parent: MediaItem?, history: TrackerWatchHistory) -> MediaItem {
@@ -269,16 +347,26 @@ public actor TrackerHistoryFeed {
         }
     }
 
-    private func titles(_ kind: MediaItemKind, in library: MediaLibrary, visit: (MediaItem) -> Void) async throws {
+    private func titles(
+        _ kind: MediaItemKind, in library: MediaLibrary, failures: inout ReadFailures, visit: (MediaItem) -> Void
+    ) async throws {
         // Cold Home is a preview, not a second background indexer. A newly
         // published identity index triggers a fresh scoped read for later matches.
-        guard let indexedIDs else { return try await walk(kind, in: library, maxPages: 5, visit: visit) }
-        let hints = (indexedIDs[kind]?[library.id] ?? []).union(indexedIDs[kind]?[""] ?? [])
-        try await exactTitles(kind, ids: hints, in: library, visit: visit)
+        do {
+            guard let indexedIDs else { return try await walk(kind, in: library, maxPages: 5, visit: visit) }
+            let hints = (indexedIDs[kind]?[library.id] ?? []).union(indexedIDs[kind]?[""] ?? [])
+            try await exactTitles(kind, ids: hints, in: library, skipFailedBatch: { error in
+                try failures.record(error)
+                return failures.stopped == nil
+            }, visit: visit)
+        } catch let error as AppError {
+            try failures.record(error)
+        }
     }
 
     private func exactTitles(
-        _ kind: MediaItemKind, ids hints: Set<String>, in library: MediaLibrary, visit: (MediaItem) -> Void
+        _ kind: MediaItemKind, ids hints: Set<String>, in library: MediaLibrary,
+        skipFailedBatch: (AppError) throws -> Bool = { throw $0 }, visit: (MediaItem) -> Void
     ) async throws {
         guard !hints.isEmpty else { return }
         var unresolved = hints
@@ -299,6 +387,10 @@ public actor TrackerHistoryFeed {
                     } else { throw AppError.invalidResponse }
                 }
                 catch AppError.notFound { continue }
+                catch let error as AppError {
+                    guard try skipFailedBatch(error) else { return }
+                    continue
+                }
                 try await check()
                 guard found.allSatisfy({ requested.contains($0.id) }) else { throw AppError.invalidResponse }
                 for item in found where item.kind == kind && belongs(item, to: library) {
