@@ -90,16 +90,19 @@ private struct RatingSourceChoices: View {
         let available = providers.filter(found)
         let unseen = providers.filter { !found($0) }
         GroupedSettingsPage(title: "Rating sources", backIdentifier: "rating-sources-back") {
-            SettingsSectionGroup {
-                SettingsMenuRow(title: "Show for", value: Text(category.title)) {
-                    Picker("Show for", selection: $category) {
-                        ForEach(RatingCategory.allCases, id: \.self) { item in
-                            Text(item.title).tag(item)
-                        }
+            Group {
+                #if os(tvOS)
+                SettingsSegmentedPicker(options: RatingCategory.allCases, selection: $category, title: { $0.title })
+                #else
+                Picker("Show for", selection: $category) {
+                    ForEach(RatingCategory.allCases, id: \.self) { item in
+                        Text(item.title).tag(item)
                     }
                 }
-                .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
+                .pickerStyle(.segmented)
+                #endif
             }
+            .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
             if checking && !discovery.accounts.isEmpty {
                 ProgressView("Checking ratings…")
             }

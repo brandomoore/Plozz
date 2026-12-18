@@ -2553,6 +2553,13 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
         XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
+        let categories = app.segmentedControls.firstMatch
+        XCTAssertTrue(categories.buttons["Movies"].isSelected)
+        categories.buttons["TV Shows"].tap()
+        XCTAssertTrue(categories.buttons["TV Shows"].isSelected)
+        categories.buttons["Anime"].tap()
+        XCTAssertTrue(categories.buttons["Anime"].isSelected)
+        categories.buttons["Movies"].tap()
         XCTAssertFalse(app.staticTexts["Online"].exists)
         let elements = app.descendants(matching: .any)
         let other = elements["rating-preview-other"].firstMatch
