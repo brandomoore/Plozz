@@ -2553,14 +2553,21 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
         XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
-        let imdb = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "IMDb")).firstMatch
-        XCTAssertTrue(imdb.waitForExistence(timeout: 3), app.debugDescription)
-        reveal(imdb, fullyVisible: true)
-        let original = imdb.value as? String
-        imdb.tap()
-        XCTAssertNotEqual(imdb.value as? String, original)
-        imdb.tap()
-        XCTAssertEqual(imdb.value as? String, original)
+        XCTAssertFalse(app.staticTexts["Online"].exists)
+        let preview = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
+        ).firstMatch
+        XCTAssertFalse(preview.exists, "The settings fixture has no available Letterboxd source.")
+        let source = app.switches["Letterboxd"]
+        XCTAssertTrue(source.waitForExistence(timeout: 3), app.debugDescription)
+        reveal(source, fullyVisible: true)
+        let original = source.value as? String
+        source.tap()
+        XCTAssertNotEqual(source.value as? String, original)
+        XCTAssertFalse(preview.exists)
+        source.tap()
+        XCTAssertEqual(source.value as? String, original)
+        XCTAssertFalse(preview.exists)
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {

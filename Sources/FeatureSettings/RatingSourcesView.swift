@@ -100,11 +100,13 @@ private struct RatingSourceChoices: View {
                 }
                 .settingsSearchAnchor("rating-source-enabled", fallbackFor: ["rating-source-provider"])
             }
-            SettingsSectionGroup("Preview") {
-                RatingSelectionPreview(settings: settings, category: category, providers: providers, names: sample.names)
+            if !available.isEmpty {
+                SettingsSectionGroup("Preview") {
+                    RatingSelectionPreview(settings: settings, category: category, providers: available, names: sample.names)
+                }
             }
             if checking && !discovery.accounts.isEmpty {
-                ProgressView("Checking servers…")
+                ProgressView("Checking ratings…")
             }
             if sample.incomplete {
                 Text("Some ratings couldn’t be checked. Reopen this page to try again.").settingsHelperText()
@@ -112,17 +114,13 @@ private struct RatingSourceChoices: View {
             if !available.isEmpty {
                 SettingsSectionGroup("Available") {
                     rows(available)
-                } footer: {
-                    if sample.servers[category] != nil {
-                        Text("Server coverage is based on recent titles.")
-                    }
                 }
             }
             if !unseen.isEmpty {
                 SettingsSectionGroup(sample.servers[category] == nil ? "Other sources" : "Not found in recent titles") {
                     rows(unseen)
                 } footer: {
-                    Text("Ratings vary by title. If a source is missing, check your server’s metadata settings.")
+                    Text("Selected ratings appear when available.")
                 }
             }
         }
@@ -146,10 +144,8 @@ private struct RatingSourceChoices: View {
                 HStack {
                     RatingSourceName(source: id.source, name: sample.names[id])
                     Spacer()
-                    if count > 0 && total > 1 {
+                    if count > 0 && count < total && !discovery.online.contains(id.source) {
                         Text("\(count) of \(total) servers").foregroundStyle(.secondary)
-                    } else if count == 0 && discovery.online.contains(id.source) {
-                        Text("Online").foregroundStyle(.secondary)
                     }
                 }
             }

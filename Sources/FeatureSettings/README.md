@@ -752,8 +752,9 @@ On mobile, **Order** retains native reordering for detail scores. Explicit serve
 order still wins. Full title information, spoiler protection and age guidance are independent.
 
 Opening the picker samples recent titles from active sources, not the full catalog.
-Coverage counts distinct servers with sampled titles in the chosen category, not
-logins or titles. Online sources can fill gaps but are not counted as servers.
+The preview shows only enabled sources in **Available** for the chosen category.
+Only partial coverage without an online fallback shows a count, based on distinct
+servers with sampled titles in that category rather than logins or titles.
 Unseen sources stay selectable because missing metadata doesn't prove lack of support.
 
 Movie & show details theme music uses the shared `ThemeMusicVolumeControl` on TV and mobile:
