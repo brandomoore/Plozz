@@ -164,6 +164,28 @@ final class NativeSettingsToggleTests: XCTestCase {
             let text = height(message, width: width - 32, size: size)
             let wrapped = height(SettingsSectionGroup { message }, width: width, size: size)
             XCTAssertEqual(wrapped - text, 24, accuracy: 1)
+            let action = SettingsSectionGroup {
+                Button {} label: { message }.settingsActionRow()
+            }
+            XCTAssertEqual(height(action, width: width, size: size) - text, 32, accuracy: 1)
+            let source = HomeEditorRowLabel(
+                title: Text(verbatim: "Movies"), subtitle: Text(verbatim: "Server"), subtitleProvider: .plex
+            )
+            let choice = SettingsSectionGroup {
+                Button {} label: { source }.settingsActionRow()
+            }
+            let contentHeight = height(source, width: width - 32, size: size)
+            XCTAssertEqual(height(choice, width: width, size: size) - contentHeight, 32, accuracy: 1)
+            for label in [
+                HomeEditorRowLabel(title: Text(verbatim: "Movies")),
+                HomeEditorRowLabel(title: Text(verbatim: "Movies"), accessory: nil, selectionNumber: 1)
+            ] {
+                let row = SettingsSectionGroup {
+                    Button {} label: { label }.settingsActionRow()
+                }
+                let labelHeight = height(label, width: width - 32, size: size)
+                XCTAssertEqual(height(row, width: width, size: size) - labelHeight, 20, accuracy: 1)
+            }
             let custom = height(SettingsSectionGroup {
                 message.settingsRowInsets(horizontal: 16, vertical: 16)
             }, width: width, size: size)

@@ -21,6 +21,7 @@ public enum MobileSettingsMetrics {
     public static let groupCornerRadius: CGFloat = 26
     public static let rowInset: CGFloat = 16
     public static let rowVerticalInset: CGFloat = 10
+    static let multilineActionInset: CGFloat = 16
     public static let descriptionBottomInset: CGFloat = 12
     public static let controlVerticalInset: CGFloat = 4
     static let controlContentInset = descriptionBottomInset - controlVerticalInset
@@ -49,19 +50,19 @@ extension View {
     }
 }
 
-private struct MobileSettingsRowLayout: Layout {
-    let ownsInsets: Bool
+private enum MobileSettingsRowLayout: Layout {
+    case group, action, customInsets
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let row = subviews[0].dimensions(in: ProposedViewSize(width: proposal.width, height: nil))
-        let inset: CGFloat
-        if ownsInsets {
-            inset = 0
-        } else if row[.lastTextBaseline] > row[.firstTextBaseline],
-                  row[explicit: SettingsControlPadding.alignment] == nil {
-            inset = MobileSettingsMetrics.descriptionBottomInset
-        } else {
-            inset = MobileSettingsMetrics.controlVerticalInset
+        // A centered chevron or selection number can sit a few points off
+        // the title's baseline. Only count a gap large enough for another line.
+        let multiline = row[.lastTextBaseline] - row[.firstTextBaseline] >= 8
+            && row[explicit: SettingsControlPadding.alignment] == nil
+        let inset: CGFloat = switch self {
+        case .group: multiline ? MobileSettingsMetrics.descriptionBottomInset : MobileSettingsMetrics.controlVerticalInset
+        case .action: multiline ? MobileSettingsMetrics.multilineActionInset : MobileSettingsMetrics.rowVerticalInset
+        case .customInsets: 0
         }
         return CGSize(width: row.width, height: max(MobileSettingsMetrics.rowMinHeight, row.height + 2 * inset))
     }
@@ -107,15 +108,15 @@ private struct SettingsRowSeparator: View {
 
 private struct SettingsActionRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .plozzForeground(.primary)
-            .environment(\.settingsRowIsDestructive, configuration.role == .destructive)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MobileSettingsMetrics.rowInset)
-            .padding(.vertical, MobileSettingsMetrics.rowVerticalInset)
-            .frame(minHeight: MobileSettingsMetrics.rowMinHeight)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        MobileSettingsRowLayout.action {
+            configuration.label
+                .plozzForeground(.primary)
+                .environment(\.settingsRowIsDestructive, configuration.role == .destructive)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MobileSettingsMetrics.rowInset)
+        }
+        .contentShape(Rectangle())
+        .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 #endif
@@ -562,7 +563,8 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, ownsInsets ? 0 : horizontalInset)
                         #if os(iOS)
-                        let paddedRow = MobileSettingsRowLayout(ownsInsets: ownsInsets) { row }
+                        let layout: MobileSettingsRowLayout = ownsInsets ? .customInsets : .group
+                        let paddedRow = layout { row }
                         #else
                         let paddedRow = row.padding(.vertical, ownsInsets ? 0 : verticalInset)
                         #endif

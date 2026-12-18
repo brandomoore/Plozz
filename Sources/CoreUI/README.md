@@ -268,9 +268,13 @@ left or right edge. Text-only task actions may remain horizontal; use the native
 rather than moving the exit action to a different axis. Validate with
 the iOS 27.1 SDK or later, not merely a Duo runtime running an older-SDK build.
 Mobile settings actions inside `SettingsSectionGroup` use `settingsActionRow()`.
-It puts the group's 16-point horizontal and 10-point vertical insets inside the
-button's hit area, with a 52-point minimum height. A container value tells
+It puts the group's 16-point horizontal insets inside the button's hit area.
+Single-line actions use 10 points above and below; wrapped titles and rows
+with subtitles use 16. Both keep a 52-point minimum height. A container value tells
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
+
+`PlozziOSSearchField` shares Search's capsule, focus, contrast fallback and
+clear button with the mobile Home pickers. The host owns placement and cancellation.
 
 Use `.settingsMenuPicker()` for a plain mobile Settings `Picker` and
 `SettingsControlMenu` for a custom value or a menu with additional actions.

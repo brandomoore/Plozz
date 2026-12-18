@@ -124,6 +124,25 @@ struct HomeExistingRowLabel: View {
     }
 }
 
+struct HomeRowSearchField: View {
+    let prompt: LocalizedStringResource
+    @Binding var query: String
+    #if os(iOS)
+    @FocusState private var isFocused: Bool
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        PlozziOSSearchField(Text(prompt), query: $query, isFocused: $isFocused, showsGlass: isFocused)
+            .onSubmit { isFocused = false }
+        #else
+        SettingsSectionGroup {
+            TextField(text: $query) { Text(prompt) }.autocorrectionDisabled()
+        }
+        #endif
+    }
+}
+
 struct HomeExistingRowsView: View {
     let inventory: HomeSectionCatalogModel
     let visibility: HomeLibraryVisibilityModel
@@ -145,9 +164,7 @@ struct HomeExistingRowsView: View {
             ].compactMap { $0 }.contains { $0.localizedStandardContains(search) }
         }
         HomeEditorPage(title: Text("Existing row"), showsHeader: true) {
-            SettingsSectionGroup {
-                TextField("Search rows", text: $search).settingsSignInFields().autocorrectionDisabled()
-            }
+            HomeRowSearchField(prompt: "Search rows", query: $search)
             if !choices.isEmpty {
                 SettingsSectionGroup {
                     ForEach(choices) { choice in

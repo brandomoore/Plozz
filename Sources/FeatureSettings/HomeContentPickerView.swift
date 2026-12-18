@@ -61,9 +61,7 @@ struct HomeContentPickerView: View {
                 .disabled(selections.isEmpty)
                 .accessibilityIdentifier("home-content-selected")
             }
-            SettingsSectionGroup {
-                TextField("Search sources", text: $search).settingsSignInFields().autocorrectionDisabled()
-            }
+            HomeRowSearchField(prompt: "Search sources", query: $search)
             SettingsSectionGroup {
                 if let mdbList, mdbList.connectionID != nil {
                     SettingsPageLink {
@@ -219,29 +217,10 @@ struct HomeContentPickerView: View {
                     if let index { selections.remove(at: index) }
                     else { selections.append(source) }
                 } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            title
-                            if let subtitle {
-                                HStack(spacing: 6) {
-                                    if let account {
-                                        ProviderBrandMark(provider: account.provider.kind, size: 20, showsBackground: false)
-                                            .accessibilityHidden(true)
-                                    }
-                                    subtitle.font(SettingsRowMetrics.descriptionFont).settingsRowSecondary()
-                                }
-                            }
-                        }
-                        Spacer()
-                        if let index {
-                            Text(index + 1, format: .number)
-                                .font(.footnote.bold())
-                                .frame(minWidth: 28, minHeight: 28)
-                                .background(.primary.opacity(0.15), in: Circle())
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .multilineTextAlignment(.leading)
+                    HomeEditorRowLabel(
+                        title: title, subtitle: subtitle, accessory: nil,
+                        selectionNumber: index.map { $0 + 1 }, subtitleProvider: account?.provider.kind
+                    )
                 }
                 .settingsActionRow()
                 .disabled(!allowsEmpty && index != nil && selections.count == 1)

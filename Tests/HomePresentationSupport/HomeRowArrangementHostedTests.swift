@@ -631,14 +631,15 @@ extension HomeRowArrangementHostedTests {
         try await withWindow {
             VStack {
                 SettingsSectionGroup {
-                    SettingsCheckableRow(
-                        title: Text("Watchlist"), isChecked: true, flushLeading: false,
-                        size: .contained, usesGroupInsets: true, action: {}
-                    )
+                    Button {} label: {
+                        HomeEditorRowLabel(title: Text("Watchlist"), accessory: nil, selectionNumber: 1)
+                    }
+                    .settingsActionRow()
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { choiceHeight = $0 }
                 SettingsSectionGroup {
                     Button {} label: { HomeEditorRowLabel(title: Text("Collections")) }
+                        .settingsActionRow()
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { navigationHeight = $0 }
             }
@@ -646,7 +647,7 @@ extension HomeRowArrangementHostedTests {
             _ = try await self.capture(window, name: "Standard grouped choice height")
             XCTAssertGreaterThan(choiceHeight, 0)
             XCTAssertEqual(choiceHeight, navigationHeight, accuracy: 1,
-                           "Checkable and navigation rows must have the same single-line content height.")
+                           "Numbered and navigation rows must have the same single-line content height.")
         }
     }
 

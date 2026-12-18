@@ -1177,7 +1177,9 @@ watch history and planning-list behavior are documented in
   or **Existing row** to open the corresponding picker directly. A hidden Hero
   can also be restored here. The picker closes after adding the row.
   Hero and Row style remain separate Home settings.
-  Mobile uses the shared page inset without extra gutters.
+  Mobile uses the shared page inset without extra gutters. Both row pickers use
+  the Search page's field and the standard Settings action spacing for rows
+  with library or server subtitles.
   **Upcoming** includes movies, series premieres, season premieres, and other
   episodes by default. Each Upcoming row has its own **Include** choices.
   In **Add row → Custom row**, selecting only **Upcoming** creates a

@@ -139,7 +139,8 @@ struct HomeEditorRowLabel: View {
     let title: Text
     var subtitle: Text? = nil
     var value: Text? = nil
-    var accessory = "chevron.forward"
+    var accessory: String? = "chevron.forward"
+    var selectionNumber: Int?
     var titleSymbol: String? = nil
     var subtitleProvider: ProviderKind? = nil
     var mediaShareTransport: MediaShareTransportKind? = nil
@@ -174,7 +175,14 @@ struct HomeEditorRowLabel: View {
             if let value {
                 value.settingsRowSecondary()
             }
-            Image(systemName: accessory).font(.footnote).settingsRowSecondary().accessibilityHidden(true)
+            if let accessory {
+                Image(systemName: accessory).font(.footnote).settingsRowSecondary().accessibilityHidden(true)
+            } else if let selectionNumber {
+                Text(selectionNumber, format: .number)
+                    .font(.footnote.bold())
+                    .frame(minWidth: 28, minHeight: 28)
+                    .background(.primary.opacity(0.15), in: Circle())
+            }
         }
         .multilineTextAlignment(.leading)
         .frame(minHeight: 44)
