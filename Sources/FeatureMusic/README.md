@@ -39,9 +39,10 @@ the additional entry is not required to enable it. See
 
 ## Responsibility
 
-- **Browse UI** — `MusicTabView`, `MusicScreens`, `MusicViewModels`,
-  `MusicAggregator`: artist / album / track screens that aggregate
-  across the active accounts via `MediaProvider`.
+- **Browse UI** — `MusicTabView` and `MusicScreens` use the shared
+  `FeatureMusicCore` landing and browse models. The Mac music library uses
+  the same landing loader and Recently Played merge, scoped to its selected
+  server and library.
 - **Audio engine** — `AudioPlaybackController`:
   - owns a single long-lived `AVQueuePlayer` + manually-managed queue so it
     can resolve each track's stream URL on demand and support shuffle /
@@ -263,7 +264,7 @@ uses generated silent audio and navigable track labels without connecting to a m
 - `AudioPlaybackController.swift` — the queue / session / remote-command
   / Now-Playing wiring.
 - `MusicArtworkFallback.swift` — how `MetadataKit` art is plugged in.
-- `MusicViewModels.swift` — screen state coordination.
+- [MusicViewModels.swift](../FeatureMusicCore/MusicViewModels.swift) — screen state coordination.
 
 ## AirPlay 2 / HomePod audio-drop recovery
 

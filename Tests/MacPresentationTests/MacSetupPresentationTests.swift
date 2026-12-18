@@ -948,8 +948,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard let menu = choices.supermenu else { return XCTFail("Missing options menu") }
                     XCTAssertNotNil(menu.item(withTitle: "Shuffle"))
                     XCTAssertNotNil(menu.item(withTitle: "Close player"))
-                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Jump back") })
-                    XCTAssertTrue(menu.items.contains { $0.title.hasPrefix("Jump forward") })
+                    XCTAssertTrue(menu.item(withTitle: "Clear Up Next")?.isEnabled == true)
+                    XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Jump back") || $0.title.hasPrefix("Jump forward") })
                 }) {
                     try queueClick(window, at: control(in: window, offset: -90))
                 }
@@ -993,18 +993,22 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(panel, at: .init(x: 135, y: panel.contentLayoutRect.height - 122))
                 try await waitFor("History didn't select the prior track") { session.player !== player }
             case 4, 5:
+                let generation = session.musicSkip.generation
                 player.seek(19)
                 try await waitFor("The track did not advance at EOF") { session.player !== player }
                 XCTAssertEqual(player.state, .ended)
                 XCTAssertEqual(session.queueIndex, index == 0 ? 1 : 0)
+                XCTAssertEqual(session.musicSkip.generation, generation + 1)
             case 6:
                 try click(window, at: control(in: window, offset: 154))
                 try await waitFor("Repeat button did not select one") { session.repeatMode == .one }
                 let occurrence = session.queueOccurrences[index]
+                let generation = session.musicSkip.generation
                 player.seek(19)
                 try await waitFor("Repeat One did not replay the current occurrence") { session.player !== player }
                 XCTAssertEqual(player.state, .ended)
                 XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+                XCTAssertEqual(session.musicSkip.generation, generation + 1)
             case 7:
                 XCTAssertEqual(session.repeatMode, .one)
                 try click(window, at: control(in: window, offset: 122))
@@ -1016,12 +1020,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await waitFor("Close left the music queue active") { session.player == nil && session.queue.isEmpty }
                 session.playTracks(tracks, startingAt: 1)
             default:
+                let generation = session.musicSkip.generation
                 try click(window, at: control(in: window, offset: 122))
                 XCTAssertTrue(session.player === player)
                 player.seek(19)
                 try await waitFor("The final track repeated with Repeat off") { session.player == nil }
                 XCTAssertEqual(player.state, .ended)
                 XCTAssertTrue(session.queue.isEmpty)
+                XCTAssertEqual(session.musicSkip.generation, generation)
             }
         }
         let paths = await server.requests.map { String($0.target.prefix { $0 != "?" }) }
@@ -1217,6 +1223,11 @@ final class MacSetupPresentationTests: XCTestCase {
                 .frame(width: 600, height: 600)
                 .overlay { Image(systemName: "sun.horizon.fill").resizable().scaledToFit().frame(width: 280).foregroundStyle(.white) }
         ).nsImage?.tiffRepresentation)
+        let secondArt = try XCTUnwrap(ImageRenderer(content:
+            LinearGradient(colors: [.indigo, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .frame(width: 600, height: 600)
+                .overlay { Image(systemName: "moon.stars.fill").resizable().scaledToFit().frame(width: 260).foregroundStyle(.white) }
+        ).nsImage?.tiffRepresentation)
         let metadata = AsyncStream<Void>.makeStream()
         let artwork = AsyncStream<Void>.makeStream()
         defer { metadata.continuation.finish(); artwork.continuation.finish() }
@@ -1225,6 +1236,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/art" { return .init(headers: ["Content-Type": "image/tiff"], body: art) }
+            if path == "/Items/2/Images/Primary" { return .init(headers: ["Content-Type": "image/tiff"], body: secondArt) }
             if path == "/replacement" {
                 for await _ in artwork.stream { break }
                 return .init(headers: ["Content-Type": "image/tiff"], body: replacement)
@@ -1300,10 +1312,10 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         let url = source.baseURL.appending(path: "art")
-        let tracks = ["Northern Lights", "Sunrise Drive", "Blue Harbor", "Coastline"].enumerated().map { index, title in
+        let covers: [URL?] = [url, nil, source.baseURL.appending(path: "replacement"), url]
+        let tracks = ["Northern Lights", "Moonrise Drive", "Blue Harbor", "Coastline"].enumerated().map { index, title in
             MusicTrack(id: String(index + 1), title: title, albumTitle: "Western Coast", artistName: "Echo Grove",
-                       duration: 20, artworkURL: index == 2 ? source.baseURL.appending(path: "replacement") : url,
-                       sourceAccountID: root.account.id)
+                       duration: 20, artworkURL: covers[index], sourceAccountID: root.account.id)
         }
         session.playTracks(tracks, startingAt: 0)
         try await waitFor("Music didn't start") { (session.player?.engine.currentTime ?? 0) > 0.2 }
@@ -1326,9 +1338,14 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(commands.previousTrackCommand.isEnabled)
         session.repeatMode = .off
         XCTAssertFalse(commands.previousTrackCommand.isEnabled)
+        let generation = session.musicSkip.generation
+        session.advance(.previous)
+        XCTAssertEqual(session.musicSkip.generation, generation)
         await player.seek(6)?.value
         try await waitFor("System Previous didn't enable for restart") { commands.previousTrackCommand.isEnabled }
         session.advance(.previous)
+        let restartDirection = session.musicSkip.direction
+        XCTAssertEqual(session.musicSkip.generation, generation + 1)
         try await waitFor("System Previous didn't reset after restarting") {
             !commands.previousTrackCommand.isEnabled && player.pendingPosition == nil && player.engine.currentTime < 1
         }
@@ -1458,11 +1475,46 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(session.player === player)
         XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
         session.advance(.next)
+        XCTAssertNotEqual(session.musicSkip.direction, restartDirection)
+        XCTAssertEqual(session.musicSkip.generation, generation + 2)
+        // In this 1100-point fixture the Next symbol straddles x=345. Its first
+        // triangle travels under the second; dimming the whole button isn't motion.
+        let skipDeadline = ContinuousClock.now + .seconds(1)
+        while !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let frame = try await compositedFixture(window)
+            let scale = window.backingScaleFactor
+            func ink(_ columns: Range<Int>) -> Int {
+                var count = 0
+                for x in columns {
+                    for y in 616..<640 {
+                        let color = frame.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))
+                        if (color?.usingColorSpace(.sRGB)?.greenComponent ?? 0) > 0.32 { count += 1 }
+                    }
+                }
+                return count
+            }
+            let moving = ink(330..<345)
+            let stop = ink(346..<361)
+            if moving * 2 < stop || ContinuousClock.now >= skipDeadline {
+                try attach(frame, name: "NowPlaying-Skipping")
+                XCTAssertLessThan(moving * 2, stop)
+                break
+            }
+        }
         try await waitFor("Next song didn't retain the expanded panel") {
             session.player !== player && session.musicPanel == .lyrics && (session.player?.engine.currentTime ?? 0) > 0.3
         }
         let next = try XCTUnwrap(session.player)
         XCTAssertEqual(next.engine.volume, 0)
+        try await waitFor("Missing playlist artwork from playback details") {
+            guard let image = session.playingTrack?.artworkURL else { return false }
+            return root.artwork.cachedBitmap(image, maxPixels: 560, blurred: false) != nil
+        }
+        let backdrop = try await compositedFixture(window)
+        try attach(backdrop, name: "NowPlaying-AfterSkip")
+        let corner = try XCTUnwrap(backdrop.colorAt(x: backdrop.pixelsWide * 9 / 10, y: backdrop.pixelsHigh * 3 / 4)?
+            .usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(corner.blueComponent - corner.redComponent, 0.08)
         XCTAssertTrue(systemCommand(.changePosition(to: 16)))
         XCTAssertNil(next.pendingPosition)
         XCTAssertLessThan(next.engine.currentTime, 5)
@@ -1614,9 +1666,9 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
         sidebar.selectRowIndexes(IndexSet(integer: sidebar.numberOfRows - 1), byExtendingSelection: false)
-        try await waitFor("No music picker") { firstView(NSSegmentedControl.self, in: host)?.segmentCount == 4 }
+        try await waitFor("No music picker") { firstView(NSSegmentedControl.self, in: host)?.segmentCount == 5 }
         let picker = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
-        picker.selectedSegment = 2
+        picker.selectedSegment = 3
         XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
         let x = sidebar.convert(sidebar.bounds, to: host).maxX + 80
         var rows: [CGFloat] = []

@@ -77,7 +77,13 @@ public final class MusicLandingViewModel {
         await load(retryDelays: [.seconds(2), .seconds(8)])
     }
 
-    func load(retryDelays: [Duration]) async {
+    /// Let the server index the listen. A newer report cancels the pending refresh.
+    package func refreshAfterPlay() async {
+        do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+        await load()
+    }
+
+    public func load(retryDelays: [Duration]) async {
         guard !Task.isCancelled else { return }
         loadRevision += 1
         let revision = loadRevision

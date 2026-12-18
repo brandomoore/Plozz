@@ -84,6 +84,7 @@ package final class MacPlayer {
     @ObservationIgnored private var trackMemory: SeriesTrackMemory?
     @ObservationIgnored private var initialSubtitles: AnyCancellable?
     @ObservationIgnored package var onVideoStart: (@MainActor (MediaItem) -> Void)?
+    @ObservationIgnored package var onMusicStopReport: (@MainActor (PlaybackProgress) async -> Void)?
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
@@ -704,11 +705,15 @@ package final class MacPlayer {
                                         isPaused: state == .paused, durationSeconds: engine.duration)
         let previous = lastReport
         let music = isMusic
+        let refreshHistory = event == .stop ? onMusicStopReport : nil
         let permitsHistory = !settings.trackerOnlyWatchHistory
         lastReport = Task {
             await previous?.value
             do {
-                if music { try await provider.reportPlayback(progress, event: event) }
+                if music {
+                    try await provider.reportPlayback(progress, event: event)
+                    await refreshHistory?(progress)
+                }
                 else { try await provider.reportVideoPlayback(progress, event: event, permitsSourceHistory: permitsHistory) }
             }
             catch {
@@ -1538,17 +1543,6 @@ package struct MacPlayerVolume: View {
     private var speaker: some View {
         Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
             .accessibilityHidden(true)
-    }
-}
-
-package struct MacPlayerSkipActions: View {
-    let player: MacPlayer
-
-    package init(player: MacPlayer) { self.player = player }
-
-    package var body: some View {
-        MacJumpButton(player: player, forward: false)
-        MacJumpButton(player: player, forward: true)
     }
 }
 

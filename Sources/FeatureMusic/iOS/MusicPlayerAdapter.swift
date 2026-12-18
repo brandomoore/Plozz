@@ -7,7 +7,6 @@ import SwiftUI
 import UIKit
 
 enum PlaybackStatus: Equatable { case idle, buffering, playing, paused }
-enum TransportDirection { case forward, backward }
 
 struct ArtworkRef: Equatable {
     let key: String
@@ -73,7 +72,7 @@ final class MusicPlayerAdapter {
         var hasNext: Bool { controller.step(.next) != nil }
         var hasPrevious: Bool { controller.step(.previous) != nil }
         var transportGeneration: Int { controller.transportGeneration }
-        var transportDirection: TransportDirection { controller.lastTransportWasBackward ? .backward : .forward }
+        var transportDirection: MusicSkipDirection { controller.lastTransportWasBackward ? .backward : .forward }
     }
 
     var snapshot: Snapshot { Snapshot(controller: controller, currentTrackID: currentTrack?.id) }

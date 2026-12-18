@@ -106,7 +106,7 @@ struct MacSystemMediaUpdates: View {
     }
 
     var body: some View {
-        let track = player.isMusic && session.musicLibrariesAvailable ? session.queue[session.queueIndex] : nil
+        let track = player.isMusic ? session.playingTrack : nil
         let panel = player.panelContent as? MacPlaybackPanel
         let info = panel?.info
         let artwork = panel?.artworkSource

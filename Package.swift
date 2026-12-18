@@ -349,7 +349,7 @@ let package = Package(
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
-                "PlaybackSelectionKit", "HomeBrowseKit"
+                "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore"
             ]
         ),
         .target(
@@ -616,13 +616,13 @@ let package = Package(
 
         // MARK: Music (browse + audio playback engine)
         //
-        // Self-contained music experience: aggregator/view models, the conditional
-        // Music tab UI, and the app-scoped `AudioPlaybackController` (AVQueuePlayer
-        // + background audio + Now Playing). Depends only on CoreModels/CoreUI so
-        // it stays decoupled from the video feature modules.
+        .target(
+            name: "FeatureMusicCore",
+            dependencies: ["CoreModels", "CoreNetworking"]
+        ),
         .target(
             name: "FeatureMusic",
-            dependencies: ["CoreModels", "CoreUI", "MetadataKit", "CoreNetworking"],
+            dependencies: ["FeatureMusicCore", "CoreModels", "CoreUI", "SharedRendering", "MetadataKit", "CoreNetworking"],
             resources: [.process("iOS/Resources"), .copy("iOS/Mozz-NOTICE.txt")]
         ),
 
