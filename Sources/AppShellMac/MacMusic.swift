@@ -317,6 +317,10 @@ struct MacMusicTransport: View {
         return 2 * (min(48, skipPitch, outerPitch) / 2).rounded(.down)
     }
 
+    private func style(_ control: MacVideoButtonStyle.DockControl) -> MacVideoButtonStyle {
+        MacVideoButtonStyle(diameter.map { .circle($0) } ?? .musicDock(control))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             if inlineModes {
@@ -324,7 +328,7 @@ struct MacMusicTransport: View {
                     MusicModeIcon(symbol: "shuffle", diameter: diameter, isOn: session.queueShuffled)
                 }
                 .toggleStyle(.button)
-                .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 24)))
+                .buttonStyle(style(.mode))
                 .frame(width: large ? 30 : nil, height: large ? 36 : nil)
                 .accessibilityLabel("Shuffle").help("Shuffle")
                 .disabled(session.queue.count < 2 && !session.queueShuffled)
@@ -340,7 +344,7 @@ struct MacMusicTransport: View {
                 } label: {
                     MusicModeIcon(symbol: session.repeatMode.symbol, diameter: diameter, isOn: session.repeatMode != .off)
                 }
-                .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 24)))
+                .buttonStyle(style(.mode))
                 .frame(width: large ? 30 : nil, height: large ? 36 : nil)
                 .accessibilityLabel("Repeat")
                 .accessibilityValue(Text(session.repeatMode.title))
@@ -348,7 +352,6 @@ struct MacMusicTransport: View {
             }
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 31)))
         .disabled(player == nil)
     }
 
@@ -361,6 +364,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.backward)
             }
+            .buttonStyle(style(.previous))
             .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Previous").help("Previous")
             .disabled(session.musicStep(.previous) == nil)
@@ -372,7 +376,7 @@ struct MacMusicTransport: View {
                     .frame(height: large ? 23 : 18)
                     .frame(width: diameter ?? 36, height: diameter ?? 36)
             }
-            .buttonStyle(MacVideoButtonStyle(.circle(diameter ?? 40)))
+            .buttonStyle(style(.playPause))
             .frame(width: 36, height: 36)
             .accessibilityLabel(playing ? "Pause" : "Play").help(playing ? "Pause" : "Play")
             .keyboardShortcut(large ? KeyboardShortcut(.space, modifiers: []) : nil)
@@ -382,6 +386,7 @@ struct MacMusicTransport: View {
             } label: {
                 skipIcon(.forward)
             }
+            .buttonStyle(style(.next))
             .frame(width: large ? 40 : nil, height: large ? 36 : nil)
             .accessibilityLabel("Next").help("Next")
             .disabled(session.musicStep(.next) == nil)

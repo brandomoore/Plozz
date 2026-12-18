@@ -367,7 +367,8 @@ The shared Music landing model also loads Playlists, Albums and Artists.
 The other tabs open the full catalog, and Search stays scoped to this library.
 
 The music player floats above the bottom of the content pane, clear of the
-sidebar. Hover over the thin line below the song or focus it with the keyboard
+sidebar. Dock icons shrink slightly on hover or press without moving their
+click targets. Hover over the thin line below the song or focus it with the keyboard
 to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
 Previous restarts the current song after three seconds; earlier it steps back
