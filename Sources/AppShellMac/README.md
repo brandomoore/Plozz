@@ -481,8 +481,10 @@ Cancelling a version choice when switching titles keeps the current video,
 playlist position and open drawer intact.
 
 Auto-hide delay applies on playback start and resume, and on pause if
-enabled. Reopening or using the controls gives at least four seconds after
-the last interaction. An open drawer or menu keeps the controls visible.
+enabled. With zero delay and auto-hide enabled, video starts without
+laying out the transport. Reopening or using the controls gives at least
+four seconds after the last interaction. An open drawer or menu keeps
+the controls visible.
 
 When **Identify songs** is enabled, a confirmed match on an eligible
 decoded video stream adds a separate album cover beside the title. Click
@@ -494,10 +496,12 @@ for the shared matching lifecycle and Mac App ID service requirement.
 
 Repeated skips update the timeline immediately and combine pending requests
 behind one engine seek. On macOS 26 and later, a seek that reveals hidden
-controls starts before they redraw. Auto-hide keeps the header and menus
-mounted but removes the timeline and its clock subscription. The video
-timeline and volume use the small native slider
-style. The dock's seek target is 32 points tall; the expanded and video
+controls starts before they redraw. On the native AVPlayer path, the first
+clock update after the command reveals the transport without waiting for
+the seek to finish. Other input can reveal it immediately. After first use,
+auto-hide keeps the header and menus mounted but removes the timeline
+and its clock subscription. The video timeline and volume use the small
+native slider style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 Each music library opens on **Home**. Recently Played combines songs, albums
@@ -633,8 +637,11 @@ entire test host. Use the same optimization level and hardware when comparing.
 on Mac, iOS and tvOS. Each cycle seeks to 11, 3, 24 and 7 seconds. `seek` ends
 at a ready position within half a second of the target; `advancing` measures
 from the same command until the clock advances another quarter second.
-The hosts mount different platform controls. Compare first and subsequent
-starts separately; simulator numbers do not represent physical devices.
+Mac mounts the full player and honors the device's auto-hide delay. Record
+that delay when comparing runs: a seek with hidden controls also reveals them.
+The mobile host seeks through the engine adapter, not the touch transport's
+200 ms coalescing window. Compare first and subsequent starts separately;
+simulator numbers do not represent physical devices.
 
 Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
 fixture supplying dedicated, authorized test identities. Never put account

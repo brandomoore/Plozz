@@ -329,6 +329,57 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(hidden.last, false)
     }
 
+    func testZeroDelaySkipsStartupTransportButRevealsItOnTheFirstSeek() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.0, forKey: PlaybackControlsDelay.storageKey)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Orbit")
+        player.volume = 0
+        player.deviceDefaults = defaults
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Video never advanced") {
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(self.timeline(in: host), "Zero delay must not flash the transport while loading")
+            return player.state == .playing && player.engine.currentTime > 0
+        }
+        let operation = try XCTUnwrap(player.seek(11))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(timeline(in: host), "Layout must not compete with preparation of the native seek")
+        await operation.value
+        try await waitFor("The first seek did not reveal the timeline") {
+            host.layoutSubtreeIfNeeded()
+            guard let slider = self.timeline(in: host) else { return false }
+            return player.showsVideoControls && abs(slider.doubleValue - 11) < 0.5
+                && abs(player.engine.currentTime - 11) < 0.5 && !player.engine.isSeeking
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    func testZeroDelayRespectsAlwaysVisibleControlsAndPausedPlayback() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.0, forKey: PlaybackControlsDelay.storageKey)
+        for mode in [PlaybackControlsAutoHide.whilePlaying, .never] {
+            var settings = PlaybackSettings.default
+            settings.controlsAutoHide = mode
+            let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit", settings: settings)
+            player.volume = 0
+            player.deviceDefaults = defaults
+            defer { player.stop() }
+            player.update(.loading)
+            XCTAssertEqual(player.showsVideoControls, mode == .never)
+            player.update(.paused)
+            XCTAssertTrue(player.showsVideoControls)
+        }
+    }
+
     func testAutoHiddenSeekStartsBeforeLayoutAndRestoresTheTimelineAtTheLatestTarget() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -289,7 +289,7 @@ package final class MacPlayer {
     package var musicPaused: Bool { isMusic && state == .paused }
     package var previewPosition: TimeInterval { engine.currentTime }
     package var previewIsPaused: Bool { state == .paused || pendingPosition != nil }
-    package var previewControlsVisible: Bool { controls && !scrubbing }
+    package var previewControlsVisible: Bool { showsVideoControls && !scrubbing }
     @ObservationIgnored private var previewTimeline: PreviewTimeline?
 
     private struct PreviewTimeline {
@@ -410,6 +410,7 @@ package final class MacPlayer {
     @ObservationIgnored private var hideTrigger = PlaybackControlsDelay.Trigger.initialPresentation
     @ObservationIgnored package var deviceDefaults: UserDefaults = .standard
     @ObservationIgnored private var seekTask: Task<Void, Never>?
+    @ObservationIgnored private var seekReveal: AnyCancellable?
     @ObservationIgnored private(set) var lastSeekTarget: TimeInterval?
     fileprivate let seekPosition = CurrentValueSubject<Double?, Never>(nil)
     private(set) var pendingPosition: Double? {
@@ -444,7 +445,15 @@ package final class MacPlayer {
             if !Task.isCancelled { PlozzLog.playback.error("Couldn’t load skip markers.") }
         }
     }
-    private(set) var controls = true
+    // The shell supplies profile settings and device defaults after initialization.
+    private var controlsVisibility: Bool?
+    fileprivate var hasPresentedControls: Bool { controlsVisibility != nil }
+    var showsVideoControls: Bool {
+        controlsVisibility ?? (isMusic || panelSettings.controlsAutoHide == .never ||
+            PlaybackControlsDelay.seconds(after: .initialPresentation, in: deviceDefaults) > 0)
+    }
+    // A seek requests controls immediately, even while their first layout is pending.
+    var controls: Bool { showsVideoControls || seekReveal != nil }
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
     var preparingDiscResume: Bool { timeline.preparingDiscResume }
@@ -833,7 +842,7 @@ package final class MacPlayer {
         case .ended, .idle: endActivity()
         case .error:
             failed = true
-            controls = true
+            controlsVisibility = true
             stop()
             return
         default: break
@@ -848,9 +857,9 @@ package final class MacPlayer {
             }
         }
         updateSongs()
-        if next != .seeking {
-            reveal(after: wasSeeking ? .interaction : firstPresentation ? .initialPresentation : .playPause)
-        }
+        guard next != .seeking else { return }
+        if firstPresentation, !wasSeeking, next != .paused, !controls { return }
+        reveal(after: wasSeeking ? .interaction : firstPresentation ? .initialPresentation : .playPause)
     }
 
     func updateSongs() {
@@ -948,6 +957,7 @@ package final class MacPlayer {
         subtitleTasks.removeAll()
         hideTask?.cancel()
         seekTask?.cancel()
+        seekReveal = nil
         pendingPosition = nil
         if started { report(.stop) }
         preferences = nil
@@ -995,7 +1005,8 @@ package final class MacPlayer {
     }
 
     func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
-        if !controls { controls = true }
+        seekReveal = nil
+        if controlsVisibility != true { controlsVisibility = true }
         guard canHideControls else {
             hideTask?.cancel()
             hideTask = nil
@@ -1015,7 +1026,7 @@ package final class MacPlayer {
                 ) else { return }
                 if remaining <= 0 {
                     self?.hideTask = nil
-                    if self?.canHideControls == true { self?.controls = false }
+                    if self?.canHideControls == true { self?.controlsVisibility = false }
                     return
                 }
                 do { try await Task.sleep(for: .seconds(remaining)) }
@@ -1062,7 +1073,15 @@ package final class MacPlayer {
         lastSeekTarget = target
         songs.stop()
         pendingPosition = target
-        reveal()
+        if !controls, engine.currentAVPlayer != nil, !isMusic {
+            // Native seeks prepare the landing off-main, then publish the target clock
+            // before AVPlayer lands. Don't block that handoff with first-use layout.
+            seekReveal = engine.clock.$currentTime.dropFirst().first().sink { [weak self] _ in
+                self?.reveal()
+            }
+        } else if seekReveal == nil {
+            reveal()
+        }
         if let seekTask { return seekTask }
         // Repeated keys move the thumb immediately, but only one decoder seek may be in flight.
         let drain: @MainActor @Sendable () async -> Void = { [weak self, engine] in
@@ -1071,11 +1090,12 @@ package final class MacPlayer {
                 if self?.pendingPosition == next { self?.pendingPosition = nil }
             }
             self?.seekTask = nil
+            if self?.seekReveal != nil { self?.reveal() }
             self?.updateSongs()
         }
         let operation: Task<Void, Never>
         if #available(macOS 26, *), !isMusic {
-            // Don't queue the first seek behind layout of the controls it just revealed.
+            // Start preparing the first target in this input event.
             operation = Task.immediate(priority: .userInitiated) { await drain() }
         } else {
             operation = Task(priority: .userInitiated) { await drain() }
@@ -1185,10 +1205,10 @@ package struct MacPlayerView: View {
             Color.clear.contentShape(.rect)
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)
-            MacVideoChrome(player: player, visible: player.controls, close: close)
+            MacVideoChrome(player: player, visible: player.showsVideoControls, close: close)
         }
         .frame(idealWidth: 760, idealHeight: 480)
-        .background(PlayerWindow(player: player, controlsVisible: player.controls, close: close))
+        .background(PlayerWindow(player: player, controlsVisible: player.showsVideoControls, close: close))
         .task { await player.loadSegments() }
         .fileImporter(isPresented: $player[presenting: .file],
                       allowedContentTypes: ["srt", "vtt", "ssa", "ass"].compactMap { UTType(filenameExtension: $0) }) { result in
@@ -1279,25 +1299,27 @@ struct MacVideoChrome: View {
                 .focusable(false)
                 .accessibilityHidden(true)
             }
-            // Keep the fitted header and menus across auto-hide, but not the clock-driven slider.
-            VStack(spacing: 0) {
-                MacPlayerHeader(player: player, close: close, hover: hover(.window))
-                    .padding(.top, 8)
-                    .opacity(player.scrubbing ? 0 : 1)
-                    .allowsHitTesting(!player.scrubbing)
-                    .accessibilityHidden(player.scrubbing)
-                    .zIndex(1)
-                Spacer(minLength: 0)
-                if !player.failed {
-                    MacVideoTransport(player: player, visible: visible)
-                        .onHover(perform: hover(.transport))
-                        .padding(MacVideoLayout.inset)
+            // Fit the header and menus once, then retain them across auto-hide.
+            if visible || player.hasPresentedControls {
+                VStack(spacing: 0) {
+                    MacPlayerHeader(player: player, close: close, hover: hover(.window))
+                        .padding(.top, 8)
+                        .opacity(player.scrubbing ? 0 : 1)
+                        .allowsHitTesting(!player.scrubbing)
+                        .accessibilityHidden(player.scrubbing)
+                        .zIndex(1)
+                    Spacer(minLength: 0)
+                    if !player.failed {
+                        MacVideoTransport(player: player, visible: visible)
+                            .onHover(perform: hover(.transport))
+                            .padding(MacVideoLayout.inset)
+                    }
                 }
+                .focused($focused)
+                .opacity(visible ? 1 : 0)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
             }
-            .focused($focused)
-            .opacity(visible ? 1 : 0)
-            .allowsHitTesting(visible)
-            .accessibilityHidden(!visible)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
