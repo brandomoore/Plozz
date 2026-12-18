@@ -468,11 +468,10 @@ public final class ProviderCredentialSync {
                 }
             }
             do {
-                let state = try load()
-                let candidates = try state.records.sorted { $0.key < $1.key }.map {
-                    try Self.decode($0.value, name: $0.key)
-                }
-
+                let candidates = try await Self.restorationCandidates(
+                    accounts: accounts, storage: storage, pending: PendingSyncedServersStore(defaults: defaults),
+                    removed: RemovedAccountsStore(defaults: defaults)
+                )
                 for record in candidates {
                     guard isCurrent(record, generation: current) else { continue }
                     isRestoringSignIn = true
@@ -493,9 +492,33 @@ public final class ProviderCredentialSync {
                         PlozzLog.auth.error("Automatic server sign-in failed; manual sign-in remains available")
                     }
                 }
+            } catch is CancellationError {
+                return
             } catch {
                 PlozzLog.sync.error("Provider credential sync could not read its local Keychain state")
             }
+        }
+    }
+
+    // A household has a record per device and account. Exclude local accounts once,
+    // off the UI thread. This snapshot can skip work, never authorize a restoration.
+    @concurrent private static func restorationCandidates(
+        accounts: any AccountPersisting, storage: any SecureStoring,
+        pending: PendingSyncedServersStore, removed: RemovedAccountsStore
+    ) async throws -> [ProviderCredentialRecord] {
+        try Task.checkCancellation()
+        let removedIDs = removed.removedIDs
+        let descriptors = pending.pending.filter { !removedIDs.contains($0.id) }
+        guard !descriptors.isEmpty else { return [] }
+        let local = Set(accounts.loadAccounts().map(\.id))
+        let missing = descriptors.filter { !local.contains($0.id) }
+        guard !missing.isEmpty else { return [] }
+        try Task.checkCancellation()
+        let state = try readState(from: storage)
+        return try state.records.sorted { $0.key < $1.key }.compactMap { name, data in
+            try Task.checkCancellation()
+            let record = try decode(data, name: name)
+            return missing.contains(where: record.matches) ? record : nil
         }
     }
 
@@ -568,7 +591,11 @@ public final class ProviderCredentialSync {
     }
 
     private func load() throws -> State {
-        guard let raw = try storage.readString(for: Self.stateKey) else { return State() }
+        try Self.readState(from: storage)
+    }
+
+    nonisolated private static func readState(from storage: any SecureStoring) throws -> State {
+        guard let raw = try storage.readString(for: stateKey) else { return State() }
         return try JSONDecoder().decode(State.self, from: Data(raw.utf8))
     }
 
@@ -606,12 +633,7 @@ public final class ProviderCredentialSync {
         let removed: Set<String>
 
         func read(fallback: [String: Data]?) throws -> PublicationRead {
-            let state: State
-            if let raw = try storage.readString(for: ProviderCredentialSync.stateKey) {
-                state = try JSONDecoder().decode(State.self, from: Data(raw.utf8))
-            } else {
-                state = State()
-            }
+            let state = try ProviderCredentialSync.readState(from: storage)
             var result = PublicationRead(accounts: accounts.loadAccounts())
             let deviceID = accounts.deviceID()
             let encoder = ProviderCredentialSync.encoder()

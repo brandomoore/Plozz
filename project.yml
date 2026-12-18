@@ -167,6 +167,7 @@ targets:
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/ProviderReconciliationTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4

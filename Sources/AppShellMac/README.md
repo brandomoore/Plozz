@@ -329,6 +329,8 @@ account store's current session roster. Credential changes invalidate the
 roster across stores, and returning to the app reloads it from secure storage.
 The active profile, membership and connection scope are still checked while
 work is in flight.
+Automatic sign-in sync filters out accounts already on this device in one
+background pass, then rechecks current access before restoring a missing sign-in.
 
 The **Upcoming** row shows the next matching release per title. Select its
 heading chevron or the calendar in the Home toolbar to browse dates, filter
