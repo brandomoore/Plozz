@@ -277,6 +277,124 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: true).server, .seerr)
     }
 
+    private func mountMissingSeerrChoices() async throws -> (MacSession, SeerRecordingHTTPClient, NSWindow) {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let discovery = try XCTUnwrap(session.viewer?.discovery)
+        let seer = discovery.seer
+        let original = session.profileID
+        let connection = try XCTUnwrap(seer.profileConnections.selected)
+        let id = connection.id
+        try seer.saveAccount(.init(baseURL: connection.baseURL,
+                                   credential: .apiKey(key: "fixture", userID: 10, userName: "Former viewer"),
+                                   user: .init(id: 10, name: "Former viewer")),
+                             expectedProfileID: original, expectedRevision: seer.connectionRevision, replacing: id)
+        let missingMovie = SeerRequestDefaults(server: .fixed(serverID: 99, is4k: false, profileID: nil),
+                                               quality: .fixed(serverID: 99, is4k: false, profileID: 1))
+        let missingTV = SeerRequestDefaults(server: .fixed(serverID: 7, is4k: false, profileID: nil),
+                                            quality: .fixed(serverID: 7, is4k: false, profileID: 99))
+        try seer.setRequestDefaults(missingMovie, connectionID: id, isTV: false, expectedRevision: seer.connectionRevision)
+        try seer.setRequestDefaults(missingTV, connectionID: id, isTV: true, expectedRevision: seer.connectionRevision)
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":8224}"#)
+        http.stub(pathSuffix: "/user", json: #"{"results":[{"id":3,"displayName":"Avery"},{"id":5,"displayName":"Jordan"}]}"#)
+        http.stub(pathSuffix: "/service/radarr", json: #"[{"id":1,"name":"Home","isDefault":true},{"id":4,"name":"Archive"}]"#)
+        http.stub(pathSuffix: "/service/sonarr", json: #"[{"id":7,"name":"Series","isDefault":true},{"id":8,"name":"Other"}]"#)
+        for (path, server) in [("radarr", 1), ("radarr", 4), ("sonarr", 7)] {
+            http.stub(pathSuffix: "/\(path)/\(server)", json: """
+            {"server":{"id":\(server)},"profiles":[{"id":1,"name":"HD"},{"id":2,"name":"Remux"}]}
+            """)
+        }
+        let host = NSHostingView(rootView: MacSeerSettings(discovery: discovery)
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US"))
+            .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 600, height: 600))
+        window.contentView = host
+        window.orderBack(nil)
+        addTeardownBlock { @MainActor in window.close() }
+        try await wait { seer.preparedRequestOptions(for: id) != nil }
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 34, y: 525))
+        try await rendered("Sign in again", in: host)
+        let current = try XCTUnwrap(seer.profileConnections.selected)
+        XCTAssertEqual(current.configuredUserID, 10)
+        XCTAssertEqual(seer.profileConnections.requestDefaults(for: current, isTV: false), missingMovie)
+        XCTAssertEqual(seer.profileConnections.requestDefaults(for: current, isTV: true), missingTV)
+        return (session, http, window)
+    }
+
+    func testSeerrMenusKeepMissingChoicesDisabledUntilReplaced() async throws {
+        let (session, http, window) = try await mountMissingSeerrChoices()
+        let host = try XCTUnwrap(window.contentView)
+        let seer = try XCTUnwrap(session.viewer?.discovery?.seer)
+        let id = try XCTUnwrap(seer.profileConnections.selected?.id)
+        func defaults(tv: Bool) throws -> SeerRequestDefaults {
+            let current = try XCTUnwrap(seer.profileConnections.selected)
+            return seer.profileConnections.requestDefaults(for: current, isTV: tv)
+        }
+        let missingTV = try defaults(tv: true)
+        let standard = ["Seerr default", "Ask each time"]
+        let server = CGPoint(x: 554, y: 600 - 134)
+        let quality = CGPoint(x: 554, y: 600 - 221)
+        let requester = CGPoint(x: 554, y: 600 - 105)
+        try await selectMenuItem("Archive", replacing: "Unavailable", in: window, at: server,
+                                 choices: standard + ["Home", "Archive"])
+        try await wait { seer.preparedRequestOptions(for: id) != nil }
+        try await rendered("Archive", in: host)
+        let archive = SeerRequestSelection.fixed(serverID: 4, is4k: false, profileID: nil)
+        XCTAssertEqual(try defaults(tv: false), .init(server: archive))
+        XCTAssertEqual(try defaults(tv: true), missingTV)
+        try await selectMenuItem("Remux", replacing: "Unavailable", in: window, at: quality,
+                                 choices: standard + ["HD", "Remux"])
+        try await wait { seer.preparedRequestOptions(for: id) != nil }
+        try await rendered("Remux", in: host)
+        let series = SeerRequestSelection.fixed(serverID: 7, is4k: false, profileID: 2)
+        XCTAssertEqual(try defaults(tv: true), .init(server: missingTV.server, quality: series))
+        XCTAssertEqual(try defaults(tv: false), .init(server: archive))
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":3,"permissions":8224}"#)
+        try await selectMenuItem("Avery", replacing: "Former viewer", in: window, at: requester,
+                                 choices: ["Admin", "Avery", "Jordan"])
+        try await wait { seer.preparedRequestOptions(for: id) != nil }
+        try await rendered("Request as", in: host)
+        try await selectMenuItem("Avery", replacing: "Avery", in: window, at: requester,
+                                 choices: ["Admin", "Avery", "Jordan"])
+        XCTAssertEqual(seer.profileConnections.selected?.configuredUserID, 3)
+        XCTAssertEqual(try defaults(tv: false), .init())
+        XCTAssertEqual(try defaults(tv: true), .init())
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
+    func testSeerrMenusRejectSelectionsFromARetiredProfile() async throws {
+        for (row, checked, replacement) in [
+            (105, "Former viewer", "Jordan"), (134, "Unavailable", "Archive"), (221, "Unavailable", "Remux")
+        ] {
+            let (session, http, window) = try await mountMissingSeerrChoices()
+            let original = session.profileID
+            let discovery = try XCTUnwrap(session.viewer?.discovery)
+            let account = try XCTUnwrap(session.library?.account.id)
+            let before = discovery.seer.profileConnections
+            let connection = try XCTUnwrap(before.selected)
+            // Retire the owner after the menu opens but before AppKit delivers its action.
+            try await choose(replacement, inspect: { menu in
+                XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [checked])
+                session.addProfile(named: "Guest", sourceIDs: [account])
+                XCTAssertNotEqual(session.profileID, original)
+                XCTAssertFalse(discovery.authorized)
+            }) { try click(window, at: .init(x: 554, y: 600 - CGFloat(row))) }
+            XCTAssertEqual(session.viewer?.discovery?.seer.isConfigured, false)
+            session.select(profile: original)
+            let restored = try XCTUnwrap(session.viewer?.discovery?.seer.profileConnections)
+            let current = try XCTUnwrap(restored.selected)
+            XCTAssertEqual(current.id, connection.id)
+            XCTAssertEqual(current.configuredUserID, connection.configuredUserID)
+            for tv in [false, true] {
+                XCTAssertEqual(restored.requestDefaults(for: current, isTV: tv), before.requestDefaults(for: connection, isTV: tv))
+            }
+            XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        }
+    }
+
     func testMountedCinemaRequestOnlySubmitsVerifiedAdvertisedMovieAfterRetry() async throws {
         let http = SeerRecordingHTTPClient()
         let session = try await fixture(http)

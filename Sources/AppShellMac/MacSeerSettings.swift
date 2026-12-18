@@ -1,6 +1,7 @@
 #if os(macOS)
 import CoreModels
 import SeerService
+import SharedRendering
 import SwiftUI
 
 struct MacSeerSettings: View {
@@ -87,20 +88,7 @@ private struct MacSeerConnection: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if connection.requiresRelink { Text("Choose the request account again.").foregroundStyle(.red) }
                     if case .apiKey = connection.credential, loaded == revision {
-                        Picker("Request as", selection: Binding(get: { connection.configuredUserID }, set: { id in
-                            guard discovery.authorized, seer.connectionRevision == revision else { return }
-                            do {
-                                let user = users.first { $0.id == id }
-                                guard user?.id == id else { throw AppError.notFound }
-                                try seer.setRequestUser(user, connectionID: connection.id)
-                            } catch { failure = "Couldn’t change the request account." }
-                        })) {
-                            if !seer.refusesAdminRequests() { Text("Admin").tag(Optional<Int>.none) }
-                            ForEach(users) { user in Text(verbatim: user.name).tag(Optional(user.id)) }
-                            if let id = connection.configuredUserID, !users.contains(where: { $0.id == id }) {
-                                Text(verbatim: connection.accountName).tag(Optional(id)).disabled(true)
-                            }
-                        }.disabled(users.isEmpty)
+                        requestUserMenu(revision: revision)
                     }
                     if loaded != revision { ProgressView().controlSize(.small) }
                     else if let options {
@@ -138,6 +126,37 @@ private struct MacSeerConnection: View {
                 }
             }
         }
+    }
+
+    private func requestUserMenu(revision: UUID) -> some View {
+        let seer = discovery.seer
+        var ids: [Int?] = seer.refusesAdminRequests() ? [] : [nil]
+        var byID: [Int: SeerUser] = [:]
+        for user in users where byID[user.id] == nil {
+            ids.append(user.id)
+            byID[user.id] = user
+        }
+        let selection = Binding(get: { connection.configuredUserID }, set: { id in
+            guard discovery.authorized, seer.connectionRevision == revision else { return }
+            do {
+                let user = id.flatMap { byID[$0] }
+                guard user?.id == id else { throw AppError.notFound }
+                try seer.setRequestUser(user, connectionID: connection.id)
+            } catch { failure = "Couldn’t change the request account." }
+        })
+        let label: (Int?) -> Text = { id in
+            guard let id else { return Text("Admin") }
+            return Text(verbatim: byID[id]?.name ?? connection.accountName)
+        }
+        return LabeledContent("Request as") {
+            Menu {
+                MacMenuChoices(ids, selection: selection, label: label)
+            } label: {
+                label(connection.configuredUserID)
+            }
+            .fixedSize()
+        }
+        .disabled(users.isEmpty)
     }
 
     private func load(_ revision: UUID) async {
@@ -203,15 +222,23 @@ private struct MacSeerDefaults: View {
     private func picker(_ title: LocalizedStringResource, _ selection: SeerRequestSelection,
                         _ options: [SeerRequestQuality], set: @escaping (SeerRequestSelection) -> Void) -> some View {
         let mixed = Set(options.map(\.is4k)).count > 1
-        return Picker(selection: Binding(get: { selection }, set: set)) {
-            Text("Seerr default").tag(SeerRequestSelection.seerr)
-            Text("Ask each time").tag(SeerRequestSelection.ask)
-            if case .fixed = selection, !options.contains(where: { $0.selection == selection }) {
-                Text("Unavailable").tag(selection).disabled(true)
+        let choices = [.seerr, .ask] + options.map(\.selection)
+        let label: (SeerRequestSelection) -> Text = { value in
+            switch value {
+            case .seerr: return Text("Seerr default")
+            case .ask: return Text("Ask each time")
+            case .fixed:
+                guard let option = options.first(where: { $0.selection == value }) else { return Text("Unavailable") }
+                return Text(verbatim: option.choiceLabel(mixed: mixed, locale: locale))
             }
-            ForEach(options) { option in
-                Text(verbatim: option.choiceLabel(mixed: mixed, locale: locale)).tag(option.selection)
+        }
+        return LabeledContent {
+            Menu {
+                MacMenuChoices(choices, selection: Binding(get: { selection }, set: set), label: label)
+            } label: {
+                label(selection)
             }
+            .fixedSize()
         } label: { Text(title) }
     }
 

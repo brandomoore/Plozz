@@ -31,6 +31,10 @@ a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
 **Connect Seerr** is optional on the library step. Add or change accounts later
 in **Settings > Seerr**. Each profile has its own connections and request defaults.
+If a saved user, server or quality is no longer available, it stays checked
+but disabled until you choose a replacement. Changing servers clears a
+fixed quality for that media type. Changing the request user resets both
+movie and TV defaults for that connection.
 Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
