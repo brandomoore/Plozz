@@ -134,6 +134,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
       - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
@@ -807,6 +808,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
+      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
       - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:

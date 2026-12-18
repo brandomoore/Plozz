@@ -53,7 +53,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         for record in records { try await registry.markCompleted(identityKey: record.identityKey, totalBytes: 100) }
         let notices = await registry.pendingNotifications()
         let notice = try XCTUnwrap(notices.last)
-        let request = source.notificationRequest(for: notice)
+        let request = source.notifications.request(for: notice)
         try await registry.acknowledgeNotification(notice.id)
         let info = request.content.userInfo
         XCTAssertFalse(request.content.title.contains("Private title"))
@@ -61,6 +61,124 @@ final class MacDownloadNotificationTests: XCTestCase {
                                                        requestIdentifier: request.identifier, userInfo: info))
         return try XCTUnwrap(DownloadNotificationBridge.target(actionIdentifier: UNNotificationDefaultActionIdentifier,
                                                                 requestIdentifier: request.identifier, userInfo: info))
+    }
+
+    private func deliverySource(_ owner: MacLibrary, client: DownloadNotificationClientStub) throws -> MacDownloads {
+        let source = try MacDownloads(library: owner, profileID: owner.profileID,
+                                      store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
+                                      observer: StaticDownloadNetworkObserver(), notificationClient: client)
+        addTeardownBlock { @MainActor in source.retire() }
+        return source
+    }
+
+    func testFirstPermissionDecisionDrainsAllActiveCatalogsExactlyOnce() async throws {
+        let (session, _, _, _) = try fixture()
+        let server = MediaServer(id: "second", name: "Second", baseURL: try XCTUnwrap(URL(string: "https://second.invalid")),
+                                 provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "fixture"))
+        let root = try XCTUnwrap(session.library)
+        let client = DownloadNotificationClientStub(authorization: .notDetermined)
+        let sources = try ([root] + root.additional).map { try deliverySource($0, client: client) }
+        XCTAssertEqual(sources.count, 2)
+        let settings = root.viewer.downloadSettings
+        client.beforeDecision = { [self] in
+            for source in sources {
+                let item = record(source)
+                try await source.registry.beginDownload(item)
+                try await source.registry.markCompleted(identityKey: item.identityKey, totalBytes: 10)
+                await source.notifications.deliverPending()
+                let waiting = await source.registry.pendingNotifications()
+                XCTAssertEqual(waiting.count, 1)
+            }
+        }
+        defer { client.beforeDecision = nil }
+        await settings.updateNotifications(for: sources, requestPermission: true)
+        XCTAssertEqual(client.permissionRequests, 1)
+        XCTAssertEqual(client.requests.count, 2)
+        let catalogs = client.requests.compactMap { DownloadNotificationTarget(userInfo: $0.content.userInfo)?.catalog }
+        XCTAssertEqual(Set(catalogs), Set(sources.map(\.catalog)))
+        for source in sources {
+            let remaining = await source.registry.pendingNotifications()
+            XCTAssertTrue(remaining.isEmpty)
+            await source.notifications.deliverPending()
+        }
+        XCTAssertEqual(client.attemptedIdentifiers.count, 2)
+    }
+
+    func testUndecidedDeliveryRechecksOptOutRemovalDenialAndRetirement() async throws {
+        enum Change: CaseIterable { case optOut, remove, deny, retire }
+        for change in Change.allCases {
+            let (session, _, _, _) = try fixture()
+            let client = DownloadNotificationClientStub(authorization: .notDetermined)
+            let source = try deliverySource(XCTUnwrap(session.library), client: client)
+            let item = record(source)
+            try await source.registry.beginDownload(item)
+            try await source.registry.markCompleted(identityKey: item.identityKey, totalBytes: 10)
+            await source.notifications.deliverPending()
+            client.grantsPermission = change != .deny
+            client.beforeDecision = {
+                switch change {
+                case .optOut: source.settings.preferences.notifiesOnStandaloneCompletion = false
+                case .remove: try await source.registry.remove(identityKey: item.identityKey)
+                case .deny: break
+                case .retire: source.retire()
+                }
+            }
+            await source.settings.updateNotifications(for: [source], requestPermission: true)
+            client.beforeDecision = nil
+            XCTAssertEqual(client.permissionRequests, 1)
+            XCTAssertTrue(client.requests.isEmpty, "\(change)")
+            let pending = await source.registry.pendingNotifications()
+            XCTAssertEqual(pending.count, change == .retire ? 1 : 0, "\(change)")
+        }
+    }
+
+    func testFailedSchedulingAfterGrantRetriesWithTheSameIdentifier() async throws {
+        let (session, _, _, _) = try fixture()
+        let client = DownloadNotificationClientStub(authorization: .notDetermined)
+        let source = try deliverySource(XCTUnwrap(session.library), client: client)
+        let item = record(source)
+        try await source.registry.beginDownload(item)
+        try await source.registry.markCompleted(identityKey: item.identityKey, totalBytes: 10)
+        await source.notifications.deliverPending()
+        client.failsNextAdd = true
+        await source.settings.updateNotifications(for: [source], requestPermission: true)
+        let pending = await source.registry.pendingNotifications()
+        XCTAssertEqual(pending.count, 1)
+        XCTAssertTrue(client.requests.isEmpty)
+        await source.notifications.deliverPending()
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertEqual(client.attemptedIdentifiers.count, 2)
+        XCTAssertEqual(Set(client.attemptedIdentifiers).count, 1)
+        let remaining = await source.registry.pendingNotifications()
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testGrantRacingAnUndecidedStatusReadDoesNotStrandTheNotice() async throws {
+        let (session, _, _, _) = try fixture()
+        let client = DownloadNotificationClientStub(authorization: .notDetermined)
+        let source = try deliverySource(XCTUnwrap(session.library), client: client)
+        let item = record(source)
+        try await source.registry.beginDownload(item)
+        try await source.registry.markCompleted(identityKey: item.identityKey, totalBytes: 10)
+        let reading = expectation(description: "Maintenance captured undecided status")
+        var resume: CheckedContinuation<Void, Never>?
+        client.beforeAuthorization = {
+            await withCheckedContinuation { continuation in
+                resume = continuation
+                reading.fulfill()
+            }
+        }
+        let maintenance = Task { await source.notifications.deliverPending() }
+        await fulfillment(of: [reading], timeout: 2)
+        client.beforeAuthorization = nil
+        client.beforeDecision = { resume?.resume(); resume = nil }
+        await source.settings.updateNotifications(for: [source], requestPermission: true)
+        await maintenance.value
+        XCTAssertEqual(client.requests.count, 1)
+        let remaining = await source.registry.pendingNotifications()
+        XCTAssertTrue(remaining.isEmpty)
     }
 
     func testColdClickWaitsForRestoreAndCatalogThenOpensOnce() async throws {
@@ -326,7 +444,7 @@ final class MacDownloadNotificationTests: XCTestCase {
         var movie = record(source)
         let target = try await click(source, records: [movie])
         let navigation = session.downloadNotifications
-        let failed = source.notificationRequest(for: .init(kind: .failed, record: movie))
+        let failed = source.notifications.request(for: .init(kind: .failed, record: movie))
         XCTAssertTrue(failed.content.userInfo.isEmpty)
         try await source.registry.remove(identityKey: movie.identityKey)
         movie.createdAt.addTimeInterval(1)

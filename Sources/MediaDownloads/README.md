@@ -106,7 +106,10 @@ Cancel action pauses rather than deletes downloads.
 ## Download navigation
 
 `DownloadRuntime` shares completion notification payloads, profile admission
-and one-shot destinations between Mac, iPhone and iPad. An item must still be
+and one-shot destinations between Mac, iPhone and iPad. Enabled notices stay
+in the outbox until the first permission decision. Each active catalog then
+rechecks preferences and download identity before delivery. Scheduling failures
+retain the original notification ID for retry. An item must still be
 complete with its original creation date. A batch can still open its show or
 season after the last episode is removed. Mac also binds the notification
 to its account and server-user catalog. Failure alerts have no destination.

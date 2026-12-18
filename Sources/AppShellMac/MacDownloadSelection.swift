@@ -225,7 +225,7 @@ struct MacDownloadAction: View {
     private func enqueue(_ selection: EpisodeDownloadSelection) async {
         let activation = downloads.generation
         let requested = quality
-        await downloads.settings.requestNotifications()
+        await downloads.settings.updateNotifications(for: session.library?.downloadSources ?? [], requestPermission: true)
         guard activation == downloads.generation, downloads.canSave, !Task.isCancelled else { return }
         await downloads.save(selection.selectedOptions.map { ($0.item, $0.version) },
                              quality: requested, batch: batch, title: batch == nil ? nil : item.title)

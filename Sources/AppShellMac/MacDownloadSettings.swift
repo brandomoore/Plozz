@@ -11,6 +11,7 @@ final class MacDownloadSettings {
     private let defaults: UserDefaults
     private let policyKey: String
     private let preferencesKey: String
+    @ObservationIgnored private var requestingPermission = false
     var preferences: DownloadPreferences { didSet { save(preferences, key: preferencesKey) } }
     var policy: DownloadNetworkPolicy { didSet { save(policy, key: policyKey) } }
     var notice: LocalizedStringResource?
@@ -41,17 +42,30 @@ final class MacDownloadSettings {
         return choices
     }
 
-    func requestNotifications() async {
-        guard preferences.notificationsEnabled else { return }
-        let center = UNUserNotificationCenter.current()
-        let status = await center.notificationSettings().authorizationStatus
-        if status == .notDetermined {
+    func updateNotifications(for sources: [MacDownloads], requestPermission: Bool) async {
+        let catalogs = sources.filter { $0.settings === self && $0.available }
+        guard let first = catalogs.first else { return }
+        if requestPermission, preferences.notificationsEnabled, !requestingPermission {
+            requestingPermission = true
+            defer { requestingPermission = false }
+            let client = first.notifications.client
+            let status = await client.authorizationStatus()
+            guard first.available, !Task.isCancelled else { return }
             do {
-                if try await !center.requestAuthorization(options: .alert) {
+                var denied = status == .denied
+                if status == .notDetermined, preferences.notificationsEnabled {
+                    denied = try await !client.requestAuthorization()
+                }
+                if denied, first.available, preferences.notificationsEnabled {
                     notice = "Allow notifications in System Settings for download alerts."
                 }
-            } catch { notice = "Couldn’t request download notifications." }
-        } else if status == .denied { notice = "Allow notifications in System Settings for download alerts." }
+            } catch {
+                if first.available { notice = "Couldn’t request download notifications." }
+                return
+            }
+        }
+        // Permission is shared by the app, but each server owns a separate outbox.
+        for source in catalogs { await source.notifications.deliverPending() }
     }
 }
 
@@ -120,9 +134,15 @@ struct MacDownloadPreferences: View {
                 Toggle("Season or Show Complete", isOn: $settings.preferences.notifiesOnBatchCompletion).macSetting("downloads-notify-batch")
                 Toggle("Download Failed", isOn: $settings.preferences.notifiesOnFailure).macSetting("downloads-notify-failure")
             }.onChange(of: settings.preferences) { old, new in
-                if (!old.notifiesOnStandaloneCompletion && new.notifiesOnStandaloneCompletion) ||
+                guard old.notifiesOnStandaloneCompletion != new.notifiesOnStandaloneCompletion ||
+                    old.notifiesOnBatchCompletion != new.notifiesOnBatchCompletion ||
+                    old.notifiesOnFailure != new.notifiesOnFailure else { return }
+                let enabled = (!old.notifiesOnStandaloneCompletion && new.notifiesOnStandaloneCompletion) ||
                     (!old.notifiesOnBatchCompletion && new.notifiesOnBatchCompletion) ||
-                    (!old.notifiesOnFailure && new.notifiesOnFailure) { Task { await settings.requestNotifications() } }
+                    (!old.notifiesOnFailure && new.notifiesOnFailure)
+                Task {
+                    await settings.updateNotifications(for: session.library?.downloadSources ?? [], requestPermission: enabled)
+                }
             }
             if let notice = settings.notice { Text(notice) }
         }

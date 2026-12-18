@@ -13,7 +13,6 @@ import Observation
 import PlaybackSelectionKit
 import ProviderJellyfin
 import ProviderSilo
-import UserNotifications
 
 private extension DownloadedMediaRecord {
     func belongs(to account: Account) -> Bool {
@@ -147,6 +146,7 @@ extension ScopedShareTransfer: DownloadPolicyApplying {
 @MainActor @Observable
 final class MacDownloads {
     let registry: DownloadedMediaRegistry
+    let notifications: DownloadNotifications
     let queue: DownloadQueue
     private let resolver: RegistryOfflinePlaybackResolver
     private let storage: any DownloadStorageLocating
@@ -175,6 +175,7 @@ final class MacDownloads {
     init(library: MacLibrary, profileID: String, store: DurableLocalStateStore,
          storageOverride: (any DownloadStorageLocating)? = nil,
          observer: any DownloadNetworkObserving = NWPathDownloadNetworkObserver(),
+         notificationClient: any DownloadNotificationClient = SystemDownloadNotificationClient(),
          isCurrent: @escaping @MainActor () -> Bool = { true }) throws {
         let access = MacDownloadAccess(library: library, profileID: profileID, isCurrent: isCurrent)
         self.access = access
@@ -200,6 +201,10 @@ final class MacDownloads {
             PlozzLog.app.error("Couldn’t read the download catalog")
         }, permitsSourceHistory: { !history.enabled })
         self.registry = registry
+        notifications = DownloadNotifications(
+            profileID: profileID, registry: registry, client: notificationClient, catalog: scope,
+            isCurrent: { access.current != nil }, preferences: { settings.preferences }
+        )
         resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
         offline = OfflineMediaProvider(
             account: account, registry: registry, storage: storage, sourceUserID: account.userID,
@@ -268,6 +273,7 @@ final class MacDownloads {
 
     func retire() {
         generation = UUID()
+        notifications.retire()
         access.library = nil
         hasLoadedRecords = false
         records = []
@@ -535,7 +541,7 @@ final class MacDownloads {
                     scheduleMaintenance()
                 }
             }
-            await deliverNotifications()
+            await notifications.deliverPending()
             guard canSave, let provider = access.current?.provider as? SiloProvider else { return }
             do {
                 for source in await registry.pendingManagedRemovals() where source.accountID == account.id {
@@ -554,31 +560,6 @@ final class MacDownloads {
             } catch {
                 if !Task.isCancelled { PlozzLog.networking.error("Download receipt delivery deferred") }
             }
-        }
-    }
-
-    func notificationRequest(for notice: DownloadNotification) -> UNNotificationRequest {
-        let content = UNMutableNotificationContent()
-        content.title = String(localized: notice.kind == .failed ? "Download Failed" : "Download Complete")
-        if notice.kind != .failed {
-            content.userInfo = DownloadNotificationTarget(profileID: access.profileID, notice: notice, catalog: catalog).userInfo
-        }
-        return UNNotificationRequest(identifier: "plozz.download.\(notice.id)", content: content, trigger: nil)
-    }
-
-    private func deliverNotifications() async {
-        for notice in await registry.pendingNotifications() {
-            guard available, !Task.isCancelled else { return }
-            do {
-                if settings.preferences.allows(notice.kind), await registry.notificationIsCurrent(notice),
-                   await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized,
-                   settings.preferences.allows(notice.kind), await registry.notificationIsCurrent(notice) {
-                    guard available, !Task.isCancelled else { return }
-                    try await UNUserNotificationCenter.current().add(notificationRequest(for: notice))
-                }
-                guard available, !Task.isCancelled else { return }
-                try await registry.acknowledgeNotification(notice.id)
-            } catch { PlozzLog.app.error("Couldn’t deliver a download notification") }
         }
     }
 }

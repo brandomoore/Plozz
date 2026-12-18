@@ -836,41 +836,6 @@ final class DownloadNotificationDeliveryTests: XCTestCase {
 }
 
 @MainActor
-final class DownloadNotificationClientStub: PlozziOSDownloadNotificationClient {
-    struct Failure: Error {}
-    var authorization: UNAuthorizationStatus
-    var existing: Set<String> = []
-    var requests: [UNNotificationRequest] = []
-    var attemptedIdentifiers: [String] = []
-    var permissionRequests = 0
-    var failsNextAdd = false
-    var beforeAdd: (() async -> Void)?
-    var beforeAuthorization: (() async -> Void)?
-
-    init(authorization: UNAuthorizationStatus = .authorized) { self.authorization = authorization }
-    func authorizationStatus() async -> UNAuthorizationStatus {
-        await beforeAuthorization?()
-        return authorization
-    }
-    func requestAuthorization() async throws -> Bool {
-        permissionRequests += 1
-        authorization = .authorized
-        return true
-    }
-    func existingIdentifiers() async -> Set<String> { existing }
-    func add(_ request: UNNotificationRequest) async throws {
-        attemptedIdentifiers.append(request.identifier)
-        await beforeAdd?()
-        if failsNextAdd {
-            failsNextAdd = false
-            throw Failure()
-        }
-        requests.append(request)
-        existing.insert(request.identifier)
-    }
-}
-
-@MainActor
 private final class DownloadActivityTaskStub: PlozziOSDownloadActivityTask {
     var expiration: (@Sendable () -> Void)?
     var updates: [DownloadActivityProgress] = []
