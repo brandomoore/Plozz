@@ -128,6 +128,12 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
+      - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
+      - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
+      - path: Tests/SeerServiceTests/SeerAccountConnectionsTests.swift
+      - path: Tests/SeerServiceTests/SeerBrowseTests.swift
+      - path: Tests/SeerServiceTests/SeerPersonalRequestsTests.swift
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

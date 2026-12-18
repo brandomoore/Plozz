@@ -55,6 +55,12 @@ struct MacSettingsCatalog {
             add(.metadata, MacMetadataSettings.searchIDs)
             nativeEntries += MacMetadataSettings.searchEntries
         }
+        if viewer.discovery?.authorized == true {
+            add(.screensNavigation, ["discover-in-search"])
+            add(.seerr, ["mac-seerr"])
+            nativeEntries.append(.init("mac-seerr", page: .seerr, title: "Seerr",
+                                       keywords: "requests account connections quality server"))
+        }
         if canManage && !profile.isKids {
             add(.support, MacSupportSettings.searchEntries.map(\.id))
             nativeEntries += MacSupportSettings.searchEntries

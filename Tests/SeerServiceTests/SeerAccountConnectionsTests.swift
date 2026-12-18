@@ -7,6 +7,33 @@ final class SeerAccountConnectionsTests: XCTestCase {
     private let url = URL(string: "https://requests.example.test/seerr")!
 
     @MainActor
+    func testRevokedWindowCannotSubmitEvenWhenItsSeerrAccountIsStillSelected() async throws {
+        let profile = Profile(id: "first", name: "First")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.suspend(pathSuffix: "/auth/me")
+        let service = configuredService(profile: profile, http: http)
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        var authorized = true
+        let request = Task {
+            await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie),
+                                  isCurrent: { authorized })
+        }
+        defer { http.resume(pathSuffix: "/auth/me"); request.cancel() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while http.lastSent(pathSuffix: "/auth/me") == nil {
+            guard ContinuousClock.now < deadline else { return XCTFail("No request permission lookup") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        authorized = false
+        http.resume(pathSuffix: "/auth/me")
+        let result = await request.value
+        XCTAssertEqual(result, .failure(.cancelled))
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        XCTAssertTrue(service.isConfigured)
+    }
+
+    @MainActor
     func testSettingsPreparationSharesThePageLoadAndInvalidatesOnAccountChange() async throws {
         let profile = Profile(id: "first", name: "First")
         let http = SeerRecordingHTTPClient()

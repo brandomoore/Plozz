@@ -20,6 +20,7 @@ import ProviderPlex
 import ProviderShare
 import ProviderSilo
 import ProviderSubsonic
+import SeerService
 import SharedRendering
 import ShareRuntimeCore
 import SwiftUI
@@ -804,6 +805,7 @@ public final class MacSession {
     private(set) var viewer: MacViewer?
     var trackers: MacTrackerRuntime? { viewer?.trackers }
     private let trackerFactory: (@MainActor (String?) -> TrackerServices)?
+    private let discoveryConfiguration: MacDiscovery.Configuration?
     private let trackerDirectory: URL?
     var needsSetup: Bool { viewer?.step != nil }
     var appearance: ThemeSettingsModel? { viewer?.appearance }
@@ -899,15 +901,16 @@ public final class MacSession {
     public convenience init() {
         self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
                   trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
-                  trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live())
+                  trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live(), discovery: .production)
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
          playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil,
          publishesSystemPlayback: Bool = false,
          trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil,
-         metadata: MacMetadataRuntime? = nil) {
+         metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil) {
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
+        discoveryConfiguration = discovery
         self.publishesSystemPlayback = publishesSystemPlayback
         self.trackerFactory = trackerFactory
         self.trackerDirectory = trackerDirectory
@@ -928,8 +931,11 @@ public final class MacSession {
               !switchingProfile, let profile = roster.first(where: { $0.id == profileID }) else { return nil }
         let accounts = root.customRowAccounts
         guard !accounts.isEmpty else { return nil }
+        let seer = root.searchDiscovery?.seer
         let audience = RecentSearchStore.Audience(accounts: accounts, hiddenLibraries: root.home.visibility.disabledKeys,
-                                                  kids: profile.isKids, offline: false, discover: false, server: nil, user: nil)
+                                                  kids: profile.isKids, offline: OfflineMode.shared.isEnabled,
+                                                  discover: seer != nil, server: seer?.serverIdentity,
+                                                  user: seer?.requestIdentity.userID)
         let namespace = root.viewer.namespace
         return (audience, RecentSearchStore(namespace: namespace, audience: audience, accounts: accounts, defaults: defaults))
     }
@@ -1117,6 +1123,7 @@ public final class MacSession {
         closePlayer()
         resetMusicQueue()
         trackers?.retire()
+        self.viewer?.discovery?.seer.retireProfile()
         library?.deactivate()
         roster = current
         unlockedProfile = target.lock == nil ? nil : target
@@ -1141,6 +1148,9 @@ public final class MacSession {
         self.viewer = viewer
         unlockRequest = nil
         plexHome.pending = nil
+        if !target.isKids, let discoveryConfiguration, let next {
+            viewer.discovery = MacDiscovery(session: self, root: next, profile: target, configuration: discoveryConfiguration)
+        }
         if let step { checkpoints.recordReached(step, for: id) }
         else { configureTrackers(viewer) }
         cloud.viewerChanged()
@@ -1284,6 +1294,7 @@ public final class MacSession {
     }
 
     private func retireViewer() {
+        viewer?.discovery?.seer.retireProfile()
         trackers?.retire()
         cancelPreparation()
         closePlayer()
@@ -2758,7 +2769,7 @@ public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: String, CaseIterable {
         case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV
-        case navigation, allScreens, home, libraryPresentation, detail, profiles, sync, language, metadata, support
+        case navigation, allScreens, home, libraryPresentation, detail, profiles, sync, language, metadata, support, seerr
 
         static let screens: [Page] = [.navigation, .allScreens, .home, .libraryPresentation, .detail]
         static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) }
@@ -2776,6 +2787,7 @@ public struct MacPlaybackSettings: View {
             case .libraryPresentation: SettingsCopy.libraries
             case .detail: "Movie & show details"
             case .profiles: "Profiles"
+            case .seerr: "Seerr"
             default: ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync"
             }
         }
@@ -2790,6 +2802,7 @@ public struct MacPlaybackSettings: View {
             case .libraryPresentation: "books.vertical"
             case .detail: "film"
             case .profiles: SettingsSearchPage.profiles.symbol
+            case .seerr: SettingsSearchPage.seerr.symbol
             default: ProfileSettingsCategory(rawValue: rawValue)?.symbol ?? SettingsSearchPage.sync.symbol
             }
         }
@@ -2819,6 +2832,7 @@ public struct MacPlaybackSettings: View {
             case .trackers: session.trackers != nil && !session.switchingProfile
             case .profiles: (session.canManageProfiles && session.activeProfile?.isKids == false) || session.canEditOwnPlexAppearance
             case .metadata: MacMetadataSettings.canEdit(session)
+            case .seerr: session.viewer?.discovery?.authorized == true
             case .sync: session.canManageSync
             }
         }
@@ -2850,6 +2864,10 @@ public struct MacPlaybackSettings: View {
             MacMetadataSettings(session: session)
         case .navigation:
             MacNavigationSettings(session: session)
+        case .seerr:
+            if let discovery = session.viewer?.discovery, discovery.authorized {
+                MacSeerSettings(discovery: discovery)
+            }
         case .profiles:
             MacProfilesSettings(session: session)
         case .sync:
@@ -2859,6 +2877,11 @@ public struct MacPlaybackSettings: View {
                                   artworkExpanded: target?.id.hasPrefix("artwork-view-") == true)
         case .screensNavigation:
             Form {
+                if let viewer = session.viewer, viewer.discovery?.authorized == true {
+                    @Bindable var navigation = viewer.navigation
+                    Toggle("Show Discover in Search", isOn: $navigation.showsDiscoverInSearch)
+                        .macSetting("discover-in-search")
+                }
                 Section {
                     if pages.contains(.navigation) { screenLink(.navigation, selection: selection) }
                     screenLink(.allScreens, selection: selection)

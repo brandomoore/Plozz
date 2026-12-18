@@ -4,6 +4,7 @@ import CoreSecureStore
 import FeatureShareOnboarding
 import HomeBrowseKit
 import MetadataKit
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -370,6 +371,7 @@ final class MacViewer {
     let nightShift: NightShiftSettingsModel
     let playback: PlaybackSettingsModel
     var trackers: MacTrackerRuntime?
+    var discovery: MacDiscovery?
     private(set) var audioPolicy: AudioPolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
@@ -484,6 +486,7 @@ struct MacFirstRun: View {
     @Environment(MacSession.self) private var session
     @State private var paused = false
     @State private var creatingPIN = false
+    @State private var connectingSeer = false
 
     private func move(_ step: ProfileSetupCheckpoint?) {
         do { try session.moveSetup(viewer, to: step) }
@@ -535,6 +538,19 @@ struct MacFirstRun: View {
                             Text(failure)
                             Button("Retry") { library.revision = UUID() }
                         } else if !library.loaded { ProgressView() }
+                        if let discovery = viewer.discovery, discovery.authorized {
+                            if discovery.seer.isConfigured {
+                                Label("Seerr connected", systemImage: "checkmark.circle")
+                            } else if let failure = discovery.seer.storageFailure {
+                                Text(failure)
+                                Button("Try again", action: discovery.retryStorage)
+                            } else {
+                                Button("Connect Seerr") { connectingSeer = true }
+                                    .sheet(isPresented: $connectingSeer) {
+                                        MacSeerSignIn(discovery: discovery, replacing: nil)
+                                    }
+                            }
+                        }
                     }
                     HStack {
                         Button("Back") { move(.source) }.keyboardShortcut("[")

@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -14,6 +15,11 @@ final class MacSeriesEpisodes {
 
     var selectedSeason: MediaItem? { seasons.first { $0.id == selectedID } }
     var hasLooseEpisodes: Bool { !loose.isEmpty }
+
+    func requestChildren(for revision: UUID) -> [MediaItem]? {
+        guard catalogRevision == revision else { return nil }
+        return seasons + loose
+    }
 
     func select(_ id: String?) {
         guard id != selectedID else { return }
@@ -137,6 +143,13 @@ struct MacSeriesBrowser<Route: Hashable>: View {
         let request = Request(revision: session.library?.revision, generation: model.generation)
         if session.library?.source(library.account.id) === library, session.profileID == library.profileID {
             VStack(alignment: .leading, spacing: 16) {
+                if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
+                   let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
+                   let scope = discovery.audience, scope.accounts.contains(library.account.id),
+                   discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
+                   library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
+                    MacRequestPanel(discovery: discovery, item: subject, children: children).id(scope)
+                }
                 HStack {
                     Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
