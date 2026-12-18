@@ -1,7 +1,9 @@
 import AppKit
 import CoreModels
+import FeatureAuthCore
 @testable import CoreNetworking
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 
@@ -84,6 +86,53 @@ final class MacSupportSettingsTests: XCTestCase {
         XCTAssertNil(MacSupportSettings.reportURL.query)
         let feedback = try XCTUnwrap(MacSupportSettings.feedbackURL)
         XCTAssertEqual(URLComponents(url: feedback, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name), ["subject"])
+    }
+
+    func testAttributionsSearchOpensSupportAndAllNoticesCanScrollToTheLastLicense() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let catalog = MacSettingsCatalog(session: session)
+        XCTAssertEqual(catalog.pages["attributions"], .support)
+        XCTAssertTrue(catalog.entries.contains { $0.id == "attributions" })
+        let host = NSHostingView(rootView: MacAttributions().environment(\.locale, Locale(identifier: "fr_FR")))
+        let window = offscreenWindow(size: .init(width: 570, height: 470))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func scrollView(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(scrollView).first
+        }
+        func verify(_ phrase: String, name: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                await Task.yield()
+                let frame = try renderedShelf(host)
+                let scan = VNRecognizeTextRequest()
+                scan.recognitionLanguages = ["en-US"]
+                try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([scan])
+                let words = scan.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+                if words.contains(phrase) {
+                    let image = XCTAttachment(data: try XCTUnwrap(frame.representation(using: .png, properties: [:])),
+                                              uniformTypeIdentifier: "public.png")
+                    image.name = name
+                    image.lifetime = .keepAlways
+                    add(image)
+                    return
+                }
+            } while ContinuousClock.now < deadline
+            XCTFail("Missing attribution: \(phrase)")
+        }
+        try await verify("free and open source", name: "Attributions-First")
+        let scroll = try XCTUnwrap(scrollView(host))
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        clip.scroll(to: .init(x: 0, y: document.isFlipped ? document.bounds.maxY - clip.bounds.height : 0))
+        scroll.reflectScrolledClipView(clip)
+        try await verify("SIL Open Font License", name: "Attributions-Last")
     }
 
     func testReleaseArchiveUsesBundledNotesAndKeepsPlatformSpecificChangesSeparate() async throws {

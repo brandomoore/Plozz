@@ -24,6 +24,7 @@ final class MacCinemaPreviews {
     private(set) var player: MacPlayer?
     private(set) var remaining = 0
     private(set) var advertised: MediaItem?
+    private(set) var actions: MacCinemaMovieActions?
     @ObservationIgnored private var queue: CinemaPreviewQueue?
 
     func cancel() {
@@ -37,6 +38,7 @@ final class MacCinemaPreviews {
         player = nil
         remaining = 0
         advertised = nil
+        actions = nil
     }
 
     func finished(_ clip: MacPlayer) { send(clip.failed ? .failed : .finished, from: clip) }
@@ -70,7 +72,8 @@ final class MacCinemaPreviews {
                   session.viewer === viewer, session.library === root, root.viewer === viewer, session.profileID == viewer.profileID,
                   session.player == nil, session.activeProfile?.isKids == false, !session.switchingProfile,
                   !OfflineMode.shared.isEnabled, root.discoveryScope == scope else { return false }
-            return owners.allSatisfy { root.source($0.account.id) === $0 && $0.viewer === viewer && $0.authorized }
+            return session.authorizesLinks(to: root) &&
+                owners.allSatisfy { root.source($0.account.id) === $0 && $0.viewer === viewer && $0.authorized }
         }
         let discovery = CinemaPreviewDiscovery(settings: viewer.playback.settings.cinemaPreviews,
             accounts: accounts, profileID: viewer.profileID, isKids: false,
@@ -78,53 +81,74 @@ final class MacCinemaPreviews {
         let previews = try await queue.discover(isCurrent: isCurrent) {
             try await discovery.previews(for: feature, startPosition: startPosition)
         }
-        var index = 0
-        while previews.indices.contains(index) {
+        var position = CinemaPreviewQueue.Position()
+        var durations = CinemaPreviewQueue.durations(for: previews)
+        var clipVolume = volume
+        while previews.indices.contains(position.index) {
             try queue.checkCurrent(isCurrent)
+            let landing = position
+            let index = landing.index
             let preview = previews[index]
             guard let owner = owners.first(where: { $0.account.id == preview.clip.sourceAccountID }) else {
                 throw CancellationError()
             }
             remaining = previews.count - index
-            advertised = preview.advertised
+            advertised = preview.isTrailer ? preview.advertised : nil
             var preparationRelease: Task<Void, Never>?
             let command = await queue.waitForCommand(isCurrent: isCurrent, prepare: { [self] in
-                let clip = try await makePlayer(preview.clip, owner: owner, session: session,
+                let clip = try await makePlayer(preview.clip, owner: owner, session: session, offset: landing.offset,
                                                 trailer: preview.isTrailer, isCurrent: isCurrent) { preparationRelease = $0 }
                 guard queue.awaitingCommand, queue.canContinue(isCurrent) else {
                     clip.stop()
                     throw CancellationError()
                 }
-                clip.volume = volume
+                clip.volume = clipVolume
+                clip.configurePreview(at: landing, durations: durations) { [weak self, weak clip] target in
+                    guard let self, let clip, self.player === clip, isCurrent() else { return }
+                    if let target { self.send(.jump(target.index, target.offset, paused: target.paused), from: clip) }
+                    else { self.playFeature(clip) }
+                }
                 player = clip
+                if let advertised {
+                    clip.episodeTitle = { advertised.title }
+                    actions = MacCinemaMovieActions(advertised: advertised, session: session, clip: clip) { [weak self, weak clip] in
+                        guard let self, let clip else { return false }
+                        return self.player === clip && self.queue?.awaitingCommand == true && isCurrent()
+                    }
+                }
             }) { [self] in
                 guard let player else { return (0, false, false) }
                 return (player.previewPosition, true, player.previewIsPaused)
             }
             guard self.queue === queue else { throw CancellationError() }
+            if let player {
+                clipVolume = player.volume
+                durations = player.previewDurations ?? durations
+            }
+            actions = nil
             let release = player?.stop() ?? preparationRelease
             player = nil
             let drained = await queue.drain { await release?.value }
             guard let next = try queue.next(after: index, preview: preview, command: command, drained: drained,
                                             isCurrent: isCurrent, markWatched: discovery.markWatched) else { return }
-            index = next.index
+            position = next
         }
     }
 
-    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, trailer: Bool,
+    private func makePlayer(_ clip: MediaItem, owner: MacLibrary, session: MacSession, offset: TimeInterval, trailer: Bool,
                             isCurrent: @MainActor () -> Bool, onRelease: (Task<Void, Never>) -> Void) async throws -> MacPlayer {
         let provider = owner.provider
         var request: PlaybackRequest
         if let streaming = provider as? any StreamingQualityProviding {
             var options = StreamingPlaybackOptions(quality: .original)
             options.isCinemaPreview = true
-            options.startPosition = 0
+            options.startPosition = offset
             request = try await streaming.playbackInfo(for: clip.id, mediaSourceID: clip.selectedVersionID,
                                                       forceTranscode: false, streaming: options)
         } else {
             request = try await provider.playbackInfo(for: clip.id, mediaSourceID: clip.selectedVersionID, forceTranscode: false)
         }
-        request.startPosition = 0
+        request.startPosition = offset
         request.suppressOrdinaryWatchReporting = true
         request.item.isExtra = true
         request.item.isTrailer = trailer
@@ -172,14 +196,31 @@ struct MacCinemaPresentation: View {
         }, ended: { cinema.finished(clip) })
             .onChange(of: clip.failed, initial: true) { if clip.failed { cinema.failed(clip) } }
             .overlay(alignment: .bottomTrailing) {
-                HStack {
-                    if cinema.remaining > 1 {
-                        Button("Skip", systemImage: "forward.end.fill") { cinema.skip(clip) }
+                if cinema.player === clip {
+                    let visible = clip.previewControlsVisible || cinema.actions?.interacting == true
+                    HStack(spacing: 16) {
+                        if let actions = cinema.actions {
+                            MacCinemaActionBar(actions: actions)
+                                .id(ObjectIdentifier(actions))
+                        }
+                        if cinema.remaining > 1 {
+                            Button("Skip", systemImage: "forward.end.fill") { cinema.skip(clip) }
+                                .disabled(cinema.actions?.interacting == true)
+                        }
+                        Button("Skip to Feature", systemImage: "forward.end.alt.fill") { cinema.playFeature(clip) }
+                            .disabled(cinema.actions?.interacting == true)
                     }
-                    Button("Skip to Feature", systemImage: "forward.end.alt.fill") { cinema.playFeature(clip) }
+                    .lineLimit(1)
+                    .buttonStyle(MacVideoButtonStyle(.pill))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .modifier(MacPlayerGlass())
+                    .onHover { [weak clip] inside in clip?.hoverPreviewActions(inside) }
+                    .padding(.trailing, 22).padding(.bottom, 116)
+                    .opacity(visible ? 1 : 0)
+                    .accessibilityHidden(!visible)
+                    .allowsHitTesting(visible)
                 }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                .padding(.trailing, 22).padding(.bottom, 116)
             }
     }
 }

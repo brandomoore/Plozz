@@ -289,6 +289,53 @@ package final class MacPlayer {
     package var musicPaused: Bool { isMusic && state == .paused }
     package var previewPosition: TimeInterval { engine.currentTime }
     package var previewIsPaused: Bool { state == .paused || pendingPosition != nil }
+    package var previewControlsVisible: Bool { controls && !scrubbing }
+    @ObservationIgnored private var previewTimeline: PreviewTimeline?
+
+    private struct PreviewTimeline {
+        let offset: TimeInterval
+        var durations: [TimeInterval]
+        let index: Int
+        let jump: @MainActor (CinemaPreviewQueue.Position?) -> Void
+        var paused: Bool
+        var interacting = false
+        var hovering = false
+    }
+
+    package func configurePreview(at position: CinemaPreviewQueue.Position, durations: [TimeInterval],
+                                  jump: @escaping @MainActor (CinemaPreviewQueue.Position?) -> Void) {
+        previewTimeline = PreviewTimeline(offset: durations.prefix(position.index).reduce(0, +), durations: durations,
+                                          index: position.index, jump: jump, paused: position.paused)
+    }
+
+    package func setPreviewInteraction(_ active: Bool) {
+        guard !stopped, let previewTimeline, previewTimeline.interacting != active else { return }
+        self.previewTimeline?.interacting = active
+        if active { engine.pause() }
+        else if !previewTimeline.paused { engine.play() }
+        reveal()
+    }
+
+    package func hoverPreviewActions(_ inside: Bool) {
+        guard !stopped, previewTimeline != nil else { return }
+        previewTimeline?.hovering = inside
+        reveal()
+    }
+
+    fileprivate var previewOffset: TimeInterval { previewTimeline?.offset ?? 0 }
+    package var previewDurations: [TimeInterval]? {
+        guard var previewTimeline else { return nil }
+        // Keyboard skips still use the decoder's length when the slider is hidden.
+        let measured = engine.duration
+        if measured.isFinite, measured > 0 { previewTimeline.durations[previewTimeline.index] = measured }
+        return previewTimeline.durations
+    }
+
+    fileprivate func timelineDuration(_ measured: TimeInterval) -> TimeInterval {
+        guard let index = previewTimeline?.index else { return measured }
+        if measured > 0 { previewTimeline?.durations[index] = measured }
+        return previewTimeline?.durations.reduce(0, +) ?? measured
+    }
 
     package func enableSystemPlayback(acceptsCommands: @escaping @MainActor () -> Bool) {
         // Mac uses the engine's own surface, not AVPlayerViewController. Keep exactly
@@ -673,6 +720,7 @@ package final class MacPlayer {
                     deviceLanguage: LanguageMatch.deviceLanguageCode)
             }
             if let streamContinuation { options.autoplay = streamContinuation.autoplay }
+            if let previewTimeline { options.autoplay = !previewTimeline.paused && !previewTimeline.interacting }
             options.prepareNativeSubtitles = !isMusic && AVPictureInPictureController.isPictureInPictureSupported()
             options.generatesBackgroundScrubPreviews = false
             switch input {
@@ -881,6 +929,7 @@ package final class MacPlayer {
         subtitlePresentation = nil
         streamMenu = nil
         streamContinuation = nil
+        previewTimeline = nil
         pendingSubtitles.removeAll()
         subtitleDiscovery = nil
         audioDiscovery = nil
@@ -977,24 +1026,39 @@ package final class MacPlayer {
 
     private var canHideControls: Bool {
         !stopped && !isMusic && !scrubbing && !pointerOverControls && panel == nil &&
+            previewTimeline?.hovering != true && previewTimeline?.interacting != true &&
             subtitlePresentation == nil && editingQuality == nil &&
             (state == .playing || state == .paused) && panelSettings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
     package func toggle() {
-        guard !stopped, state == .playing || state == .paused else { return }
+        guard !stopped, previewTimeline?.interacting != true, state == .playing || state == .paused else { return }
+        previewTimeline?.paused = state == .playing
         engine.togglePlayPause()
         reveal(after: .playPause)
     }
 
-    package func skip(_ offset: Double) { seek((pendingPosition ?? engine.currentTime) + offset) }
+    package func skip(_ offset: Double) { seek(previewOffset + (pendingPosition ?? engine.currentTime) + offset) }
     package func skipBackward() { skip(-backward.seconds) }
     package func skipForward() { skip(forward.seconds) }
 
     @discardableResult
     package func seek(_ time: Double) -> Task<Void, Never>? {
-        guard !stopped, !isLive, engine.duration > 0, time.isFinite else { return nil }
-        let target = min(max(time, 0), engine.duration)
+        guard !stopped, !isLive, time.isFinite else { return nil }
+        let target: TimeInterval
+        if let previewTimeline {
+            guard !previewTimeline.interacting else { return nil }
+            let position = CinemaPreviewQueue.destination(for: time, durations: previewDurations ?? previewTimeline.durations,
+                                                          paused: previewTimeline.paused)
+            guard let position, position.index == previewTimeline.index else {
+                previewTimeline.jump(position)
+                return nil
+            }
+            target = position.offset
+        } else {
+            guard engine.duration > 0 else { return nil }
+            target = min(max(time, 0), engine.duration)
+        }
         lastSeekTarget = target
         songs.stop()
         pendingPosition = target
@@ -1017,6 +1081,63 @@ package final class MacPlayer {
         guard let window, window.attachedSheet == nil else { return }
         window.toggleFullScreen(nil)
         reveal()
+    }
+}
+
+extension MacPlayer {
+    package var canShowDiagnostics: Bool {
+        !isLive && !isMusic && !failed && !stopped && !pip.active && !pip.transitioning
+            && panel == nil && subtitlePresentation == nil && editingQuality == nil
+    }
+
+    /// Subscribe only while the HUD is visible. Use the engine's existing 1 Hz tick,
+    /// not a second player observer or synchronous AVFoundation log reads.
+    package var diagnosticSnapshots: AnyPublisher<PlaybackDiagnostics, Never> {
+        engine.diagnostics.$liveTelemetry.compactMap { [weak self] telemetry -> PlaybackDiagnostics? in
+            guard let self, !stopped, !isLive, !isMusic else { return nil }
+            var sample = PlaybackDiagnostics(mode: .directPlay)
+            if case .video(let video) = request {
+                sample.mode = video.deliveryMode
+                sample.sourceProvider = video.sourceProvider
+            }
+            guard engine.isSessionReady else { return sample }
+
+            // The engine probes the playing rendition. Never copy the original file's
+            // metadata, track titles, server name or authenticated URL into the HUD.
+            sample.videoCodec = PlaybackDiagnostics.friendlyCodecName(engine.sourceVideoCodecName)
+            sample.frameRate = engine.sourceVideoFrameRate
+            if engine.sourceVideoWidth > 0, engine.sourceVideoHeight > 0 {
+                sample.resolution = .init(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
+                sample.hdr = switch engine.sourceVideoFormat {
+                case .sdr: .sdr
+                case .hdr10: .hdr10
+                case .hdr10Plus: .hdr10Plus
+                case .hlg: .hlg
+                case .dolbyVision: .dolbyVision
+                }
+            }
+            if let audio = engine.audioTracks.first(where: { $0.id == self.engine.activeAudioTrackIndex }) {
+                sample.audioCodec = PlaybackDiagnostics.friendlyCodecName(audio.codec)
+                sample.audioChannels = audio.channels > 0 ? audio.channels : nil
+            }
+            let time = engine.clock.currentTime
+            let frontier = engine.clock.bufferedPosition
+            sample.positionSeconds = time
+            sample.durationSeconds = engine.duration
+            sample.bufferedSecondsAhead = telemetry?.forwardBufferSeconds
+            if time.isFinite, frontier.isFinite {
+                sample.engineBufferedSecondsAhead = max(0, frontier - time)
+            }
+            sample.droppedVideoFrames = telemetry?.droppedFrameCount
+            sample.observedFps = telemetry?.observedFps
+            let bitrate = telemetry?.instantBitrateMbps.map { $0 * 1_000_000 }
+            if engine.videoRoute == .remoteBypass {
+                sample.indicatedBitrate = bitrate
+            } else if engine.videoRoute == .loopback || engine.videoRoute == .software {
+                sample.engineStatistics = .init(recentBitrate: bitrate, cachedBytes: telemetry?.cachedBytes)
+            }
+            return sample
+        }.eraseToAnyPublisher()
     }
 }
 
@@ -1693,12 +1814,12 @@ private struct MacTimeline: NSViewRepresentable {
         player.engine.$duration.removeDuplicates().sink { [weak slider, weak player] duration in
             guard let slider, let player else { return }
             let seconds = duration.isFinite ? max(0, duration) : 0
-            slider.updateDuration(seconds)
-            if !player.scrubbing { slider.display(player.pendingPosition ?? player.engine.currentTime) }
+            slider.updateDuration(player.timelineDuration(seconds))
+            if !player.scrubbing { slider.display(player.previewOffset + (player.pendingPosition ?? player.engine.currentTime)) }
         }.store(in: &slider.subscriptions)
         player.seekPosition.combineLatest(player.engine.clock.$currentTime).sink { [weak slider, weak player] target, time in
-            guard let slider, player?.scrubbing == false else { return }
-            slider.display(target ?? time)
+            guard let slider, let player, !player.scrubbing else { return }
+            slider.display(player.previewOffset + (target ?? time))
         }.store(in: &slider.subscriptions)
     }
 

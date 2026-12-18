@@ -7,6 +7,11 @@ server, request destination, and credential lifecycle. Apple TV and mobile use
 checks, request choices and profile-bound storage. Mac starts server discovery
 when the user opens setup and retires the service when the viewer changes.
 
+`CinemaPreviewActionModel` is shared by the Mac, mobile and TV players. Only
+the movie advertised by a verified trailer can supply an action. The model
+rechecks identity, ownership and request availability; the active player owns
+the presentation and pauses while a request needs a decision.
+
 ## Sign-in
 
 - Existing authorized Jellyfin accounts can approve Seerr Quick Connect.

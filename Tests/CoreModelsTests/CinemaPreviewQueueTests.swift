@@ -5,6 +5,24 @@ import XCTest
 final class CinemaPreviewQueueTests: XCTestCase {
     private let trailer = CinemaPreview(clip: .init(id: "trailer", title: "Trailer", kind: .video), isTrailer: true)
 
+    func testTimelineUsesKnownLengthsAndSeeksAtExactClipBoundaries() throws {
+        var first = trailer
+        first.clip.runtime = 10
+        var last = trailer
+        last.clip.runtime = 30
+        let durations = CinemaPreviewQueue.durations(for: [first, trailer, last])
+        XCTAssertEqual(durations, [10, 20, 30])
+        let middle = try XCTUnwrap(CinemaPreviewQueue.destination(for: 10, durations: durations, paused: true))
+        XCTAssertEqual(middle.index, 1)
+        XCTAssertEqual(middle.offset, 0)
+        XCTAssertTrue(middle.paused)
+        let end = try XCTUnwrap(CinemaPreviewQueue.destination(for: 35, durations: durations, paused: false))
+        XCTAssertEqual(end.index, 2)
+        XCTAssertEqual(end.offset, 5)
+        XCTAssertNil(CinemaPreviewQueue.destination(for: 60, durations: durations, paused: true))
+        XCTAssertEqual(CinemaPreviewQueue.destination(for: -1, durations: durations, paused: false)?.offset, 0)
+    }
+
     func testStallBudgetIncludesStartupButResetsOnProgressAndUserPause() async throws {
         let start = ContinuousClock.now
         var now = start

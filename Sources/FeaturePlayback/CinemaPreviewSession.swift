@@ -55,19 +55,13 @@ public final class CinemaPreviewSession {
 
     public func seek(to seconds: TimeInterval) {
         guard let player, queue.awaitingCommand, seconds.isFinite else { return }
-        var local = max(0, seconds)
-        for (target, length) in durations.enumerated() {
-            if local < length {
-                if target == index {
-                    player.requestSeek(to: local)
-                } else {
-                    queue.send(.jump(target, local, paused: player.controls.intendsPause))
-                }
-                return
-            }
-            local -= length
+        guard let target = CinemaPreviewQueue.destination(for: seconds, durations: durations, paused: player.controls.intendsPause)
+        else { playFeature(); return }
+        if target.index == index {
+            player.requestSeek(to: target.offset)
+        } else {
+            queue.send(.jump(target.index, target.offset, paused: target.paused))
         }
-        playFeature()
     }
 
     public func cancel() { queue.cancel() }
@@ -103,14 +97,7 @@ public final class CinemaPreviewSession {
         HandoffDiagnostics.emit("cinema queued count=\(previews.count)")
         isEpisode = feature.kind == .episode
         clips = previews
-        // Unknown lengths get an equal share of the known clips' average
-        // until the decoder reports the actual duration.
-        let lengths = previews.compactMap(\.clip.runtime).filter { $0.isFinite && $0 > 0 }
-        let estimate = lengths.isEmpty ? 1 : lengths.reduce(0, +) / Double(lengths.count)
-        durations = previews.map {
-            guard let seconds = $0.clip.runtime, seconds.isFinite, seconds > 0 else { return estimate }
-            return seconds
-        }
+        durations = CinemaPreviewQueue.durations(for: previews)
         defer {
             self.actions = nil
             player = nil

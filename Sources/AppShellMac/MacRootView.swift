@@ -2614,6 +2614,9 @@ public struct MacRootView: View {
                 MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
                     if let player { session.finished(player) }
                 })
+                    .overlay(alignment: .topLeading) {
+                        MacPlaybackDiagnostics(player: player)
+                    }
                     .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance))
                     .sheet(item: Bindable(player).editingQuality) { quality in
                         if let menu = player.streamMenu, let support = menu.support {

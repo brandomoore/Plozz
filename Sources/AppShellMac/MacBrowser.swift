@@ -1085,6 +1085,11 @@ struct MacHome: View {
             .padding(.bottom, 32)
         }
         .ignoresSafeArea(.container, edges: heroSlot == .hidden ? [] : .top)
+        .overlay(alignment: .topTrailing) {
+            if !obscured, !customizing, library.active, library.viewer === session.viewer {
+                MacHomeDiagnostics()
+            }
+        }
         .task(id: requests) { await library.shelves.load(requests, for: library) }
         .task(id: rows.contains(.liveTV) ? library.liveTVAccounts.map(\.liveAuthorizationID) : []) {
             if rows.contains(.liveTV) { await library.liveCatalog.loadHome() }

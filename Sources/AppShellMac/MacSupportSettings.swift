@@ -55,7 +55,12 @@ struct MacSupportSettings: View {
         .init("send-feedback", page: .diagnostics, title: "Send Feedback", keywords: "contact email"),
         .init("discord", page: .diagnostics, title: "Join Discord", keywords: "community support"),
         .init("recent-activity", page: .diagnostics, title: "Recent Activity", keywords: "diagnostics logs copy troubleshooting"),
+        .init("mac-playback-diagnostics-overlay", page: .diagnostics, title: "Playback Diagnostics Overlay",
+              keywords: "video codec bitrate buffer dropped frames memory stats"),
+        .init("mac-home-performance-overlay", page: .diagnostics, title: "Home Performance Overlay",
+              keywords: "diagnostics FPS hitches thermal memory stats"),
         .init("release-notes", page: .releaseNotes, title: "Release Notes", keywords: "updates changes version"),
+        .init("attributions", page: .diagnostics, title: "Attributions", keywords: "credits licenses open source acknowledgments"),
         .init("privacy-policy", page: .diagnostics, title: "Privacy Policy", keywords: "data protection")
     ]
 
@@ -65,6 +70,7 @@ struct MacSupportSettings: View {
 
     @State private var showingActivity = false
     @State private var showingNotes = false
+    @State private var showingAttributions = false
 
     var body: some View {
         let version = AppVersionIdentity.current
@@ -77,6 +83,7 @@ struct MacSupportSettings: View {
                 Link("Join Discord", destination: AppLinks.discord).macSetting("discord")
             }
             MacSettingsSection(title: "Diagnostics", systemImage: "ladybug") {
+                MacDiagnosticControls()
                 LabeledContent("Version") { Text(verbatim: version.displayVersion) }
                 LabeledContent("Build") { Text(verbatim: version.displayBuild) }
                 Button("Recent Activity") { showingActivity = true }
@@ -85,11 +92,48 @@ struct MacSupportSettings: View {
             MacSettingsSection(title: "About", systemImage: "info.circle") {
                 Button("Release Notes") { showingNotes = true }
                     .macSetting("release-notes")
+                Button("Attributions") { showingAttributions = true }
+                    .macSetting("attributions")
                 Link("Privacy Policy", destination: AppLinks.privacyPolicy).macSetting("privacy-policy")
             }
         }
         .sheet(isPresented: $showingActivity) { MacRecentActivity() }
         .sheet(isPresented: $showingNotes) { MacReleaseNotes() }
+        .sheet(isPresented: $showingAttributions) { MacAttributions() }
+    }
+}
+
+struct MacAttributions: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("Attributions").font(.headline)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(verbatim: PlozzAttributions.introduction).foregroundStyle(.secondary)
+                    ForEach(PlozzAttributions.entries) { entry in
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: entry.title).font(.headline).accessibilityAddTraits(.isHeader)
+                            Text(verbatim: entry.detail).fixedSize(horizontal: false, vertical: true)
+                            if !entry.licenses.isEmpty {
+                                Text(verbatim: entry.licenses.map(\.label).joined(separator: " · "))
+                                    .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+        }
+        .padding()
+        .frame(minWidth: 480, idealWidth: 580, minHeight: 320, idealHeight: 520)
     }
 }
 

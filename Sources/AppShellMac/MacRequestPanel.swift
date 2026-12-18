@@ -75,7 +75,6 @@ struct MacRequestPanel: View {
     @State private var pending: Submission?
     @State private var submission: Submission?
     @State private var expanded = false
-    @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @State private var linkFailed = false
 
@@ -138,28 +137,7 @@ struct MacRequestPanel: View {
                 await state.submit(item, seasons: submission.seasons, children: children, discovery: discovery, scope: scope)
                 if self.submission?.id == submission.id { self.submission = nil }
             }
-            .sheet(isPresented: Binding(get: { state.submitting && seer.requestPickerID != nil }, set: { visible in
-                if !visible, state.submitting { seer.chooseDestination(nil) }
-            })) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let id = seer.pendingDestination {
-                        let step = SeerChoiceStep(seer: seer, locale: locale, id: id)
-                        Text(step.heading).font(.headline)
-                        if let detail = step.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
-                        ScrollView {
-                            VStack(alignment: .leading) {
-                                ForEach(step.options, id: \.id) { choice in
-                                    Button {
-                                        guard discovery.audience == scope, seer.pendingDestination == id else { return }
-                                        seer.chooseDestination(choice.id)
-                                    } label: { Text(verbatim: choice.label).frame(maxWidth: .infinity) }
-                                }
-                            }
-                        }.frame(maxHeight: 280)
-                    } else { ProgressView() }
-                    Button("Cancel", role: .cancel) { seer.chooseDestination(nil) }.keyboardShortcut(.cancelAction)
-                }.padding(24).frame(width: 420)
-            }
+            .modifier(MacRequestDestination(seer: seer, submitting: state.submitting) { discovery.audience == scope })
             .onDisappear {
                 pending = nil
                 submission = nil
@@ -180,6 +158,43 @@ struct MacRequestPanel: View {
         updated.downloadProgress = status.downloadProgress
         updated.hasRequestDownloadActivity = status.hasDownloadActivity
         return updated.macDiscoveryStatus ?? "In Library"
+    }
+}
+
+struct MacRequestDestination: ViewModifier {
+    let seer: SeerService?
+    let submitting: Bool
+    let isCurrent: () -> Bool
+    @Environment(\.locale) private var locale
+
+    func body(content: Content) -> some View {
+        let picker = submitting ? seer?.requestPickerID : nil
+        content.sheet(isPresented: Binding(get: { picker != nil }, set: { visible in
+            if !visible, let picker, seer?.requestPickerID == picker { seer?.chooseDestination(nil) }
+        })) {
+            if let seer, let picker {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let id = seer.pendingDestination {
+                        let step = SeerChoiceStep(seer: seer, locale: locale, id: id)
+                        Text(step.heading).font(.headline)
+                        if let detail = step.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+                        ScrollView {
+                            VStack(alignment: .leading) {
+                                ForEach(step.options, id: \.id) { choice in
+                                    Button {
+                                        guard isCurrent(), seer.requestPickerID == picker, seer.pendingDestination == id else { return }
+                                        seer.chooseDestination(choice.id)
+                                    } label: { Text(verbatim: choice.label).frame(maxWidth: .infinity) }
+                                }
+                            }
+                        }.frame(maxHeight: 280)
+                    } else { ProgressView() }
+                    Button("Cancel", role: .cancel) {
+                        if seer.requestPickerID == picker { seer.chooseDestination(nil) }
+                    }.keyboardShortcut(.cancelAction)
+                }.padding(24).frame(width: 420)
+            }
+        }
     }
 }
 

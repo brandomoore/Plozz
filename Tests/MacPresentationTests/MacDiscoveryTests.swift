@@ -6,6 +6,7 @@ import SwiftUI
 import Vision
 import XCTest
 @testable import AppShellMac
+@testable import EnginePlozzigenMac
 @testable import SeerService
 
 @MainActor
@@ -274,6 +275,66 @@ final class MacDiscoveryTests: XCTestCase {
         let connection = try XCTUnwrap(restored.profileConnections.selected)
         XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: false).server, .ask)
         XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: true).server, .seerr)
+    }
+
+    func testMountedCinemaRequestOnlySubmitsVerifiedAdvertisedMovieAfterRetry() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let clip = try MacPlayer(url: url, title: "Trailer")
+        clip.volume = 0
+        defer { clip.stop() }
+        let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie,
+                             providerIDs: ["Tmdb": "17"], locallyValidatedPlayableSource: false)
+        http.enqueueStub(pathSuffix: "/movie/17", json: "{}", status: 503)
+        http.enqueueStub(pathSuffix: "/movie/17", json: #"{"id":17}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.stub(pathSuffix: "/request", json: #"{"id":71,"media":{"tmdbId":17,"status":2}}"#, status: 201)
+        let actions = try XCTUnwrap(MacCinemaMovieActions(advertised: item, session: session, clip: clip, isCurrent: { true }))
+        let host = NSHostingView(rootView: MacCinemaActionBar(actions: actions)
+            .frame(width: 460, height: 100).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 460, height: 100))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await rendered("Refresh status", in: host)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        try click(window, at: .init(x: 230, y: 50))
+        try await rendered("Request", in: host)
+        try click(window, at: .init(x: 230, y: 50))
+        try await wait { http.lastSent(pathSuffix: "/request") != nil && !actions.interacting }
+        XCTAssertEqual(http.lastSent(pathSuffix: "/request")?.json?["mediaId"] as? Int, 17)
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/request") }.count, 1)
+        try await rendered("Requested", in: host)
+    }
+
+    func testRetiringTheClipDuringPermissionLookupDoesNotSendARequest() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let clip = try MacPlayer(url: url, title: "Trailer")
+        clip.volume = 0
+        defer { clip.stop(); http.resume(pathSuffix: "/auth/me") }
+        let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie,
+                             providerIDs: ["Tmdb": "17"], locallyValidatedPlayableSource: false)
+        http.stub(pathSuffix: "/movie/17", json: #"{"id":17}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.suspend(pathSuffix: "/auth/me")
+        var current = true
+        let actions = try XCTUnwrap(MacCinemaMovieActions(advertised: item, session: session, clip: clip) { current })
+        let host = NSHostingView(rootView: MacCinemaActionBar(actions: actions)
+            .frame(width: 460, height: 100).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 460, height: 100))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await rendered("Request", in: host)
+        try click(window, at: .init(x: 230, y: 50))
+        try await wait { http.lastSent(pathSuffix: "/auth/me") != nil }
+        current = false
+        http.resume(pathSuffix: "/auth/me")
+        try await wait { !actions.interacting }
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
     func testCancelledDestinationDoesNotSubmitOrLeaveContinuationForNextViewer() async throws {

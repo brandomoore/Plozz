@@ -241,13 +241,23 @@ Playback artwork is independent of Home. Download artwork preferences apply
 to newly saved images, not images already stored offline.
 
 Cinema previews can play before a fresh movie or episode start without
-updating the feature's watch history. Home and
-Details can autoplay a server trailer behind the visible hero, muted by default.
+updating the feature's watch history. Scrubbing across clips preserves pause.
+Watchlist and Seerr actions target only a verified advertised movie, never a
+bumper, trailer file or the feature. Request choices pause the preview and
+restore playback only if it was playing.
+
+Home and Details can autoplay a server trailer behind the visible hero, muted by default.
 Reduce Motion suppresses automatic video. Details can play theme music instead.
 The speaker button affects the current preview, not the saved defaults. Starting
 regular playback, switching viewers or leaving the page stops ambient playback.
-Kids profiles disable
-Discovery. Content restrictions come from the server user, not an age filter.
+
+**Help & Diagnostics** includes the shared attributions and license notices.
+The Home and playback overlays are off by default and saved per profile on this
+Mac. Home measures display-link callbacks, not GPU presentation. The video
+overlay uses the playing rendition's telemetry, not names or source URLs.
+
+Kids profiles disable Discovery. Content restrictions come from the server user,
+not an age filter.
 Leaving a protected Kids profile requires the household PIN before the
 destination profile's own lock. Plex Home activation checks the current roster,
 any required Plex PIN and the viewer's grant to each mapped server before

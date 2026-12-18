@@ -369,6 +369,7 @@ final class MacViewer {
     private(set) var appLanguage: AppLanguageSettingsModel
     private(set) var transparency: TransparencyPreferenceModel
     let nightShift: NightShiftSettingsModel
+    let diagnostics: DiagnosticsSettingsModel
     let playback: PlaybackSettingsModel
     let downloadSettings: MacDownloadSettings
     var trackers: MacTrackerRuntime?
@@ -409,6 +410,7 @@ final class MacViewer {
         appLanguage = AppLanguageSettingsModel(store: AppLanguageSettingsStore(defaults: defaults, namespace: namespace))
         transparency = TransparencyPreferenceModel(store: TransparencyPreferenceStore(defaults: defaults, namespace: namespace))
         nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults, namespace: namespace))
+        diagnostics = DiagnosticsSettingsModel(store: DiagnosticsSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         downloadSettings = MacDownloadSettings(defaults: defaults, profileID: profileID)
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))

@@ -21,6 +21,25 @@ package final class CinemaPreviewQueue {
         }
     }
 
+    package static func durations(for previews: [CinemaPreview]) -> [TimeInterval] {
+        let known = previews.compactMap(\.clip.runtime).filter { $0.isFinite && $0 > 0 }
+        let estimate = known.isEmpty ? 1 : known.reduce(0, +) / Double(known.count)
+        return previews.map {
+            guard let seconds = $0.clip.runtime, seconds.isFinite, seconds > 0 else { return estimate }
+            return seconds
+        }
+    }
+
+    /// A nil destination is the feature boundary, not the end of the current clip.
+    package static func destination(for seconds: TimeInterval, durations: [TimeInterval], paused: Bool) -> Position? {
+        var local = max(0, seconds)
+        for (index, length) in durations.enumerated() {
+            if local < length { return Position(index: index, offset: local, paused: paused) }
+            local -= length
+        }
+        return nil
+    }
+
     package static func feature(before item: MediaItem, startPosition: TimeInterval, settings: PlaybackSettings,
                                 primaryAccountID: String?) -> MediaItem? {
         guard settings.cinemaPreviews.isEnabled, startPosition == 0, item.kind == .movie || item.kind == .episode,

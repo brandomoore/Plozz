@@ -3,6 +3,7 @@ import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
@@ -253,14 +254,125 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertNil(session.failure)
     }
 
-    private func makeSession(previews: Bool = false) async throws -> MacSession {
+    func testMountedPreviewUsesOnlyTheAdvertisedMovieAndSeeksAcrossClipsWhilePaused() async throws {
+        let session = try await makeSession(previews: true, advertised: true)
+        let root = try XCTUnwrap(session.library)
+        let movie = try await root.provider.item(id: "direct").taggingSource(root.account.id)
+        root.playback.settings.cinemaPreviews = .init(isEnabled: true, source: .server)
+        let host = NSHostingView(rootView: MacRootView(session: session)
+            .environment(\._accessibilityReduceTransparency, true)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 960, height: 540),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.contentView = host
+        window.orderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close() }
+        session.play(movie)
+        try await wait("Trailer did not start") { session.cinema.player?.state == .playing }
+        let trailer = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(trailer.engine.volume, 0)
+        let actions = try XCTUnwrap(session.cinema.actions)
+        let advertised = try XCTUnwrap(session.cinema.advertised)
+        XCTAssertEqual(advertised.id, "advertised")
+        let bookmark = actions.bookmark
+        try await wait("Bookmark did not resolve") { bookmark.watchlistAction(for: advertised, context: .none) == .addToWatchlist }
+        XCTAssertNil(bookmark.watchlistAction(for: movie, context: .none))
+        try await wait("Trailer has no presented frame") {
+            trailer.engine.hasFirstFrameReadyForDisplay && trailer.engine.currentTime > 0.5
+        }
+        trailer.reveal()
+        let deadline = ContinuousClock.now + .seconds(5)
+        var button: CGRect?
+        var frame: NSBitmapImageRep
+        repeat {
+            await Task.yield()
+            frame = try renderedShelf(host)
+            let scan = VNRecognizeTextRequest()
+            scan.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([scan])
+            for observation in scan.results ?? [] {
+                guard let text = observation.topCandidates(1).first, let range = text.string.range(of: "Watchlist") else { continue }
+                // Vision can group Watchlist and Skip into one line.
+                button = try text.boundingBox(for: range)?.boundingBox
+                break
+            }
+        } while button == nil && ContinuousClock.now < deadline
+        let image = XCTAttachment(data: try XCTUnwrap(frame.representation(using: .png, properties: [:])),
+                                  uniformTypeIdentifier: "public.png")
+        image.name = "Cinema-Watchlist"
+        image.lifetime = .keepAlways
+        add(image)
+        let target = try XCTUnwrap(button)
+        let point = CGPoint(x: target.midX * host.bounds.width, y: (host.isFlipped ? 1 - target.midY : target.midY) * host.bounds.height)
+        try click(window, at: host.convert(point, to: nil))
+        XCTAssertTrue(session.cinema.player === trailer)
+        try await wait("Advertised movie was not saved") { bookmark.watchlistAction(for: advertised, context: .none) == .removeFromWatchlist }
+        bookmark.perform(.removeFromWatchlist, on: advertised, context: .none)
+        XCTAssertNotNil(bookmark.pending)
+        root.revision = UUID()
+        XCTAssertNil(bookmark.watchlistAction(for: advertised, context: .none))
+        try await wait("Library refresh did not discard the stale removal") {
+            bookmark.pending == nil && bookmark.watchlistAction(for: advertised, context: .none) == .removeFromWatchlist
+        }
+        trailer.setPreviewInteraction(true)
+        try await wait("Request interaction did not pause playback") { trailer.state == .paused }
+        trailer.setPreviewInteraction(false)
+        try await wait("Dismissal did not resume a playing clip") { trailer.state == .playing }
+        trailer.toggle()
+        try await wait("Pause did not settle") { trailer.state == .paused && trailer.engine.duration > 1 }
+        trailer.setPreviewInteraction(true)
+        trailer.setPreviewInteraction(false)
+        XCTAssertEqual(trailer.engine.state, .paused)
+        trailer.seek(trailer.engine.duration + 3)
+        try await wait("Seek did not open the next clip paused") {
+            session.cinema.player !== trailer && session.cinema.player?.state == .paused
+        }
+        let bumper = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(try XCTUnwrap(bumper.request?.startPosition), 3, accuracy: 0.05)
+        XCTAssertNil(session.cinema.actions)
+        XCTAssertNil(bookmark.watchlistAction(for: advertised, context: .none))
+        XCTAssertNil(bumper.request?.reportingIdentity)
+        bumper.seek(2)
+        try await wait("Previous trailer was not restored") {
+            session.cinema.player !== bumper && session.cinema.player?.state == .paused
+        }
+        let restored = try XCTUnwrap(session.cinema.player)
+        XCTAssertEqual(try XCTUnwrap(restored.request?.startPosition), 2, accuracy: 0.05)
+        XCTAssertEqual(restored.engine.volume, 0)
+        restored.seek(1000)
+        try await wait("Seeking past all previews did not start the movie") { session.player != nil }
+        XCTAssertEqual(session.player?.request?.reportingIdentity?.0, movie.id)
+    }
+
+    private func makeSession(previews: Bool = false, advertised: Bool = false) async throws -> MacSession {
+        actor Watchlist {
+            private(set) var saved = false
+            func save() { saved = true }
+        }
+        let watchlist = Watchlist()
         let movie = try Data(contentsOf: movieURL())
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if previews, path == "/Items/direct/Intros" {
+                if advertised {
+                    return .json("""
+                    {"Items":[{"Id":"intro","Type":"Trailer","Name":"Preview","ParentId":"advertised","RunTimeTicks":350000000},
+                              {"Id":"studio","Type":"Video","Name":"Studio","RunTimeTicks":350000000}]}
+                    """)
+                }
                 return .json(#"{"Items":[{"Id":"intro","Type":"Video","Name":"Opening"},{"Id":"studio","Type":"Video","Name":"Studio"}]}"#)
             }
-            for id in ["direct", "resume", "intro", "studio"] {
+            if path.hasPrefix("/Users/viewer/FavoriteItems/") {
+                guard path == "/Users/viewer/FavoriteItems/advertised", request.method == "POST" else { return .init(status: 403) }
+                await watchlist.save()
+                return .init(status: 204)
+            }
+            if path == "/Users/viewer/Items", request.target.contains("IsFavorite"), await watchlist.saved {
+                return .json(#"{"Items":[{"Id":"advertised","Type":"Movie","Name":"advertised","UserData":{"IsFavorite":true}}],"TotalRecordCount":1}"#)
+            }
+            for id in ["direct", "resume", "intro", "studio", "advertised"] {
                 let item = """
                 {"Id":"\(id)","Type":"\(id == "intro" || id == "studio" ? "Video" : "Movie")","Name":"\(id)","RunTimeTicks":350000000,
                  "UserData":{"PlaybackPositionTicks":\(id == "resume" ? 150000000 : 0)}}
