@@ -621,6 +621,8 @@ can be prepared concurrently, using up to six posters from the first 18
 items per library. The result is a single bitmap scoped to the profile,
 account, credentials, server user and library.
 
+## Testing
+
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
@@ -667,16 +669,49 @@ The mobile host seeks through the engine adapter, not the touch transport's
 200 ms coalescing window. Compare first and subsequent starts separately;
 simulator numbers do not represent physical devices.
 
-Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
-fixture supplying dedicated, authorized test identities. Never put account
-credentials in a scheme, test log or source file. Live playback updates test
-account history. The combined test keeps all three accounts connected and
-plays MP4 and MKV on each in turn. It checks the negotiated account, title,
-decoder container, pause, forward and backward seeks, resume and teardown.
-It also switches each file to a 480p limit and back to Maximum, checking the
-source, position, muted playback and advancing video after both changes.
-Each server needs both formats among the first 120 titles of its first three
-movie libraries.
+### Live Mac playback
+
+Use only dedicated test accounts authorized for playback history updates.
+Under the [shared build lease](../../docs/apple-maintenance-windows.md), build
+`PlozzMac` for testing on My Mac. Have the authorized loopback launcher supply
+`LIVE_RUN`, a temporary copy of that build's `.xctestrun` with the broker
+environment set. Use a fresh private result path:
+
+```sh
+set -eo pipefail
+xcodebuild test-without-building -xctestrun "$LIVE_RUN" \
+-destination 'platform=macOS' -resultBundlePath "$RESULT" \
+-parallel-testing-enabled NO -collect-test-diagnostics never \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveJellyfin \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveEmby \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLivePlex \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveCombinedHomeSearchAndSecondaryPlayback \
+2>&1 | awk '/^MAC_LIVE /'
+xcrun xcresulttool get test-results summary --path "$RESULT" |
+  jq -e '{result, passedTests, failedTests, skippedTests},
+         (.result == "Passed" and .passedTests == 4 and .failedTests == 0 and .skippedTests == 0)'
+```
+
+The launcher supplies `PLOZZ_MAC_TEST_BROKER` to the test host for one run,
+with separate single and `combined/` routes for each provider. Without it all
+four tests skip. Never put credentials in a scheme, log or source file.
+Keep the result bundle private. Check its four verdicts and report only
+`MAC_LIVE` summaries, not raw logs, account identifiers or media details.
+
+Expect 12 muted, offscreen video cases: MP4 and MKV on each server alone
+and with all three connected. Each server needs both formats among the first
+120 titles of its first three movie libraries. Each case verifies the decoder,
+pause, seeks to 22 and 5 seconds, resume, then a 480p limit and return to
+Original. Both changes must keep the account, file and position and advance
+video. `converted` reports actual transcoding, not just a quality selection.
+
+`skipped=` identifies unavailable music or automatic routing samples without
+skipping the required video checks. A same-server resume does not prove a
+server switch. For deterministic cross-server history coverage, run
+`MacHeroPlaybackTests/testMergedHomePlaysLocalCopyAtRemoteHistoryPosition`.
+These tests do not replace visible fullscreen, input or scrolling checks.
+
+### Separate music and scrolling workloads
 
 `testLiveRapidJellyfinMusic` and `testLiveRapidPlexMusic` use the first six
 songs of a twelve-track request. After starting song index 2, they select
