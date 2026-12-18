@@ -57,6 +57,11 @@ final class HomeScrollGestureTests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-"))
         let first = rows.firstMatch
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let resume = app.buttons["home-edit-home-continueWatching"]
+        let empty = "No titles yet. This row is hidden on Home."
+        let explained = expectation(for: NSPredicate(format: "value == %@", empty), evaluatedWith: resume)
+        wait(for: [explained], timeout: 5)
+        XCTAssertNotEqual(app.buttons["home-edit-home-upcoming"].value as? String, empty)
         let frame = first.frame
         XCTAssertEqual(frame.minX, 20, accuracy: 2)
         XCTAssertEqual(app.frame.maxX - frame.maxX, 20, accuracy: 2)

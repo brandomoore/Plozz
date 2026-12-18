@@ -55,6 +55,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     var pinned = false
     var rotating = false
     var arriving = false
+    var emptyMessage: Text?
     let edit: () -> Void
     let remove: () -> Void
     @ViewBuilder let preview: (Text) -> Preview
@@ -117,7 +118,10 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     }
 
     private var status: Text {
-        switch (pinned, rotating) {
+        if let emptyMessage {
+            return pinned ? Text("Pinned. \(emptyMessage)") : emptyMessage
+        }
+        return switch (pinned, rotating) {
         case (true, true): Text("Pinned, rotates daily")
         case (true, false): Text("Pinned")
         case (false, true): Text("Rotates daily")
@@ -190,6 +194,7 @@ struct PlozziOSHomeHeroPreview: View {
 struct PlozziOSHomeRowPreview: View {
     let title: Text
     let presentation: HomePresentationRow?
+    let emptyMessage: Text?
     let appModel: PlozziOSAppModel
     let viewModel: HomeViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -209,9 +214,16 @@ struct PlozziOSHomeRowPreview: View {
                     .padding(.leading, -inset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             } else {
-                title.font(PlozziOSMediaRailLayout.headingFont)
-                    .plozzForeground(.primary)
-                    .frame(minHeight: MobileSettingsMetrics.rowMinHeight)
+                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
+                    title.font(PlozziOSMediaRailLayout.headingFont)
+                        .plozzForeground(.primary)
+                    if let emptyMessage {
+                        emptyMessage.font(.subheadline)
+                            .plozzForeground(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(minHeight: MobileSettingsMetrics.rowMinHeight)
             }
         }
     }

@@ -288,21 +288,24 @@ struct PlozziOSHomeEditor: View {
                 .listRowSeparator(.hidden)
             }
             ForEach(rows) { choice in
+                let presentation = byID[choice.id]
+                let emptyMessage = emptyMessage(for: choice.id, presentation: presentation)
                 let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
-                    ?? byID[choice.id]?.choice.displayName ?? choice.displayName
+                    ?? presentation?.choice.displayName ?? choice.displayName
                 let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
                 let rotating = choice.collectionSection?.rotatesDaily == true
                 let arriving = landingRow == choice.id
                 PlozziOSHomeEditCard(
                     title: title, identifier: choice.id.presentationID, moving: sheet == nil && rows.count > 1,
-                    pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id
+                    pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id, emptyMessage: emptyMessage
                 ) {
                     sheet = .row(choice.id)
                 } remove: {
                     apply(.hide, to: choice.id, in: arrangement)
                 } preview: { heading in
                     PlozziOSHomeRowPreview(
-                        title: heading, presentation: byID[choice.id], appModel: appModel, viewModel: viewModel
+                        title: heading, presentation: presentation, emptyMessage: emptyMessage,
+                        appModel: appModel, viewModel: viewModel
                     )
                 } actions: {
                     if choice.id != rows.first?.id {
@@ -351,6 +354,14 @@ struct PlozziOSHomeEditor: View {
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { addedRow = nil; revealRow = nil }
         }
+    }
+
+    private func emptyMessage(for id: HomeRowID, presentation: HomePresentationRow?) -> Text? {
+        // Home omits a successfully empty Continue Watching row, but keeps loading and failure rows.
+        guard id == .global(.continueWatching), presentation == nil,
+              !viewModel.isRefreshingContinueWatching, viewModel.hasLiveContinueWatching,
+              viewModel.rowFailures[.continueWatching] == nil, content.continueWatching.isEmpty else { return nil }
+        return Text("No titles yet. This row is hidden on Home.")
     }
 
     @ViewBuilder
