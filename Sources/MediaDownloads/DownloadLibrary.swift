@@ -1,7 +1,6 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import CoreModels
 import Foundation
-import MediaDownloads
 
 /// A view-friendly, grouped projection of the flat download registry.
 ///
@@ -12,39 +11,44 @@ import MediaDownloads
 /// enriched snapshot (`seriesID`/`seriesTitle`/`seasonNumber`) when present and
 /// falls back to the durable season `groupID` for records pinned before snapshot
 /// enrichment, so legacy downloads still cluster and stay removable as a unit.
-struct PlozziOSDownloadLibrary {
-    var movies: [PlozziOSDownloadedMovie]
-    var shows: [PlozziOSDownloadedShow]
+public struct DownloadLibrary {
+    public var movies: [DownloadedMovie]
+    public var shows: [DownloadedShow]
 
-    var isEmpty: Bool { movies.isEmpty && shows.isEmpty }
+    public init(movies: [DownloadedMovie], shows: [DownloadedShow]) {
+        self.movies = movies
+        self.shows = shows
+    }
+
+    public var isEmpty: Bool { movies.isEmpty && shows.isEmpty }
 
     /// Top-level entries (movies + shows) ordered by most-recent activity so a
     /// fresh download surfaces at the top.
-    var entries: [PlozziOSDownloadEntry] {
-        let movieEntries = movies.map(PlozziOSDownloadEntry.movie)
-        let showEntries = shows.map(PlozziOSDownloadEntry.show)
+    public var entries: [DownloadEntry] {
+        let movieEntries = movies.map(DownloadEntry.movie)
+        let showEntries = shows.map(DownloadEntry.show)
         return (movieEntries + showEntries)
             .sorted { $0.mostRecentActivity > $1.mostRecentActivity }
     }
 
-    var totalBytes: Int64 {
+    public var totalBytes: Int64 {
         movies.reduce(0) { $0 + $1.record.bytesDownloaded }
             + shows.reduce(0) { $0 + $1.totalBytes }
     }
 }
 
-enum PlozziOSDownloadEntry: Identifiable {
-    case movie(PlozziOSDownloadedMovie)
-    case show(PlozziOSDownloadedShow)
+public enum DownloadEntry: Identifiable {
+    case movie(DownloadedMovie)
+    case show(DownloadedShow)
 
-    var id: String {
+    public var id: String {
         switch self {
         case let .movie(movie): "movie:\(movie.id)"
         case let .show(show): "show:\(show.id)"
         }
     }
 
-    var mostRecentActivity: Date {
+    public var mostRecentActivity: Date {
         switch self {
         case let .movie(movie): movie.record.updatedAt
         case let .show(show): show.mostRecentActivity
@@ -52,24 +56,24 @@ enum PlozziOSDownloadEntry: Identifiable {
     }
 }
 
-struct PlozziOSDownloadedMovie: Identifiable {
-    let record: DownloadedMediaRecord
-    var id: String { record.identityKey }
+public struct DownloadedMovie: Identifiable {
+    public let record: DownloadedMediaRecord
+    public var id: String { record.identityKey }
 }
 
-struct PlozziOSDownloadedShow: Identifiable {
-    let id: String
-    let title: String   // l10n:content — downloaded media titles
-    let seasons: [PlozziOSDownloadedSeason]
+public struct DownloadedShow: Identifiable {
+    public let id: String
+    public let title: String   // l10n:content — downloaded media titles
+    public let seasons: [DownloadedSeason]
 
-    var records: [DownloadedMediaRecord] { seasons.flatMap(\.records) }
-    var episodeCount: Int { records.count }
-    var totalBytes: Int64 { records.reduce(0) { $0 + $1.bytesDownloaded } }
-    var mostRecentActivity: Date {
+    public var records: [DownloadedMediaRecord] { seasons.flatMap(\.records) }
+    public var episodeCount: Int { records.count }
+    public var totalBytes: Int64 { records.reduce(0) { $0 + $1.bytesDownloaded } }
+    public var mostRecentActivity: Date {
         records.map(\.updatedAt).max() ?? .distantPast
     }
 
-    var status: DownloadStatus {
+    public var status: DownloadStatus {
         let records = records
         if !records.isEmpty, records.allSatisfy({ $0.status == .completed }) { return .completed }
         for status in [DownloadStatus.downloading, .preparing, .queued, .failed, .paused] {
@@ -78,7 +82,7 @@ struct PlozziOSDownloadedShow: Identifiable {
         return .queued
     }
 
-    var fractionCompleted: Double? {
+    public var fractionCompleted: Double? {
         let records = records
         guard !records.isEmpty else { return nil }
         var total = 0.0
@@ -96,24 +100,24 @@ struct PlozziOSDownloadedShow: Identifiable {
     }
 
     /// The record whose pinned artwork best represents the show in a row.
-    var artworkRecord: DownloadedMediaRecord? {
+    public var artworkRecord: DownloadedMediaRecord? {
         records.first { $0.snapshot.artworkFileName != nil } ?? records.first
     }
 }
 
-struct PlozziOSDownloadedSeason: Identifiable {
-    let id: String
-    let seasonNumber: Int?
-    let title: String   // l10n:content — downloaded media titles
-    let records: [DownloadedMediaRecord]
+public struct DownloadedSeason: Identifiable {
+    public let id: String
+    public let seasonNumber: Int?
+    public let title: String   // l10n:content — downloaded media titles
+    public let records: [DownloadedMediaRecord]
 
-    var totalBytes: Int64 { records.reduce(0) { $0 + $1.bytesDownloaded } }
-    var episodeCount: Int { records.count }
+    public var totalBytes: Int64 { records.reduce(0) { $0 + $1.bytesDownloaded } }
+    public var episodeCount: Int { records.count }
 }
 
-extension PlozziOSDownloadLibrary {
+extension DownloadLibrary {
     /// Groups a flat record list into movies + shows → seasons → episodes.
-    static func make(from records: [DownloadedMediaRecord]) -> PlozziOSDownloadLibrary {
+    public static func make(from records: [DownloadedMediaRecord]) -> DownloadLibrary {
         var movieRecords: [DownloadedMediaRecord] = []
         var episodeRecords: [DownloadedMediaRecord] = []
 
@@ -128,7 +132,7 @@ extension PlozziOSDownloadLibrary {
 
         let movies = movieRecords
             .sorted { $0.updatedAt > $1.updatedAt }
-            .map(PlozziOSDownloadedMovie.init)
+            .map(DownloadedMovie.init)
 
         // Group episodes into shows by a stable series key, preserving insertion
         // order so the first-seen title/label wins for the group.
@@ -143,13 +147,13 @@ extension PlozziOSDownloadLibrary {
             showBuckets[key]?.append(record)
         }
 
-        let shows = showOrder.compactMap { key -> PlozziOSDownloadedShow? in
+        let shows = showOrder.compactMap { key -> DownloadedShow? in
             guard let bucket = showBuckets[key], !bucket.isEmpty else { return nil }
             return makeShow(key: key, records: bucket)
         }
         .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
 
-        return PlozziOSDownloadLibrary(movies: movies, shows: shows)
+        return DownloadLibrary(movies: movies, shows: shows)
     }
 
     private static func seriesKey(for record: DownloadedMediaRecord) -> String {
@@ -169,7 +173,7 @@ extension PlozziOSDownloadLibrary {
     private static func makeShow(
         key: String,
         records: [DownloadedMediaRecord]
-    ) -> PlozziOSDownloadedShow {
+    ) -> DownloadedShow {
         let title = records
             .compactMap { snapshotSeriesTitle($0) }
             .first ?? "Downloaded Episodes"
@@ -187,7 +191,7 @@ extension PlozziOSDownloadLibrary {
             seasonBuckets[seasonKey]?.append(record)
         }
 
-        let seasons = seasonOrder.compactMap { seasonKey -> PlozziOSDownloadedSeason? in
+        let seasons = seasonOrder.compactMap { seasonKey -> DownloadedSeason? in
             guard let bucket = seasonBuckets[seasonKey], !bucket.isEmpty else {
                 return nil
             }
@@ -204,13 +208,13 @@ extension PlozziOSDownloadLibrary {
             }
         }
 
-        return PlozziOSDownloadedShow(id: key, title: title, seasons: seasons)
+        return DownloadedShow(id: key, title: title, seasons: seasons)
     }
 
     private static func makeSeason(
         key: String,
         records: [DownloadedMediaRecord]
-    ) -> PlozziOSDownloadedSeason {
+    ) -> DownloadedSeason {
         let seasonNumber = records.compactMap { $0.snapshot.seasonNumber }.first
         let title: String   // l10n:content — downloaded media titles
         if let seasonNumber {
@@ -229,7 +233,7 @@ extension PlozziOSDownloadLibrary {
                 ) == .orderedAscending
             }
         }
-        return PlozziOSDownloadedSeason(
+        return DownloadedSeason(
             id: key,
             seasonNumber: seasonNumber,
             title: title,

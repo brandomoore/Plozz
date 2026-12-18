@@ -4,6 +4,12 @@ The profile-scoped download registry owns saved media, resumable transfer state,
 and pinned metadata. `RegistryOfflinePlaybackResolver` resolves completed local
 files for playback without contacting the source server.
 
+`DownloadRuntime` composes this provider-neutral layer with server preparation,
+managed HTTP and HLS transfers, audio packaging and text subtitle retrieval for
+iOS/iPadOS and macOS. Both use `DownloadLibrary` for movie, show and season
+grouping, and `PlaybackSelectionKit.EpisodeDownloadSelection` for file choices.
+See [Mac behavior](../AppShellMac/README.md) for desktop access and recovery.
+
 ## Downloaded-only browsing
 
 ### Rollout and rollback

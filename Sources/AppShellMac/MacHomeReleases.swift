@@ -8,7 +8,7 @@ struct MacHomeReleaseRequests {
     let identity: SeerRequestIdentity
     let revision: UUID
     let serverURL: String
-    let titles: @Sendable (String) async throws -> [MediaItem]
+    let titles: @MainActor @Sendable (String) async throws -> [MediaItem]
 }
 
 extension MacLibrary {
@@ -24,7 +24,7 @@ extension MacLibrary {
         let requests = hero.allowsDiscovery ? releaseRequests : nil
         let key = UpcomingFeedLoader.scopeKey(
             profileID: profileID, accounts: releaseAccounts, requestIdentity: requests?.identity ?? .admin,
-            connectionRevision: forCache ? nil : requests?.revision, language: Locale.current.identifier,
+            connectionRevision: forCache ? nil : requests?.revision, language: (viewer.appLanguage.locale ?? .current).identifier,
             regionCode: Locale.current.region?.identifier, requestServerURL: requests?.serverURL
         )
         return (hero.allowsDiscovery ? "adult:" : "restricted:") + key
@@ -53,7 +53,7 @@ extension MacLibrary {
         let scope = releaseScope
         let accounts = releaseAccounts
         let requests = hero.allowsDiscovery ? releaseRequests : nil
-        let language = Locale.current.identifier
+        let language = (viewer.appLanguage.locale ?? .current).identifier
         let region = Locale.current.region?.identifier
         let current: @MainActor @Sendable () -> Bool = { [weak self] in
             guard let self, active, releaseScope == scope else { return false }

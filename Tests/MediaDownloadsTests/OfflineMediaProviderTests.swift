@@ -261,6 +261,26 @@ final class OfflineMediaProviderTests: XCTestCase {
         } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
     }
 
+    func testRecordGateExcludesRevokedVersionsFromCatalogAndPlayback() async throws {
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore())
+        var item = DownloadTestFactory.movie()
+        item.sourceAccountID = "account1"
+        _ = try await pin(item, registry: registry, root: root, version: "allowed")
+        _ = try await pin(item, registry: registry, root: root, version: "revoked")
+        let provider = OfflineMediaProvider(
+            account: account(), registry: registry, storage: FixedDownloadStorageLocator(root: root),
+            permitsRecord: { $0.versionID == "allowed" }, authorize: {}
+        )
+        let local = try await provider.item(id: item.id)
+        XCTAssertEqual(local.versions.map(\.id), ["allowed"])
+        do {
+            _ = try await provider.playbackInfo(for: item.id, mediaSourceID: "revoked", forceTranscode: false)
+            XCTFail("A revoked file was selected")
+        } catch { XCTAssertEqual(error as? AppError, .notFound) }
+    }
+
     func testPlaybackProgressAndExactVersionRemainLocal() async throws {
         let root = DownloadTestFactory.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

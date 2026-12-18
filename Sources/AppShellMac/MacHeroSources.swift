@@ -26,7 +26,7 @@ struct MacHeroSourceRequest: Equatable {
               settings.requiresDiscoveryVerification || (settings.isEnabled(.collection) && !settings.collections.isEmpty)
                 || library.heroRandomKey != nil else { return nil }
         owner = ObjectIdentifier(library)
-        configuration = HeroConfigurationKey(settings: settings, language: Locale.current.identifier)
+        configuration = HeroConfigurationKey(settings: settings, language: (library.viewer.appLanguage.locale ?? .current).identifier)
         revision = library.revision
         freshness = library.feeds.heroRefresh.revision
         history = library.playback.trackerWatchHistory.revision

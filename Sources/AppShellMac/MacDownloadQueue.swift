@@ -1,0 +1,554 @@
+#if os(macOS)
+import AppKit
+import CoreModels
+import CoreNetworking
+import CryptoKit
+import DownloadRuntime
+import EnginePlozzigenMac
+import Foundation
+import MediaDownloads
+import MediaTransportCore
+import Observation
+import PlaybackSelectionKit
+import ProviderJellyfin
+import ProviderSilo
+import UserNotifications
+
+private extension DownloadedMediaRecord {
+    func belongs(to account: Account) -> Bool {
+        guard snapshot.sourceUserID == account.userID, snapshot.sourceAccountID == account.id,
+              let itemID = snapshot.sourceItemID, !itemID.isEmpty,
+              snapshot.kind == .movie || snapshot.kind == .episode,
+              localFileName == URL(fileURLWithPath: localFileName).lastPathComponent,
+              localFileName != ".", localFileName != "..", !localFileName.isEmpty else { return false }
+        switch sourceKind {
+        case .managedHTTP:
+            return managedHTTPSource?.accountID == account.id && managedHTTPSource?.provider == account.server.provider
+                && managedHTTPSource?.itemID == itemID && managedHTTPSource?.quality == quality
+        case .directShare:
+            return account.server.provider == .mediaShare && directShareSource?.accountID == account.id
+                && directShareSource?.credentialRevision == account.credentialRevision
+        }
+    }
+}
+
+extension MacLibrary {
+    var downloadSources: [MacDownloads] { ([self] + additional).compactMap(\.downloads) }
+
+    func authorizes(_ record: DownloadedMediaRecord) -> Bool {
+        authorized && record.belongs(to: account)
+    }
+
+    func originalURL(_ record: DownloadedMediaRecord) async throws -> URL {
+        guard authorizes(record), let source = record.managedHTTPSource, source.quality == .original else {
+            throw AppError.accessRestricted
+        }
+        return try await originalURL(source)
+    }
+
+    fileprivate func originalURL(_ source: ManagedHTTPDownloadSource) async throws -> URL {
+        try OfflineMode.shared.requireNetworkAccess()
+        guard authorized, source.accountID == account.id, source.provider == provider.kind else { throw AppError.accessRestricted }
+        let request = try await provider.playbackInfo(for: source.itemID, mediaSourceID: source.mediaSourceID, forceTranscode: false)
+        await MacPlaybackRequest.video(request).release(on: provider)
+        try OfflineMode.shared.requireNetworkAccess()
+        guard authorized, case .authenticatedHTTP(let locator) = request.downloadableOriginalSource,
+              locator.deliveryMode == .directFile, locator.accountID == account.id, locator.itemID == source.itemID,
+              source.mediaSourceID == nil || locator.mediaSourceID == source.mediaSourceID else {
+            throw MediaDownloadError.unsupportedSource
+        }
+        return try await resolver.resolve(locator)
+    }
+}
+
+struct MacDownloadPlayback {
+    let request: PlaybackRequest
+    let downloads: MacDownloads
+
+    fileprivate init(request: PlaybackRequest, downloads: MacDownloads) {
+        self.request = request
+        self.downloads = downloads
+    }
+}
+
+/// An activation, not just an account ID. A switch back must not revive an old transfer.
+@MainActor
+private final class MacDownloadAccess {
+    weak var library: MacLibrary?
+    let profileID: String
+    let isCurrent: @MainActor () -> Bool
+
+    init(library: MacLibrary, profileID: String, isCurrent: @escaping @MainActor () -> Bool) {
+        self.library = library
+        self.profileID = profileID
+        self.isCurrent = isCurrent
+    }
+
+    var current: MacLibrary? {
+        guard let library, library.profileID == profileID, library.authorized, isCurrent() else { return nil }
+        return library
+    }
+
+    func require(_ record: DownloadedMediaRecord? = nil, network: Bool = true) throws -> MacLibrary {
+        try Task.checkCancellation()
+        if network { try OfflineMode.shared.requireNetworkAccess() }
+        guard let library = current, record?.belongs(to: library.account) != false else { throw AppError.accessRestricted }
+        return library
+    }
+
+    func resolve(_ source: ManagedHTTPDownloadSource, user: String?, update: @escaping ManagedDownloadEngine.SourceUpdater,
+                 progress: @escaping ManagedDownloadEngine.PreparationProgressUpdater) async throws -> ManagedDownloadEngine.Resolution {
+        let library = try require()
+        guard user == library.account.userID, source.accountID == library.account.id,
+              source.provider == library.provider.kind else { throw AppError.accessRestricted }
+        if let silo = library.provider as? SiloProvider {
+            return try await SiloOfflineDownload.prepare(provider: silo, source: source, updateSource: update)
+        }
+        if source.quality == .original {
+            return .init(url: try await library.originalURL(source), expectedDuration: nil, cleanupURL: nil)
+        }
+        let resolve: @Sendable (AuthenticatedHTTPPlaybackLocator) async throws -> URL = { locator in
+            guard locator.itemID == source.itemID, locator.accountID == source.accountID else { throw AppError.accessRestricted }
+            return try await self.require().resolver.resolve(locator)
+        }
+        if source.provider == .emby, source.includesAllAudioTracks {
+            return try await EmbyOfflineAudioDownload.prepare(
+                source: source, authorize: { _ = try await self.require() },
+                provider: {
+                    guard let provider = try await self.require().provider as? JellyfinProvider,
+                          provider.kind == .emby else { throw AppError.accessRestricted }
+                    return provider
+                }, resolve: resolve, updateSource: update
+            )
+        }
+        return try await ManagedDownloadResolution.prepare(source: source, provider: library.provider, resolve: resolve,
+                                                            updateSource: update, updatePreparationProgress: progress)
+    }
+}
+
+private struct ScopedShareTransfer: MediaDownloadEngine {
+    let access: MacDownloadAccess
+    let engine: TransportCursorDownloadEngine
+
+    func download(record: DownloadedMediaRecord, to destination: URL,
+                  onProgress: @escaping @Sendable (Int64, Int64) async -> Void) async throws -> Int64 {
+        _ = try await access.require(record)
+        let bytes = try await engine.download(record: record, to: destination, onProgress: onProgress)
+        _ = try await access.require(record)
+        return bytes
+    }
+}
+
+extension ScopedShareTransfer: DownloadPolicyApplying {
+    func applyDownloadPolicy(_ policy: DownloadNetworkPolicy) { engine.applyDownloadPolicy(policy) }
+}
+
+@MainActor @Observable
+final class MacDownloads {
+    let registry: DownloadedMediaRegistry
+    let queue: DownloadQueue
+    private let resolver: RegistryOfflinePlaybackResolver
+    private let storage: any DownloadStorageLocating
+    let offline: OfflineMediaProvider
+    private let observer: any DownloadNetworkObserving
+    private let access: MacDownloadAccess
+    var owner: MacLibrary? { access.current }
+    let settings: MacDownloadSettings
+    let account: Account
+    private(set) var records: [DownloadedMediaRecord] = []
+    private(set) var speedSampler = DownloadTransferSampler()
+    var failure: LocalizedStringResource?
+    private var maintenance: Task<Void, Never>?
+    private var artworkTask: Task<Void, Never>?
+    private var checkedArtwork: [String: Date] = [:]
+    private var needsMaintenance = false
+    private var policyTask: Task<Void, Never>?
+    private(set) var generation = UUID()
+    private var currentPolicy: DownloadNetworkPolicy
+    var available: Bool { access.current != nil }
+    var canSave: Bool { available && !OfflineMode.shared.isEnabled }
+
+    init(library: MacLibrary, profileID: String, store: DurableLocalStateStore,
+         storageOverride: (any DownloadStorageLocating)? = nil,
+         observer: any DownloadNetworkObserving = NWPathDownloadNetworkObserver(),
+         isCurrent: @escaping @MainActor () -> Bool = { true }) throws {
+        let access = MacDownloadAccess(library: library, profileID: profileID, isCurrent: isCurrent)
+        self.access = access
+        self.observer = observer
+        let account = library.account
+        self.account = account
+        let settings = library.viewer.downloadSettings
+        self.settings = settings
+        currentPolicy = settings.policy
+        // Preserve existing ordinary Mac catalogs. A verified Plex Home grant must never
+        // share an owner's folder, even if Plex returns the same user ID for both.
+        var components = [profileID, account.id, account.userID]
+        if let grant = library.plexGrant {
+            components += ["plexHome", grant.source.server.id, grant.source.userID, grant.user.id]
+        }
+        let identity = try JSONEncoder().encode(components)
+        let scope = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+        let storage = storageOverride ?? PlatformDownloadStorageLocator(subdirectory: "PlozzDownloads/\(scope)")
+        self.storage = storage
+        let history = library.playback.trackerWatchHistory
+        let registry = DownloadedMediaRegistry(store: try DurableDownloadedMediaStore(store: store, profileID: scope) {
+            PlozzLog.app.error("Couldn’t read the download catalog")
+        }, permitsSourceHistory: { !history.enabled })
+        self.registry = registry
+        resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
+        offline = OfflineMediaProvider(
+            account: account, registry: registry, storage: storage, sourceUserID: account.userID,
+            trackerWatchHistory: history, permitsRecord: { $0.belongs(to: account) }
+        ) { _ = try await access.require(network: false) }
+
+        let engine: any MediaDownloadEngine
+        if account.server.provider == .mediaShare, let shares = library.shares {
+            engine = ScopedShareTransfer(access: access, engine: TransportCursorDownloadEngine(resolver: shares.resolver))
+        } else {
+            engine = ManagedDownloadEngine(profileID: scope, registry: registry,
+                                          authorize: { _ = try await access.require($0) }) { source, user, update, progress in
+                try await access.resolve(source, user: user, update: update, progress: progress)
+            }
+        }
+        queue = DownloadQueue(registry: registry, storage: storage, engine: engine, saveSubtitles: { record, url, policy in
+            let owner = try await access.require(record)
+            return try await OfflineSubtitleSaver.save(
+                record: record, destination: url, policy: policy, provider: owner.provider,
+                authorize: { _ = try await access.require(record) },
+                resolve: { try await access.require(record).resolver.resolve($0) }
+            )
+        }, observer: observer, policy: settings.policy, maxAttempts: 1)
+    }
+
+    func observe() async {
+        let events = await registry.events()
+        await reload()
+        guard available, !Task.isCancelled else { return }
+        if !OfflineMode.shared.isEnabled {
+            await recoverTransfers()
+        }
+        scheduleMaintenance()
+        async let network: Void = watchNetwork()
+        for await event in events {
+            if Task.isCancelled { break }
+            switch event {
+            case .item(let record):
+                await reload()
+                if record.status == .completed || record.status == .failed { scheduleMaintenance() }
+            case .removed:
+                await reload()
+                scheduleMaintenance()
+            default: break
+            }
+        }
+        await network
+    }
+
+    func reload() async {
+        let all = await registry.all()
+        guard !Task.isCancelled else { return }
+        records = available ? all.filter { $0.belongs(to: account) } : []
+        speedSampler.update(records)
+    }
+
+    private func watchNetwork() async {
+        for await conditions in observer.updates() {
+            guard !Task.isCancelled else { break }
+            guard canSave else { continue }
+            await queue.networkConditionsDidChange(conditions)
+            if conditions.isSatisfied { scheduleMaintenance() }
+        }
+    }
+
+    func retire() {
+        generation = UUID()
+        access.library = nil
+        records = []
+        maintenance?.cancel()
+        artworkTask?.cancel()
+        policyTask?.cancel()
+        Task { [queue] in await queue.suspendScheduling() }
+    }
+
+    func invalidateRequests() {
+        generation = UUID()
+        artworkTask?.cancel()
+    }
+
+    private func recoverTransfers() async {
+        for record in await registry.all() where record.belongs(to: account) {
+            guard canSave, !Task.isCancelled else { return }
+            if settings.policy.maximumBytesPerSecond != nil, record.managedHTTPSource?.requiresUncappedRenditionTransfer == true {
+                if record.status.isActive || record.pauseReason == .inactiveProfile || record.pauseReason == .networkPolicy {
+                    await queue.pause(identityKey: record.identityKey, reason: .speedLimitPolicy)
+                }
+            } else if record.status.isActive || record.pauseReason == .inactiveProfile || record.pauseReason == .speedLimitPolicy {
+                await queue.resume(identityKey: record.identityKey)
+            }
+        }
+    }
+
+    func modeChanged(offline: Bool) async {
+        guard available else { return }
+        if offline {
+            for item in await registry.all() where item.status.isActive {
+                await queue.pause(identityKey: item.identityKey, reason: .inactiveProfile)
+            }
+        } else {
+            guard canSave else { return }
+            checkedArtwork.removeAll()
+            if settings.policy.maximumBytesPerSecond != nil {
+                for item in await registry.all() where item.pauseReason == .networkPolicy &&
+                    item.managedHTTPSource?.requiresUncappedRenditionTransfer == true {
+                    await queue.pause(identityKey: item.identityKey, reason: .speedLimitPolicy)
+                }
+            }
+            await queue.updatePolicy(settings.policy)
+            await recoverTransfers()
+            scheduleMaintenance()
+        }
+    }
+
+    func applyPolicy() {
+        let policy = settings.policy
+        guard currentPolicy != policy else { return }
+        let restart = currentPolicy.maximumBytesPerSecond != policy.maximumBytesPerSecond
+            || currentPolicy.allowsExpensiveNetwork != policy.allowsExpensiveNetwork
+            || currentPolicy.pausesOnConstrainedNetwork != policy.pausesOnConstrainedNetwork
+        currentPolicy = policy
+        policyTask = Task { [previous = policyTask, weak self] in
+            await previous?.value
+            guard let self, canSave, !Task.isCancelled else { return }
+            for record in await registry.all() where restart && record.belongs(to: account) &&
+                (record.status.isActive || (record.pauseReason == .networkPolicy &&
+                    record.managedHTTPSource?.requiresUncappedRenditionTransfer == true && policy.maximumBytesPerSecond != nil)) {
+                guard canSave, !Task.isCancelled else { return }
+                await queue.pause(identityKey: record.identityKey, reason: .speedLimitPolicy)
+            }
+            guard canSave, !Task.isCancelled else { return }
+            await queue.updatePolicy(policy)
+            await recoverTransfers()
+        }
+    }
+
+    func pause(_ record: DownloadedMediaRecord) async {
+        guard record.status.isActive, await valid(record) else { return }
+        await queue.pause(identityKey: record.identityKey)
+    }
+
+    func resume(_ record: DownloadedMediaRecord) async {
+        guard await valid(record), canSave, record.status == .failed || record.status == .paused else { return }
+        if settings.policy.maximumBytesPerSecond != nil, record.managedHTTPSource?.requiresUncappedRenditionTransfer == true {
+            failure = "Turn off Limit Download Speed to resume this download."
+            return
+        }
+        await queue.resume(identityKey: record.identityKey)
+    }
+
+    func remove(_ record: DownloadedMediaRecord) async {
+        guard await valid(record) else { return }
+        do {
+            try await queue.cancelAndRemove(identityKey: record.identityKey)
+            await reload()
+            scheduleMaintenance()
+        }
+        catch { if available { failure = "Couldn’t remove the download." } }
+    }
+
+    func refreshSubtitles(_ record: DownloadedMediaRecord) async {
+        guard await valid(record), canSave else { return }
+        do { try await queue.retrySubtitles(identityKey: record.identityKey) }
+        catch { if available { failure = "Couldn’t save subtitles." } }
+    }
+
+    private func valid(_ record: DownloadedMediaRecord) async -> Bool {
+        guard let current = await registry.record(forKey: record.identityKey), !Task.isCancelled,
+              available, current.createdAt == record.createdAt, current.belongs(to: account),
+              record.belongs(to: account), record.snapshot.sourceItemID == current.snapshot.sourceItemID else { return false }
+        return true
+    }
+
+    func play(_ record: DownloadedMediaRecord, session: MacSession, restart: Bool = false) async {
+        let activation = generation
+        do {
+            guard await valid(record), let id = record.snapshot.sourceItemID else { throw AppError.notFound }
+            var request = try await offline.playbackInfo(for: id, mediaSourceID: record.versionID, forceTranscode: false)
+            try Task.checkCancellation()
+            guard let current = await registry.record(forKey: record.identityKey),
+                  current.createdAt == record.createdAt, current.status == .completed, activation == generation,
+                  let library = access.current, session.library?.source(account.id) === library,
+                  session.profileID == library.profileID, !session.switchingProfile, library.authorizes(current),
+                  let url = resolver.localPlaybackURL(for: current), url.isFileURL, request.streamURL == url else {
+                throw AppError.accessRestricted
+            }
+            try Task.checkCancellation()
+            request.startPosition = restart ? 0 : library.playback.settings.resumeRewindInterval.applied(to: request.startPosition)
+            session.openDownload(.init(request: request, downloads: self))
+        } catch {
+            if !Task.isCancelled { failure = "This download is unavailable. Download it again." }
+        }
+    }
+
+    func playable(itemID: String, version: String?) async -> DownloadedMediaRecord? {
+        let items = await registry.all()
+        guard available, !Task.isCancelled else { return nil }
+        return items.first {
+            $0.belongs(to: account) && $0.snapshot.sourceItemID == itemID && $0.status == .completed
+                && (version == nil || $0.versionID == version || $0.managedHTTPSource?.mediaSourceID == version)
+                && resolver.localPlaybackURL(for: $0) != nil
+        }
+    }
+
+    func next(after item: MediaItem) async -> DownloadedMediaRecord? {
+        guard item.kind == .episode, item.sourceAccountID == account.id, let series = item.seriesID,
+              !series.isEmpty else { return nil }
+        let all = await registry.all()
+        guard available, !Task.isCancelled else { return nil }
+        let episodes = DownloadLibrary.make(from: all.filter {
+            $0.snapshot.seriesID == series && $0.belongs(to: account) && $0.status == .completed
+                && resolver.localPlaybackURL(for: $0) != nil
+        }).shows.first?.records ?? []
+        guard let index = episodes.firstIndex(where: { $0.snapshot.sourceItemID == item.id }) else { return nil }
+        return episodes.dropFirst(index + 1).first {
+            $0.snapshot.sourceItemID != item.id && ($0.snapshot.episodeNumber == nil ||
+                $0.snapshot.seasonNumber != item.seasonNumber || $0.snapshot.episodeNumber != item.episodeNumber)
+        }
+    }
+
+    func apply(_ mutation: WatchMutation) async {
+        guard !mutation.targets.isEmpty, let owner, let scope = mutation.serverScope, scope.profileID == owner.profileID,
+              let expected = WatchMutationServerScope(profileID: owner.profileID, resolvedAccounts: [owner.resolvedAccount])
+                .accounts.first, scope.accounts.contains(expected) else { return }
+        do {
+            for target in mutation.effectiveOptimisticTargets where target.accountID == account.id {
+                guard available, !owner.playback.trackerWatchHistory.enabled else { return }
+                try await registry.updatePlayback(accountID: account.id, itemID: target.itemID,
+                                                  resumePosition: mutation.resumePosition, played: mutation.played,
+                                                  clearResume: mutation.clearResume, sourceUserID: account.userID)
+            }
+        } catch { if available { failure = "Couldn’t save downloaded playback progress." } }
+    }
+
+    func artwork(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole = .landscape) -> URL? {
+        guard record.belongs(to: account), let name = record.snapshot.artworkFileName(for: role),
+              name == URL(fileURLWithPath: name).lastPathComponent, name != "..", name != ".",
+              let folder = try? storage.pinnedFolderURL(forKey: record.identityKey) else { return nil }
+        return folder.appendingPathComponent(name)
+    }
+
+    private func repairArtwork() async {
+        guard let owner, settings.policy.allows(await observer.currentConditions()), canSave else { return }
+        while let record = records.first(where: { $0.status == .completed && checkedArtwork[$0.identityKey] != $0.createdAt }) {
+            guard canSave, !Task.isCancelled, settings.policy.allows(await observer.currentConditions()) else { return }
+            checkedArtwork[record.identityKey] = record.createdAt
+            let missing = PinnedMediaSnapshot.ArtworkRole.allCases.filter { role in
+                guard let file = artwork(for: record, role: role) else { return true }
+                return !FileManager.default.fileExists(atPath: file.path)
+            }
+            guard !missing.isEmpty, let id = record.snapshot.sourceItemID else { continue }
+            do {
+                let item = try await owner.provider.item(id: id)
+                guard item.id == id, item.kind == record.snapshot.kind,
+                      item.sourceAccountID == nil || item.sourceAccountID == account.id else { continue }
+                for role in missing {
+                    let url: URL?
+                    switch role {
+                    case .landscape: url = item.backdropURL ?? item.posterURL
+                    case .poster: url = item.kind == .episode ? item.seriesPosterURL : item.posterURL
+                    case .logo: url = item.logoURL
+                    }
+                    guard let url else { continue }
+                    guard canSave, !Task.isCancelled, settings.policy.allows(await observer.currentConditions()) else { return }
+                    let bitmap = try await owner.artwork.image(url: url, maxPixels: 1040, library: owner)
+                    let data = try await Self.encode(bitmap, transparent: role == .logo)
+                    guard await valid(record), canSave, !Task.isCancelled else { return }
+                    let folder = try storage.pinnedFolderURL(forKey: record.identityKey)
+                    let name = "\(role)-\(UUID().uuidString)." + (role == .logo ? "png" : "jpg")
+                    let file = folder.appendingPathComponent(name)
+                    try data.write(to: file, options: .atomic)
+                    if try await !registry.setArtworkFileName(identityKey: record.identityKey, fileName: name,
+                                                             role: role, expectedCreatedAt: record.createdAt) {
+                        try FileManager.default.removeItem(at: file)
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { PlozzLog.networking.info("Download artwork unavailable") }
+            }
+        }
+    }
+
+    @concurrent private static func encode(_ image: CGImage, transparent: Bool) async throws -> Data {
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard let data = bitmap.representation(using: transparent ? .png : .jpeg,
+                                               properties: [.compressionFactor: 0.85]),
+              !data.isEmpty, data.count <= 15_000_000 else { throw AppError.invalidResponse }
+        return data
+    }
+
+    private func scheduleMaintenance() {
+        guard available else { return }
+        if artworkTask == nil, canSave {
+            artworkTask = Task { [weak self] in
+                await self?.repairArtwork()
+                self?.artworkTask = nil
+            }
+        }
+        guard maintenance == nil else { needsMaintenance = true; return }
+        maintenance = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                maintenance = nil
+                if needsMaintenance {
+                    needsMaintenance = false
+                    scheduleMaintenance()
+                }
+            }
+            await deliverNotifications()
+            guard canSave, let provider = access.current?.provider as? SiloProvider else { return }
+            do {
+                for source in await registry.pendingManagedRemovals() where source.accountID == account.id {
+                    _ = try access.require()
+                    try await provider.removeDownload(source.siloReference())
+                    _ = try access.require()
+                    try await registry.acknowledgeManagedRemoval(source)
+                }
+                for record in await registry.pendingManagedCompletions() {
+                    _ = try access.require(record)
+                    guard let source = record.managedHTTPSource else { continue }
+                    try await provider.reportDownload(source.siloReference(), status: "completed", at: record.updatedAt)
+                    _ = try access.require(record)
+                    try await registry.acknowledgeManagedCompletion(identityKey: record.identityKey, at: record.updatedAt)
+                }
+            } catch {
+                if !Task.isCancelled { PlozzLog.networking.error("Download receipt delivery deferred") }
+            }
+        }
+    }
+
+    private func deliverNotifications() async {
+        for notice in await registry.pendingNotifications() {
+            guard available, !Task.isCancelled else { return }
+            do {
+                if settings.preferences.allows(notice.kind), await registry.notificationIsCurrent(notice),
+                   await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized {
+                    guard available, !Task.isCancelled else { return }
+                    let content = UNMutableNotificationContent()
+                    content.title = String(localized: notice.kind == .failed ? "Download Failed" : "Download Complete")
+                    try await UNUserNotificationCenter.current().add(.init(identifier: "plozz.download.\(notice.id)",
+                                                                          content: content, trigger: nil))
+                }
+                guard available, !Task.isCancelled else { return }
+                try await registry.acknowledgeNotification(notice.id)
+            } catch { PlozzLog.app.error("Couldn’t deliver a download notification") }
+        }
+    }
+}
+
+private extension ManagedHTTPDownloadSource {
+    func siloReference() throws -> SiloDownloadReference {
+        guard provider == .silo, let saved = preparationReference, saved.queueIdentifier.hasPrefix("silo:"),
+              let revision = Int(saved.queueIdentifier.dropFirst(5)), revision > 0 else { throw AppError.invalidResponse }
+        return .init(id: saved.itemIdentifier, revision: revision)
+    }
+}
+#endif

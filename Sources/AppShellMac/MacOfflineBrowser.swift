@@ -1,0 +1,217 @@
+#if os(macOS)
+import CoreModels
+import CoreNetworking
+import MediaDownloads
+import SharedRendering
+import SwiftUI
+import TrackerRuntime
+
+@MainActor @Observable
+final class MacOfflineMode {
+    private let defaults: UserDefaults
+    private(set) var enabled: Bool
+    @ObservationIgnored private var change: Task<Void, Never>?
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        enabled = OfflineMode.shared.isAvailable && defaults.bool(forKey: OfflineMode.preferenceKey)
+        OfflineMode.shared.setEnabled(enabled)
+    }
+
+    func set(_ value: Bool, sources: [MacDownloads]) {
+        OfflineMode.shared.setEnabled(value)
+        enabled = value
+        defaults.set(value, forKey: OfflineMode.preferenceKey)
+        for source in sources { source.invalidateRequests() }
+        change = Task { [previous = change] in
+            await previous?.value
+            for source in sources { await source.modeChanged(offline: value) }
+            if value, OfflineMode.shared.isEnabled { await OfflineNetworkSession.cancelRequests() }
+        }
+    }
+}
+
+struct MacDownloadObservers: View {
+    let library: MacLibrary
+    @Environment(MacSession.self) private var session
+
+    var body: some View {
+        ForEach(library.downloadSources, id: \.account.id) { source in
+            Color.clear
+                .task(id: session.switchingProfile) {
+                    if !session.switchingProfile { await source.observe() }
+                }
+                .onChange(of: source.settings.policy) { source.applyPolicy() }
+                .onChange(of: source.failure) { _, error in
+                    if let error, source.available { session.failure = error; source.failure = nil }
+                }
+        }.allowsHitTesting(false)
+    }
+}
+
+/// Only local provider values enter this split view. No server-backed details, artwork or search suggestions.
+struct MacOfflineBrowser: View {
+    let library: MacLibrary
+    @Environment(MacSession.self) private var session
+    @State private var selection: Destination? = .home
+    @State private var query = ""
+    @State private var items: [MediaItem] = []
+    @State private var sections: [String: [MediaLibrary]] = [:]
+    @State private var failed = false
+
+    private enum Destination: Hashable {
+        case home, watchlist, downloads, library(String, String)
+    }
+
+    private struct Request: Equatable {
+        let records: [[DownloadedMediaRecord]]
+        let switching: Bool
+        let history: UInt64
+    }
+
+    var body: some View {
+        let sources = library.downloadSources
+        let request = Request(records: sources.map(\.records), switching: session.switchingProfile,
+                              history: library.playback.trackerWatchHistory.revision)
+        NavigationSplitView {
+            List(selection: $selection) {
+                Label("Home", systemImage: "house").tag(Destination.home)
+                if library.universal != nil { Label("Watchlist", systemImage: "bookmark").tag(Destination.watchlist) }
+                Label("Downloads", systemImage: "arrow.down.circle").tag(Destination.downloads)
+                ForEach(sources, id: \.account.id) { source in
+                    Section {
+                        ForEach(sections[source.account.id] ?? []) { section in
+                            Label { section.displayName } icon: { Image(systemName: section.kind == .series ? "tv" : "film") }
+                                .tag(Destination.library(source.account.id, section.id))
+                        }
+                    } header: { Text(verbatim: source.account.server.name) }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack {
+                    Label("Offline Mode", systemImage: "wifi.slash").foregroundStyle(.secondary)
+                    Button("Go Online") { session.setOfflineMode(false) }
+                    if session.selectableProfiles.count > 1 { MacProfilePicker() }
+                    SettingsLink()
+                }.padding()
+            }
+        } detail: {
+            if selection == .downloads, let source = sources.first {
+                MacDownloadsView(downloads: source)
+            } else if !session.switchingProfile {
+                NavigationStack {
+                    List {
+                        if selection == .home, query.isEmpty {
+                            let continuing = visibleItems.filter { !$0.isPlayed && ($0.resumePosition ?? 0) > 0 }
+                            if !continuing.isEmpty {
+                                Section("Continue Watching") { rows(continuing) }
+                            }
+                        }
+                        Section("Downloaded") { rows(visibleItems) }
+                    }
+                    .searchable(text: $query, prompt: "Search Downloads")
+                    .overlay {
+                        if failed { ContentUnavailableView("Couldn’t load downloads", systemImage: "exclamationmark.triangle") }
+                        else if visibleItems.isEmpty { ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle") }
+                    }
+                }.id(selection)
+            }
+        }
+        .task(id: request) {
+            guard !session.switchingProfile else { items = []; sections = [:]; return }
+            var saved: [MediaItem] = []
+            var libraries: [String: [MediaLibrary]] = [:]
+            do {
+                for source in sources where source.available {
+                    saved += try await source.offline.latest(limit: .max)
+                    libraries[source.account.id] = try await source.offline.libraries()
+                }
+                try Task.checkCancellation()
+                guard session.library === library, session.offlineMode, !session.switchingProfile else { return }
+                items = saved
+                sections = libraries
+                failed = false
+            } catch {
+                if !Task.isCancelled { items = []; sections = [:]; failed = true }
+            }
+        }
+    }
+
+    private var visibleItems: [MediaItem] {
+        let allowed = Set(library.downloadSources.filter(\.available).map(\.account.id))
+        return items.filter { item in
+            guard let id = item.sourceAccountID, allowed.contains(id), let source = library.source(id) else { return false }
+            if case .library(let accountID, let libraryID) = selection,
+               item.sourceAccountID != accountID || item.libraryID != libraryID { return false }
+            if selection == .watchlist, source.universal?.universalWatchlistMembership(item.watchlistSubject) != true { return false }
+            return query.isEmpty || session.spoilers.title(for: item).localizedStandardContains(query)
+                || item.parentTitle?.localizedStandardContains(query) == true
+        }
+    }
+
+    private func rows(_ items: [MediaItem]) -> some View {
+        ForEach(items, id: \.stablePresentationID) { item in
+            NavigationLink {
+                if let current = self.items.first(where: { $0.stablePresentationID == item.stablePresentationID }),
+                   library.source(current.sourceAccountID)?.downloads?.available == true {
+                    MacOfflineDetail(item: current)
+                } else {
+                    ContentUnavailableView("Download unavailable", systemImage: "arrow.down.circle")
+                }
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(verbatim: session.spoilers.title(for: item)).font(.headline)
+                    if let title = item.parentTitle {
+                        Text(verbatim: [title, item.seasonEpisodeLabel].compactMap { $0 }.joined(separator: " · "))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let progress = item.resumeProgressFraction {
+                        ProgressView(value: progress).frame(maxWidth: 180)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct MacOfflineDetail: View {
+    let item: MediaItem
+    @Environment(MacSession.self) private var session
+    @State private var selection: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                let hidden = session.spoilers.shouldHideThumbnail(for: item)
+                if let url = hidden && session.spoilers.mode == .placeholder ? item.seriesPosterURL : item.backdropURL,
+                   url.isFileURL {
+                    MacArtwork(url: url, maxPixels: 1040, blurred: hidden && session.spoilers.mode == .blur) { image in
+                        image?.resizable().scaledToFit().frame(maxHeight: 300).clipShape(CardGeometry.content)
+                    }
+                }
+                Text(verbatim: session.spoilers.title(for: item)).font(.largeTitle.bold())
+                if let title = item.parentTitle { Text(verbatim: title).font(.headline) }
+                if let number = item.seasonEpisodeLabel { Text(verbatim: number) }
+                if item.versions.count > 1 {
+                    Picker("Version", selection: $selection) {
+                        ForEach(item.versions, id: \.id) { version in
+                            if let name = version.name { Text(verbatim: name).tag(Optional(version.id)) }
+                            else { Text("Original").tag(Optional(version.id)) }
+                        }
+                    }.onAppear { selection = item.versions.first?.id }
+                }
+                let version = item.versions.first { $0.id == selection }
+                HStack {
+                    Button("Play", systemImage: "play.fill") { session.play(item, version: version) }
+                    if (item.resumePosition ?? 0) > 0 {
+                        Button("Start Over") { session.play(item, version: version, restart: true) }
+                    }
+                }.controlSize(.large)
+                if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
+                    Text(verbatim: overview)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
+        }
+    }
+}
+#endif

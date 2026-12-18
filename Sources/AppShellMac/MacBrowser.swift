@@ -182,6 +182,10 @@ struct MacBrowser: View {
                             set: { playback.settings.setSkipMarkersEnabled($0) }
                         ))
                     }
+                    if !library.downloadSources.isEmpty && OfflineMode.shared.isAvailable {
+                        Button("Offline Mode", systemImage: "wifi.slash") { session.setOfflineMode(true) }
+                            .disabled(session.player != nil || session.busy)
+                    }
                     SettingsLink()
                     if session.canManageProfiles {
                         Divider()
@@ -271,7 +275,7 @@ struct MacBrowser: View {
                     case .search: MacSearch(library: library, search: search)
                     case .watchlist: MacWatchlist(library: library)
                     case .downloads:
-                        if let downloads = library.downloads { MacDownloadsView(downloads: downloads) }
+                        if let downloads = library.downloadSources.first { MacDownloadsView(downloads: downloads) }
                     case .allLibraries:
                         MacAllLibraries(library: library, entries: plan.libraries)
                             .id(plan.libraries)
@@ -1823,7 +1827,7 @@ private struct MacHeroWordmark: View {
     }
 }
 
-private struct MacHeroButton: ViewModifier {
+struct MacHeroButton: ViewModifier {
     var primary = false
     var circular = false
     @Environment(\.themePalette) private var palette
@@ -3070,10 +3074,10 @@ struct MacDetailActions: View {
             let action: MediaItemAction = saved ? .removeFromWatchlist : .addToWatchlist
             icon(action.title, symbol: saved ? "bookmark.fill" : "bookmark") { update(item, true) }
         }
-        if let downloads = library.downloads, canPlay, [.movie, .episode].contains(item.kind) {
-            icon("Download Original", symbol: "arrow.down.circle") {
-                Task { await downloads.save(item, version: downloadVersion) }
-            }
+        if let downloads = library.downloads, canPlay, downloads.canSave,
+           downloads.eligible(item, version: downloadVersion) || item.kind == .series || item.kind == .season {
+            MacDownloadAction(downloads: downloads, item: item, version: downloadVersion)
+                .id(downloadVersion?.id ?? item.stablePresentationID)
         }
         if library.provider is any MediaFileBrowsing, item.kind != .folder,
            let container = item.fileBrowserContainerID, !container.isEmpty {

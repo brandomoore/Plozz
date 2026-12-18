@@ -1,0 +1,19 @@
+#if os(iOS)
+import DownloadRuntime
+import MediaDownloads
+
+public typealias PlozziOSBackgroundSessionBridge = DownloadRuntime.PlozziOSBackgroundSessionBridge
+typealias PlozziOSBackgroundHTTPDownloadEngine = ManagedDownloadEngine
+typealias PlozziOSOfflineSubtitles = OfflineSubtitleSaver
+typealias BackgroundTaskDescriptor = DownloadRuntime.BackgroundTaskDescriptor
+typealias PlozziOSDownloadError = ProviderDownloadError
+typealias EmbyOfflineAudioDownload = DownloadRuntime.EmbyOfflineAudioDownload
+typealias SiloOfflineDownload = DownloadRuntime.SiloOfflineDownload
+typealias ManagedDownloadResolution = DownloadRuntime.ManagedDownloadResolution
+typealias PlozziOSDownloadPreferences = DownloadPreferences
+typealias PlozziOSDownloadLibrary = DownloadLibrary
+typealias PlozziOSDownloadedMovie = DownloadedMovie
+typealias PlozziOSDownloadedSeason = DownloadedSeason
+typealias PlozziOSDownloadedShow = DownloadedShow
+typealias PlozziOSDownloadEntry = DownloadEntry
+#endif

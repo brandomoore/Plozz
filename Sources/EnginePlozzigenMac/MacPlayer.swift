@@ -400,6 +400,7 @@ package final class MacPlayer {
     private(set) var controls = true
     package private(set) var failed = false
     private(set) var state = PlaybackState.idle
+    private(set) var preparingDiscResume = false
     package enum MusicOutput {
         case native(AVPlayer)
         case system
@@ -696,8 +697,26 @@ package final class MacPlayer {
                     source = file.source
                 }
                 let position = request?.startPosition ?? 0
-                try await engine.load(source: source, startPosition: position > 0 ? position : nil,
-                                      options: options, audioSourceStreamIndex: audioIndex)
+                if discReader != nil, position > 0 {
+                    // A clip can restart its timestamps. Seek on the assembled title
+                    // timeline rather than opening the demuxer at a clip-local time.
+                    let autoplay = options.autoplay
+                    preparingDiscResume = true
+                    defer { preparingDiscResume = false }
+                    options.autoplay = false
+                    try await engine.load(source: source, options: options, audioSourceStreamIndex: audioIndex)
+                    let ready = engine.$hasFirstFrameReadyForDisplay.filter { $0 }.first()
+                        .timeout(.seconds(15), scheduler: DispatchQueue.main)
+                    var frames = ready.values.makeAsyncIterator()
+                    guard await frames.next() == true else { throw AppError.invalidResponse }
+                    guard !stopped, !Task.isCancelled, lastSeekTarget == nil else { return }
+                    await engine.seek(to: position)
+                    guard !stopped, !Task.isCancelled else { return }
+                    if autoplay { engine.play() }
+                } else {
+                    try await engine.load(source: source, startPosition: position > 0 ? position : nil,
+                                          options: options, audioSourceStreamIndex: audioIndex)
+                }
             }
             if isMusic, !stopped, !Task.isCancelled {
                 timeline.output = engine.nativeAudioOnlyPlayer.map(MusicOutput.native) ?? .system
@@ -1032,6 +1051,7 @@ package struct MacPlayerView: View {
             Color.black
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
+            if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
             Color.clear.contentShape(.rect)
                 .onTapGesture(count: 2, perform: player.toggleFullscreen)
                 .onTapGesture(perform: player.toggle)

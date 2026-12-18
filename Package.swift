@@ -346,7 +346,7 @@ let package = Package(
             name: "AppShellMac",
             dependencies: [
                 "CoreModels", "CoreNetworking", "FeatureAuthCore", "ProviderJellyfin", "ProviderPlex", "ProviderSilo",
-                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "CoreSecureStore",
+                "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
                 "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
@@ -692,6 +692,11 @@ let package = Package(
         .target(
             name: "MediaDownloads",
             dependencies: ["CoreModels", "MediaTransportCore"]
+        ),
+        .target(
+            name: "DownloadRuntime",
+            dependencies: ["CoreModels", "CoreNetworking", "MediaDownloads", "MediaTransportCore",
+                           "ProviderJellyfin", "ProviderPlex", "ProviderSilo"]
         ),
 
         // MARK: WebDAV/HTTP transport
@@ -1068,6 +1073,7 @@ let package = Package(
         .target(
             name: "AppShelliOS",
             dependencies: [
+                "DownloadRuntime",
                 "FeatureMusic",
                 "FeatureShareOnboarding",
                 "AppRuntime",

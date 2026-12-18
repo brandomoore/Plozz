@@ -185,12 +185,10 @@ final class MacTrackerTests: XCTestCase {
         }
         host.layoutSubtreeIfNeeded()
         let list = try XCTUnwrap(sidebar(in: host))
-        var sidebarPages: [MacPlaybackSettings.Page] = [
-            .playback, .subtitles, .trailersAndMusic, .libraries, .appearance,
-            .screensNavigation, .trackers, .language, .profiles, .sync
+        let sidebarPages: [MacPlaybackSettings.Page] = [
+            .playback, .subtitles, .trailersAndMusic, .libraries, .downloads, .appearance,
+            .screensNavigation, .trackers, .language, .profiles, .sync, .metadata, .support
         ]
-        if let metadata = MacPlaybackSettings.Page(rawValue: "metadata") { sidebarPages.append(metadata) }
-        sidebarPages.append(.support)
         XCTAssertEqual(list.numberOfRows, sidebarPages.count)
         XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
         let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
@@ -430,6 +428,146 @@ final class MacTrackerTests: XCTestCase {
         let outbox = await runtime.reconciler.snapshot()
         XCTAssertTrue(outbox.trackerPlayback.isEmpty && outbox.pending.isEmpty)
         XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") }, ["/scrobble/start"])
+    }
+
+    func testDownloadProgressFollowsTheServerViewerAndRejectsStaleMutations() async throws {
+        let fixture = try Fixture()
+        let session = try fixture.session()
+        defer {
+            fixture.close(session)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        let runtime = try XCTUnwrap(session.trackers)
+        let owner = try XCTUnwrap(session.library)
+        let downloads = try XCTUnwrap(owner.downloads)
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 100,
+                             providerIDs: ["Tmdb": "321"], sourceAccountID: owner.account.id)
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID(item.id), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: item.id),
+            localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: owner.account.userID))
+        _ = try await downloads.registry.beginDownload(record)
+        let scope = runtime.watchMutationServerScope
+        func mutation(_ position: Double) throws -> WatchMutation {
+            try XCTUnwrap(WatchMutationFactory.playbackStop(
+                item: item, position: position, watchedPercent: position, primaryAccountID: owner.account.id,
+                additionalSources: [], crossServerSync: false, capturedAt: Date()
+            ))
+        }
+        await downloads.apply(try mutation(42).bindingServerScope(scope))
+        let first = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(first?.snapshot.resumePosition, 42)
+        var other = owner.account
+        other.userID = "different"
+        let otherScope = WatchMutationServerScope(profile: runtime.historyProfile, accounts: [other])
+        await downloads.apply(try mutation(51).bindingServerScope(otherScope))
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        await downloads.apply(try mutation(62).bindingServerScope(scope))
+        runtime.playback.settings.trackerOnlyWatchHistory = false
+        let unchanged = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(unchanged?.snapshot.resumePosition, 42)
+        session.disconnect()
+        await downloads.apply(try mutation(98).bindingServerScope(scope))
+        let retired = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(retired?.snapshot.resumePosition, 42)
+        XCTAssertFalse(downloads.available)
+    }
+
+    func testDownloadedStopIsDurableOfflineAndDeliveredOnlyToTheOriginalViewer() async throws {
+        let fixture = try Fixture()
+        defer {
+            OfflineMode.shared.setEnabled(false)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        let session = try fixture.session()
+        let owner = try XCTUnwrap(session.library)
+        let runtime = try XCTUnwrap(session.trackers)
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        await runtime.services.refresh(.simkl)
+        await runtime.services.refresh(.trakt)
+        session.setOfflineMode(true)
+        XCTAssertTrue(OfflineMode.shared.isEnabled)
+        let item = MediaItem(id: "local", title: "Local", kind: .movie, providerIDs: ["Tmdb": "321"],
+                             sourceAccountID: owner.account.id)
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: URL(fileURLWithPath: "/fixture.mp4")))
+        let progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 95,
+                                        isPaused: false, durationSeconds: 100)
+        let report = runtime.reporter(for: owner, downloaded: true)
+        report(request, progress, .start)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        let pending = await runtime.reconciler.snapshot().pending
+        XCTAssertTrue(try XCTUnwrap(pending.first).targets.isEmpty)
+        XCTAssertEqual(pending.first?.serverScope?.profileID, session.profileID)
+        XCTAssertFalse(fixture.http.sentPaths.contains("/scrobble/stop"))
+        XCTAssertFalse(fixture.simkl.sentPaths.contains("/scrobble/stop"))
+        fixture.close(session)
+        let restored = try fixture.session()
+        defer { fixture.close(restored) }
+        XCTAssertTrue(restored.offlineMode)
+        restored.setOfflineMode(false)
+        let current = try XCTUnwrap(restored.trackers)
+        await current.reconciler.drainAndWait()
+        let remaining = await current.reconciler.pendingCount
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+        XCTAssertEqual(fixture.simkl.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+    }
+
+    func testOfflineAutoplaySkipsOtherViewersMissingFilesAndDuplicateVersions() async throws {
+        let fixture = try Fixture()
+        let root = DownloadTestFactory.tempDirectory()
+        let session = try fixture.session()
+        defer {
+            session.closePlayer()
+            fixture.close(session)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let owner = try XCTUnwrap(session.library)
+        let storage = MacPlaybackTests.TemporaryStorage(root: root)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID, store: fixture.state,
+                                         storageOverride: storage, observer: StaticDownloadNetworkObserver())
+        defer { downloads.retire() }
+        let fixtureURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        func save(_ number: Int, version: String, user: String? = nil, present: Bool = true) async throws -> DownloadedMediaRecord {
+            let item = MediaItem(id: "e\(number)", title: "Episode \(number)", kind: .episode, parentTitle: "Show",
+                                 seasonNumber: number == 4 ? 2 : 1, episodeNumber: number, seriesID: "show",
+                                 sourceAccountID: owner.account.id)
+            let record = DownloadedMediaRecord(
+                identity: .sameItemID(item.id), versionID: version, sourceKind: .managedHTTP, status: .completed,
+                managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: item.id),
+                localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: user ?? owner.account.userID))
+            if present {
+                let file = try storage.pinnedFileURL(for: record)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: fixtureURL, to: file)
+            }
+            return try await downloads.registry.beginDownload(record)
+        }
+        let first = try await save(1, version: "first")
+        _ = try await save(1, version: "second")
+        _ = try await save(2, version: "first", user: "other")
+        _ = try await save(3, version: "first", present: false)
+        _ = try await save(4, version: "first")
+        owner.playback.settings.autoPlayNextEpisode = true
+        await downloads.play(first, session: session)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        session.finished(player)
+        let deadline = ContinuousClock.now + .seconds(6)
+        while session.player == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        guard case .video(let next) = session.player?.request else { return XCTFail("No next offline episode") }
+        XCTAssertEqual(next.item.id, "e4")
+        XCTAssertTrue(try XCTUnwrap(next.streamURL).isFileURL)
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        session.closePlayer()
+        downloads.retire()
+        let stale = await downloads.next(after: next.item)
+        XCTAssertNil(stale)
     }
 
     func testDownloadResumeUsesCurrentViewerTrackerProgressBeforeRewind() async throws {

@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 @preconcurrency import AVFoundation
 import Foundation
 import MediaDownloads
@@ -46,12 +46,12 @@ private enum BackgroundHLSDownloadSession {
     )
 }
 
-struct PlozziOSBackgroundHTTPDownloadEngine:
+public struct ManagedDownloadEngine:
     MediaDownloadEngine,
     DownloadPolicyApplying,
     DownloadPersistentWorkCancelling
 {
-    struct Resolution: Sendable {
+    public struct Resolution: Sendable {
         enum Resource: Sendable {
             case file(URL)
             case audioPackage(AudioPackage)
@@ -65,7 +65,7 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
         var expectedAudioLanguages: [String?]? = nil
         var didComplete: (@Sendable (URL) async throws -> Void)? = nil
 
-        init(
+        public init(
             url: URL, expectedDuration: TimeInterval?, cleanupURL: URL?,
             headers: [String: String] = [:], singleFile: Bool = false,
             expectedBytes: Int64? = nil,
@@ -82,25 +82,34 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
             self.didComplete = didComplete
         }
 
-        init(audioPackage: AudioPackage, expectedDuration: TimeInterval?) {
+        public init(audioPackage: AudioPackage, expectedDuration: TimeInterval?) {
             resource = .audioPackage(audioPackage)
             self.expectedDuration = expectedDuration
             cleanupURL = nil
         }
     }
 
-    struct AudioPackage: Sendable {
+    public struct AudioPackage: Sendable {
         let plan: OfflineAudioDownload.Plan
         let authorize: @Sendable () async throws -> Void
         let prepare: @Sendable (Int?) async throws -> Resolution
         let finishPreparation: @Sendable (Int?) async throws -> Void
+
+        public init(plan: OfflineAudioDownload.Plan, authorize: @escaping @Sendable () async throws -> Void,
+                    prepare: @escaping @Sendable (Int?) async throws -> Resolution,
+                    finishPreparation: @escaping @Sendable (Int?) async throws -> Void) {
+            self.plan = plan
+            self.authorize = authorize
+            self.prepare = prepare
+            self.finishPreparation = finishPreparation
+        }
     }
 
-    typealias SourceUpdater =
+    public typealias SourceUpdater =
         @Sendable (ManagedHTTPDownloadSource) async throws -> Void
-    typealias PreparationProgressUpdater =
+    public typealias PreparationProgressUpdater =
         @Sendable (Double?) async -> Void
-    typealias URLResolver =
+    public typealias URLResolver =
         @Sendable (
             ManagedHTTPDownloadSource,
             String?,
@@ -111,19 +120,24 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
     private let profileID: String
     private let registry: DownloadedMediaRegistry
     private let resolveURL: URLResolver
+    private let authorize: @Sendable (DownloadedMediaRecord) async throws -> Void
 
-    init(
+    public init(
         profileID: String,
         registry: DownloadedMediaRegistry,
+        authorize: @escaping @Sendable (DownloadedMediaRecord) async throws -> Void = { _ in },
         resolveURL: @escaping URLResolver
     ) {
         self.profileID = profileID
         self.registry = registry
         self.resolveURL = resolveURL
+        self.authorize = authorize
+        #if os(iOS)
         BackgroundDownloadSession.shared.activate()
+        #endif
     }
 
-    func applyDownloadPolicy(_ policy: DownloadNetworkPolicy) {
+    public func applyDownloadPolicy(_ policy: DownloadNetworkPolicy) {
         BackgroundDownloadSession.shared.apply(
             profileID: profileID,
             policy: policy
@@ -140,18 +154,20 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
         }
     }
 
-    func discardPersistentWork(identityKey: String) async {
+    public func discardPersistentWork(identityKey: String) async {
+        #if os(iOS)
         await BackgroundDownloadSession.shared.discard(
             profileID: profileID,
             identityKey: identityKey
         )
+        #endif
         await BackgroundHLSDownloadSession.shared.discard(
             profileID: profileID,
             identityKey: identityKey
         )
     }
 
-    func download(
+    public func download(
         record: DownloadedMediaRecord,
         to destination: URL,
         onProgress: @escaping @Sendable (Int64, Int64) async -> Void
@@ -159,6 +175,7 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
         guard let source = record.managedHTTPSource else {
             throw BackgroundDownloadError.missingSource
         }
+        try await authorize(record)
         let diagnosticKey = HandoffDiagnostics.isEnabled
             ? HandoffDiagnostics.correlationID(record.identityKey) : "disabled"
         HandoffDiagnostics.emit(
@@ -170,6 +187,7 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
             record.snapshot.sourceUserID,
             { updatedSource in
                 try Task.checkCancellation()
+                try await authorize(record)
                 try await registry.setManagedHTTPSource(
                     identityKey: record.identityKey,
                     source: updatedSource
@@ -184,8 +202,10 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
             }
         )
         try Task.checkCancellation()
+        try await authorize(record)
+        let bytes: Int64
         if case .audioPackage(let package) = resolution.resource {
-            return try await OfflineAudioDownload.download(
+            bytes = try await OfflineAudioDownload.download(
                 plan: package.plan, to: destination, authorize: package.authorize,
                 transfer: { trackID, file, progress in
                     try await package.authorize()
@@ -200,10 +220,14 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
                 },
                 finishPreparation: package.finishPreparation, onProgress: onProgress
             )
+        } else {
+            bytes = try await transfer(
+                resolution: resolution, record: record, to: destination, onProgress: onProgress
+            )
         }
-        return try await transfer(
-            resolution: resolution, record: record, to: destination, onProgress: onProgress
-        )
+        try Task.checkCancellation()
+        try await authorize(record)
+        return bytes
     }
 
     private func transfer(
@@ -259,9 +283,7 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
             }
         }
         let transferredBytes: Int64
-        if BackgroundDownloadSession.shared.usesForegroundRateLimit(
-            profileID: profileID
-        ) {
+        if BackgroundDownloadSession.shared.usesForegroundTransfer(profileID: profileID) {
             HandoffDiagnostics.emit("download TRANSFER key=\(diagnosticKey) mode=rateLimitedHTTP")
             let policy = BackgroundDownloadSession.shared.policy(
                 profileID: profileID
@@ -272,6 +294,8 @@ struct PlozziOSBackgroundHTTPDownloadEngine:
                     policy: policy,
                     from: url,
                     headers: resolution.headers,
+                    expectedBytes: resolution.expectedBytes ?? (source.quality == .original ? record.totalBytes : nil),
+                    original: source.quality == .original,
                     to: destination,
                     onProgress: onProgress
                 )
@@ -867,7 +891,9 @@ private final class BackgroundHLSDownloadCoordinator:
                 let configuration = URLSessionConfiguration.background(
                     withIdentifier: "\(identifier).\(policy.identifierSuffix)"
                 )
+                #if os(iOS)
                 configuration.sessionSendsLaunchEvents = true
+                #endif
                 configuration.isDiscretionary = false
                 configuration.allowsCellularAccess =
                     policy.allowsExpensiveNetwork
@@ -986,18 +1012,24 @@ private final class BackgroundHLSDownloadCoordinator:
                 return filtered.isEmpty ? [preferred] : filtered
             }
         }
-struct BackgroundTaskDescriptor: Codable {
+public struct BackgroundTaskDescriptor: Codable {
     let profileID: String
     let identityKey: String
     let localFileName: String
 
-    func encoded() throws -> String {
+    public init(profileID: String, identityKey: String, localFileName: String) {
+        self.profileID = profileID
+        self.identityKey = identityKey
+        self.localFileName = localFileName
+    }
+
+    public func encoded() throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(self).base64EncodedString()
     }
 
-    static func canonicalKey(_ value: String) throws -> String {
+    public static func canonicalKey(_ value: String) throws -> String {
         // Existing tasks can have different JSON ordering or escaping.
         try decode(value).encoded()
     }
@@ -1080,7 +1112,9 @@ private final class BackgroundDownloadCoordinator:
         let configuration = URLSessionConfiguration.background(
             withIdentifier: identifier
         )
+        #if os(iOS)
         configuration.sessionSendsLaunchEvents = true
+        #endif
         configuration.isDiscretionary = false
         configuration.allowsCellularAccess = true
         return OfflineNetworkSession.make(
@@ -1117,10 +1151,15 @@ private final class BackgroundDownloadCoordinator:
         lock.unlock()
     }
 
-    func usesForegroundRateLimit(profileID: String) -> Bool {
+    func usesForegroundTransfer(profileID: String) -> Bool {
+        #if os(macOS)
+        // Mac can stream to disk for the app's lifetime and resume after a relaunch.
+        true
+        #else
         lock.withLock {
             policies[profileID]?.maximumBytesPerSecond != nil
         }
+        #endif
     }
 
     func policy(profileID: String) -> DownloadNetworkPolicy {
@@ -1383,14 +1422,15 @@ private actor ForegroundManagedDownloadCoordinator {
         var eTag: String?
         var lastModified: String?
 
-        var ifRangeValue: String? { eTag ?? lastModified }
+        var ifRangeValue: String? {
+            if let eTag, eTag.hasPrefix("\""), eTag.hasSuffix("\"") { return eTag }
+            return lastModified
+        }
     }
 
     private var limiters: [String: ManagedDownloadRateLimiter] = [:]
-    private var policies: [String: DownloadNetworkPolicy] = [:]
 
     func apply(profileID: String, policy: DownloadNetworkPolicy) async {
-        policies[profileID] = policy
         let limiter = limiter(for: profileID)
         await limiter.update(
             maximumBytesPerSecond: policy.maximumBytesPerSecond
@@ -1402,10 +1442,11 @@ private actor ForegroundManagedDownloadCoordinator {
         policy: DownloadNetworkPolicy,
         from url: URL,
         headers: [String: String] = [:],
+        expectedBytes: Int64?,
+        original: Bool,
         to destination: URL,
         onProgress: @escaping @Sendable (Int64, Int64) async -> Void
     ) async throws -> Int64 {
-        policies[profileID] = policy
         let limiter = limiter(for: profileID)
         await limiter.update(
             maximumBytesPerSecond: policy.maximumBytesPerSecond
@@ -1428,16 +1469,15 @@ private actor ForegroundManagedDownloadCoordinator {
         } else {
             existingValidator = nil
         }
-        if existingSize > 0, existingValidator == nil {
-            return existingSize
-        }
-
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         request.allowsExpensiveNetworkAccess = policy.allowsExpensiveNetwork
         request.allowsConstrainedNetworkAccess =
             !policy.pausesOnConstrainedNetwork
-        if existingSize > 0 {
+        let canResume = existingSize > 0 && existingValidator?.ifRangeValue != nil
+            && (expectedBytes.map { existingSize < $0 } ?? true)
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if canResume {
             request.setValue(
                 "bytes=\(existingSize)-",
                 forHTTPHeaderField: "Range"
@@ -1447,46 +1487,70 @@ private actor ForegroundManagedDownloadCoordinator {
             }
         }
 
-        let (stream, response) = try await OfflineNetworkSession.shared.bytes(
-            for: request, delegate: headers["X-Silo-Device-Id"] == nil ? nil : SiloDownloadRedirectDelegate(origin: url))
+        try OfflineMode.shared.requireNetworkAccess()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        let client = OfflineNetworkSession.make(configuration: configuration)
+        defer { client.invalidateAndCancel() }
+        let (stream, response) = try await client.bytes(
+            for: request, delegate: SiloDownloadRedirectDelegate(origin: url))
         try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse else {
             throw BackgroundDownloadError.missingTemporaryFile
         }
-        guard (200...299).contains(response.statusCode) else {
+        guard response.statusCode == 200 || response.statusCode == 206 else {
+            if response.statusCode == 416, canResume { try fileManager.removeItem(at: metadataURL) }
             throw BackgroundDownloadError.unexpectedHTTPStatus(
                 response.statusCode
             )
         }
 
-        let isResume = existingSize > 0 && response.statusCode == 206
+        let validator = Validator(
+            eTag: response.value(forHTTPHeaderField: "ETag"),
+            lastModified: response.value(forHTTPHeaderField: "Last-Modified")
+        )
+        let isResume = response.statusCode == 206
         let offset = isResume ? existingSize : 0
+        if isResume {
+            guard canResume, validator.ifRangeValue == existingValidator?.ifRangeValue,
+                  let range = response.value(forHTTPHeaderField: "Content-Range"),
+                  let total = Int64(range.split(separator: "/").last ?? ""), total > offset,
+                  range == "bytes \(offset)-\(total - 1)/\(total)",
+                  response.expectedContentLength == total - offset else {
+                try fileManager.removeItem(at: metadataURL)
+                throw MediaDownloadError.cannotOpenSource
+            }
+        }
+        let expectedTotal = Self.expectedTotal(response: response, offset: offset) ?? expectedBytes
+        #if os(macOS)
+        if original {
+            guard let mime = response.mimeType, expectedTotal != nil,
+                  mime.hasPrefix("video/") || mime == "application/octet-stream" || mime == "application/x-matroska"
+            else { throw MediaDownloadError.cannotOpenSource }
+        }
+        #endif
+        guard response.mimeType?.hasPrefix("text/") != true, response.mimeType != "application/json",
+              expectedBytes == nil || expectedBytes == expectedTotal else { throw MediaDownloadError.cannotOpenSource }
         if !isResume, fileManager.fileExists(atPath: destination.path) {
             try Data().write(to: destination, options: .atomic)
         } else if !fileManager.fileExists(atPath: destination.path) {
-            _ = fileManager.createFile(atPath: destination.path, contents: nil)
+            guard fileManager.createFile(atPath: destination.path, contents: nil) else {
+                throw MediaDownloadError.destinationUnavailable
+            }
         }
 
-        let validator = Validator(
-            eTag: response.value(forHTTPHeaderField: "ETag"),
-            lastModified: response.value(
-                forHTTPHeaderField: "Last-Modified"
-            )
-        )
         try JSONEncoder().encode(validator).write(
             to: metadataURL,
             options: .atomic
         )
 
-        let expectedTotal = Self.expectedTotal(
-            response: response,
-            offset: offset
-        )
         let handle = try FileHandle(forWritingTo: destination)
         defer { try? handle.close() }
         try handle.seekToEnd()
 
         var written = offset
+        var lastUpdate: ContinuousClock.Instant?
         var buffer = Data()
         buffer.reserveCapacity(64 * 1_024)
         for try await byte in stream {
@@ -1498,7 +1562,11 @@ private actor ForegroundManagedDownloadCoordinator {
                 try handle.write(contentsOf: buffer)
                 written += Int64(buffer.count)
                 buffer.removeAll(keepingCapacity: true)
-                await onProgress(written, expectedTotal ?? 0)
+                let now = ContinuousClock.now
+                if lastUpdate.map({ $0.duration(to: now) >= .milliseconds(200) }) ?? true {
+                    lastUpdate = now
+                    await onProgress(written, expectedTotal ?? 0)
+                }
             }
         }
         if !buffer.isEmpty {
@@ -1507,16 +1575,17 @@ private actor ForegroundManagedDownloadCoordinator {
             try Task.checkCancellation()
             try handle.write(contentsOf: buffer)
             written += Int64(buffer.count)
-            await onProgress(written, expectedTotal ?? written)
         }
         try Task.checkCancellation()
         try handle.synchronize()
+        guard written > 0 else { throw MediaDownloadError.cannotOpenSource }
         if let expectedTotal, written != expectedTotal {
             throw BackgroundDownloadError.incompleteTransfer(
                 expected: expectedTotal,
                 actual: written
             )
         }
+        await onProgress(written, expectedTotal ?? written)
         try? fileManager.removeItem(at: metadataURL)
         return written
     }
@@ -1546,34 +1615,5 @@ private actor ForegroundManagedDownloadCoordinator {
     }
 }
 
-private actor ManagedDownloadRateLimiter {
-    private let clock = ContinuousClock()
-    private var maximumBytesPerSecond: Int64?
-    private var nextTransfer: ContinuousClock.Instant?
-
-    func update(maximumBytesPerSecond: Int64?) {
-        self.maximumBytesPerSecond = maximumBytesPerSecond
-        nextTransfer = nil
-    }
-
-    func waitToTransfer(byteCount: Int) async throws {
-        guard let maximumBytesPerSecond,
-              maximumBytesPerSecond > 0,
-              byteCount > 0 else {
-            return
-        }
-        let now = clock.now
-        let start = nextTransfer.map { max($0, now) } ?? now
-        let nanoseconds = Int64(
-            Double(byteCount) / Double(maximumBytesPerSecond)
-                * 1_000_000_000
-        )
-        nextTransfer = start.advanced(
-            by: .nanoseconds(max(1, nanoseconds))
-        )
-        if start > now {
-            try await clock.sleep(until: start)
-        }
-    }
-}
+private typealias ManagedDownloadRateLimiter = TransportCursorDownloadEngine.DownloadRateLimiter
 #endif

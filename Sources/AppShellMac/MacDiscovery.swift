@@ -63,6 +63,19 @@ final class MacDiscovery {
         seer.needsAdminConfirmation && (session?.roster.count ?? 0) > 1
     }
 
+    var releaseRequests: MacHomeReleaseRequests? {
+        guard let scope = audience, seer.isConfigured, let server = seer.savedBaseURLString else { return nil }
+        let identity = seer.requestIdentity
+        return MacHomeReleaseRequests(identity: identity, revision: scope.connection, serverURL: server) { [weak self] language in
+            guard let self, self.audience == scope, self.seer.requestIdentity == identity,
+                  !Task.isCancelled else { throw CancellationError() }
+            let items = try await self.seer.personallyRequestedTitles(identity: identity, language: language)
+            guard self.audience == scope, self.seer.requestIdentity == identity,
+                  !Task.isCancelled else { throw CancellationError() }
+            return items
+        }
+    }
+
     func permits(_ scope: Audience) -> Bool {
         !Task.isCancelled && audience == scope && root?.viewer.navigation.showsDiscoverInSearch == true
     }

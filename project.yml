@@ -151,6 +151,11 @@ targets:
       - path: Tests/CoreModelsTests/StreamingQualityTests.swift
       - path: Tests/FeaturePlaybackTests/SkipPresentationDecisionTests.swift
       - path: Tests/CoreModelsTests/HomeRowCustomizationTests.swift
+      - path: Tests/MediaDownloadsTests/DownloadTestSupport.swift
+      - path: Tests/MediaDownloadsTests/OfflineMediaProviderTests.swift
+      - path: Tests/MediaDownloadsTests/OfflineSubtitleStoreTests.swift
+      - path: Tests/MediaDownloadsTests/DownloadQueueTests.swift
+      - path: Tests/MediaDownloadsTests/VersionScopedDownloadTests.swift
       - path: Tests/CoreModelsTests/TrackerActivationTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
       - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift

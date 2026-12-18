@@ -1,12 +1,12 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import CoreModels
 import CoreNetworking
 import Foundation
 import MediaDownloads
 import ProviderSilo
 
-enum PlozziOSOfflineSubtitles {
-    static func save(
+public enum OfflineSubtitleSaver {
+    public static func save(
         record: DownloadedMediaRecord, destination: URL, policy: DownloadNetworkPolicy,
         provider: any MediaProvider,
         authorize: @escaping @Sendable () async throws -> Void,

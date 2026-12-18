@@ -159,6 +159,9 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                             picker.pickerStyle(.menu).frame(maxWidth: 230)
                         }
                         if let season = model.selectedSeason {
+                            if let downloads = library.downloads, downloads.canSave {
+                                MacDownloadAction(downloads: downloads, item: season, version: nil).id(season.id)
+                            }
                             NavigationLink(value: route(season)) {
                                 Label("Season Details", systemImage: "info.circle")
                             }

@@ -41,7 +41,8 @@ final class MacSettingsPolishTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0,
+                                 localState: try DurableLocalStateStore(secureStore: InMemorySecureStore()))
         func ids() -> Set<String> { Set(MacSettingsCatalog(session: session).entries.map(\.id)) }
         XCTAssertTrue(ids().isEmpty)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
@@ -58,6 +59,10 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { session.library?.deactivate() }
         let viewer = try XCTUnwrap(session.viewer)
         XCTAssertTrue(ids().contains("remember-audio"))
+        XCTAssertTrue(ids().isSuperset(of: ["downloads-quality", "downloads-speed", "downloads-confirm", "offline-mode"]))
+        XCTAssertFalse(ids().contains("downloads-bitrate"))
+        viewer.downloadSettings.policy.quality = .hd720
+        XCTAssertTrue(ids().contains("downloads-bitrate"))
         XCTAssertTrue(ids().contains("subtitle-remember"))
         XCTAssertTrue(ids().isSuperset(of: ["audio-separate", "subtitle-separate", "quality-local", "quality-remote",
                                            "quality-codec", "quality-force", "external-player", "hero-trailers-muted"]))
@@ -107,6 +112,7 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertTrue(ids().isDisjoint(with: ["auto-hide-delay", "hero-items", "hero-ratings", "hero-rating-count", "hero-logo-size"]))
         session.addProfile(named: "Other")
         XCTAssertFalse(session.viewer === viewer)
+        XCTAssertEqual(session.viewer?.downloadSettings.policy.quality, .original)
         XCTAssertEqual(session.viewer?.playback.settings.audioLanguagePreference, .original)
         XCTAssertEqual(session.viewer?.playback.settings.rememberAudioTrackPerSeries, true)
         XCTAssertTrue(ids().contains("auto-hide-delay"))

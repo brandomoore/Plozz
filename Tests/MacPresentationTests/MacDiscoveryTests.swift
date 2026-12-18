@@ -45,6 +45,32 @@ final class MacDiscoveryTests: XCTestCase {
         return session
     }
 
+    func testPersonalReleaseRequestsFollowConnectionAndNeverRunForKids() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let library = try XCTUnwrap(session.library)
+        let requests = try XCTUnwrap(library.releaseRequests)
+        http.stub(pathSuffix: "/user/10/requests", json: "{}", status: 503)
+        library.viewer.navigation.showsDiscoverInSearch = false
+        library.viewer.refreshSyncedSettings()
+        await library.refreshUpcoming()
+        XCTAssertEqual(library.upcoming.failedSourceCount, 1)
+        XCTAssertTrue(http.sentPaths.contains { $0.hasSuffix("/user/10/requests") })
+        XCTAssertTrue(library.hero.effectiveSettings.isEnabled(.featured))
+        library.hero.setDiscoveryPolicy { false }
+        XCTAssertNotEqual(library.upcoming.scopeKey, library.releaseScope)
+        XCTAssertNil(library.releaseRequests)
+        let calls = http.sentPaths
+        do {
+            _ = try await requests.titles("en")
+            XCTFail("A retired release lookup should not run")
+        } catch is CancellationError {}
+        await library.refreshUpcoming()
+        XCTAssertEqual(http.sentPaths, calls)
+        XCTAssertEqual(library.upcoming.failedSourceCount, 0)
+        XCTAssertFalse(library.hero.effectiveSettings.isEnabled(.featured))
+    }
+
     func testSearchMergesVerifiedCopiesAndRevokesDiscoveryHistoryAndPendingSearch() async throws {
         let http = SeerRecordingHTTPClient()
         let session = try await fixture(http)

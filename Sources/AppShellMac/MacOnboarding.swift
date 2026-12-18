@@ -370,6 +370,7 @@ final class MacViewer {
     private(set) var transparency: TransparencyPreferenceModel
     let nightShift: NightShiftSettingsModel
     let playback: PlaybackSettingsModel
+    let downloadSettings: MacDownloadSettings
     var trackers: MacTrackerRuntime?
     var discovery: MacDiscovery?
     private(set) var audioPolicy: AudioPolicyModel
@@ -383,7 +384,7 @@ final class MacViewer {
     private(set) var cards: CardStyleSettingsModel
     private(set) var watchStatus: WatchStatusIndicatorSettingsModel
     private(set) var contentRatings: ContentRatingSettingsModel
-    private(set) var hero: HeroSettingsModel
+    let hero: HeroSettingsModel
     private(set) var heroBackground: HeroBackgroundSettingsModel
     private(set) var themeMusic: ThemeMusicSettingsModel
     private(set) var musicPlayer: MusicPlayerSettingsModel
@@ -409,6 +410,7 @@ final class MacViewer {
         transparency = TransparencyPreferenceModel(store: TransparencyPreferenceStore(defaults: defaults, namespace: namespace))
         nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        downloadSettings = MacDownloadSettings(defaults: defaults, profileID: profileID)
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
         subtitleBehavior = SubtitleBehaviorModel(store: SubtitleBehaviorStore(defaults: defaults, namespace: namespace))
         subtitlePolicy = SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults, namespace: namespace))
@@ -446,7 +448,6 @@ final class MacViewer {
     func refreshSyncedSettings() {
         let fresh = MacViewer(profileID: profileID, defaults: defaults, ownsRoot: namespace == nil)
         let allowed = hero.allowsDiscovery
-        fresh.hero.setDiscoveryPolicy { allowed }
         fresh.navigation.setDiscoveryPolicy { allowed }
         appearance = fresh.appearance
         navigation = fresh.navigation
@@ -460,7 +461,7 @@ final class MacViewer {
         cards = fresh.cards
         watchStatus = fresh.watchStatus
         contentRatings = fresh.contentRatings
-        hero = fresh.hero
+        hero.reloadStoredValues()
         heroBackground = fresh.heroBackground
         themeMusic = fresh.themeMusic
         musicPlayer = fresh.musicPlayer

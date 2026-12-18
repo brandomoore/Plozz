@@ -154,26 +154,6 @@ final class MacCustomRowContentTests: XCTestCase {
         XCTAssertTrue(http.sentPaths.isEmpty)
     }
 
-    func testPersonalReleaseRequestsFollowConnectionAndNeverRunForKids() async throws {
-        let (library, http, _) = try fixture()
-        defer { library.deactivate() }
-        http.stub(pathSuffix: "/Users/viewer/Views", json: #"{"Items":[]}"#)
-        http.stub(pathSuffix: "/Users/viewer/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
-        let previous = library.releaseScope
-        library.releaseRequests = .init(identity: .admin, revision: UUID(), serverURL: "https://requests.invalid") { _ in
-            throw AppError.serverUnreachable
-        }
-        XCTAssertNotEqual(library.releaseScope, previous)
-        await library.refreshUpcoming()
-        XCTAssertEqual(library.upcoming.failedSourceCount, 1)
-        XCTAssertTrue(library.hero.effectiveSettings.isEnabled(.featured))
-        library.hero.setDiscoveryPolicy { false }
-        XCTAssertNotEqual(library.upcoming.scopeKey, library.releaseScope)
-        await library.refreshUpcoming()
-        XCTAssertEqual(library.upcoming.failedSourceCount, 0)
-        XCTAssertFalse(library.hero.effectiveSettings.isEnabled(.featured))
-    }
-
     func testExposurePreparationKeepsThisSessionStableAndRotatesNextSessionOnlyInSameProfile() async throws {
         let (library, _, _) = try fixture()
         defer { library.deactivate() }

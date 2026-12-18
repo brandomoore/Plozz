@@ -1,14 +1,14 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import CoreModels
 import CryptoKit
 import Foundation
 import MediaDownloads
 import ProviderJellyfin
 
-enum EmbyOfflineAudioDownload {
-    typealias Engine = PlozziOSBackgroundHTTPDownloadEngine
+package enum EmbyOfflineAudioDownload {
+    package typealias Engine = ManagedDownloadEngine
 
-    static func prepare(
+    package static func prepare(
         source: ManagedHTTPDownloadSource,
         authorize: @escaping @Sendable () async throws -> Void,
         provider: @escaping @Sendable () async throws -> JellyfinProvider,

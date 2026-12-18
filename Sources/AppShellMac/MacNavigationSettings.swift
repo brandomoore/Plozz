@@ -61,7 +61,7 @@ struct MacNavigationPlan {
         }
         if hasVideoSource {
             add(Key.searchKey, Text("Search"), "magnifyingglass", [.init(id: .search)])
-            if library.downloads != nil {
+            if !library.downloadSources.isEmpty {
                 add(Key.downloadsKey, Text("Downloads"), "arrow.down.circle", [.init(id: .downloads)])
             }
             if library.hasWatchlist {

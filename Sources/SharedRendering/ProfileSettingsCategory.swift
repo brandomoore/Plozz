@@ -8,7 +8,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case trailersAndMusic
     case liveTV
     case libraries
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     case downloads
     #endif
     case appearance
@@ -28,7 +28,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .trailersAndMusic: SettingsCopy.trailersAndThemeMusic
         case .liveTV: "Live TV"
         case .libraries: SettingsCopy.sources
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .downloads: "Downloads"
         #endif
         case .appearance: "Appearance"
@@ -46,7 +46,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .trailersAndMusic: SettingsSearchPage.heroTrailers.symbol
         case .liveTV: "antenna.radiowaves.left.and.right"
         case .libraries: "externaldrive.connected.to.line.below"
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         case .downloads: "arrow.down.circle"
         #endif
         case .appearance: "paintpalette"

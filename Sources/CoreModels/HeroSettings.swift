@@ -452,9 +452,10 @@ public final class InMemoryHeroSettingsStore: HeroSettingsStoring, @unchecked Se
 @Observable
 public final class HeroSettingsModel {
     public var settings: HeroSettings {
-        didSet { store.save(settings) }
+        didSet { if !reloading { store.save(settings) } }
     }
 
+    @ObservationIgnored private var reloading = false
     private let store: HeroSettingsStoring
     private var discoveryAllowed: @MainActor () -> Bool = { true }
     private var isSeerrConfigured: @MainActor () -> Bool = { false }
@@ -465,6 +466,14 @@ public final class HeroSettingsModel {
     }
 
     public var allowsDiscovery: Bool { discoveryAllowed() }
+
+    package func reloadStoredValues() {
+        let updated = store.load()
+        guard updated != settings else { return }
+        reloading = true
+        settings = updated
+        reloading = false
+    }
 
     public var effectiveSettings: HeroSettings {
         settings.applyingSeerrDefault(isConfigured: isSeerrConfigured())
