@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import CoreModels
 import SwiftUI
 
@@ -77,6 +78,7 @@ private struct DrawerTabs: View {
     @Binding var selected: PlayerOptionalTab?
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Int?
+    @State private var keyboardFocus = false
 
     var body: some View {
         let choices: [PlayerOptionalTab?] = [nil] + tabs
@@ -85,6 +87,9 @@ private struct DrawerTabs: View {
                 let identifier = "player-tab-\(tab.map { String(describing: $0) } ?? "info")"
                 Button {
                     selected = tab
+                    // Return and Space are handled below without releasing keyboard focus.
+                    keyboardFocus = false
+                    focused = nil
                 } label: {
                     Text(tab?.title ?? LocalizedStringResource("Info"))
                         .font(.body.weight(.semibold))
@@ -95,7 +100,9 @@ private struct DrawerTabs: View {
                 .contentShape(.focusEffect, .capsule)
                 .focusable(true, interactions: .edit)
                 .focused($focused, equals: index)
+                .focusEffectDisabled(!keyboardFocus)
                 .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                    keyboardFocus = true
                     selected = tab
                     return .handled
                 }
@@ -105,6 +112,7 @@ private struct DrawerTabs: View {
         }
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
             guard let focused, press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else { return .ignored }
+            keyboardFocus = true
             let forward = (press.key == .rightArrow) == (layoutDirection == .leftToRight)
             let next = focused + (forward ? 1 : -1)
             if choices.indices.contains(next) {
@@ -113,7 +121,10 @@ private struct DrawerTabs: View {
             }
             return .handled
         }
-        .onChange(of: focused) { player.drawerTabsFocused = focused != nil }
+        .onChange(of: focused) {
+            player.drawerTabsFocused = focused != nil
+            keyboardFocus = focused != nil && NSApp.currentEvent?.type == .keyDown
+        }
         .onDisappear { player.drawerTabsFocused = false }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Player tabs")

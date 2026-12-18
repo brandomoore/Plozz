@@ -167,17 +167,10 @@ struct MacResumeArtwork: View {
     var missingArtwork = false
     var download: MediaDownloadBadgeState?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.plozzShowsProgressBars) private var progressBars
-    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 13
 
     private var portraitBand: Bool { style == .portraitPosters && details == .detailed && !hidePlayback }
 
     var body: some View {
-        let extended = style.showsSeriesArtwork
-        let progress = progressBars ? item.resumeProgressFraction : nil
-        let qualifier = showsCaption ? nil : item.seasonEpisodeLabel
-        let detailed = details == .detailed && (item.cardRuntimeText != nil || progress != nil
-                                               || (extended && qualifier != nil))
         ZStack {
             MacPosterReveal(image: image, unavailable: missingArtwork) { bitmap in
                 if let bitmap {
@@ -203,7 +196,34 @@ struct MacResumeArtwork: View {
             } else if image == nil {
                 Image(systemName: "film").font(.title).foregroundStyle(.secondary)
             }
-            if !hidePlayback, detailed || progress != nil || download != nil {
+            if !hidePlayback {
+                MacResumeIndicators(style: style, details: details, item: item, showsCaption: showsCaption, download: download)
+            }
+        }
+        .fittingPortraitPlaybackReflection(portraitBand)
+        .clipShape(CardGeometry.card)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct MacResumeIndicators: View {
+    let style: ContinueWatchingArtworkStyle
+    let details: ContinueWatchingPlaybackDetails
+    let item: MediaItem
+    let showsCaption: Bool
+    var download: MediaDownloadBadgeState?
+    @Environment(\.plozzShowsProgressBars) private var progressBars
+    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 13
+
+    var body: some View {
+        let extended = style.showsSeriesArtwork
+        let portraitBand = style == .portraitPosters && details == .detailed
+        let progress = progressBars ? item.resumeProgressFraction : nil
+        let qualifier = showsCaption ? nil : item.seasonEpisodeLabel
+        let detailed = details == .detailed && (item.cardRuntimeText != nil || progress != nil
+                                               || (extended && qualifier != nil))
+        if detailed || progress != nil || download != nil {
+            ZStack {
                 MediaArtworkChromeScrim(top: false, bottom: true,
                     bottomStart: extended && detailed ? ContinueWatchingCardShape.scrimStart : 0.52,
                     bottomDepth: extended && detailed ? ContinueWatchingCardShape.scrimDepth : 0.78)
@@ -235,9 +255,6 @@ struct MacResumeArtwork: View {
                 }
             }
         }
-        .fittingPortraitPlaybackReflection(portraitBand)
-        .clipShape(CardGeometry.card)
-        .environment(\.colorScheme, .dark)
     }
 }
 

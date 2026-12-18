@@ -3,6 +3,33 @@ import CoreModels
 import SharedRendering
 import SwiftUI
 
+struct MacProfilesSettings: View {
+    let session: MacSession
+    @State private var adding = false
+    @State private var managing = false
+    @State private var plexSelection: (PlexHomeUser, Account)?
+
+    var body: some View {
+        Form {
+            Section {
+                MacProfilePicker()
+                Button("Manage Profiles") { managing = true }.macSetting("manage-profiles")
+                Button("Add Profile") { adding = true }.macSetting("add-profile")
+            }
+        }
+        .disabled(session.player != nil || session.busy || !session.canManageProfiles)
+        .sheet(isPresented: $adding) { MacNewProfile(session: session) }
+        .sheet(isPresented: $managing, onDismiss: {
+            guard let (user, account) = plexSelection else { return }
+            plexSelection = nil
+            do { try session.addPlexProfile(user, from: account) }
+            catch { session.failure = "Couldn’t add this profile." }
+        }) {
+            MacProfileManagement(session: session) { plexSelection = ($0, $1) }
+        }
+    }
+}
+
 struct MacNewProfile: View {
     let session: MacSession
     @Environment(\.dismiss) private var dismiss

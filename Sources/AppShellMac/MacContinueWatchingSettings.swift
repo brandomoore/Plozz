@@ -84,64 +84,27 @@ private struct MacResumeArtworkPreview: View {
     let style: ContinueWatchingArtworkStyle
     let details: ContinueWatchingPlaybackDetails
     let showsCaption: Bool
-    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        GeometryReader { geometry in
-            // Scale the whole card, including playback text, from its normal rail size.
-            let width: CGFloat = style.layout == .portrait ? 170 : 272
-            let height = width / style.macCardAspect
-            let scale = min(geometry.size.width / width, (geometry.size.height - 13) / height)
-            let artwork = switch style {
-            case .logoAndArtwork: Self.landscape
-            case .thumbnail: Self.thumbnail
-            case .portraitPosters: Self.poster
+        ContinueWatchingPreview(
+            style: style, cornerRadius: CardGeometry.contentRadius, playbackDetails: details,
+            showsCaptions: showsCaption, reduceTransparency: reduceTransparency,
+            sizeForStyle: { option in
+                let height: CGFloat = 160
+                return CGSize(width: height * option.macCardAspect, height: height)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                MacResumeArtwork(style: style, details: details, item: Self.episode, showsCaption: showsCaption,
-                                 image: artwork, logo: style == .logoAndArtwork ? Self.logo : nil,
-                                 title: Self.wordmark.macString(locale: locale))
-                    .frame(width: width, height: height)
-                    .scaleEffect(scale)
-                    .frame(width: width * scale, height: height * scale)
-                VStack(alignment: .leading, spacing: 3) {
-                    Capsule().fill(.primary.opacity(0.4)).frame(width: width * scale * 0.58, height: 3)
-                    Capsule().fill(.primary.opacity(0.2)).frame(width: width * scale * 0.34, height: 3)
-                }
-                .opacity(showsCaption ? 1 : 0)
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+        ) { width, height, scale in
+            MacResumeIndicators(style: style, details: details, item: Self.sample, showsCaption: showsCaption)
+                .environment(\.colorScheme, .dark)
+                .frame(width: width / scale, height: height / scale)
+                .scaleEffect(scale)
+                .frame(width: width, height: height)
         }
         .frame(height: 115)
     }
 
-    private static let wordmark = LocalizedStringResource("continueWatchingArtwork.logoPlaceholder", defaultValue: "LOGO")
-    private static let episode = MediaItem(id: "continue-watching-preview", title: "",
-                                           kind: .episode, seasonNumber: 1, episodeNumber: 2, runtime: 3600, resumePosition: 1500)
-
-    private static let landscape = illustration("mountain.2.fill", sky: .indigo, horizon: .pink)
-    private static let thumbnail = illustration("sailboat.fill", sky: .orange, horizon: .purple)
-    private static let poster = illustration("tree.fill", sky: .teal, horizon: .indigo, portrait: true)
-    private static let logo = render(
-        Text(wordmark).font(.system(size: 40, weight: .black, design: .rounded)).tracking(4).foregroundStyle(.white)
-    )
-
-    private static func illustration(_ symbol: String, sky: Color, horizon: Color, portrait: Bool = false) -> CGImage? {
-        render(
-            ZStack {
-                LinearGradient(colors: [sky, horizon], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Circle().fill(.white.opacity(0.74)).frame(width: 78).offset(x: -26, y: -28)
-                Image(systemName: symbol).resizable().scaledToFit().foregroundStyle(.black.opacity(0.62))
-                    .frame(height: portrait ? 164 : 110).offset(y: 24)
-            }
-            .frame(width: portrait ? 170 : 272, height: portrait ? 255 : 153).clipped()
-        )
-    }
-
-    private static func render(_ content: some View) -> CGImage? {
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        return renderer.cgImage
-    }
+    private static let sample = MediaItem(id: "continue-watching-preview", title: "", kind: .movie,
+                                          runtime: 3600, resumePosition: 1800)
 }
 #endif

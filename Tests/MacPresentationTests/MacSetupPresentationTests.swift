@@ -3203,7 +3203,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(try viewer.hiddenLiveTVAccounts().contains(family.account.id))
         viewer.appearance.theme = .light
         try await render("LiveSources-light-760", size: CGSize(width: 760, height: 580), scheme: .light) {
-            MacPlaybackSettings(session: session, page: .libraries)
+            MacPlaybackSettings(session: session, page: .liveTV)
         }
         try root.showLiveTV(true, on: family)
         await root.discoverLiveTV()
@@ -3214,7 +3214,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(try catalog.resolve(replacement.route).0 === family)
         viewer.appearance.theme = .dark
         try await render("LiveBuffer-dark-760", size: CGSize(width: 760, height: 580), scheme: .dark) {
-            MacPlaybackSettings(session: session, page: .playback)
+            MacPlaybackSettings(session: session, page: .liveTV)
         }
         try store.remove(id: family.account.id)
         session.tune(replacement.route)

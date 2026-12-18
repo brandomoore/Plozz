@@ -69,8 +69,15 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertFalse(restored.playback.settings.rememberAudioTrackPerSeries)
         XCTAssertTrue(ids().isSuperset(of: ["resume-rewind", "auto-hide-delay", "home-row-arrangement", "version-selection"]))
         XCTAssertEqual(MacSettingsCatalog(session: session).pages["trailer-sources"], .trailersAndMusic)
-        XCTAssertEqual(MacSettingsCatalog(session: session).pages["home-row-arrangement"]?.title,
-                       ProfileSettingsCategory.screensNavigation.localizedTitle)
+        let routes = MacSettingsCatalog(session: session).pages
+        XCTAssertEqual(routes["home-row-arrangement"], .home)
+        XCTAssertEqual(routes["card-label-view-browse"], .libraryPresentation)
+        XCTAssertEqual(routes["detail-logo-size"], .detail)
+        XCTAssertEqual(routes["content-ratings"], .allScreens)
+        XCTAssertEqual(routes["manage-profiles"], .profiles)
+        for id in ["home-row-arrangement", "card-label-view-browse", "detail-logo-size", "content-ratings"] {
+            XCTAssertEqual(routes[id]?.section.title, ProfileSettingsCategory.screensNavigation.localizedTitle)
+        }
         let index = SettingsSearchIndex(entries: MacSettingsCatalog(session: session).entries, locale: Locale(identifier: "en"))
         XCTAssertEqual(index.results(for: "Match server").first?.id, "home-row-arrangement")
         XCTAssertFalse(ids().contains("live-buffer"))
@@ -289,7 +296,7 @@ final class MacSettingsPolishTests: XCTestCase {
         try await wait { input.string == "show content ratings" }
         input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         try await wait { editor(in: host) == nil }
-        try click(window, at: .init(x: 712, y: 580 - 289))
+        try click(window, at: .init(x: 712, y: 580 - 116))
         try await wait { !original.contentRatings.showsRatings }
         XCTAssertFalse(original.contentRatings.showsRatings)
         XCTAssertEqual(original.hero.settings, home)
@@ -378,7 +385,7 @@ final class MacSettingsPolishTests: XCTestCase {
         session.viewer?.appearance.theme = .dark
         session.viewer?.appearance.gradientEnabled = false
         for reduced in [false, true] {
-            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .playback)
+            let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .screensNavigation)
                 .defaultAppStorage(defaults).environment(\._accessibilityReduceMotion, reduced))
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 580),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
@@ -390,25 +397,43 @@ final class MacSettingsPolishTests: XCTestCase {
             func previewChroma() throws -> CGFloat {
                 host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
-                // The orange sky in Home's thumbnail preview is rendered synchronously.
-                let rect = CGRect(x: 430, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
+                // The shared thumbnail's lit window settles near 0.32 in sRGB.
+                let rect = CGRect(x: 440, y: host.isFlipped ? 138 : 438, width: 4, height: 4)
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
                 host.cacheDisplay(in: rect, to: bitmap)
                 let color = try XCTUnwrap(bitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
                 return color.redComponent - color.blueComponent
             }
             XCTAssertLessThan(try previewChroma(), 0.05)
-            try click(window, at: .init(x: 90, y: 580 - 262))
+            func capture(_ name: String) throws {
+                let bitmap = try renderedShelf(host)
+                let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                              uniformTypeIdentifier: "public.png")
+                attachment.name = name
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            await Task.yield()
+            try click(window, at: .init(x: 272, y: 580 - 130))
             let deadline = ContinuousClock.now + .seconds(3)
             var blended = false
             while true {
                 let chroma = try previewChroma()
-                if chroma > 0.42 { break }
+                if chroma > 0.30 { break }
                 if chroma > 0.08 { blended = true }
-                guard ContinuousClock.now < deadline else { return XCTFail("Home settings did not appear: \(chroma)") }
+                guard ContinuousClock.now < deadline else {
+                    try capture("Screens-Timeout")
+                    return XCTFail("Home settings did not appear: \(chroma)")
+                }
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(blended, !reduced)
+            try click(window, at: .init(x: 230, y: 557))
+            XCTAssertLessThan(try previewChroma(), 0.05)
+            if reduced { try capture("Screens-Navigation") }
+            try click(window, at: .init(x: 259, y: 557))
+            XCTAssertGreaterThan(try previewChroma(), 0.30)
+            if reduced { try capture("Screens-Home") }
         }
     }
 

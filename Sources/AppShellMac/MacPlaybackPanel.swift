@@ -26,7 +26,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
 
     private var item: MediaItem { shelves?.item ?? selected }
     var accountID: String? { owner?.account.id }
-    private var spoilers: SpoilerSettings { protection.settings }
+    private var spoilers: SpoilerSettings { owner?.viewer.spoilers.settings ?? protection.settings }
     var hideSpoilers: Bool { spoilers.shouldHideText(for: item) || spoilers.shouldHideText(for: selected) }
 
     var info: MacPlayerInfo {
@@ -42,26 +42,47 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
                              overview: hideSpoilers ? nil : detail.summary, artwork: artwork)
     }
 
-    var artworkSource: MacEpisodeArtwork? {
-        guard owner?.active == true else { return nil }
+    struct Artwork: Equatable {
+        let urls: [URL]
+        let blurred: Bool
+    }
+
+    var artworkSource: Artwork? {
+        guard let owner, owner.active else { return nil }
         let media = item
-        let placement: ArtworkPlacement = media.kind == .episode ? .episodeThumbnail : .landscapeCard
-        let url = media.artworkReferences(for: placement).compactMap { reference -> URL? in
-            if case .remote(let url) = reference { return url }
-            return nil
-        }.first ?? media.backdropURL
         let subject = spoilers.shouldHideThumbnail(for: selected) ? selected : media
-        return MacEpisodeArtwork(subject, url: url, spoilers: spoilers)
+        let hidden = spoilers.shouldHideThumbnail(for: subject)
+        var seen = Set<URL>()
+        var urls: [URL] = []
+        let accountID = owner.account.id
+        for source in [media, selected] where (source.selectedSourceAccountID ?? source.sourceAccountID ?? accountID) == accountID {
+            let candidates: [URL]
+            if hidden && spoilers.mode == .placeholder {
+                candidates = source.protectedSeriesURLs(portrait: false)
+            } else {
+                let resume = MacResumeSource(item: source, style: .thumbnail, spoilers: spoilers, settings: owner.cards.artwork)
+                candidates = source.kind == .episode
+                    ? resume.artwork + source.protectedSeriesURLs(portrait: false)
+                    : resume.artwork
+            }
+            for url in candidates {
+                let origin = AuthenticatedArtworkReference(url: url)?.accountID
+                    ?? source.artworkSourceAccountID(for: url) ?? source.sourceAccountID ?? accountID
+                guard origin == accountID, seen.insert(url).inserted else { continue }
+                urls.append(url)
+            }
+        }
+        return urls.isEmpty ? nil : Artwork(urls: urls, blurred: hidden && spoilers.mode == .blur)
     }
 
     private var artwork: AnyView? {
-        guard let art = artworkSource, let url = art.url else { return nil }
-        return AnyView(MacPanelImage(url: url, blurred: art.blurred))
+        guard let art = artworkSource else { return nil }
+        return AnyView(MacPanelImage(urls: art.urls, blurred: art.blurred))
     }
 
     var chapterArt: ((MediaChapter) -> AnyView?)? {
         guard owner?.active == true, !hideSpoilers else { return nil }
-        return { chapter in chapter.imageURL.map { AnyView(MacPanelImage(url: $0, blurred: false)) } }
+        return { chapter in chapter.imageURL.map { AnyView(MacPanelImage(urls: [$0], blurred: false)) } }
     }
 
     func load() async { await shelves?.load() }
@@ -101,7 +122,7 @@ struct MacSystemMediaUpdates: View {
     private struct Identity: Equatable {
         let title: String // l10n:content — current media title
         let subtitle: String? // l10n:content — episode, artist or album metadata
-        let url: URL?
+        let urls: [URL]
         let blurred: Bool
     }
 
@@ -111,7 +132,7 @@ struct MacSystemMediaUpdates: View {
         let info = panel?.info
         let artwork = panel?.artworkSource
         let identity = Identity(title: track?.title ?? info?.title ?? player.title, subtitle: track?.subtitle ?? info?.subtitle,
-                                url: track?.artworkURL ?? artwork?.url, blurred: artwork?.blurred == true)
+                                urls: track?.artworkURL.map { [$0] } ?? artwork?.urls ?? [], blurred: artwork?.blurred == true)
         Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: player.restartsSongOnPrevious, initial: true) {
                 if session.player === player { session.refreshMusicCommands() }
@@ -120,33 +141,40 @@ struct MacSystemMediaUpdates: View {
                 guard session.player === player, session.unlockRequest == nil, !Task.isCancelled,
                       !player.isMusic || track != nil else { return }
                 if panel != nil { player.setSystemMedia(track: nil) }
-                guard let url = identity.url, let library = session.library,
+                guard !identity.urls.isEmpty, let library = session.library,
                       let owner = library.source(track?.sourceAccountID ?? panel?.accountID), owner.authorized else { return }
-                do {
-                    let image = try await library.artwork.image(url: url, maxPixels: player.isMusic ? 560 : 448,
-                                                                library: library, blurred: identity.blurred)
-                    try Task.checkCancellation()
-                    guard session.player === player, session.unlockRequest == nil, session.library === library,
-                          library.source(owner.account.id) === owner, owner.authorized,
-                          owner.profileID == session.profileID, !player.isMusic || session.musicLibrariesAvailable,
-                          panel?.artworkSource == artwork else { return }
-                    player.setSystemMedia(track: track, artwork: image)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    if !Task.isCancelled { PlozzLog.playback.error("System playback artwork unavailable.") }
+                for url in identity.urls {
+                    guard session.player === player, session.library === library, owner.authorized,
+                          !Task.isCancelled, session.unlockRequest == nil else { return }
+                    do {
+                        let image = try await library.artwork.image(url: url, maxPixels: player.isMusic ? 560 : 448,
+                                                                    library: library, blurred: identity.blurred)
+                        try Task.checkCancellation()
+                        guard session.player === player, session.unlockRequest == nil, session.library === library,
+                              library.source(owner.account.id) === owner, owner.authorized,
+                              owner.profileID == session.profileID, !player.isMusic || session.musicLibrariesAvailable,
+                              panel?.artworkSource == artwork else { return }
+                        player.setSystemMedia(track: track, artwork: image)
+                        return
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if (error as? AppError)?.interruptsAccountReads == true { break }
+                    }
                 }
+                if !Task.isCancelled { PlozzLog.playback.error("System playback artwork unavailable.") }
             }
     }
 }
 
 private struct MacPanelImage: View {
-    let url: URL
+    let urls: [URL]
     let blurred: Bool
 
     var body: some View {
-        MacArtwork(url: url, maxPixels: 448, blurred: blurred) { image in
-            if let image { image.resizable().scaledToFill() }
+        MacArtwork(candidates: urls, maxPixels: 448, blurred: blurred) { image, _, unavailable in
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            else if unavailable { Image(systemName: "film").foregroundStyle(.secondary) }
             else { Rectangle().fill(.quaternary) }
         }
     }

@@ -21,6 +21,14 @@ struct MacSettingsCatalog {
     typealias Page = MacPlaybackSettings.Page
     static let captions: [CardCaptionView] = [.home, .continueWatching, .homeLibraries, .browse, .search, .watchlist,
                                               .related, .filmography]
+
+    static func libraryCaptions(_ session: MacSession) -> [CardCaptionView] {
+        guard let library = session.library else { return [] }
+        let playlists = ([library] + library.additional).contains {
+            ($0.provider as? any CapabilityReporting)?.capabilities.contains(.videoPlaylists) == true
+        }
+        return playlists ? [.browse, .playlists] : [.browse]
+    }
     let pages: [String: Page]
     let entries: [SettingsSearchEntry]
 
@@ -39,6 +47,11 @@ struct MacSettingsCatalog {
             for id in ids { routes[id] = page }
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
+        if canManage && !profile.isKids {
+            add(.profiles, ["manage-profiles", "add-profile"])
+            nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))
+            nativeEntries.append(.init("add-profile", page: .profiles, title: "Add Profile", keywords: "new viewer"))
+        }
         if let runtime = session.trackers, runtime.authorized {
             add(.trackers, ["tracker-only-watch-history"])
             if !viewer.playback.settings.trackerOnlyWatchHistory { add(.trackers, ["cross-server-watch-sync"]) }
@@ -57,11 +70,11 @@ struct MacSettingsCatalog {
                                            keywords: "review scores rating sources enable disable critics community"))
             }
         }
-        add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels",
-                          "detail-ratings", "detail-logo-size", "detail-text-size", "detail-age", "content-ratings",
-                          "hide-ratings", "spoilers"])
-        if viewer.detailPage.settings.showsHeaderRatings { addRatings(.appearance, prefix: "detail", section: .detail) }
-        if viewer.spoilers.settings.isEnabled { add(.appearance, ["spoiler-treatment"]) }
+        add(.appearance, ["theme", "plozz-logo", "gradient-backgrounds", "progress-bars", "card-labels"])
+        add(.detail, ["detail-ratings", "detail-logo-size", "detail-text-size", "detail-age"])
+        add(.allScreens, ["content-ratings", "hide-ratings", "spoilers"])
+        if viewer.detailPage.settings.showsHeaderRatings { addRatings(.detail, prefix: "detail", section: .detail) }
+        if viewer.spoilers.settings.isEnabled { add(.allScreens, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", PlayerOptionalTab.chapters.macSearchID])
         if viewer.playback.settings.controlsAutoHide != .never { add(.playback, ["auto-hide-delay"]) }
@@ -79,9 +92,10 @@ struct MacSettingsCatalog {
             add(.subtitles, ["dual-size", "dual-color"])
         }
         if let library, library.active, library.profileID == viewer.profileID {
+            add(.libraryPresentation, Self.libraryCaptions(session).map { "card-label-view-\($0.rawValue)" })
             add(.trailersAndMusic, ["trailer-sources"])
             add(.subtitles, ["subtitle-remember"])
-            if viewer.hero.allowsDiscovery { add(.appearance, ["mac-related"]) }
+            if viewer.hero.allowsDiscovery { add(.detail, ["mac-related"]) }
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
                                        keywords: "recommendations similar movies shows anime TMDB AniList",
                                        preferredQueries: ["related titles"]))
@@ -144,15 +158,16 @@ struct MacSettingsCatalog {
     func location(for entry: SettingsSearchEntry) -> Text {
         guard let page = pages[entry.id] else { return Text(verbatim: "") }
         if let account = entry.page.trackerAccount { return Text(page.title) + Text(verbatim: " › \(account.name)") }
+        let base = page == page.section ? Text(page.title) : Text(page.section.title) + Text(verbatim: " › ") + Text(page.title)
         let section: LocalizedStringResource?
         switch entry.page {
-        case .allScreens: section = "All screens"
+        case .allScreens: section = nil
         case .playerTabs: section = "Player tabs"
         case .continueWatching: section = "Continue Watching"
         case .heroContent: section = "Hero content sources"
         case .heroRatings: section = "Appearance"
         case .hero, .homeFiltering: section = "Hero"
-        case .detail: section = "Movie & show details"
+        case .detail: section = nil
         case .cardLabels, .homeLabels: section = "Card labels"
         case .subtitleStyle:
             section = switch entry.subtitlePage {
@@ -164,8 +179,8 @@ struct MacSettingsCatalog {
             }
         default: section = nil
         }
-        if let section { return Text(page.title) + Text(verbatim: " › ") + Text(section) }
-        return Text(page.title)
+        if let section { return base + Text(verbatim: " › ") + Text(section) }
+        return base
     }
 }
 
@@ -175,7 +190,7 @@ struct MacSettingsNavigation<Destination: View>: View {
     let pages: [Page]
     let canSearch: Bool
     let initialPage: Page
-    @ViewBuilder let destination: (Page, SettingsSearchEntry?, Binding<SettingsSearchPage?>) -> Destination
+    @ViewBuilder let destination: (Page, SettingsSearchEntry?, Binding<SettingsSearchPage?>, Binding<Page?>) -> Destination
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Location: Hashable {
@@ -190,8 +205,20 @@ struct MacSettingsNavigation<Destination: View>: View {
     @State private var opened: String?
     @State private var focusRequest = 0
 
+    private var sidebar: [Page] { pages.filter { $0.section == $0 } }
+    private var trackers: [SettingsSearchPage] { session.trackers?.services.pages ?? [] }
+
+    private func available(_ location: Location) -> Bool {
+        pages.contains(location.page) && (location.tracker.map(trackers.contains) ?? true)
+    }
+
+    private func pruneHistory() {
+        path.removeAll { !available($0) }
+        forward.removeAll { !available($0) }
+    }
+
     private var current: Location {
-        if let last = path.last, pages.contains(last.page) { return last }
+        if let last = path.last(where: available) { return last }
         return Location(page: pages.contains(initialPage) ? initialPage : .appearance)
     }
 
@@ -207,7 +234,7 @@ struct MacSettingsNavigation<Destination: View>: View {
         } ?? (searching ? nil : current)
         let results = catalog.map { SettingsSearchIndex(entries: $0.entries, locale: locale).results(for: query) } ?? []
         let active = results.first { $0.id == selected } ?? results.first
-        let selection = Binding<Page?>(get: { visible?.page }, set: { next in
+        let selection = Binding<Page?>(get: { visible?.page.section }, set: { next in
             if let next { visit(Location(page: next)) }
         })
         let tracker = Binding<SettingsSearchPage?>(get: { visible?.tracker }, set: { next in
@@ -224,7 +251,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                     .frame(height: 28)
                     .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
                 }
-                MacSettingsSidebar(pages: pages, selection: selection)
+                MacSettingsSidebar(pages: sidebar, selection: selection)
             }
             .frame(width: 200)
             .background(.bar, ignoresSafeAreaEdges: .all)
@@ -237,7 +264,7 @@ struct MacSettingsNavigation<Destination: View>: View {
                 ZStack {
                     if let visible {
                         ScrollViewReader { proxy in
-                            destination(visible.page, target, tracker)
+                            destination(visible.page, target, tracker, selection)
                                 .environment(\.macSettingsTarget, target?.anchorID)
                                 .onAppear {
                                     if let target { proxy.scrollTo(target.anchorID, anchor: .center) }
@@ -255,10 +282,8 @@ struct MacSettingsNavigation<Destination: View>: View {
         }
         .onChange(of: query) { selected = nil; opened = nil }
         .onChange(of: canSearch) { if !canSearch { clearSearch() } }
-        .onChange(of: pages) {
-            path.removeAll { !pages.contains($0.page) }
-            forward.removeAll { !pages.contains($0.page) }
-        }
+        .onChange(of: pages) { pruneHistory() }
+        .onChange(of: trackers) { pruneHistory() }
         .onKeyPress(.escape) {
             guard searching else { return .ignored }
             goBack()
@@ -266,15 +291,15 @@ struct MacSettingsNavigation<Destination: View>: View {
         }
         .onKeyPress(.tab, phases: .down) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift],
-                  let index = pages.firstIndex(of: visible?.page ?? current.page) else { return .ignored }
+                  let index = sidebar.firstIndex(of: (visible?.page ?? current.page).section) else { return .ignored }
             let step = press.modifiers.contains(.shift) ? -1 : 1
-            selection.wrappedValue = pages[(index + step + pages.count) % pages.count]
+            selection.wrappedValue = sidebar[(index + step + sidebar.count) % sidebar.count]
             return .handled
         }
     }
 
     private func visit(_ next: Location) {
-        guard pages.contains(next.page) else { return }
+        guard available(next) else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
             clearSearch()
             guard next != current else { return }

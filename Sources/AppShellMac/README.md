@@ -59,11 +59,11 @@ actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
-**Settings > Appearance > Movie & show details** adjusts logo and text size,
+**Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
 age guidance, rating count, sources and order. The featured area has its own
-controls under **Settings > Screens & Navigation**. Server-ordered scores keep their order.
+controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
-**Appearance > All screens > Show content ratings** controls classifications
+**Screens & Navigation > All screens > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
 It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
@@ -239,8 +239,8 @@ At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
-Settings > Screens & Navigation controls featured titles separately from the rows below.
-Open **Customize Home** from the Home toolbar or Settings > Screens & Navigation. Under
+Settings > Screens & Navigation > Home controls featured titles separately from the rows below.
+Open **Customize Home** from the Home toolbar or Screens & Navigation > Home. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers
@@ -258,7 +258,7 @@ are discovered when the editor opens. Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Settings > Screens & Navigation. Select
+Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, recommendations, Continue Watching, Watchlist and Recently Added.
 Reorder sources to change how their titles interleave. You can also sort the
@@ -270,12 +270,14 @@ In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
 A sorted or filtered row waits for every source before showing results.
 
-Settings > Screens & Navigation and the Continue Watching row editor preview the same three
-card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
+Screens & Navigation > Home and the Continue Watching row editor use the shared
+iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
 Labels follow Home by default, with an independent override for this row.
 Settings > Appearance > Cards controls progress bars and labels by surface.
+Screens & Navigation > Libraries edits Browse and supported Playlist labels.
+Sources controls library inclusion. Profiles and iCloud Sync have separate pages.
 Click anywhere on **Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 
@@ -284,7 +286,7 @@ Right-click for playback, details and supported show, Watchlist, watched
 state and removal actions. Actions target the card's own server account;
 Jellyfin asks before clearing a saved position. Recommendation rows do not
 offer history removal just because they use landscape artwork.
-In Settings > Appearance, spoiler protection hides episode titles and summaries
+In Screens & Navigation > All screens, spoiler protection hides episode titles and summaries
 until completion, including in Downloads and the player. Blur mode uses a
 separately cached, softened bitmap. Placeholder mode uses series artwork
 without requesting the episode still. In-progress episodes keep their thumbnails.
@@ -359,7 +361,8 @@ standard window controls beside it. Full screen uses the system's top-edge revea
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9
-image without a progress overlay. Cast uses larger portraits with tighter
+image without a progress overlay. If the first image fails, both try the
+remaining artwork for the playing source. Cast uses larger portraits with tighter
 spacing and up to two lines for names. The player loads library details on demand, not on every playback
 start. Select a Cast portrait for a biography and other playable credits.
 Opening a person does not switch playback. Continue Watching uses the same cards, artwork, labels and playback

@@ -2744,16 +2744,35 @@ public struct MacMediaCommands: Commands {
 public struct MacPlaybackSettings: View {
     let session: MacSession
     enum Page: String, CaseIterable {
-        case appearance, home = "screensNavigation", libraries, playback, subtitles, trackers, trailersAndMusic, liveTV, sync
+        case appearance, screensNavigation, libraries, playback, subtitles, trackers, trailersAndMusic, liveTV
+        case allScreens, home, libraryPresentation, detail, profiles, sync
 
-        static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) } + [.sync]
+        static let screens: [Page] = [.allScreens, .home, .libraryPresentation, .detail]
+        static let allCases = ProfileSettingsCategory.allCases.compactMap { Page(rawValue: $0.rawValue) }
+            + screens + [.profiles, .sync]
+
+        var section: Page { Self.screens.contains(self) ? .screensNavigation : self }
 
         var title: LocalizedStringResource {
-            ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync"
+            switch self {
+            case .allScreens: "All screens"
+            case .home: "Home"
+            case .libraryPresentation: SettingsCopy.libraries
+            case .detail: "Movie & show details"
+            case .profiles: "Profiles"
+            default: ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync"
+            }
         }
 
         var icon: String {
-            ProfileSettingsCategory(rawValue: rawValue)?.symbol ?? "icloud"
+            switch self {
+            case .allScreens: "rectangle.on.rectangle"
+            case .home: "house"
+            case .libraryPresentation: "books.vertical"
+            case .detail: "film"
+            case .profiles: SettingsSearchPage.profiles.symbol
+            default: ProfileSettingsCategory(rawValue: rawValue)?.symbol ?? SettingsSearchPage.sync.symbol
+            }
         }
     }
 
@@ -2771,17 +2790,18 @@ public struct MacPlaybackSettings: View {
             switch $0 {
             case .appearance, .playback: true
             case .home, .libraries: session.library != nil && session.canManageProfiles
-            case .trailersAndMusic: session.library != nil
+            case .trailersAndMusic, .libraryPresentation: session.library != nil && !session.switchingProfile
             case .liveTV: session.canManageProfiles && (session.library?.liveTVChoices.isEmpty == false ||
                 session.library?.liveTVDiscoveryFailed == true)
-            case .subtitles: session.viewer != nil
+            case .screensNavigation, .allScreens, .detail, .subtitles: session.viewer != nil && !session.switchingProfile
             case .trackers: session.trackers != nil && !session.switchingProfile
+            case .profiles: session.canManageProfiles && session.activeProfile?.isKids == false
             case .sync: session.canManageSync
             }
         }
         let canSearch = session.viewer != nil && !session.switchingProfile && !session.needsUnlock
-        MacSettingsNavigation(session: session, pages: pages, canSearch: canSearch, initialPage: initialPage) { page, target, tracker in
-            settings(page, target: target, tracker: tracker)
+        MacSettingsNavigation(session: session, pages: pages, canSearch: canSearch, initialPage: initialPage) { page, target, tracker, selection in
+            settings(page, target: target, tracker: tracker, selection: selection, pages: pages)
         }
         .id(session.viewer.map(ObjectIdentifier.init))
         .formStyle(.grouped)
@@ -2794,13 +2814,29 @@ public struct MacPlaybackSettings: View {
         .macAppearance(session.appearance)
     }
 
-    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>) -> some View {
+    @ViewBuilder private func settings(_ page: Page, target: SettingsSearchEntry?, tracker: Binding<SettingsSearchPage?>,
+                                       selection: Binding<Page?>, pages: [Page]) -> some View {
         switch page {
+        case .profiles:
+            MacProfilesSettings(session: session)
         case .sync:
             MacSyncSettings(session: session)
         case .appearance:
-            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil,
-                                  ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
+            MacAppearanceSettings(session: session, labelsExpanded: target?.id == "card-labels" || target?.cardCaptionView != nil)
+        case .screensNavigation:
+            Form {
+                Section { screenLink(.allScreens, selection: selection) }
+                Section {
+                    ForEach(Page.screens.filter { $0 != .allScreens && pages.contains($0) }, id: \.self) { child in
+                        screenLink(child, selection: selection)
+                    }
+                }
+            }
+        case .detail, .allScreens, .libraryPresentation:
+            if let viewer = session.viewer {
+                MacScreenPreferences(session: session, viewer: viewer, page: page,
+                                     ratingsExpanded: target?.id.hasPrefix("detail-rating-source") == true)
+            }
         case .home:
             if let library = session.library {
                 MacHomeSettings(library: library, ratingsExpanded: target?.id.hasPrefix("hero-rating-source") == true)
@@ -2830,6 +2866,19 @@ public struct MacPlaybackSettings: View {
                     .id(ObjectIdentifier(viewer))
             }
         }
+    }
+
+    private func screenLink(_ page: Page, selection: Binding<Page?>) -> some View {
+        Button { selection.wrappedValue = page } label: {
+            HStack {
+                Label { Text(page.title) } icon: { Image(systemName: page.icon) }
+                Spacer()
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("screens-\(page.rawValue)")
     }
 }
 
@@ -2907,27 +2956,33 @@ struct MacCardLabels: View {
     var body: some View {
         DisclosureGroup("Card labels", isExpanded: $expanded) {
             ForEach(MacSettingsCatalog.captions, id: \.self) { view in
-                Picker(view.displayName, selection: Binding(
-                    get: { cards.captions.customization(in: view) },
-                    set: { cards.captions.setOverride($0, for: view) }
-                )) {
-                    ForEach(view.customizationChoices) { choice in
-                        Text(choice.displayName).tag(choice)
-                    }
-                }
-                .macSetting("card-label-view-\(view.rawValue)")
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                MacCaptionPicker(cards: cards, view: view)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
             }
         }
         .macSetting("card-labels")
     }
 }
 
+private struct MacCaptionPicker: View {
+    let cards: CardStyleSettingsModel
+    let view: CardCaptionView
+
+    var body: some View {
+        Picker(view.displayName, selection: Binding(
+            get: { cards.captions.customization(in: view) },
+            set: { cards.captions.setOverride($0, for: view) }
+        )) {
+            ForEach(view.customizationChoices) { choice in Text(choice.displayName).tag(choice) }
+        }
+        .macSetting("card-label-view-\(view.rawValue)")
+    }
+}
+
 private struct MacAppearanceSettings: View {
     let session: MacSession
     @State var labelsExpanded: Bool
-    let ratingsExpanded: Bool
 
     var body: some View {
         Form {
@@ -2937,24 +2992,48 @@ private struct MacAppearanceSettings: View {
                 }
             }
             if let viewer = session.viewer {
-                @Bindable var spoilers = viewer.spoilers
-                @Bindable var detail = viewer.detailPage
                 @Bindable var watchStatus = viewer.watchStatus
                 MacSettingsSection(title: "Cards", systemImage: "rectangle.stack") {
                     Toggle("Show progress bars", isOn: $watchStatus.showsProgressBars)
                         .macSetting("progress-bars")
                     MacCardLabels(cards: viewer.cards, expanded: $labelsExpanded)
                 }
-                MacSettingsSection(title: "Movie & show details", systemImage: "film") {
+            }
+            MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker().macSetting("plozz-logo") }
+        }
+    }
+}
+
+private struct MacScreenPreferences: View {
+    let session: MacSession
+    let viewer: MacViewer
+    let page: MacPlaybackSettings.Page
+    let ratingsExpanded: Bool
+
+    var body: some View {
+        Form {
+            if page == .libraryPresentation {
+                MacSettingsSection(title: "Card labels", systemImage: "textformat") {
+                    ForEach(MacSettingsCatalog.libraryCaptions(session), id: \.self) { view in
+                        MacCaptionPicker(cards: viewer.cards, view: view)
+                    }
+                }
+            } else if page == .detail {
+                @Bindable var detail = viewer.detailPage
+                MacSettingsSection(title: "Header", systemImage: "film") {
                     MacHeaderControls(logo: $detail.settings.logoSize, text: $detail.settings.textSize,
                                       ratings: $detail.settings, expanded: ratingsExpanded)
                     if session.library != nil, viewer.hero.allowsDiscovery { MacRelatedControl(preference: viewer.related) }
                 }
-                MacSettingsSection(title: "All screens", systemImage: "rectangle.on.rectangle") {
+            } else {
+                @Bindable var spoilers = viewer.spoilers
+                MacSettingsSection(title: "Ratings", systemImage: "star") {
                     MacContentRatingToggle(model: viewer.contentRatings)
                         .macSetting("content-ratings")
                     Toggle("Hide ratings until watched", isOn: $spoilers.settings.hideRatingsUntilWatched)
                         .macSetting("hide-ratings")
+                }
+                MacSettingsSection(title: "Spoilers", systemImage: "eye.slash") {
                     Toggle("Hide spoilers for unwatched episodes", isOn: $spoilers.settings.isEnabled)
                         .macSetting("spoilers")
                     if spoilers.settings.isEnabled {
@@ -2965,7 +3044,6 @@ private struct MacAppearanceSettings: View {
                     }
                 }
             }
-            MacSettingsSection(title: "Plozz logo", systemImage: "app") { MacLogoPicker().macSetting("plozz-logo") }
         }
     }
 }

@@ -166,15 +166,21 @@ final class MacTrackerTests: XCTestCase {
         }
         host.layoutSubtreeIfNeeded()
         let list = try XCTUnwrap(sidebar(in: host))
-        XCTAssertEqual(list.numberOfRows, 6)
-        XCTAssertEqual(list.selectedRow, 0)
-        list.selectRowIndexes(IndexSet(integer: 5), byExtendingSelection: false)
+        let sidebarPages: [MacPlaybackSettings.Page] = [
+            .playback, .subtitles, .trailersAndMusic, .libraries, .appearance,
+            .screensNavigation, .trackers, .profiles, .sync
+        ]
+        XCTAssertEqual(list.numberOfRows, sidebarPages.count)
+        XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
+        let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
+        list.selectRowIndexes(IndexSet(integer: trackerRow), byExtendingSelection: false)
         try await press("Simkl", in: host, capture: "Settings-Trackers")
-        XCTAssertEqual(list.selectedRow, 5)
+        XCTAssertEqual(list.selectedRow, trackerRow)
         try navigate("[", code: 33)
         await Task.yield()
         try navigate("]", code: 30)
         try await press("Use Simkl", in: host)
+        XCTAssertEqual(list.selectedRow, trackerRow)
         await Task.yield()
         XCTAssertFalse(runtime.services.simkl.trackerEnabled)
         XCTAssertNotNil(fixture.simklTokens.load())
