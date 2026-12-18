@@ -8,6 +8,73 @@ import XCTest
 
 @MainActor
 final class MacPosterFadeTests: XCTestCase {
+    func testSearchReservesPosterSlotsThenFadesInOnlyTheRequestedImage() async throws {
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 160, height: 240))
+            .nsImage?.tiffRepresentation)
+        let results = AsyncStream.makeStream(of: Void.self)
+        let artwork = AsyncStream.makeStream(of: Void.self)
+        defer { results.continuation.finish(); artwork.continuation.finish() }
+        let searching = expectation(description: "Search started")
+        let fetching = expectation(description: "Poster requested")
+        let server = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/Users/u/Views":
+                return .json(#"{"Items":[{"Id":"films","Name":"Films"}]}"#)
+            case "/Users/u/Items" where request.target.contains("searchTerm=Midnight"):
+                searching.fulfill()
+                for await _ in results.stream { break }
+                return .json(#"{"Items":[{"Id":"sun","Name":"Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"}}]}"#)
+            case "/Items/sun/Images/Primary":
+                fetching.fulfill()
+                for await _ in artwork.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+            default:
+                return .json(#"{"Items":[]}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try makeSession(try await server.start())
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        session.viewer?.cards.style = .borderless
+        let search = MacSearchState()
+        search.query = "Midnight"
+        let host = NSHostingView(rootView: MacSearchResults(library: library, search: search, request: search.request(in: library))
+            .environment(session).environment(\.macCardScale, 1).environment(\.colorScheme, .dark)
+            .environment(\._accessibilityReduceMotion, false).background(Color.black))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 560))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func brightness(_ frame: NSBitmapImageRep, x: Int) throws -> CGFloat {
+            let scale = frame.pixelsWide / 800
+            return try XCTUnwrap(frame.colorAt(x: x * scale, y: 160 * scale)?.usingColorSpace(.sRGB)).brightnessComponent
+        }
+        await fulfillment(of: [searching], timeout: 5)
+        let grid = try capture(host)
+        let first = try brightness(grid, x: 96)
+        XCTAssertGreaterThan(first, 0.04)
+        XCTAssertGreaterThan(try brightness(grid, x: 704), 0.04, "Reserve the entire visible row")
+        results.continuation.finish()
+        await fulfillment(of: [fetching], timeout: 5)
+        let pending = try capture(host)
+        XCTAssertEqual(try brightness(pending, x: 96), first, accuracy: 0.05)
+        XCTAssertLessThan(try brightness(pending, x: 704), 0.04, "Remove unused slots when results arrive")
+        artwork.continuation.finish()
+        var intermediate = false
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            let sample = try brightness(capture(host), x: 96)
+            if sample > 0.96 { break }
+            if sample > first + 0.08 { intermediate = true }
+            guard ContinuousClock.now < deadline else { return XCTFail("Search poster stayed blank") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(intermediate, "The Search poster skipped its first visible fade")
+    }
+
     func testColdPosterFadesOverPlaceholderAndWarmRevisitPaintsImmediately() async throws {
         try await checkReveal(reduceMotion: false)
     }

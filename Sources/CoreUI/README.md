@@ -498,6 +498,8 @@ does not advance in inactive scenes, and fires immediately with Reduce Motion.
 The shell may retain the launch presentation for that intro without delaying
 startup work. Longer loading keeps the existing eight-second expression loop.
 
+`SharedRendering` owns the poster loading surface, missing-art placeholder,
+reveal duration, and width-based placeholder counts used by TV, mobile and Mac.
 Loading placeholders share `shimmering()`. Its static gradient band is rasterized
 before the animated translation, avoiding repeated gradient work without
 rasterizing the placeholder content or changing the sweep, masking, or intensity.

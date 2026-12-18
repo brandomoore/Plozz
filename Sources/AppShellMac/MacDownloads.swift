@@ -268,18 +268,13 @@ struct MacDownloadRow: View {
 
     var body: some View {
         HStack(spacing: DownloadLayout.rowInset) {
-            Image(systemName: record.snapshot.kind == .episode ? "tv" : "film")
-                .font(.title).foregroundStyle(.secondary)
+            Color.clear
                 .frame(width: 80, height: 56)
-                .background(.quaternary, in: CardGeometry.content)
                 .overlay {
-                    if let artwork, artwork.isFileURL {
-                        MacArtwork(url: artwork, maxPixels: 240, blurred: label.blurred) { image in
-                            image?.resizable().scaledToFill()
-                        }
-                    }
+                    MacPosterArtwork(urls: artwork.flatMap { $0.isFileURL ? [$0] : nil } ?? [],
+                                     maxPixels: 240, blurred: label.blurred,
+                                     cornerRadius: CardGeometry.contentRadius, glyphSize: 20)
                 }.clipShape(CardGeometry.content)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DownloadLayout.statusSpacing) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: label.title).font(.headline).lineLimit(2)

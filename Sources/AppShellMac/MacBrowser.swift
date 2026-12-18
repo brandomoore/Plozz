@@ -454,7 +454,7 @@ private struct MacAllLibraries: View {
         let name = library.viewer.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey]
         Group {
             if let model { MacRowGrid(library: library, model: model).id(model.id) }
-            else { ProgressView() }
+            else { MacPosterGridLoading() }
         }
         .task(id: name) {
             var title = AllLibrariesBrowse.title
@@ -2103,11 +2103,11 @@ struct MacLibraryCard: View {
     let showServer: Bool
     let style: CollectionSection.CardStyle?
     @Environment(MacSession.self) private var session
-    private struct Cover: Equatable {
+    private struct Cover: Hashable {
         let entry: AggregatedLibrary
         let owner: ObjectIdentifier
     }
-    @State private var collage: (Cover, CGImage)?
+    @State private var collage: (Cover, CGImage?)?
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -2121,18 +2121,23 @@ struct MacLibraryCard: View {
         let cover = entry.library.imageURL == nil ? library.flatMap { $0.source(entry.accountID) }.map {
             Cover(entry: entry, owner: ObjectIdentifier($0))
         } : nil
+        let showsCaption = style != .featured && session.viewer?.cards.captions.showsLabels(in: .homeLibraries) != false
+        let fallbackTitle = showsCaption || style == .featured ? nil : entry.library.displayName
         VStack(alignment: .leading, spacing: 8) {
             Rectangle().fill(.quaternary)
                 .frame(width: width, height: style.map { width / $0.macAspect } ?? width * 0.6)
                 .overlay {
-                    MacArtwork(url: entry.library.imageURL, fadeIn: true) { artwork in
-                        if let artwork { artwork.resizable().scaledToFill() }
-                        else if let collage, collage.0 == cover {
-                            Image(decorative: collage.1, scale: 1).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: entry.library.kind == .series ? "tv" : "film")
-                                .font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
-                        }
+                    if let url = entry.library.imageURL {
+                        MacPosterArtwork(urls: [url], symbol: .media, title: fallbackTitle)
+                    } else if let cover, let library {
+                        let finished = collage?.0 == cover
+                        let image = finished ? collage?.1 : library.artwork.cachedCollage(for: entry, library: library)
+                        MacPosterReveal(image: image, unavailable: finished && image == nil) { bitmap in
+                            if let bitmap { ArtworkFillImage(Image(decorative: bitmap, scale: 1)) }
+                            else if finished && image == nil {
+                                MediaArtworkPlaceholder(symbol: .media, cornerRadius: CardGeometry.radius, title: fallbackTitle)
+                            } else { MediaArtworkSkeleton() }
+                        }.id(cover)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -2141,7 +2146,7 @@ struct MacLibraryCard: View {
                     }
                 }
                 .clipShape(CardGeometry.card)
-            if style != .featured, session.viewer?.cards.captions.showsLabels(in: .homeLibraries) != false { caption }
+            if showsCaption { caption }
         }
         .frame(width: width, alignment: .leading)
         .contentShape(.rect)
@@ -2158,9 +2163,11 @@ struct MacLibraryCard: View {
             } catch is CancellationError {
                 return
             } catch AppError.notFound {
-                return
+                if !Task.isCancelled, session.library === library { collage = (cover, nil) }
             } catch {
-                if !Task.isCancelled { PlozzLog.networking.error("Mac library cover unavailable.") }
+                guard !Task.isCancelled, session.library === library else { return }
+                collage = (cover, nil)
+                PlozzLog.networking.error("Mac library cover unavailable.")
             }
         }
     }
@@ -2285,6 +2292,7 @@ struct MacCardRail<Cards: View>: View {
     var preferredWidth: CGFloat = 170
     var browse: MacRailDestination?
     var itemCount: Int?
+    var loadingCard: MacPosterSkeleton?
     @ViewBuilder let cards: (CGFloat) -> Cards
     @Environment(\.macRailInset) private var inset
     @Environment(\.macCardScale) private var scale
@@ -2312,7 +2320,7 @@ struct MacCardRail<Cards: View>: View {
                     .help("See all").accessibilityHint(heading)
                 }
                 Spacer(minLength: 0)
-                if let paging, paging.previous != nil || paging.next != nil {
+                if loadingCard == nil, let paging, paging.previous != nil || paging.next != nil {
                     Button { scroll(to: paging.previous) } label: {
                         Label("Previous", systemImage: "chevron.backward").frame(width: 28, height: 24).contentShape(.rect)
                     }
@@ -2330,7 +2338,14 @@ struct MacCardRail<Cards: View>: View {
             .padding(.trailing, 28)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spacing) {
-                    cards(cardWidth)
+                    if let loadingCard {
+                        ForEach(0..<PlozzPlaceholderCapacity.cards(forWidth: width, cardWidth: cardWidth, spacing: spacing),
+                                id: \.self) { _ in
+                            loadingCard.frame(width: cardWidth)
+                        }
+                    } else {
+                        cards(cardWidth)
+                    }
                 }
                 .scrollTargetLayout()
                 // A lazy stack can revise its width mid-page as the last cast cards appear.
@@ -2338,6 +2353,7 @@ struct MacCardRail<Cards: View>: View {
                 .background { MacRailViewport(reference: viewport).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .contentMargins(.leading, inset, for: .scrollContent)
+            .scrollDisabled(loadingCard != nil)
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
             .scrollPosition($position)
@@ -2559,19 +2575,15 @@ struct MacCardFace: View {
     var body: some View {
         let spoilers = session.spoilers
         let artwork = MacEpisodeArtwork(item, url: imageURL, spoilers: spoilers, portrait: style == .poster)
-        let face = Rectangle().fill(.quaternary).aspectRatio(style.macAspect, contentMode: .fit)
+        let needsTitle = !showsCaption && style != .featured && !(style == .landscape && titleLogo == .on)
+        let face = Color.clear.aspectRatio(style.macAspect, contentMode: .fit)
             .fixedSize(horizontal: false, vertical: true)
             .overlay {
                 MacPreferredArtwork(item: item, area: area, placements: style == .poster ? [.poster] : [.landscapeCard, .detailBackdrop],
                                     local: artwork.url.map { [$0] } ?? []) { urls in
-                    MacArtwork(candidates: urls, blurred: artwork.blurred, fadeIn: true) { image, _, unavailable in
-                        if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
-                        else if unavailable && !showsCaption && style != .featured && titleLogo != .on {
-                            Text(verbatim: spoilers.title(for: item)).font(.headline)
-                                .multilineTextAlignment(.center).lineLimit(3).padding()
-                        } else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
-                    }
-                }.accessibilityHidden(true)
+                    MacPosterArtwork(urls: urls, blurred: artwork.blurred, symbol: .init(for: item),
+                                     title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil)
+                }
             }
         Group {
             if style == .poster, !progressBars || item.resumeProgressFraction == nil {
@@ -2641,11 +2653,11 @@ struct MacMediaGrid<Content: View>: View {
     @Environment(\.macCardScale) private var scale
 
     var body: some View {
-        let size = GridItem.Size.adaptive(minimum: (landscape ? 220 : 135) * scale,
-                                          maximum: (landscape ? 340 : 210) * scale)
-        LazyVGrid(columns: [GridItem(size, spacing: 16 * scale, alignment: .topLeading)],
+        let layout = MacGridLayout(landscape: landscape, scale: scale)
+        let size = GridItem.Size.adaptive(minimum: layout.minimum, maximum: layout.maximum)
+        LazyVGrid(columns: [GridItem(size, spacing: layout.spacing, alignment: .topLeading)],
                   alignment: .leading, spacing: 20 * scale, content: content)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, layout.inset)
     }
 }
 
@@ -2817,20 +2829,26 @@ private struct MacSectionPage: View {
     @State private var more = true
     @State private var failure: LocalizedStringResource?
 
+    private var landscape: Bool {
+        guard mode == .collections else { return false }
+        let address = LibraryPresentationSettings.collectionCoverAddress(accountID: owner.account.id, libraryID: section.id)
+        return owner.homePresentation.settings.collectionCoverLayout(at: address).style(for: items) == .landscape
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 MacBrowseHeading(title: mode == .titles ? section.displayName : Text(mode.displayName), count: total)
                 if !items.isEmpty {
-                    let address = LibraryPresentationSettings.collectionCoverAddress(accountID: owner.account.id, libraryID: section.id)
-                    let covers = owner.homePresentation.settings.collectionCoverLayout(at: address)
-                    MacGrid(items: items, landscape: mode == .collections && covers.style(for: items) == .landscape,
-                            captionView: mode.cardCaptionView)
+                    MacGrid(items: items, landscape: landscape, captionView: mode.cardCaptionView)
                 }
                 if let failure {
                     MacBrowseFailure(message: failure) { self.failure = nil }
                 } else if more {
-                    ProgressView().frame(maxWidth: .infinity).task(id: start) {
+                    Group {
+                        if items.isEmpty { MacPosterGridLoading(landscape: landscape, captionView: mode.cardCaptionView) }
+                        else { ProgressView().frame(maxWidth: .infinity) }
+                    }.task(id: start) {
                         do {
                             var next = request
                             next.startIndex = start
@@ -3088,7 +3106,8 @@ struct MacSearchResults: View {
                 if let failure = results.failure {
                     MacBrowseFailure(message: failure) { search.invalidate() }
                 } else if results.loading {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                    if count == 0 { MacPosterGridLoading(captionView: .search) }
+                    else { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
                 } else if results.items.isEmpty && results.people.isEmpty {
                     ContentUnavailableView.search(text: request.term)
                 }
@@ -3124,7 +3143,7 @@ private struct MacWatchlist: View {
                     MacGrid(items: visible, library: library, captionView: .watchlist)
                 } else if !failed {
                     if items == nil {
-                        ProgressView().frame(maxWidth: .infinity)
+                        MacPosterGridLoading(captionView: .watchlist)
                     } else if query.filter != .all, items?.isEmpty == false {
                         ContentUnavailableView {
                             Label("No titles match these filters.", systemImage: "line.3.horizontal.decrease.circle")

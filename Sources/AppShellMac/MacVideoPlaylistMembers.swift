@@ -37,7 +37,10 @@ struct MacVideoPlaylistMembers: View {
                 } else if let failure {
                     MacBrowseFailure(message: failure) { self.failure = nil }
                 } else if total == nil || items.count < (total ?? 0) {
-                    ProgressView().frame(maxWidth: .infinity).task(id: items.count) { await loadMore() }
+                    Group {
+                        if items.isEmpty { MacPosterGridLoading() }
+                        else { ProgressView().frame(maxWidth: .infinity) }
+                    }.task(id: items.count) { await loadMore() }
                 } else if items.isEmpty {
                     ContentUnavailableView("No videos", systemImage: "film")
                 }

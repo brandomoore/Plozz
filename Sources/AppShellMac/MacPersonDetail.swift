@@ -261,7 +261,7 @@ struct MacPersonDetail: View {
                     if let failure {
                         MacBrowseFailure(message: failure) { retry += 1 }
                     } else if items == nil {
-                        ProgressView().frame(maxWidth: .infinity)
+                        MacPosterGridLoading(captionView: .filmography)
                     } else if items?.isEmpty == true {
                         ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
                     }

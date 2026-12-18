@@ -135,8 +135,7 @@ public struct SkeletonCardView: View {
                 .aspectRatio(borderlessAspectRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    RoundedRectangle(cornerRadius: metrics.posterArtworkCornerRadius, style: .continuous)
-                        .fill(palette.fill)
+                    MediaArtworkSkeleton(cornerRadius: metrics.posterArtworkCornerRadius)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: metrics.posterArtworkCornerRadius, style: .continuous))
                 .plozzMediaEdge(cornerRadius: metrics.posterArtworkCornerRadius)
@@ -300,8 +299,7 @@ public struct SkeletonCardView: View {
             .aspectRatio(borderlessAspectRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
-                RoundedRectangle(cornerRadius: borderlessCornerRadius, style: .continuous)
-                    .fill(palette.fill)
+                MediaArtworkSkeleton(cornerRadius: borderlessCornerRadius)
                     .shimmering()
             }
             .clipShape(RoundedRectangle(cornerRadius: borderlessCornerRadius, style: .continuous))

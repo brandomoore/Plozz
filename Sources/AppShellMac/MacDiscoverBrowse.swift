@@ -3,6 +3,7 @@ import CoreModels
 import DiscoveryBrowseKit
 import MetadataKit
 import SeerService
+import SharedRendering
 import SwiftUI
 
 extension MediaItem {
@@ -87,7 +88,7 @@ struct MacDiscoverBrowse: View {
                     }
                     .id(ObjectIdentifier(model))
                 } else {
-                    ProgressView().frame(maxWidth: .infinity)
+                    MacPosterGridLoading(captionView: .search)
                 }
             }
             .onAppear {
@@ -128,6 +129,10 @@ private struct MacDiscoverFilters: View {
     }
 }
 
+private extension DiscoverRow {
+    var awaitingFirstPage: Bool { displayedItems.isEmpty && error == nil && (isLoading || nextPage == 1) }
+}
+
 private struct MacDiscoverRail: View {
     let library: MacLibrary
     let scope: MacDiscovery.Audience
@@ -150,6 +155,9 @@ private struct MacDiscoverRail: View {
                     }.frame(width: width)
                 }
             }
+        } else if row.awaitingFirstPage {
+            MacCardRail(title: Text(row.feed.title), customTitle: nil,
+                        loadingCard: .init(captionView: .search, showsSubtitle: true)) { _ in EmptyView() }
         } else {
             Text(row.feed.title).font(.title2.bold()).padding(.horizontal, 28)
         }
@@ -170,6 +178,7 @@ struct MacDiscoverGrid: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     MacBrowseHeading(title: Text(feed.title), count: items.count)
+                    if row.awaitingFirstPage { MacPosterGridLoading(captionView: .search) }
                     MacGrid(items: items, library: library, captionView: .search) { item in
                         guard let path, library.searchDiscovery?.permits(scope) == true else { return }
                         library.openSearchItem(item, path: path)
@@ -189,7 +198,9 @@ private struct MacDiscoverFooter: View {
 
     var body: some View {
         HStack {
-            if row.isLoading || attempt != nil {
+            if row.awaitingFirstPage {
+                EmptyView()
+            } else if row.isLoading || attempt != nil {
                 ProgressView().controlSize(.small)
             } else if let error = row.error {
                 Text(error.userMessage)
@@ -290,7 +301,10 @@ struct MacDiscoverDestination: View {
 
     @ViewBuilder private var footer: some View {
         if let failure { MacBrowseFailure(message: failure) { retry = UUID() } }
-        else if resolved == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
+        else if resolved == nil {
+            if case .title = route.content { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
+            else { MacPosterGridLoading(captionView: .search) }
+        }
     }
 
     private func load(_ discovery: MacDiscovery) async {

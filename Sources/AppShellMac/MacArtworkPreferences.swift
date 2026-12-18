@@ -102,6 +102,10 @@ extension MacMetadataRuntime {
 
 }
 
+extension EnvironmentValues {
+    @Entry var macArtworkSelectionPending = false
+}
+
 /// Identity and policy changes must withdraw old artwork immediately, while
 /// a pending online lookup always leaves the library image in place.
 struct MacPreferredArtwork<Content: View>: View {
@@ -123,7 +127,7 @@ struct MacPreferredArtwork<Content: View>: View {
         let area: ArtworkArea
         let identifiers: [String: String]
     }
-    @State private var resolved: (Scope, URL)?
+    @State private var resolved: (Scope, URL?)?
 
     var body: some View {
         let runtime = session.metadata
@@ -137,10 +141,12 @@ struct MacPreferredArtwork<Content: View>: View {
                                      identifiers: item.providerIDs) : nil
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
         content(supplemental.map { url in [url] + local.filter { $0 != url } } ?? local)
+            .environment(\.macArtworkSelectionPending, scope != nil && resolved?.0 != scope)
             .task(id: scope) {
                 guard let scope else { resolved = nil; return }
-                guard let url = await runtime.onlineArtwork(for: item, placements: placements,
-                                                           language: scope.locale, session: session) else { return }
+                let url = await runtime.onlineArtwork(for: item, placements: placements,
+                                                      language: scope.locale, session: session)
+                guard !Task.isCancelled else { return }
                 resolved = (scope, url)
             }
     }

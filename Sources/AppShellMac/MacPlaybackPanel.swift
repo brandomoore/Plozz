@@ -127,18 +127,19 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
         if let lookupItem {
             let local = artworkSource?.urls ?? []
             return AnyView(MacPreferredArtwork(item: lookupItem, area: .playback, placements: placements, local: local) { urls in
-                MacPanelImage(urls: urls, blurred: false)
+                MacPosterArtwork(urls: urls, maxPixels: 448, symbol: .init(for: lookupItem), glyphSize: 16)
             }.environment(session))
         }
         guard let art = artworkSource else { return nil }
-        return AnyView(MacPanelImage(urls: art.urls, blurred: art.blurred).environment(session))
+        return AnyView(MacPosterArtwork(urls: art.urls, maxPixels: 448, blurred: art.blurred,
+                                        symbol: .init(for: item), glyphSize: 16).environment(session))
     }
 
     var chapterArt: ((MediaChapter) -> AnyView?)? {
         guard owner?.active == true, !hideSpoilers, let session else { return nil }
         return { [weak session] chapter in
             guard let session, let url = chapter.imageURL else { return nil }
-            return AnyView(MacPanelImage(urls: [url], blurred: false).environment(session))
+            return AnyView(MacPosterArtwork(urls: [url], maxPixels: 448, glyphSize: 16).environment(session))
         }
     }
 
@@ -235,16 +236,4 @@ struct MacSystemMediaUpdates: View {
     }
 }
 
-private struct MacPanelImage: View {
-    let urls: [URL]
-    let blurred: Bool
-
-    var body: some View {
-        MacArtwork(candidates: urls, maxPixels: 448, blurred: blurred) { image, _, unavailable in
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
-            else if unavailable { Image(systemName: "film").foregroundStyle(.secondary) }
-            else { Rectangle().fill(.quaternary) }
-        }
-    }
-}
 #endif

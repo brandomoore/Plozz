@@ -4328,7 +4328,8 @@ struct PlozziOSInlineEpisodeEntry: View {
                 cornerRadius: metrics.landscapeArtworkCornerRadius,
                 title: captionSettings.showsLabels(in: .episodes) || episode.upcomingReleaseText != nil ? nil : EpisodeColumnPresentation(
                     item: episode, spoilerSettings: appModel.settings.spoilers.settings
-                ).titleLine
+                ).titleLine,
+                titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
             )
         }
         .frame(width: cardWidth, height: cardWidth * 9 / 16)

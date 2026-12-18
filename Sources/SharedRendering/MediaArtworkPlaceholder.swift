@@ -4,10 +4,7 @@ import CoreModels
 
 /// The neutral stand-in for media artwork that is missing or failed to load.
 ///
-/// One definition so a card without a poster looks the same on tvOS, iOS and
-/// iPadOS. Before this existed each surface rolled its own: the tvOS cards drew
-/// a glyph *and* repeated the title, while the iOS episode rows drew a bare
-/// filled rectangle with no glyph at all.
+/// Shared by the native Mac, TV and mobile artwork loaders.
 ///
 /// Normally text-free when a caption names the item. Surfaces that hide their
 /// captions supply a spoiler-safe title so missing artwork remains identifiable
@@ -16,6 +13,8 @@ import CoreModels
 /// Marked decorative so VoiceOver reads the card's real label instead of
 /// announcing an image.
 public struct MediaArtworkPlaceholder: View {
+    package nonisolated static let revealDuration = 0.36
+
     public enum Symbol: String, Sendable {
         case playback = "play.rectangle"
         case media = "rectangle.dashed"
@@ -33,6 +32,7 @@ public struct MediaArtworkPlaceholder: View {
     private let cornerStyle: RoundedCornerStyle
     private let title: Text?
     private let titleColor: Color
+    private let titleFont: Font
 
     /// - Parameters:
     ///   - tint: colour the wash and glyph derive from. Defaults to `.secondary`
@@ -51,7 +51,8 @@ public struct MediaArtworkPlaceholder: View {
         cornerRadius: CGFloat = 6,
         cornerStyle: RoundedCornerStyle = .continuous,
         title: Text? = nil,
-        titleColor: Color = .primary
+        titleColor: Color = .primary,
+        titleFont: Font = .headline
     ) {
         self.tint = tint
         self.glyphSize = glyphSize
@@ -60,6 +61,7 @@ public struct MediaArtworkPlaceholder: View {
         self.cornerStyle = cornerStyle
         self.title = title
         self.titleColor = titleColor
+        self.titleFont = titleFont
     }
 
     public var body: some View {
@@ -74,7 +76,7 @@ public struct MediaArtworkPlaceholder: View {
                 tint.opacity(0.08)
             }
             ArtworkPlaceholderContent(
-                title: title, foreground: titleColor,
+                title: title, foreground: titleColor, titleFont: titleFont,
                 symbol: Group {
                     if symbol != .media {
                         Image(systemName: symbol.rawValue)
@@ -88,13 +90,20 @@ public struct MediaArtworkPlaceholder: View {
     }
 }
 
-struct ArtworkPlaceholderContent<Symbol: View>: View {
+package struct ArtworkPlaceholderContent<Symbol: View>: View {
     let title: Text?
     let foreground: Color
+    let titleFont: Font
     let symbol: Symbol
-    @Environment(\.plozzMetrics) private var metrics
 
-    var body: some View {
+    package init(title: Text?, foreground: Color, titleFont: Font, symbol: Symbol) {
+        self.title = title
+        self.foreground = foreground
+        self.titleFont = titleFont
+        self.symbol = symbol
+    }
+
+    package var body: some View {
         if let title {
             ViewThatFits(in: .vertical) {
                 VStack(spacing: 8) {
@@ -112,10 +121,24 @@ struct ArtworkPlaceholderContent<Symbol: View>: View {
 
     private func label(_ title: Text) -> some View {
         title
-            .font(.system(size: metrics.cardTitleFontSize, weight: .semibold))
+            .font(titleFont)
             .foregroundStyle(foreground)
             .multilineTextAlignment(.center)
             .lineLimit(3)
+    }
+}
+
+/// A pending image has no failure glyph or title, including during its first fade.
+package struct MediaArtworkSkeleton: View {
+    @Environment(\.themePalette) private var palette
+    let cornerRadius: CGFloat
+
+    package init(cornerRadius: CGFloat = 0) { self.cornerRadius = cornerRadius }
+
+    package var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(palette.fill)
+            .accessibilityHidden(true)
     }
 }
 #endif

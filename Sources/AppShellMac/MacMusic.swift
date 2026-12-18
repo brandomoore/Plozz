@@ -48,12 +48,12 @@ struct MacMusicCover: View {
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 MacArtwork(url: url, maxPixels: compact ? 112 : 560, fadeIn: !playerArtwork,
-                           retainWhileLoading: playerArtwork) { image in
+                           retainWhileLoading: playerArtwork) { image, unavailable in
                     if let image {
                         image.resizable().scaledToFill()
-                    } else {
+                    } else if unavailable {
                         Image(systemName: symbol).font(compact ? .headline : .largeTitle).foregroundStyle(.secondary)
-                    }
+                    } else { MediaArtworkSkeleton() }
                 }
             }
             .clipShape(.rect(cornerRadius: kind == .artist ? DesktopMediaRailLayout.posterMaximum
@@ -1602,10 +1602,15 @@ final class MacArtworkCache {
         return owner
     }
 
+    func cachedCollage(for entry: AggregatedLibrary, library: MacLibrary) -> CGImage? {
+        guard let owner = try? coverOwner(entry, in: library) else { return nil }
+        let source = LibraryArtworkSource(library: entry, account: owner.resolvedAccount, scope: library.profileID)
+        return images.object(forKey: source.cacheIdentity as NSString)
+    }
+
     func collage(for entry: AggregatedLibrary, library: MacLibrary) async throws -> CGImage {
         let owner = try coverOwner(entry, in: library)
-        let source = LibraryArtworkSource(library: entry, account: .init(account: owner.account, provider: owner.provider),
-                                          scope: library.profileID)
+        let source = LibraryArtworkSource(library: entry, account: owner.resolvedAccount, scope: library.profileID)
         if let retry = emptyCovers[source.cacheIdentity], retry > .now { throw AppError.notFound }
         let image = try await image(key: source.cacheIdentity, library: library) {
             do {
@@ -1702,6 +1707,7 @@ struct MacArtwork<Content: View>: View {
     private let fadeIn: Bool
     private var retainWhileLoading = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.macArtworkSelectionPending) private var selectingArtwork
     private let content: (CGImage?, URL?, Bool) -> Content
     @Environment(MacSession.self) private var session
     private struct Request: Hashable {
@@ -1714,14 +1720,15 @@ struct MacArtwork<Content: View>: View {
 
     init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false, retainWhileLoading: Bool = false,
          @ViewBuilder content: @escaping (Image?) -> Content) {
-        self.init(url: url, maxPixels: maxPixels, blurred: blurred, fadeIn: fadeIn) { image, _ in content(image) }
-        self.retainWhileLoading = retainWhileLoading
+        self.init(url: url, maxPixels: maxPixels, blurred: blurred, fadeIn: fadeIn,
+                  retainWhileLoading: retainWhileLoading) { image, _ in content(image) }
     }
 
     /// `unavailable` distinguishes a missing or failed logo from a pending one.
-    init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false,
+    init(url: URL?, maxPixels: Int = 560, blurred: Bool = false, fadeIn: Bool = false, retainWhileLoading: Bool = false,
          @ViewBuilder content: @escaping (_ image: Image?, _ unavailable: Bool) -> Content) {
         self.urls = url.map { [$0] } ?? []
+        self.retainWhileLoading = retainWhileLoading
         self.maxPixels = maxPixels
         self.blurred = blurred
         self.content = { bitmap, _, unavailable in
@@ -1759,7 +1766,7 @@ struct MacArtwork<Content: View>: View {
                   prior.request.maxPixels == maxPixels, let priorURL = prior.url, urls.contains(priorURL) else { return nil }
             return prior.image
         }
-        let unavailable = request == nil || (current && visible == nil)
+        let unavailable = !selectingArtwork && (request == nil || (current && visible == nil))
         Group {
             if retainWhileLoading {
                 let held = !unavailable && visible == nil && resolved?.request.owner == request?.owner
@@ -1845,8 +1852,7 @@ struct MacPosterReveal<Content: View>: View {
             }
         }
         .transaction(value: image != nil) { transaction in
-            // Match CoreUI's UIKit-only PosterArtworkReveal, including the placeholder underlay.
-            transaction.animation = reveal ? .easeInOut(duration: 0.36) : nil
+            transaction.animation = reveal ? .easeInOut(duration: MediaArtworkPlaceholder.revealDuration) : nil
             guard image != nil, pending != nil else { return }
             transaction.addAnimationCompletion(criteria: .removed) { pending = nil }
         }

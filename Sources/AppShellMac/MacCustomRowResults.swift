@@ -59,6 +59,9 @@ struct MacCustomRowResults: View {
         VStack(alignment: .leading, spacing: 12) {
             if dismissed {
                 EmptyView()
+            } else if !expanded, items.isEmpty, request != nil {
+                MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
+                            loadingCard: .init(style: section.cardStyle, titleLogo: section.titleLogo)) { _ in EmptyView() }
             } else if expanded || items.isEmpty {
                 HStack {
                     title.font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -73,6 +76,7 @@ struct MacCustomRowResults: View {
                     }
                 }.padding(.horizontal, inset)
                 if !items.isEmpty { MacGrid(items: items, library: library) }
+                else if request != nil { MacPosterGridLoading() }
             } else {
                 let appearance = HomeRowAppearance(style: section.cardStyle, titleLogo: section.titleLogo)
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
@@ -84,7 +88,7 @@ struct MacCustomRowResults: View {
                     }
                 }
             }
-            if !dismissed { status.padding(.horizontal, inset) }
+            if !dismissed, !items.isEmpty || request == nil { status.padding(.horizontal, inset) }
         }
         .task(id: request) {
             guard library.active, let request else { return }

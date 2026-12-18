@@ -649,7 +649,12 @@ The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
 profiles or servers retires the cache and cancels outstanding requests.
-Newly decoded, visible posters fade in over their placeholders. Warm cache
+Search and other media grids reserve poster slots at the selected density
+while the first results load. Partial results stay visible as more arrive.
+Cards use the shared neutral loading surface until artwork resolves. Only a
+missing or failed image shows a fallback, with a spoiler-safe title when
+the card has no other label. Newly decoded, visible posters fade in over
+their placeholders. Warm cache
 hits and Reduce Motion skip the fade. Only the picture transitions, not the
 playback overlay or a loaded Home hero. Continue Watching measures contrast
 off the main thread using the already decoded logo and background.

@@ -528,7 +528,7 @@ struct NativeLibraryArtworkOverlay: View {
                 MediaArtworkPlaceholder(
                     tint: .secondary, symbol: symbol,
                     cornerRadius: PlozzTheme.Metrics.posterArtCornerRadius,
-                    title: title
+                    title: title, titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
                 )
             }
             indicators

@@ -306,15 +306,20 @@ private struct MacSeriesThumbnail: View {
             .overlay {
                 MacPreferredArtwork(item: episode, area: .episodes, placements: [.episodeThumbnail],
                                     local: art.url.map { [$0] } ?? []) { urls in
-                    MacArtwork(candidates: urls, blurred: art.blurred, fadeIn: true) { image, _, _ in
-                        if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+                    MacArtwork(candidates: urls, blurred: art.blurred, fadeIn: true) { image, _, unavailable in
+                        if let image { ArtworkFillImage(Image(decorative: image, scale: 1)) }
+                        else if unavailable && episode.isUpcomingUnaired {
+                            MediaArtworkPlaceholder(symbol: .media, cornerRadius: CardGeometry.radius)
+                        } else { MediaArtworkSkeleton() }
                     }
                 }
             }
             .macWatchStatus(episode, spoilers: spoilers)
             .overlay {
-                Image(systemName: "play.circle.fill").font(.largeTitle)
-                    .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)
+                if !episode.isUpcomingUnaired {
+                    Image(systemName: "play.circle.fill").font(.largeTitle)
+                        .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)
+                }
             }
             .overlay(alignment: .bottom) {
                 if progressBars, let progress = episode.resumeProgressFraction {

@@ -192,16 +192,14 @@ struct MacResumeArtwork: View {
                     default:
                         Color.clear.overlay { ArtworkFillImage(picture) }.clipped()
                     }
-                } else if missingArtwork {
-                    Rectangle().fill(Color.gray.opacity(0.35).gradient)
+                } else if missingArtwork && showsCaption && style != .logoAndArtwork {
+                    MediaArtworkPlaceholder(symbol: .init(for: item), cornerRadius: CardGeometry.radius)
                 } else {
-                    Color.clear
+                    MediaArtworkSkeleton()
                 }
             }
             if (style == .logoAndArtwork && !carriesTitle) || (missingArtwork && !showsCaption) {
                 MacResumeWordmark(logo: logo, title: title, pending: logoPending, backdropPixels: image)
-            } else if image == nil {
-                Image(systemName: "film").font(.title).foregroundStyle(.secondary)
             }
             if !hidePlayback {
                 MacResumeIndicators(style: style, details: details, item: item, showsCaption: showsCaption, download: download)

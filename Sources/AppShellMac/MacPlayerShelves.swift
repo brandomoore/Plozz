@@ -527,7 +527,7 @@ private struct MacPlaylistSlot: View {
             } else if let failure {
                 Button("Retry") { playlist.retry() }.help(Text(failure.userMessage))
             } else {
-                ProgressView().controlSize(.small)
+                MacPosterSkeleton(style: .landscape, captionView: .playlists, showsSubtitle: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -590,10 +590,7 @@ struct MacPlayerEpisodeCard: View {
                     MacPreferredArtwork(item: item, area: .playback,
                                         placements: item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero],
                                         local: art.url.map { [$0] } ?? []) { urls in
-                        MacArtwork(candidates: urls, maxPixels: 480, blurred: art.blurred, fadeIn: true) { image, _, _ in
-                            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
-                            else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
-                        }
+                        MacPosterArtwork(urls: urls, maxPixels: 480, blurred: art.blurred, symbol: .init(for: item))
                     }
                 }
                 .overlay(alignment: .bottom) {

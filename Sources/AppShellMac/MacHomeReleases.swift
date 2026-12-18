@@ -209,13 +209,14 @@ private struct MacReleaseArtwork: View {
                     ZStack(alignment: .bottomLeading) {
                         MacPreferredArtwork(item: item, area: .homeRows, placements: [.homeHero, .poster],
                                             local: pictures.macArtworkURLs) { urls in
-                            MacArtwork(candidates: urls, fadeIn: true) { image, _, _ in
+                            MacArtwork(candidates: urls, fadeIn: true) { image, _, unavailable in
                                 if let image {
                                     FeaturedArtwork.releasePicture(Image(decorative: image, scale: 1),
                                         aspect: FeaturedArtwork.releaseAspect(in: size), reduceTransparency: reduceTransparency)
-                                } else {
-                                    Image(systemName: "film").font(.title).foregroundStyle(.secondary)
-                                }
+                                } else if unavailable {
+                                    MediaArtworkPlaceholder(tint: .white, glyphSize: size.width * 0.12,
+                                                            symbol: .init(for: item), cornerRadius: CardGeometry.radius)
+                                } else { MediaArtworkSkeleton() }
                             }
                         }.frame(width: size.width, height: size.height)
                         FeaturedArtwork.scrim(height: size.height).opacity(ContinueWatchingCardShape.scrimDepth)

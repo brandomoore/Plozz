@@ -193,9 +193,13 @@ private struct MacOfflineDetail: View {
                 let hidden = session.spoilers.shouldHideThumbnail(for: item)
                 if let url = hidden && session.spoilers.mode == .placeholder ? item.seriesPosterURL : item.backdropURL,
                    url.isFileURL {
-                    MacArtwork(url: url, maxPixels: 1040, blurred: hidden && session.spoilers.mode == .blur) { image in
-                        image?.resizable().scaledToFit().frame(maxHeight: 300).clipShape(CardGeometry.content)
+                    MacArtwork(url: url, maxPixels: 1040, blurred: hidden && session.spoilers.mode == .blur,
+                               fadeIn: true) { image, unavailable in
+                        if let image { image.resizable().scaledToFit() }
+                        else if unavailable { MediaArtworkPlaceholder(symbol: .init(for: item)) }
+                        else { MediaArtworkSkeleton() }
                     }
+                    .frame(maxHeight: 300).clipShape(CardGeometry.content)
                 }
                 Text(verbatim: session.spoilers.title(for: item)).font(.largeTitle.bold())
                 if let title = item.parentTitle { Text(verbatim: title).font(.headline) }
