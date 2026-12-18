@@ -31,6 +31,7 @@ actor LoopbackHTTPServer {
     private var connections: [UUID: (NWConnection, Task<Void, Never>)] = [:]
     private var stopped = false
     private(set) var requests: [Request] = []
+    var isIdle: Bool { connections.isEmpty }
 
     init(respond: @escaping @Sendable (Request) async -> Response) throws {
         self.respond = respond

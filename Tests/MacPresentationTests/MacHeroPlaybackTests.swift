@@ -258,6 +258,17 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertEqual(other.playback.settings.streaming, .default)
     }
 
+    private func wait(_ message: String, until ready: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(try await ready()) {
+            guard ContinuousClock.now < deadline else {
+                XCTFail(message)
+                throw AppError.invalidResponse
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     func testDetailQualityMenuOverridesOnlyTheRequestedPlayback() async throws {
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         let movie = #"{"Id":"film","Name":"Daybreak","Type":"Movie","RunTimeTicks":350000000}"#
@@ -298,16 +309,6 @@ final class MacHeroPlaybackTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
-        func wait(_ message: String, until ready: () async -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(5)
-            while !(await ready()) {
-                guard ContinuousClock.now < deadline else {
-                    XCTFail(message)
-                    throw AppError.invalidResponse
-                }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
         try await wait("Movie details did not load") {
             await listener.requests.contains { $0.target.contains("SpecialFeatures") }
         }
@@ -395,8 +396,59 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
     }
 
+    private struct CatalogCarousel: View {
+        let titles: [MediaItem]
+        @State private var selectedID: String?
+
+        var body: some View {
+            ScrollView {
+                MacHomeCarousel(titles: titles, settings: .default, obscured: false, reduceMotion: true, selectedID: $selectedID)
+            }
+            .environment(\.colorScheme, .dark)
+            .environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceTransparency, true)
+            .background(.black)
+        }
+    }
+
+    private let catalogMovie = """
+    {"Id":"local","Name":"Daybreak","Type":"Movie","ProviderIds":{"Tmdb":"42"},
+     "RunTimeTicks":350000000,"UserData":{"PlaybackPositionTicks":160000000}}
+    """
+
+    private func mountCatalogHero(in session: MacSession, library: MacLibrary,
+                                  following: [MediaItem] = []) -> (NSWindow, NSView) {
+        library.viewer.heroBackground.settings.trailerSources = .off
+        let seed = MediaItem(id: "catalog", title: "Daybreak", originalLanguage: "en", kind: .movie,
+                             providerIDs: ["Tmdb": "42"], locallyValidatedPlayableSource: false,
+                             sourceAccountID: library.account.id)
+        let host = NSHostingView(rootView: CatalogCarousel(titles: [seed] + following).environment(session))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        return (window, host)
+    }
+
+    private func resumePoint(in host: NSView) -> CGPoint {
+        let top = DesktopHomeHero.height(in: host.bounds.height) - 54
+        return CGPoint(x: DesktopMediaRailLayout.pageInset + 95, y: host.bounds.height - top)
+    }
+
+    private func showsResume(in host: NSView) throws -> Bool {
+        let image = try renderedShelf(host)
+        let point = resumePoint(in: host)
+        let top = host.bounds.height - point.y
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        return (0..<40).filter { offset in
+            let x = Int((point.x + CGFloat(offset) - 20) * scale)
+            return (image.colorAt(x: x, y: Int((top - 9) * scale))?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.5
+        }.count > 30
+    }
+
     func testMountedCatalogHeroPlaysOnlyTheVerifiedLocalID() async throws {
-        let movie = #"{"Id":"local","Name":"Daybreak","Type":"Movie","ProviderIds":{"Tmdb":"42"},"RunTimeTicks":62400000000,"UserData":{"PlaybackPositionTicks":4200000000}}"#
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let movie = catalogMovie
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/Users/viewer/Items", request.target.contains("searchTerm=") || request.target.contains("Ids=local") {
@@ -404,53 +456,124 @@ final class MacHeroPlaybackTests: XCTestCase {
             }
             if path == "/Users/viewer/Items/local" { return .json(movie) }
             if path == "/Items/local/PlaybackInfo" {
-                return .json(#"{"MediaSources":[{"Id":"file","Container":"mp4","SupportsDirectPlay":true}]}"#)
+                return .json("""
+                {"MediaSources":[{"Id":"file","Container":"mp4","SupportsDirectPlay":true,
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                """)
             }
+            if path == "/Videos/local/stream.mp4" {
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: "daybreak")
+            }
+            if path.hasPrefix("/Sessions/Playing") { return .init(status: 204) }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
         let session = try await session(using: listener)
         let library = try XCTUnwrap(session.library)
-        let seed = MediaItem(id: "catalog", title: "Daybreak", originalLanguage: "en", kind: .movie, providerIDs: ["Tmdb": "42"],
-                             locallyValidatedPlayableSource: false, sourceAccountID: library.account.id)
-        let size = CGSize(width: 760, height: 480)
-        let window = offscreenWindow(size: size)
-        let host = NSHostingView(rootView: ScrollView {
-            MacHomeCarousel(titles: [seed], settings: .default, obscured: false, reduceMotion: true,
-                            selectedID: .constant(seed.stablePresentationID))
-        }.environment(session).environment(\.colorScheme, .dark).environment(\.appearsActive, true)
-            .environment(\._accessibilityReduceTransparency, true).background(.black))
-        host.sizingOptions = []
-        window.contentView = host
-        window.orderBack(nil)
+        library.playback.settings.resumeRewindInterval = .off
+        let (window, host) = mountCatalogHero(in: session, library: library)
         defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
-        let top = DesktopHomeHero.height(in: size.height) - 54
-        let point = CGPoint(x: DesktopMediaRailLayout.pageInset + 95, y: host.isFlipped ? top : size.height - top)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while true {
-            await Task.yield()
-            let image = try renderedShelf(host)
-            let scale = CGFloat(image.pixelsWide) / size.width
-            let visible = (0..<40).filter { offset in
-                let x = Int((point.x + CGFloat(offset) - 20) * scale)
-                return (image.colorAt(x: x, y: Int((top - 9) * scale))?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.5
-            }.count > 30
-            if visible || ContinuousClock.now >= deadline {
-                let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
-                                         uniformTypeIdentifier: "public.png")
-                shot.name = "Verified-Resume"
-                shot.lifetime = .keepAlways
-                add(shot)
-                guard visible else { return XCTFail("The verified movie never gained Resume") }
-                break
-            }
-            try await Task.sleep(for: .milliseconds(20))
+        try await wait("The verified movie never gained Resume") { try self.showsResume(in: host) }
+        let image = try renderedShelf(host)
+        let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = "Verified-Resume"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let before = await listener.requests
+        XCTAssertFalse(before.contains { $0.target.contains("PlaybackInfo") || $0.target.hasPrefix("/Videos/") })
+        try click(window, at: resumePoint(in: host))
+        try await wait("Resume did not prepare the verified movie") { !session.busy && session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.volume, 0)
+        XCTAssertEqual(player.engine.volume, 0)
+        guard case .video(let request) = player.request, case .authenticatedHTTP(let source) = request.playbackSource else {
+            return XCTFail("Resume did not use the verified library source")
         }
-        try click(window, at: host.convert(point, to: nil))
-        while session.busy, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(source.accountID, library.account.id)
+        XCTAssertEqual(source.itemID, "local")
+        XCTAssertEqual(request.startPosition, 16, accuracy: 0.01)
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let engine = player.engine
+        try await wait("No native video item for the resumed movie") {
+            engine.nativePlayerLayer?.player?.currentItem != nil
+        }
+        let item = try XCTUnwrap(engine.nativePlayerLayer?.player?.currentItem)
+        let output = AVPlayerItemVideoOutput(outputSettings: nil)
+        item.add(output)
+        defer { item.remove(output) }
+        func frameTime() -> TimeInterval? {
+            guard engine.hasFirstFrameReadyForDisplay, engine.nativePlayerLayer?.isReadyForDisplay == true,
+                  !engine.isSeeking, player.state == .playing else { return nil }
+            var displayed = CMTime.invalid
+            guard output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: &displayed) != nil else { return nil }
+            return engine.presentationAxisMap.sourceSeconds(forItemSeconds: displayed.seconds)
+        }
+        var first: TimeInterval?
+        try await wait("No decoded frame at resume") {
+            first = frameTime()
+            return first != nil
+        }
+        let start = try XCTUnwrap(first)
+        XCTAssertEqual(start, 16, accuracy: 0.5)
+        XCTAssertEqual(engine.currentTime, start, accuracy: 0.5)
+        var advanced = start
+        try await wait("Resumed picture did not advance") {
+            guard let next = frameTime() else { return false }
+            advanced = next
+            return next > start + 0.5 && engine.currentTime > start + 0.5
+        }
+        print("MAC_HERO_RESUME first=\(start) advanced=\(advanced)")
+        XCTAssertTrue(engine.nativePlayerLayer?.player?.currentItem === item)
+        XCTAssertEqual(engine.volume, 0)
         let requests = await listener.requests
         XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Items/local/PlaybackInfo") })
+        XCTAssertTrue(requests.contains { $0.target.hasPrefix("/Videos/local/stream.mp4") })
         XCTAssertFalse(requests.contains { $0.target.contains("/catalog") || $0.target.contains("Ids=catalog") })
-        XCTAssertEqual(session.player?.volume, 0)
+    }
+
+    func testMountedCatalogHeroDropsLateVerificationAfterPaging() async throws {
+        let movie = catalogMovie
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("Ids=local") {
+                for await _ in gate.stream { break }
+            } else if !request.target.contains("searchTerm=Daybreak") {
+                return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+            return .json(#"{"Items":[\#(movie)],"TotalRecordCount":1}"#)
+        }
+        defer { gate.continuation.finish() }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        let other = MediaItem(id: "other", title: "Nightfall", kind: .movie, providerIDs: ["Tmdb": "43"],
+                              locallyValidatedPlayableSource: false, sourceAccountID: library.account.id)
+        let (window, host) = mountCatalogHero(in: session, library: library, following: [other])
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        try await wait("The first slide never requested verification of its search match") {
+            await listener.requests.contains { $0.target.contains("Ids=local") }
+        }
+        XCTAssertFalse(try showsResume(in: host))
+        let height = DesktopHomeHero.height(in: host.bounds.height)
+        let next = CGPoint(x: 730, y: host.bounds.height - height / 2)
+        try click(window, at: next)
+        try await wait("Next did not start the second slide's lookup") {
+            await listener.requests.contains { $0.target.contains("searchTerm=Nightfall") }
+        }
+        let idle = await listener.isIdle
+        XCTAssertFalse(idle, "The first slide's lookup must span the transition")
+        gate.continuation.finish()
+        try await wait("The held verification did not finish") { await listener.isIdle }
+        XCTAssertFalse(try showsResume(in: host))
+        try click(window, at: resumePoint(in: host))
+        XCTAssertFalse(session.busy)
+        // Only a fresh verification on the original slide may restore the action.
+        try click(window, at: next)
+        try await wait("Paging back did not restore Resume") { try self.showsResume(in: host) }
+        XCTAssertNil(session.player)
+        XCTAssertNil(session.failure)
+        let requests = await listener.requests
+        XCTAssertEqual(requests.filter { $0.target.contains("Ids=local") }.count, 2)
+        XCTAssertFalse(requests.contains { $0.target.contains("PlaybackInfo") || $0.target.hasPrefix("/Videos/") })
     }
 
     func testSeriesFindsProgressWhenSeasonSummariesOmitIt() async throws {

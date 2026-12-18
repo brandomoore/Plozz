@@ -640,7 +640,10 @@ in a batch. `MacMediaLinkPlaybackTests` checks paused seeks
 in both directions across preview clips using the decoded frame's source
 timestamp, not just the requested offset.
 
-`MacHeroPlaybackTests` opens Quality on Details, plays a muted local fixture
+`MacHeroPlaybackTests` checks decoded frame timestamps and advancement after
+resuming a verified catalog match. It also holds verification across a slide
+change to check that the old Resume action cannot appear on the new title.
+It opens Quality on Details, plays a muted local fixture
 at a custom limit, then checks that a fresh request uses the profile limit.
 `MacSetupPresentationTests` changes quality while paused and checks that
 canceling an invalid bitrate or applying a valid one preserves the saved defaults.
