@@ -200,6 +200,7 @@ struct PlozziOSHomeEmptyState: View {
 }
 
 struct PlozziOSHomeView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homeLiveTVSnapshot) private var liveTV
     @Environment(\.openWatchlist) private var openWatchlist
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -427,15 +428,20 @@ struct PlozziOSHomeView: View {
         return appModel.navigationLibrariesScopeKey
     }
 
+    private var homeEditAnimation: Animation? {
+        reduceMotion ? nil : .smooth(duration: 0.32)
+    }
+
     private var editHomeAction: (() -> Void)? {
         guard let scope = homeEditScope else { return nil }
         return {
             guard scope == homeEditScope else { return }
             viewModel.noteHomeNavigationInteraction()
-            homeEditSession = PlozziOSHomeEditSession(
+            let session = PlozziOSHomeEditSession(
                 scope: scope, settings: appModel.settings, accounts: appModel.accountsProviders.resolvedActiveAccounts,
                 initialRow: homeViewport.anchor
             )
+            withAnimation(homeEditAnimation) { homeEditSession = session }
         }
     }
 
@@ -920,6 +926,7 @@ struct PlozziOSHomeView: View {
             presentation: appModel.settings.libraryPresentation.settings
         )
         let hasMedia = heroSlotState == .content || presentationRows.contains(where: \.showsHomeMedia)
+        let selectedHero = displayHeroItems.first { heroPinnedItemIDs.contains($0.id) } ?? displayHeroItems.first
         let scroll = PlozziOSHomeScrollView(
             heroActive: heroSlotState != .hidden, showsPageActions: usesScrollingPageActions,
             mediaOpacity: hasMedia ? contentEntrance.opacity : 1
@@ -935,6 +942,7 @@ struct PlozziOSHomeView: View {
                 PlozziOSHomeHeroSkeleton(style: heroStyle, logoSize: appModel.settings.hero.settings.logoSize)
             case .content:
                 PlozziOSHomeHeroCarousel(
+                    selectedItemID: selectedHero?.id,
                     items: displayHeroItems,
                     autoAdvance: appModel.settings.hero.effectiveSettings.autoAdvance && pendingResumeRequest == nil,
                     autoAdvanceSeconds:
@@ -1142,18 +1150,20 @@ struct PlozziOSHomeView: View {
                 guard !Task.isCancelled else { return }
                 heroCompletedLoadKey = heroLoadKey
             }
-        return Group {
+        return ZStack(alignment: .top) {
             if let editSession {
                 PlozziOSHomeEditor(
                     session: editSession, appModel: appModel, viewModel: viewModel, content: content,
-                    presentations: presentationRows, heroItem: heroSlotState == .content ? displayHeroItems.first : nil
+                    presentations: presentationRows, heroItem: heroSlotState == .content ? selectedHero : nil
                 ) { row in
                     homeViewport.restore(row)
-                    homeEditSession = nil
+                    withAnimation(homeEditAnimation) { homeEditSession = nil }
                 }
                 .id(ObjectIdentifier(visibility))
+                .transition(.scale(scale: 1.08, anchor: .top).combined(with: .opacity))
             } else {
                 feed
+                    .transition(.scale(scale: 0.92, anchor: .top).combined(with: .opacity))
             }
         }
     }
@@ -1958,7 +1968,7 @@ struct PlozziOSHomeHeroCarousel: View {
     @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HeroTrailerController.self) private var trailerController
-    @State private var selectedItemID: String?
+    @State var selectedItemID: String? = nil
     /// Identity of the title currently on screen, used to stay on it when a
     /// curation/enrichment pass hands back the same title under a different copy id
     /// (the "hero changes images a few times while loading" report). Deliberately a

@@ -9,6 +9,30 @@ import XCTest
 
 @MainActor
 final class HomeCardRoutingTests: XCTestCase {
+    func testEditHomeMotionTracksIndependentWidgetRhythmsAndStopsAtRest() {
+        let size = CGSize(width: 400, height: 210)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let samples = (0...240).map { frame in
+            HomeEditMotion(time: Double(frame) / 60, seed: 0).effectValue(size: size)
+        }
+        let positions = samples.map { center.applying($0) }
+        let horizontal = positions.map { $0.x - center.x }
+        let vertical = positions.map { $0.y - center.y }
+        let angles = samples.map { atan2($0.m12, $0.m11) * 180 / .pi }
+        func check(_ values: [CGFloat], amplitude: CGFloat, cyclesPerSecond: CGFloat) {
+            XCTAssertEqual(values.map(abs).max() ?? 0, amplitude, accuracy: 0.01)
+            let peaks = (1..<(values.count - 1)).filter { values[$0] > values[$0 - 1] && values[$0] >= values[$0 + 1] }
+            guard let first = peaks.first, let last = peaks.last, first < last else {
+                return XCTFail("Expected repeated peaks")
+            }
+            XCTAssertEqual(CGFloat(peaks.count - 1) * 60 / CGFloat(last - first), cyclesPerSecond, accuracy: 0.025)
+        }
+        check(horizontal, amplitude: 0.4, cyclesPerSecond: 3.726)
+        check(vertical, amplitude: 0.4, cyclesPerSecond: 3.515)
+        check(angles, amplitude: 0.428, cyclesPerSecond: 3.9)
+        XCTAssertTrue(HomeEditMotion(time: nil, seed: 42).effectValue(size: size).isIdentity)
+    }
+
     func testEditHomeKeepsDiscoveredRowsAndUndoesRemovalWithoutRevertingLaterChanges() throws {
         let suite = "HomeCardRoutingTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

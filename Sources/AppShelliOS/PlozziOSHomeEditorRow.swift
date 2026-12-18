@@ -4,6 +4,50 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
+enum HomeEditCardLayout {
+    static let contentInset = PlozzTheme.Spacing.medium
+    static let gap = PlozziOSPageHeaderLayout.horizontalInset
+    // Leave space inside the List cell for the remove button's full hit target.
+    static let top = PlozzTheme.Spacing.medium
+    static let bottom = gap - top
+}
+
+private struct HomeEditJiggle: ViewModifier {
+    let active: Bool
+    let identifier: String
+
+    func body(content: Content) -> some View {
+        let seed = identifier.hashValue.magnitude
+        TimelineView(.animation(paused: !active)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            content.modifier(HomeEditMotion(time: active ? time : nil, seed: seed).ignoredByLayout())
+        }
+    }
+}
+
+struct HomeEditMotion: GeometryEffect {
+    let time: TimeInterval?
+    let seed: UInt
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard let time else { return ProjectionTransform(CGAffineTransform.identity) }
+        // The three measured widget oscillations drift independently. Sample
+        // elapsed time rather than rounding half-cycles to display frames.
+        func wave(_ frequency: Double, shift: Int) -> Double {
+            let phase = Double((seed >> shift) & 0xffff) / 65536
+            return sin(2 * .pi * (frequency * time + phase))
+        }
+        let x = 0.4 * wave(3.726, shift: 0)
+        let y = 0.4 * wave(3.515, shift: 16)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        // Cap the edge travel at 1.5 points on wider tablet cards.
+        let angle = min(0.00747, 1.5 / max(1, center.x)) * wave(3.9, shift: 32)
+        return ProjectionTransform(CGAffineTransform(translationX: center.x + x, y: center.y + y)
+            .rotated(by: angle)
+            .translatedBy(x: -center.x, y: -center.y))
+    }
+}
+
 struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     let title: Text
     let identifier: String
@@ -18,20 +62,18 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tilted = false
-    @State private var lifted = false
 
     var body: some View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
         let animates = moving && !arriving && !reduceMotion && scenePhase == .active
-        let direction = animates ? (tilted ? 1.0 : -1.0) : 0
         preview(heading)
             .homePreviewPresentation(isShowcase: false)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, MobileSettingsMetrics.rowVerticalInset)
-            .clipShape(RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius))
+            .padding([.leading, .vertical], HomeEditCardLayout.contentInset)
+            .clipped()
+            .padding(.trailing, HomeEditCardLayout.contentInset)
             .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
             .overlay {
                 Button(action: edit) {
@@ -56,22 +98,11 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
                 .padding(.leading, -PlozzTheme.Spacing.medium)
                 .padding(.top, -PlozzTheme.Spacing.medium)
             }
-            .visualEffect { effect, geometry in
-                // Keep the edges moving about 1.4 points even on wide iPad rows.
-                effect.rotationEffect(.radians(direction * atan(2.8 / max(1, geometry.size.width))))
-            }
-            .offset(y: animates ? (lifted ? -0.4 : 0.4) : 0)
-            .onChange(of: animates, initial: true) { _, active in
-                let phase = identifier.hashValue.magnitude
-                let tilt = Animation.easeInOut(duration: 0.128).repeatForever().delay(Double(phase % 256) / 1000)
-                let lift = Animation.easeInOut(duration: 0.142).repeatForever().delay(Double((phase >> 8) % 284) / 1000)
-                withAnimation(active ? tilt : nil) { tilted = active }
-                withAnimation(active ? lift : nil) { lifted = active }
-            }
+            .modifier(HomeEditJiggle(active: animates, identifier: identifier))
             .opacity(arriving && !reduceMotion ? 0 : 1)
             .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
-            .padding(.top, PlozzTheme.Spacing.medium)
-            .padding(.bottom, PlozzTheme.Spacing.xSmall)
+            .padding(.top, HomeEditCardLayout.top)
+            .padding(.bottom, HomeEditCardLayout.bottom)
     }
 
     private var heading: Text {
@@ -106,19 +137,19 @@ struct HomeRowLanding: View {
     var body: some View {
         let radius = MobileSettingsMetrics.groupCornerRadius
         let width = max(0, frame.width - 2 * PlozziOSPageHeaderLayout.horizontalInset)
-        let height = max(0, frame.height - PlozzTheme.Spacing.medium - PlozzTheme.Spacing.xSmall)
+        let height = max(0, frame.height - HomeEditCardLayout.gap)
         VStack(alignment: .leading, spacing: 7) {
             Capsule().frame(width: width * 0.32, height: 8)
             Capsule().frame(width: width * 0.44, height: 6)
         }
         .foregroundStyle(palette.primaryText.opacity(0.16))
-        .padding(.leading, PlozziOSPageHeaderLayout.horizontalInset)
+        .padding(.leading, HomeEditCardLayout.contentInset)
         .frame(width: width, height: height, alignment: .leading)
         .background(palette.backgroundBase, in: RoundedRectangle(cornerRadius: radius))
         .settingsGroupSurface(cornerRadius: radius)
         .shadow(color: .black.opacity(settled ? 0 : 0.22), radius: 18, y: 8)
         .scaleEffect(settled ? 1 : 1.16)
-        .position(x: frame.midX, y: frame.minY + PlozzTheme.Spacing.medium + height / 2)
+        .position(x: frame.midX, y: frame.minY + HomeEditCardLayout.top + height / 2)
         .offset(y: settled ? 0 : max(180, height))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -136,26 +167,21 @@ struct HomeRowLanding: View {
 struct PlozziOSHomeHeroPreview: View {
     let item: MediaItem?
     let spoilers: SpoilerSettings
+    @Environment(\.plozzMetrics) private var metrics
 
     var body: some View {
-        HStack {
+        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)) {
             Text("Hero")
                 .font(PlozziOSMediaRailLayout.headingFont)
                 .plozzForeground(.primary)
-            Spacer()
-            Group {
-                if let item {
-                    GeometryReader { proxy in
-                        FeaturedCardArtwork(item: item, size: proxy.size, spoilerSettings: spoilers) { EmptyView() }
-                    }
-                } else {
-                    HomeLayoutSwatch(style: .carousel)
-                }
+                .frame(minHeight: item == nil ? MobileSettingsMetrics.rowMinHeight : nil)
+            if let item {
+                PlozziOSHomeHeroStill(item: item, spoilers: spoilers)
+                    .id(item.stablePresentationID)
+                    .environment(\.plozzArtworkArea, .home)
+                    .clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius))
             }
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .frame(height: MobileSettingsMetrics.rowMinHeight * 2)
         }
-        .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
     }
 }
 
@@ -166,19 +192,26 @@ struct PlozziOSHomeRowPreview: View {
     let presentation: HomePresentationRow?
     let appModel: PlozziOSAppModel
     let viewModel: HomeViewModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plozzMetrics) private var metrics
 
     private var spoilers: SpoilerSettings { appModel.settings.spoilers.settings }
 
     var body: some View {
         Group {
             if let presentation, presentation.showsHomeMedia {
+                // The card supplies its own gutter. Give the rail back its page
+                // inset so it fits the artwork to the actual preview width.
+                let inset = presentation.appearance.style == .featured && !metrics.usesDesktopSizing
+                    ? PlozziOSPageHeaderLayout.horizontalInset
+                    : PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
                 preview(presentation)
+                    .padding(.leading, -inset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             } else {
                 title.font(PlozziOSMediaRailLayout.headingFont)
                     .plozzForeground(.primary)
                     .frame(minHeight: MobileSettingsMetrics.rowMinHeight)
-                    .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
             }
         }
     }

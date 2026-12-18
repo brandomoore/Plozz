@@ -3,10 +3,11 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
-    private func openEditor() -> (XCUIApplication, (String) -> Void) {
+    private func openEditor(pageHero: Bool = false) -> (XCUIApplication, (String) -> Void) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if pageHero { app.launchArguments += ["--minute-hero", "--editor-hero-pair"] }
         app.launch()
         addTeardownBlock { @MainActor in app.terminate() }
         func tap(_ identifier: String) {
@@ -14,10 +15,32 @@ final class HomeScrollGestureTests: XCTestCase {
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
             button.tap()
         }
+        if pageHero {
+            let artwork = app.buttons["home-hero-artwork-detail"].firstMatch
+            XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 15))
+            XCTAssertEqual(artwork.value as? String, "Opening Scene")
+            let start = artwork.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.3))
+            start.press(forDuration: 0.05, thenDragTo: artwork.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.3)))
+            let paged = expectation(for: NSPredicate(format: "value == %@", "Striped Horizon"), evaluatedWith: artwork)
+            wait(for: [paged], timeout: 5)
+        }
         tap("home-profile-menu")
         XCTAssertTrue(app.buttons["home-profile-settings"].waitForExistence(timeout: 5))
         tap("home-profile-edit")
         return (app, tap)
+    }
+
+    func testEditHomeShowsTheCurrentHeroAsAnInertFullWidthPreview() {
+        let (app, tap) = openEditor(pageHero: true)
+        let hero = app.buttons["home-edit-hero"]
+        XCTAssertTrue(hero.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(app.buttons["home-hero-play"].exists)
+        XCTAssertFalse(app.buttons["home-hero-artwork-detail"].exists)
+        checkMinuteHero(app, minimumSpan: 0.7)
+        tap("home-edit-done")
+        let original = app.buttons["home-hero-artwork-detail"].firstMatch
+        XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(original.value as? String, "Striped Horizon")
     }
 
     func testEditHomeAddsCustomAndExistingRowsFromLeadingToolbarMenu() {
@@ -37,7 +60,7 @@ final class HomeScrollGestureTests: XCTestCase {
         let frame = first.frame
         XCTAssertEqual(frame.minX, 20, accuracy: 2)
         XCTAssertEqual(app.frame.maxX - frame.maxX, 20, accuracy: 2)
-        XCTAssertEqual(rows.element(boundBy: 1).frame.minY - frame.maxY, 24, accuracy: 4)
+        XCTAssertEqual(rows.element(boundBy: 1).frame.minY - frame.maxY, frame.minX, accuracy: 1)
         let id = first.identifier
         let restoreID = id.replacingOccurrences(of: "home-edit-", with: "home-add-")
         tap(id)
@@ -298,7 +321,7 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(overlaps, 2, "Require multiple independent in-motion row AND artwork deliveries")
     }
 
-    private func checkMinuteHero(_ app: XCUIApplication) {
+    private func checkMinuteHero(_ app: XCUIApplication, minimumSpan: Double = 0) {
         let shot = app.screenshot(), w = 96, h = 144
         let a = XCTAttachment(screenshot: shot)
         a.name = "minute-painted-hero"; a.lifetime = .keepAlways; add(a)
@@ -313,7 +336,7 @@ final class HomeScrollGestureTests: XCTestCase {
             // this specific painted backdrop from labels, skeletons or the shelf bands.
             let bytes = raw.bindMemory(to: UInt8.self)
             return (0..<h).filter { row in
-                var previous = 0, changes = 0
+                var previous = 0, changes = 0, first = w, last = 0
                 for x in 0..<w {
                     let p = (row*w+x)*4
                     let r = Int(bytes[p]), g = Int(bytes[p+1]), b = Int(bytes[p+2])
@@ -321,9 +344,11 @@ final class HomeScrollGestureTests: XCTestCase {
                     if color != 0 {
                         if previous != 0 && previous != color { changes += 1 }
                         previous = color
+                        first = min(first, x)
+                        last = x
                     }
                 }
-                return changes >= 4
+                return changes >= 4 && Double(last - first) >= minimumSpan * Double(w)
             }.count
         }
         XCTAssertGreaterThan(matches, 8, "Shipping hero did not paint the local striped backdrop")

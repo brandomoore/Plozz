@@ -82,8 +82,8 @@ struct DenseHomeScrollFixture: View {
             let store: any HomeContentStoring
             if let minute {
                 let storeWithHero = InMemoryHomeContentStore()
-                let item = DenseShelfProvider.seedHero()
-                storeWithHero.saveHero([item], for: HeroConfigurationKey(settings: app.settings.hero.effectiveSettings))
+                DenseShelfProvider.seedHero()
+                storeWithHero.saveHero(DenseShelfProvider.heroItems, for: HeroConfigurationKey(settings: app.settings.hero.effectiveSettings))
                 store = storeWithHero
                 minute.start(rows: app.settings.homeVisibility.visibility.rowCustomization?.availableServerRows ?? [])
                 self.minute = minute
@@ -362,16 +362,30 @@ private struct DenseShelfProvider: MediaProvider {
     }
 
     private static let heroURL = URL(string: "https://posters.invalid/hero/stripes.jpg")!
-    static var heroItem: MediaItem {
-        MediaItem(id: "minute-hero", title: "Striped Horizon", kind: .movie,
-                  posterURL: heroURL, backdropURL: heroURL, allowsTitleBasedMetadataMatching: false,
-                  sourceAccountID: "server-00", libraryID: "movies")
+    private static let openingURL = URL(string: "https://posters.invalid/hero/opening.jpg")!
+    static var heroItems: [MediaItem] {
+        let striped = MediaItem(id: "minute-hero", title: "Striped Horizon", kind: .movie,
+                                posterURL: heroURL, backdropURL: heroURL, allowsTitleBasedMetadataMatching: false,
+                                sourceAccountID: "server-00", libraryID: "movies")
+        guard ProcessInfo.processInfo.arguments.contains("--editor-hero-pair") else { return [striped] }
+        let first = MediaItem(id: "editor-first", title: "Opening Scene", kind: .movie,
+                              posterURL: openingURL, backdropURL: openingURL,
+                              allowsTitleBasedMetadataMatching: false, sourceAccountID: "server-00", libraryID: "movies")
+        return [first, striped]
     }
-    @MainActor static func seedHero() -> MediaItem {
+    @MainActor static func seedHero() {
         let size = CGSize(width: 960, height: 640)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.87) { ctx in
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        if heroItems.count > 1 {
+            let opening = renderer.jpegData(withCompressionQuality: 0.87) { ctx in
+                UIColor.systemIndigo.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            cacheHero(opening, at: openingURL)
+        }
+        let data = renderer.jpegData(withCompressionQuality: 0.87) { ctx in
             UIColor(red: 0.96, green: 0.03, blue: 0.75, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             UIColor(red: 0.02, green: 0.94, blue: 0.94, alpha: 1).setFill()
@@ -379,11 +393,14 @@ private struct DenseShelfProvider: MediaProvider {
                 ctx.fill(CGRect(x: x, y: 0, width: 32, height: 640))
             }
         }
-        let response = HTTPURLResponse(url: heroURL, statusCode: 200, httpVersion: nil,
+        cacheHero(data, at: heroURL)
+    }
+
+    private static func cacheHero(_ data: Data, at url: URL) {
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"])!
         ArtworkSession.shared.configuration.urlCache!.storeCachedResponse(
-            CachedURLResponse(response: response, data: data), for: URLRequest(url: heroURL))
-        return heroItem
+            CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
     }
 
     @MainActor static func seedPosters(serverIDs: [String], minute: MinuteDelivery?) {
@@ -452,7 +469,7 @@ private struct DenseShelfProvider: MediaProvider {
     func continueWatching(limit: Int) async throws -> [MediaItem] { gate?.count("history"); minute?.count("history"); return [] }
     func latest(limit: Int) async throws -> [MediaItem] {
         gate?.count("latest"); minute?.count("latest")
-        return minute != nil && session.server.id == "server-00" ? [Self.heroItem] : []
+        return minute != nil && session.server.id == "server-00" ? Self.heroItems : []
     }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         .init(items: [], startIndex: 0, totalCount: 0)

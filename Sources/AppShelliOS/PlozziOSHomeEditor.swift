@@ -267,6 +267,10 @@ struct PlozziOSHomeEditor: View {
                 .settingsHelperText()
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets(
+                    top: HomeEditCardLayout.gap, leading: PlozziOSPageHeaderLayout.horizontalInset,
+                    bottom: HomeEditCardLayout.bottom, trailing: PlozziOSPageHeaderLayout.horizontalInset
+                ))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
