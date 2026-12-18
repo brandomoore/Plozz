@@ -5,6 +5,7 @@ import CoreSecureStore
 import FeatureAuthCore
 import SharedRendering
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 
@@ -82,6 +83,19 @@ final class MacSeriesTests: XCTestCase {
     }
 
     func testHostedSeriesOpensResumeSeasonSwitchesAndPlaysFromSelectedAccount() async throws {
+        try await exerciseWatchedThrough(rejectResumeEpisode: false)
+    }
+
+    func testPartialWatchedThroughKeepsResumeOnlyOnTheRejectedEpisode() async throws {
+        try await exerciseWatchedThrough(rejectResumeEpisode: true)
+    }
+
+    private func exerciseWatchedThrough(rejectResumeEpisode: Bool) async throws {
+        actor History {
+            private(set) var watched = Set<String>()
+            func mark(_ id: String) { watched.insert(id) }
+        }
+        let history = History()
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         func cover(_ colors: [Color], symbol: String) throws -> Data {
             let image = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
@@ -92,17 +106,20 @@ final class MacSeriesTests: XCTestCase {
         let showArt = try cover([.blue, .indigo], symbol: "water.waves")
         let summer = try cover([.orange, .red], symbol: "sun.max.fill")
         let winter = try cover([.green, .teal], symbol: "mountain.2.fill")
-        let episode = """
-        {"Id":"coast","Type":"Episode","SeriesId":"show","SeasonId":"one","SeriesName":"Coastlines",
-         "ParentIndexNumber":1,"IndexNumber":1,"Name":"The secret cove","Overview":"A surprise on the shore.",
-         "ImageTags":{"Primary":"sun"},"RunTimeTicks":350000000,"UserData":{"PlaybackPositionTicks":140000000}}
-        """
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path.contains("/Images/") {
                 let art = path.contains("/coast/") ? summer : path.contains("/alpine/") ? winter : showArt
                 return .init(headers: ["Content-Type": "image/tiff"], body: art)
             }
+            let watched = await history.watched
+            let coastPlayed = watched.contains("coast")
+            let episode = """
+            {"Id":"coast","Type":"Episode","SeriesId":"show","SeasonId":"one","SeriesName":"Coastlines",
+             "ParentIndexNumber":1,"IndexNumber":1,"Name":"The secret cove","Overview":"A surprise on the shore.",
+             "ImageTags":{"Primary":"sun"},"RunTimeTicks":350000000,
+             "UserData":{"Played":\(coastPlayed),"PlaybackPositionTicks":\(coastPlayed ? 0 : 140000000)}}
+            """
             switch path {
             case "/Users/viewer/Items" where request.target.contains("Ids=show"):
                 return .json("""
@@ -114,6 +131,8 @@ final class MacSeriesTests: XCTestCase {
                 {"Items":[{"Id":"one","Type":"Season","ParentId":"show","IndexNumber":1,"Name":"Season 1"},
                           {"Id":"two","Type":"Season","ParentId":"show","IndexNumber":2,"Name":"Season 2"}]}
                 """)
+            case "/Shows/show/Episodes" where !request.target.contains("UserId=viewer"):
+                return .init(status: 403)
             case "/Shows/show/Episodes" where request.target.contains("SeasonId=two"):
                 return .json("""
                 {"Items":[{"Id":"alpine","Type":"Episode","SeriesId":"show","SeasonId":"two","SeriesName":"Coastlines",
@@ -125,13 +144,18 @@ final class MacSeriesTests: XCTestCase {
                 return .json("""
                 {"Items":[{"Id":"future","Type":"Episode","SeriesId":"show","SeasonId":"one",
                 "ParentIndexNumber":1,"IndexNumber":2,"Name":"Unexpected discovery","RunTimeTicks":16200000000,
-                "Overview":"A hidden ending.","ImageTags":{"Primary":"future"}},\(episode)]}
+                "Overview":"A hidden ending.","ImageTags":{"Primary":"future"},
+                "UserData":{"Played":\(watched.contains("future"))}},\(episode)]}
                 """)
             case "/Users/viewer/Items" where request.target.contains("Ids=coast"):
                 return .json(#"{"Items":[\#(episode)]}"#)
             case "/Users/viewer/Items/coast": return .json(episode)
             case "/Items/coast/Refresh": return .init(status: 204)
-            case "/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future": return .json("{}")
+            case "/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future":
+                guard request.method == "POST", let id = path.split(separator: "/").last else { return .init(status: 405) }
+                if rejectResumeEpisode && id == "coast" { return .init(status: 404) }
+                await history.mark(String(id))
+                return .json("{}")
             case "/Items/coast/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"coast-hd","Container":"mp4","SupportsDirectPlay":true,
@@ -161,6 +185,8 @@ final class MacSeriesTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
         viewer.playback.settings.versionSelectionMode = .serverOrder
+        viewer.playback.settings.askBeforeResuming = false
+        viewer.playback.settings.resumeRewindInterval = .off
         let show = MediaItem(id: "show", title: "Coastlines", kind: .series, sourceAccountID: owner.account.id)
         root.continuing = [
             MediaItem(id: "wrong", title: "Other copy", kind: .episode, seriesID: "show", seasonID: "one",
@@ -173,6 +199,7 @@ final class MacSeriesTests: XCTestCase {
             MacDetail(library: owner, item: show).background { MacPageBackground() }
         }
         .environment(session).environment(\.themePalette, palette).environment(\.colorScheme, .dark)
+        .environment(\.locale, Locale(identifier: "en_US"))
         .tint(palette.accent).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 860), styleMask: [.borderless],
@@ -255,22 +282,79 @@ final class MacSeriesTests: XCTestCase {
             guard ContinuousClock.now < writeDeadline else { return XCTFail("Missing episode batch refresh") }
             try await Task.sleep(for: .milliseconds(20))
         }
-        let writes = await listener.requests.filter { $0.method == "POST" && $0.target.contains("/PlayedItems/") }
+        let writes = await listener.requests.filter { $0.target.contains("/PlayedItems/") }
+        XCTAssertTrue(writes.allSatisfy { $0.method == "POST" })
         XCTAssertEqual(writes.map { String($0.target.prefix { $0 != "?" }) },
                        ["/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future"])
-        let reloaded = try await rendered("Series-Reloaded", expectsPlaceholder: true, matching: orange)
-        try click(window, at: reloaded)
+        let second = try XCTUnwrap(placeholderPoint)
+        let resume = try await verifyEpisodeRows(host, first: target, second: second, hasResume: rejectResumeEpisode)
+        XCTAssertEqual(picker(in: host)?.selectedSegment, 0)
+        XCTAssertTrue(session.library === root)
+        XCTAssertEqual(session.failure, rejectResumeEpisode ? AppError.notFound.userMessage : nil)
+        session.failure = nil
+        try click(window, at: resume ?? target)
         let deadline = ContinuousClock.now + .seconds(8)
         while session.player == nil, session.failure == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)
-        XCTAssertNotEqual(player.title, "The secret cove")
+        XCTAssertEqual(player.title == "The secret cove", !rejectResumeEpisode)
+        let start: TimeInterval = rejectResumeEpisode ? 14 : 0
+        XCTAssertEqual(try XCTUnwrap(player.request?.startPosition), start, accuracy: 0.05)
         guard case .authenticatedHTTP(let source) = player.request?.playbackSource else {
             return XCTFail("Missing managed episode playback")
         }
         XCTAssertEqual(source.itemID, "coast")
         XCTAssertEqual(source.accountID, owner.account.id)
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let frameDeadline = ContinuousClock.now + .seconds(8)
+        while !player.engine.hasFirstFrameReadyForDisplay || player.state != .playing || player.engine.currentTime <= start {
+            guard ContinuousClock.now < frameDeadline else { return XCTFail("Episode did not advance from \(start)s") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertLessThan(player.engine.currentTime, start + 1)
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    private func verifyEpisodeRows(_ host: NSView, first: CGPoint, second: CGPoint, hasResume: Bool) async throws -> CGPoint? {
+        let deadline = ContinuousClock.now + .seconds(8)
+        // The two thumbnail click points are 20 points below each row's top edge.
+        let rowSpacing = first.y - second.y
+        let top = first.y + 20
+        XCTAssertGreaterThan(rowSpacing, 0)
+        var rows = ["", ""]
+        repeat {
+            try await Task.sleep(for: .milliseconds(40))
+            let bitmap = try renderedShelf(host)
+            let scan = VNRecognizeTextRequest()
+            scan.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
+            rows = ["", ""]
+            var resume: CGPoint?
+            for observation in scan.results ?? [] {
+                guard let text = observation.topCandidates(1).first else { continue }
+                let y = observation.boundingBox.midY * host.bounds.height
+                guard y < top, y > top - 2 * rowSpacing else { continue }
+                let index = y > top - rowSpacing ? 0 : 1
+                rows[index] += " " + text.string
+                if index == 0, let range = text.string.range(of: "Resume"),
+                   let box = try text.boundingBox(for: range)?.boundingBox {
+                    resume = .init(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height)
+                }
+            }
+            guard rows[1].contains("Unexpected discovery"), rows[1].contains("Watched"),
+                  !rows[1].contains("Resume"), rows[0].contains("Watched") == !hasResume,
+                  rows[0].contains("The secret cove") == !hasResume, rows[0].contains("Resume") == hasResume,
+                  (resume != nil) == hasResume else { continue }
+            let image = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+            image.name = hasResume ? "Series-Partial" : "Series-Reloaded"
+            image.lifetime = .keepAlways
+            add(image)
+            return resume
+        } while ContinuousClock.now < deadline
+        XCTFail("Unexpected episode badges and resume actions after reload: \(rows)")
+        throw AppError.invalidResponse
     }
 }

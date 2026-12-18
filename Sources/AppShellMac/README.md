@@ -613,7 +613,9 @@ bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
 `MacHeroBadgeTests` clicks each family guidance row after retry and verifies
-the selected section's text. `MacMediaLinkPlaybackTests` checks paused seeks
+the selected section's text. `MacSeriesTests` checks the rendered Watched
+badges and plays from the saved position when a server rejects one episode
+in a batch. `MacMediaLinkPlaybackTests` checks paused seeks
 in both directions across preview clips using the decoded frame's source
 timestamp, not just the requested offset.
 
