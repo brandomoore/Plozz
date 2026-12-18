@@ -108,6 +108,25 @@ extension XCTestCase {
         try open()
         await fulfillment(of: [chosen, ended], timeout: 3)
     }
+
+    func selectMenuItem(_ title: String, replacing previous: String?, in window: NSWindow, at point: CGPoint,
+                        choices: [String]? = nil, submenu: String? = nil) async throws {
+        try await choose(title, in: submenu, inspect: { menu in
+            if let choices {
+                let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
+                XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
+                if let previous, !choices.contains(previous) {
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isEnabled, false)
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isHidden, false)
+                }
+            }
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
+        }) { try click(window, at: point) }
+        // Leave AppKit's menu tracking loop before sending the next click.
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+        }
+    }
 }
 
 @MainActor
@@ -4155,6 +4174,8 @@ final class MacSetupPresentationTests: XCTestCase {
         viewer.playback.settings.autoPlayNextEpisode = true
         viewer.playback.settings.versionSelectionMode = .askEveryTime
         viewer.spoilers.settings.isEnabled = true
+        let savedStreaming = viewer.playback.settings.streaming
+        let playbackStore = PlaybackSettingsStore(defaults: defaults, namespace: viewer.namespace)
         let library = try XCTUnwrap(session.library)
         let season = try await library.provider.episodes(inSeason: "season", ofSeries: "show")
         let first = try XCTUnwrap(season.first).taggingSource(library.account.id)
@@ -4276,16 +4297,21 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertEqual(limited.engine.volume, 0)
         XCTAssertEqual(limited.streamMenu?.quality, .hd1080)
+        XCTAssertEqual(viewer.playback.settings.streaming, savedStreaming)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         XCTAssertNil(session.versionChoice.prompt)
         func editLimit(_ text: String, cancel: Bool) async throws {
             limited.reveal()
-            try await choose("Custom…", in: "Quality") { try openOptions() }
+            try await choose("Custom…", in: "Quality", inspect: { menu in
+                XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), ["1080p · 8 Mbps"])
+            }) { try openOptions() }
             try await waitFor("Custom bitrate field did not receive focus") { window.attachedSheet?.firstResponder is NSTextView }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
             XCTAssertEqual(editor.string, "8000")
             editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             await Task.yield()
+            XCTAssertEqual(editor.string, text)
             let content = try XCTUnwrap(sheet.contentView)
             content.layoutSubtreeIfNeeded()
             sheet.displayIfNeeded()
@@ -4309,6 +4335,10 @@ final class MacSetupPresentationTests: XCTestCase {
         viewer.appearance.theme = .dark
         try await editLimit("128", cancel: true)
         XCTAssertTrue(session.player === limited)
+        XCTAssertEqual(limited.state, .paused)
+        XCTAssertEqual(limited.engine.currentTime, paused, accuracy: 0.5)
+        XCTAssertEqual(limited.streamMenu?.quality, .hd1080)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         viewer.appearance.theme = .light
         try await editLimit("6500", cancel: false)
         try await waitFor("Custom limit did not resume paused playback") {
@@ -4320,6 +4350,11 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(adjusted.streamingOptions?.quality, try .custom(maximumHeight: 1080, bitrateKbps: 6500))
         XCTAssertEqual(custom.engine.currentTime, paused, accuracy: 0.5)
         XCTAssertEqual(custom.engine.volume, 0)
+        XCTAssertEqual(custom.speed, 1.25)
+        XCTAssertEqual(custom.subtitleDelay, 0.75)
+        XCTAssertEqual(custom.streamMenu?.quality, adjusted.streamingOptions?.quality)
+        XCTAssertEqual(viewer.playback.settings.streaming, savedStreaming)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         XCTAssertNil(session.versionChoice.prompt)
         let requests = await listener.requests.filter { $0.method == "POST" && $0.target.hasPrefix("/Items/b/PlaybackInfo") }
         XCTAssertEqual(requests.count, 5)

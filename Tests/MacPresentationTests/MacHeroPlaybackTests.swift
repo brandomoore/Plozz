@@ -258,6 +258,111 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertEqual(other.playback.settings.streaming, .default)
     }
 
+    func testDetailQualityMenuOverridesOnlyTheRequestedPlayback() async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let movie = #"{"Id":"film","Name":"Daybreak","Type":"Movie","RunTimeTicks":350000000}"#
+        let listener = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/Users/viewer/Items/film": return .json(movie)
+            case "/Users/viewer/Items/film/SpecialFeatures", "/Users/viewer/Items/film/LocalTrailers": return .json("[]")
+            case "/Users/viewer/Items" where request.target.contains("Ids=film"):
+                return .json(#"{"Items":[\#(movie)],"TotalRecordCount":1}"#)
+            case "/Items/film/PlaybackInfo":
+                return .json("""
+                {"MediaSources":[{"Id":"cut","Container":"mp4","SupportsDirectPlay":true,"Bitrate":5200000,
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                """)
+            case "/Videos/film/stream.mp4":
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "video/mp4", etag: "daybreak")
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped": return .init(status: 204)
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        let session = try await session(using: listener)
+        let library = try XCTUnwrap(session.library)
+        let viewer = library.viewer
+        viewer.heroBackground.settings.trailerSources = .off
+        viewer.related.enabled = false
+        viewer.playback.settings.streaming.local = .hd1080High
+        viewer.playback.settings.streaming.remote = .sd480
+        viewer.playback.settings.streaming.codec = .preferH264
+        let saved = viewer.playback.settings.streaming
+        let store = PlaybackSettingsStore(defaults: viewer.defaults, namespace: viewer.namespace)
+        let item = MediaItem(id: "film", title: "Daybreak", kind: .movie, sourceAccountID: library.account.id)
+        let host = NSHostingView(rootView: MacDetail(library: library, item: item)
+            .environment(session).macAppearance(session.appearance)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\._accessibilityReduceTransparency, true).transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close(); library.deactivate() }
+        func wait(_ message: String, until ready: () async -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !(await ready()) {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail(message)
+                    throw AppError.invalidResponse
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await wait("Movie details did not load") {
+            await listener.requests.contains { $0.target.contains("SpecialFeatures") }
+        }
+        XCTAssertEqual(library.streamingOptions(for: item).quality, .hd1080High)
+        let more = CGPoint(x: 204, y: 480 - 250)
+        func quality(_ title: String, checked: String) async throws {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try await selectMenuItem(title, replacing: checked, in: window, at: more, submenu: "Quality")
+        }
+        try await quality("1080p · 8 Mbps", checked: "1080p · 20 Mbps")
+        try await quality("Custom…", checked: "1080p · 8 Mbps")
+        try await wait("Missing custom quality editor") { window.attachedSheet?.firstResponder is NSTextView }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "8000")
+        editor.insertText("6500", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        await Task.yield()
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        try await wait("Custom quality was not applied") { window.attachedSheet == nil }
+        let custom = try StreamingQuality.custom(maximumHeight: 1080, bitrateKbps: 6500)
+        let title = custom.title.macString(locale: Locale(identifier: "en_US"))
+        try await quality(title, checked: title)
+        let beforePlay = await listener.requests
+        XCTAssertFalse(beforePlay.contains { $0.target.hasPrefix("/Items/film/PlaybackInfo") })
+        XCTAssertEqual(viewer.playback.settings.streaming, saved)
+        XCTAssertEqual(store.load().streaming, saved)
+        host.layoutSubtreeIfNeeded()
+        try click(window, at: .init(x: 64, y: more.y))
+        try await wait("Detail Play did not prepare a stream") { !session.busy && session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        guard case .video(let request) = player.request else { return XCTFail("Missing detail playback request") }
+        XCTAssertEqual(request.streamingOptions?.quality, custom)
+        XCTAssertEqual(request.streamingOptions?.codec, .preferH264)
+        XCTAssertEqual(player.streamMenu?.quality, custom)
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        try await wait("The limited stream never advanced") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 0.25
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        session.closePlayer()
+        window.contentView = nil
+        session.play(item)
+        try await wait("Fresh playback did not negotiate") { !session.busy && session.player != nil }
+        let fresh = try XCTUnwrap(session.player)
+        XCTAssertFalse(fresh === player)
+        XCTAssertEqual(fresh.engine.volume, 0)
+        guard case .video(let subsequent) = fresh.request else { return XCTFail("Missing fresh playback request") }
+        XCTAssertEqual(subsequent.streamingOptions?.quality, saved.local)
+        XCTAssertEqual(fresh.streamMenu?.quality, saved.local)
+        XCTAssertEqual(viewer.playback.settings.streaming, saved)
+        XCTAssertEqual(store.load().streaming, saved)
+    }
+
     func testLabelUsesOnlyMatchingHistoryWithoutFetching() async throws {
         let listener = try LoopbackHTTPServer { _ in .init(status: 404) }
         let session = try await session(using: listener)

@@ -301,25 +301,6 @@ final class MacSettingsPolishTests: XCTestCase {
         return view.subviews.flatMap { switches(in: $0) }
     }
 
-    private func selectMenuItem(_ title: String, replacing previous: String?, in window: NSWindow, at point: CGPoint,
-                                choices: [String]? = nil, submenu: String? = nil) async throws {
-        try await choose(title, in: submenu, inspect: { menu in
-            if let choices {
-                let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
-                XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
-                if let previous, !choices.contains(previous) {
-                    XCTAssertEqual(menu.item(withTitle: previous)?.isEnabled, false)
-                    XCTAssertEqual(menu.item(withTitle: previous)?.isHidden, false)
-                }
-            }
-            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
-        }) { try click(window, at: point) }
-        // Leave AppKit's menu tracking loop before sending the next click.
-        await withCheckedContinuation { continuation in
-            RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
-        }
-    }
-
     func testSubtitleFontMenuFollowsProfileAndRestoresOnRelaunch() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

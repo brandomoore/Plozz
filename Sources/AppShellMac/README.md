@@ -634,6 +634,11 @@ in a batch. `MacMediaLinkPlaybackTests` checks paused seeks
 in both directions across preview clips using the decoded frame's source
 timestamp, not just the requested offset.
 
+`MacHeroPlaybackTests` opens Quality on Details, plays a muted local fixture
+at a custom limit, then checks that a fresh request uses the profile limit.
+`MacSetupPresentationTests` changes quality while paused and checks that
+canceling an invalid bitrate or applying a valid one preserves the saved defaults.
+
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,
