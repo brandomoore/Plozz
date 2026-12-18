@@ -329,6 +329,40 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(hidden.last, false)
     }
 
+    func testAutoHiddenSeekStartsBeforeLayoutAndRestoresTheTimelineAtTheLatestTarget() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.05, forKey: PlaybackControlsDelay.storageKey)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Orbit")
+        player.volume = 0
+        player.deviceDefaults = defaults
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Video did not reach auto-hide") {
+            host.layoutSubtreeIfNeeded()
+            return player.state == .playing && player.engine.currentTime > 0 && !player.controls && self.timeline(in: host) == nil
+        }
+        let operation = try XCTUnwrap(player.seek(11))
+        if #available(macOS 26, *) {
+            XCTAssertTrue(player.engine.isSeeking, "The decoder should already have the first target before the next layout pass")
+        }
+        XCTAssertTrue(player.controls)
+        _ = player.seek(7)
+        await operation.value
+        try await waitFor("The restored timeline did not follow the coalesced seek") {
+            host.layoutSubtreeIfNeeded()
+            guard let slider = self.timeline(in: host) else { return false }
+            return player.pendingPosition == nil && !player.engine.isSeeking && player.state == .playing &&
+                abs(slider.doubleValue - 7) < 0.5 && abs(player.engine.currentTime - 7) < 0.5
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
     func testDrawerCrossfadesBetweenShelvesWithoutMovingTheTabs() async throws {
         let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
         player.volume = 0
@@ -1033,13 +1067,17 @@ final class MacPlayerChromeTests: XCTestCase {
                     XCTAssertTrue(self.timeline(in: host) === slider, "Scrubbing must not replace the tracking slider")
                     player.scrubbing = false
                 }
-                host.rootView = Frame(player: player, visible: false, scheme: scheme)
+                var pictureClicks = 0
+                host.rootView = Frame(player: player, visible: false, scheme: scheme) { pictureClicks += 1 }
                 try await waitFor("Hidden controls still expose a timeline") {
                     host.layoutSubtreeIfNeeded()
                     return self.timeline(in: host) == nil
                 }
                 let clean = try capture(host, name: "\(name)-hidden")
                 try assertPictureUnobstructed(shown, clean: clean, size: size, name: name)
+                try click(window, at: CGPoint(x: host.bounds.midX - 250, y: track.midY))
+                try await waitFor("Hidden transport intercepted a picture click at \(name)") { pictureClicks == 1 }
+                XCTAssertEqual(player.engine.state, .paused)
             }
         }
         XCTAssertEqual(player.engine.volume, 0)
@@ -1049,15 +1087,21 @@ final class MacPlayerChromeTests: XCTestCase {
         let player: MacPlayer
         let visible: Bool
         let scheme: ColorScheme
+        var pictureClick: () -> Void = {}
 
         var body: some View {
-            LinearGradient(colors: [Color(red: 0.21, green: 0.52, blue: 0.93), .white,
-                                    Color(red: 1, green: 0.68, blue: 0.31)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay { MacVideoChrome(player: player, visible: visible, close: {}) }
-                .ignoresSafeArea()
-                .environment(\.colorScheme, scheme)
-                .transaction { $0.disablesAnimations = true }
+            Button(action: pictureClick) {
+                LinearGradient(colors: [Color(red: 0.21, green: 0.52, blue: 0.93), .white,
+                                        Color(red: 1, green: 0.68, blue: 0.31)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .overlay { MacVideoChrome(player: player, visible: visible, close: {}) }
+            .ignoresSafeArea()
+            .environment(\.colorScheme, scheme)
+            .transaction { $0.disablesAnimations = true }
         }
     }
 

@@ -103,7 +103,7 @@ struct MacPlayerHeader: View {
                 }
                 .onHover(perform: hover)
 
-                if let song = player.songs.match {
+                if let song = player.songs.match, player.controls {
                     PlayerPill(title: song.title, subtitle: song.artist, art: AnyView(PlayerAlbumCover(url: song.artworkURL)),
                                square: true, selected: player.panel == .song) {
                         player.panel = player.panel == .song ? nil : .song

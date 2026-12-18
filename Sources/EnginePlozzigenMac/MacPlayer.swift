@@ -1065,7 +1065,7 @@ package final class MacPlayer {
         reveal()
         if let seekTask { return seekTask }
         // Repeated keys move the thumb immediately, but only one decoder seek may be in flight.
-        let operation = Task(priority: .userInitiated) { [weak self, engine] in
+        let drain: @MainActor @Sendable () async -> Void = { [weak self, engine] in
             while !Task.isCancelled, let next = self?.pendingPosition {
                 await engine.seek(to: next)
                 if self?.pendingPosition == next { self?.pendingPosition = nil }
@@ -1073,7 +1073,15 @@ package final class MacPlayer {
             self?.seekTask = nil
             self?.updateSongs()
         }
-        seekTask = operation
+        let operation: Task<Void, Never>
+        if #available(macOS 26, *), !isMusic {
+            // Don't queue the first seek behind layout of the controls it just revealed.
+            operation = Task.immediate(priority: .userInitiated) { await drain() }
+        } else {
+            operation = Task(priority: .userInitiated) { await drain() }
+        }
+        // An immediate task can finish synchronously if the engine rejects a seek.
+        if pendingPosition != nil { seekTask = operation }
         return operation
     }
 
@@ -1263,32 +1271,33 @@ struct MacVideoChrome: View {
                     .frame(width: 32, height: 32)
                     .allowsHitTesting(false)
             }
-            if visible {
-                if player.panel != nil {
-                    Button { player.dismissPanel() } label: {
-                        Color.clear.contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .focusable(false)
-                    .accessibilityHidden(true)
+            if visible, player.panel != nil {
+                Button { player.dismissPanel() } label: {
+                    Color.clear.contentShape(.rect)
                 }
-                VStack(spacing: 0) {
-                    MacPlayerHeader(player: player, close: close, hover: hover(.window))
-                        .padding(.top, 8)
-                        .opacity(player.scrubbing ? 0 : 1)
-                        .allowsHitTesting(!player.scrubbing)
-                        .accessibilityHidden(player.scrubbing)
-                        .zIndex(1)
-                    Spacer(minLength: 0)
-                    if !player.failed {
-                        MacVideoTransport(player: player)
-                            .onHover(perform: hover(.transport))
-                            .padding(MacVideoLayout.inset)
-                    }
-                }
-                .focused($focused)
-                .transition(.opacity)
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityHidden(true)
             }
+            // Keep the fitted header and menus across auto-hide, but not the clock-driven slider.
+            VStack(spacing: 0) {
+                MacPlayerHeader(player: player, close: close, hover: hover(.window))
+                    .padding(.top, 8)
+                    .opacity(player.scrubbing ? 0 : 1)
+                    .allowsHitTesting(!player.scrubbing)
+                    .accessibilityHidden(player.scrubbing)
+                    .zIndex(1)
+                Spacer(minLength: 0)
+                if !player.failed {
+                    MacVideoTransport(player: player, visible: visible)
+                        .onHover(perform: hover(.transport))
+                        .padding(MacVideoLayout.inset)
+                }
+            }
+            .focused($focused)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
@@ -1466,6 +1475,7 @@ private struct MacJumpButton: View {
 
 private struct MacVideoTransport: View {
     let player: MacPlayer
+    let visible: Bool
 
     var body: some View {
         HStack(spacing: player.isLive ? 4 : 8) {
@@ -1476,9 +1486,13 @@ private struct MacVideoTransport: View {
                 .help(player.playing ? "Pause" : "Play")
             if !player.isLive {
                 MacJumpButton(player: player, forward: true)
-                MacTimeline(player: player)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
+                if visible {
+                    MacTimeline(player: player)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                } else {
+                    Spacer()
+                }
             } else {
                 Label("Live", systemImage: "antenna.radiowaves.left.and.right")
                     .labelStyle(.titleAndIcon).font(.headline).padding(.horizontal, 8)

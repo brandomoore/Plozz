@@ -493,7 +493,10 @@ not start recognition. See [song identification](../FeaturePlayback/README.md#re
 for the shared matching lifecycle and Mac App ID service requirement.
 
 Repeated skips update the timeline immediately and combine pending requests
-behind one engine seek. The video timeline and volume use the small native slider
+behind one engine seek. On macOS 26 and later, a seek that reveals hidden
+controls starts before they redraw. Auto-hide keeps the header and menus
+mounted but removes the timeline and its clock subscription. The video
+timeline and volume use the small native slider
 style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
