@@ -360,15 +360,13 @@ final class MacCloudSync {
                 guard let local = profiles.profiles.first(where: { $0.id == profile.id }) else { throw AppError.invalidResponse }
                 try profiles.confirmPersistedProfile(local)
                 if configured && profile.id == ProfileStore.defaultProfileID { continue }
-                let membership = config.profileMemberships[profile.id] ?? config.accounts.map(\.id)
-                let allowed = membership.filter(ids.contains)
-                profiles.setActiveAccountIDs(allowed, for: profile.id)
-                guard try profiles.confirmedSourceMembership(for: profile.id) == allowed else { throw AppError.invalidResponse }
                 if let snapshot = config.profileSettings.first(where: { $0.profileID == profile.id }) {
                     ProfileSettingsTransfer.apply(snapshot.entries, namespace: local.settingsNamespace(isDefault: profiles.isDefault(local)),
                                                   defaults: defaults)
                 }
             }
+            profiles.applySetupMemberships(from: config, receiverWasConfigured: configured, restrictToAccountID: server?.id)
+            _ = try profiles.confirmedAccountMemberships()
             let added = try store.confirmedSyncAccounts().filter { !existing.contains($0.id) }
             var removed = RemovedAccountsStore(defaults: defaults)
             for account in added {

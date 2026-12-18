@@ -1341,6 +1341,21 @@ public final class ProfilesModel {
 
     // MARK: Per-profile active accounts
 
+    /// Device Setup transfers explicit choices only. Omission preserves the
+    /// receiver's selection; an explicit empty list revokes every source.
+    package func applySetupMemberships(from snapshot: SyncConfigSnapshot, receiverWasConfigured: Bool,
+                                       restrictToAccountID: String? = nil) {
+        guard restrictToAccountID == nil else { return }
+        let accounts = Set(snapshot.accounts.map(\.id))
+        let local = Set(profilesForSync.map(\.id))
+        for profile in snapshot.profiles {
+            guard local.contains(profile.id),
+                  !receiverWasConfigured || profile.id != ProfileStore.defaultProfileID,
+                  let ids = snapshot.profileMemberships[profile.id] else { continue }
+            setActiveAccountIDs(ids.filter(accounts.contains), for: profile.id)
+        }
+    }
+
     /// Absence no longer authorizes a live household fallback. Legacy sets are
     /// frozen once by the account hub before it admits any source mutation.
     public func activeAccountIDs(for profileID: String, fallback: [String]) -> [String] {

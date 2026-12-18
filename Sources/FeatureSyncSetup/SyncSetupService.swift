@@ -26,7 +26,7 @@ public final class SyncSetupService {
         public var profileSettings: [ProfileSettingsSnapshot]
         /// Per-profile explicit server membership (profile id → chosen account-id
         /// subset). Only profiles that made an explicit choice appear; a profile
-        /// absent here never chose one (⇒ all servers). See SyncConfigSnapshot.
+        /// absent here has no selection to apply. See SyncConfigSnapshot.
         public var profileMemberships: [String: [String]]
         public init(
             accounts: [Account],

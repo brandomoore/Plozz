@@ -540,18 +540,8 @@ final class PlozziOSAppModel {
             PlozzLog.auth.error("Sync setup: all \(expected) credentialed account(s) failed to persist — not completing setup")
             return outcome
         }
-        // Apply each transferred profile's explicit server membership (which
-        // accounts it watches). Filter to accounts present in this transfer, and
-        // don't clobber a configured receiver's own default-profile choice — the
-        // same guard importProfiles uses so a "bring my setup here" transfer never
-        // rewrites an existing device's default.
-        let receivedAccountIDs = Set(received.config.accounts.map(\.id))
-        for (pid, ids) in (restrictToAccountID == nil ? received.config.profileMemberships : [:]) {
-            guard profiles.profiles.contains(where: { $0.id == pid }) else { continue }
-            if pid == ProfileStore.defaultProfileID, receiverWasConfigured { continue }
-            let usable = ids.filter { receivedAccountIDs.contains($0) }
-            profiles.setActiveAccountIDs(usable, for: pid)
-        }
+        profiles.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured,
+                                       restrictToAccountID: restrictToAccountID)
         // Mirror the tvOS receiver: complete first-run so the app never bounces
         // back to onboarding, refresh providers + identity index, and republish
         // presence.

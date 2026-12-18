@@ -1138,18 +1138,9 @@ public final class AppState {
             return outcome
         }
 
-        // 3. Apply each transferred profile's explicit server membership (filter to
-        // accounts present in the transfer; don't clobber a configured receiver's
-        // own default-profile choice).
-        let receivedAccountIDs = Set(received.config.accounts.map(\.id))
-        for (pid, ids) in received.config.profileMemberships {
-            guard profilesModel.profiles.contains(where: { $0.id == pid }) else { continue }
-            if pid == ProfileStore.defaultProfileID, receiverWasConfigured { continue }
-            let usable = ids.filter { receivedAccountIDs.contains($0) }
-            profilesModel.setActiveAccountIDs(usable, for: pid)
-        }
+        profilesModel.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured)
 
-        // 4. Complete first-run and enter the app.
+        // Complete first-run and enter the app.
         profilesModel.markFirstRunProfileSetupComplete()
         accountsProviders.refreshActiveAccountSelection()
         rebuildSettingsModels()

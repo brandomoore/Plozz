@@ -150,19 +150,18 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertTrue(target.viewer === previous)
     }
 
-    func testExplicitSetupRestoresSettingsAndLoginWithoutOptingIntoPassiveSync() async throws {
-        let source = try makeSession()
-        let target = try makeSession()
-        try signIn(source)
-        defer { source.library?.deactivate(); target.library?.deactivate() }
+    private func pairedSetup(from source: MacSession, omitMemberships: Bool = false) async throws -> SyncSetupService.ReceivedSetup {
         let store = try XCTUnwrap(source.store)
         let profiles = try source.managementModel()
-        source.viewer?.appearance.theme = .pureBlack
         let service = SyncSetupService(
             flag: SyncSetupFeatureFlag(defaults: source.cloud.defaults), beaconStore: InMemoryPresenceBeaconStore(),
             rendezvousStore: InMemoryPairingRendezvousStore(), deviceID: { "fixture" }, deviceName: { "Mac" },
             isConfigured: { true }, configProvider: {
-                try .household(accounts: store.loadAccounts(), profiles: profiles, defaults: source.cloud.defaults)
+                var config = try SyncSetupService.LocalConfig.household(
+                    accounts: store.loadAccounts(), profiles: profiles, defaults: source.cloud.defaults
+                )
+                if omitMemberships { config.profileMemberships = [:] }
+                return config
             }, secretsProvider: { .portable(accounts: store.loadAccounts(), store: store) }
         )
         let pair = await InMemoryPairingLink.makePair()
@@ -170,7 +169,37 @@ final class MacCloudSyncTests: XCTestCase {
         let invite = service.makeHostPairing()
         async let received = service.receiveSetup(pairing: invite, over: pair.host)
         try await service.sendSetup(over: pair.guest, expectedPublicKey: invite.invite.publicKeyData)
-        let transfer = try await received
+        return try await received
+    }
+
+    func testLegacyPairingInstallsLoginWithoutGrantingItToAnyViewer() async throws {
+        let source = try makeSession()
+        let target = try makeSession()
+        try signIn(source)
+        defer { source.library?.deactivate(); target.library?.deactivate() }
+        let account = try XCTUnwrap(source.accounts.first)
+        source.addProfile(named: "Guest", sourceIDs: [account.id])
+        let guest = source.profileID
+        XCTAssertNotEqual(guest, ProfileStore.defaultProfileID)
+        let transfer = try await pairedSetup(from: source, omitMemberships: true)
+        let outcome = try target.cloud.receive(transfer, server: nil)
+        XCTAssertEqual(outcome.addedCredentialed, 1)
+        let store = ProfileStore(defaults: target.cloud.defaults)
+        XCTAssertEqual(try store.readActiveAccountIDs(forProfile: ProfileStore.defaultProfileID), [])
+        XCTAssertNil(try store.readActiveAccountIDs(forProfile: guest))
+        target.select(profile: guest)
+        XCTAssertEqual(target.viewer?.profileID, guest)
+        XCTAssertTrue(target.accounts.isEmpty)
+        XCTAssertNil(target.library)
+    }
+
+    func testExplicitSetupRestoresSettingsAndLoginWithoutOptingIntoPassiveSync() async throws {
+        let source = try makeSession()
+        let target = try makeSession()
+        try signIn(source)
+        defer { source.library?.deactivate(); target.library?.deactivate() }
+        source.viewer?.appearance.theme = .pureBlack
+        let transfer = try await pairedSetup(from: source)
         let outcome = try target.cloud.receive(transfer, server: nil)
         XCTAssertEqual(outcome.addedCredentialed, 1)
         XCTAssertEqual(target.library?.account.id, source.library?.account.id)

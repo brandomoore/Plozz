@@ -211,6 +211,9 @@ checks, not an atomic transaction with either remote service.
   preserves explicit and absent IDs, and retries interrupted writes against
   that frozen plan. An absent set after cutover grants nothing. Unconfirmed
   writes deny access until their requested value can be verified.
+  Device Setup leaves omitted selections and a configured default profile
+  untouched. An explicit empty list removes access; other selections are limited
+  to accounts in the transfer. Single-server setup never changes memberships.
 - Shared profile migration writes memberships before the roster and retires
   legacy copies only after every write succeeds. Failed writes retain the legacy
   roster as the local authority, including edits made before retry. A failed
