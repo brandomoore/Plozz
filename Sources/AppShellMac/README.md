@@ -328,11 +328,16 @@ In narrow windows, Shuffle, Repeat, Lyrics and Close player move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
 server provides those links. Browsing does not interrupt playback.
-Switch between Queue and Lyrics, press Space to play or pause, and use F to
-toggle full screen. The down chevron returns to browsing without stopping music.
+Use the bottom-right buttons to show Queue or Lyrics. Select the same button
+again to center the artwork. Press Space to play or pause and F to toggle
+full screen. Pausing shrinks the cover without moving the controls.
+The top-left X returns to browsing without stopping music.
+The cover travels between the dock and Now Playing using the iPad player's
+spring and fades. Reduce Motion makes both transitions immediate.
 
 **Lyrics** (Option-Command-L) follows the current line using the same timing
-as iPad. Click a timed line to seek. Plain lyrics scroll manually. The Mac
+as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,
+then click to seek. Plain lyrics scroll manually. The Mac
 requests lyrics from the song's own server only while the panel is open.
 If the server has none and lyrics lookups are enabled, it can send the song's
 title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.

@@ -1509,7 +1509,7 @@ struct NowPlayingMorphContainer: View {
             dismissingViaPull = false
             receiving = false
             settled = false
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
+            withAnimation(MusicPlayerMorph.expand) {
                 p = 1; dragY = 0
             } completion: {
                 // Only now (fully at rest) enable the shadow + backdrop drift.
@@ -1538,7 +1538,7 @@ struct NowPlayingMorphContainer: View {
             // than reviving the root-level traveling star (which sits outside the
             // surface clip and would fling UP off-screen). Everything queue-related is
             // reset in the completion once fully collapsed and invisible.
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+            withAnimation(MusicPlayerMorph.collapse) {
                 p = 0; dragY = 0
             } completion: {
                 receiving = false
@@ -3075,7 +3075,8 @@ private struct Morph {
     /// below exactly what it was.
     let panelShift: CGFloat
 
-    var p: CGFloat { min(max(pRaw, 0), 1) }
+    private var motion: MusicPlayerMorph { MusicPlayerMorph(pRaw) }
+    var p: CGFloat { motion.progress }
     var q: CGFloat { min(max(queue, 0), 1) }
 
     // MARK: tunables
@@ -3090,10 +3091,6 @@ private struct Morph {
     static let expandedRadius: CGFloat = 24
     static let expandedArtRadius: CGFloat = 18
     static let bottomOverhang: CGFloat = 120    // surface runs off-screen at p=1
-    static let receiveDepth: CGFloat = 4        // how far the island grows UP on the catch
-    static let receiveZone: CGFloat = 0.18      // last fraction of collapse the bounce lives in
-    static let miniFadeFull: CGFloat = 0.10     // p at/below which mini controls are fully shown
-    static let miniFadeEnd: CGFloat = 0.34      // p at/above which mini controls are hidden
     static let expArtTopGap: CGFloat = 39       // grabber + gap above big artwork
 
     // Island touch-target slop: the tappable area extends beyond the 56pt visual
@@ -3231,12 +3228,10 @@ private struct Morph {
     var surfaceHExpanded: CGFloat { height + Self.bottomOverhang }
     /// Upward receive-bounce: a half-sine that is 0 at rest (p=0) and 0 at the
     /// zone edge, peaking in between — so as the drawer lands the island grows
-    /// taller UPWARD by up to `receiveDepth`pt, then settles with no rebound and
+    /// taller UPWARD, then settles with no rebound and
     /// without ever moving the bottom edge. Active only during the collapse.
     var receiveGrow: CGFloat {
-        guard receiving, p < Self.receiveZone else { return 0 }
-        let u = Double(p / Self.receiveZone)   // 1 at zone edge → 0 at rest
-        return Self.receiveDepth * CGFloat(sin(.pi * u))
+        receiving ? motion.receiveGrow : 0
     }
 
     // p-only ("natural") surface frame, before the scroll-minimize drop.
@@ -3295,15 +3290,15 @@ private struct Morph {
     // must NEVER appear until you let go.
     /// Mini controls are hidden while expanding/expanded (the drawer opens OVER
     /// them — they never flash on open). While docked/collapsing they fade in as
-    /// the island forms: fully shown by `miniFadeFull`, gone by `miniFadeEnd`.
+    /// the island forms.
     var miniOpacity: CGFloat {
         guard !isExpanded else { return 0 }
-        return clamp((Self.miniFadeEnd - p) / (Self.miniFadeEnd - Self.miniFadeFull))
+        return motion.miniOpacity
     }
     /// Body fades out fast (gone by p≈0.55) so the collapse reads as a morph.
-    var bodyOpacity: CGFloat { clamp((p - 0.55) / 0.45) }
+    var bodyOpacity: CGFloat { motion.bodyOpacity }
     /// Frost → glass: opaque while expanded/dragging, clear by p≈0.30.
-    var solidBgOpacity: CGFloat { clamp((p - 0.30) / 0.70) }
+    var solidBgOpacity: CGFloat { motion.solidBackground }
     /// Grabber rides with the drawer body and fades out with it on collapse.
     var grabberOpacity: CGFloat { bodyOpacity }
 }
