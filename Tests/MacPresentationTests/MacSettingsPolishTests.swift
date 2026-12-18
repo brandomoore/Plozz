@@ -257,6 +257,163 @@ final class MacSettingsPolishTests: XCTestCase {
         }
     }
 
+    private struct TrackPreferences: View {
+        let session: MacSession
+
+        var body: some View {
+            Form {
+                if let viewer = session.viewer {
+                    MacSettingsSection(title: PlaybackFormSection.audio.title, systemImage: "speaker.wave.2") {
+                        MacAudioPreferences(playback: viewer.playback, policy: viewer.audioPolicy, hasLibrary: session.library != nil)
+                    }
+                    MacSubtitlePreferences(behavior: viewer.subtitleBehavior, policy: viewer.subtitlePolicy)
+                }
+            }
+            .formStyle(.grouped)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .transaction { $0.disablesAnimations = true }
+        }
+    }
+
+    func testTrackCategoryControlsFollowProfileAndRestoreOnRelaunch() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.library?.deactivate() }
+        let host = NSHostingView(rootView: TrackPreferences(session: session))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 560, height: 760))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        enum Section { case audio, subtitles }
+        func switches(in view: NSView) -> [NSSwitch] {
+            if let control = view as? NSSwitch, !control.isHiddenOrHasHiddenAncestor { return [control] }
+            return view.subviews.flatMap { switches(in: $0) }
+        }
+        func point(_ section: Section, row: Int = 0) async throws -> CGPoint {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            // The audio switches bracket one or four pickers. Measure their row spacing
+            // again after each expansion and profile change.
+            let controls = switches(in: host).map { (frame: $0.convert($0.bounds, to: nil), state: $0.state) }
+                .sorted { $0.frame.midY > $1.frame.midY }
+            guard controls.count == 3 else {
+                XCTFail("Expected both category switches and Remember audio per series")
+                throw AppError.invalidResponse
+            }
+            let spacing = (controls[0].frame.midY - controls[1].frame.midY) / (controls[0].state == .on ? 5 : 2)
+            let anchor = controls[section == .audio ? 0 : 2].frame
+            return CGPoint(x: row == 0 ? 100 : anchor.midX, y: anchor.midY - CGFloat(row) * spacing)
+        }
+        func select(_ title: String, in section: Section, row: Int, replacing previous: String) async throws {
+            let location = try await point(section, row: row)
+            try await choose(title, inspect: { menu in
+                XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [previous])
+            }) { try click(window, at: location) }
+            // Leave AppKit's menu tracking loop before sending the next click.
+            await withCheckedContinuation { continuation in
+                RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+            }
+        }
+        func toggle(_ section: Section) async throws {
+            try click(window, at: await point(section))
+            await Task.yield()
+        }
+
+        let original = try XCTUnwrap(session.viewer)
+        try await select("Japanese", in: .audio, row: 1, replacing: "Original language")
+        try await select("Off", in: .subtitles, row: 1, replacing: "On")
+        try await select("French", in: .subtitles, row: 2, replacing: "Device Default")
+        try await select("Prefer SDH", in: .subtitles, row: 3, replacing: "Prefer Non-SDH")
+        var behavior = SubtitleBehavior(subtitleMode: .off, preferredSubtitleLanguage: "fr", hearingImpairedPreference: .preferSDH)
+        XCTAssertEqual(original.playback.settings.audioLanguagePreference, .language("ja"))
+        XCTAssertEqual(original.subtitleBehavior.settings, behavior)
+
+        try await toggle(.audio)
+        try await toggle(.subtitles)
+        XCTAssertEqual(original.audioPolicy.overrides, AudioPolicy.smartDefaultOverrides())
+        let base = SubtitlePolicy.inheriting(from: behavior).basePolicy
+        XCTAssertEqual(original.subtitlePolicy.overrides, SubtitlePolicy.smartDefaultOverrides(base: base))
+        try await select("German", in: .audio, row: 1, replacing: "Device language")
+        try await select("Spanish", in: .audio, row: 2, replacing: "Device language")
+        try await select("Italian", in: .audio, row: 3, replacing: "Original language")
+        try await select("On", in: .subtitles, row: 1, replacing: "Forced Only")
+        try await select("Off", in: .subtitles, row: 2, replacing: "On")
+        try await select("Forced Only", in: .subtitles, row: 3, replacing: "On")
+        try await select("Swedish", in: .subtitles, row: 5, replacing: "French")
+        behavior.preferredSubtitleLanguage = "sv"
+        let audio: [ContentCategory: AudioLanguagePreference] = [
+            .movie: .language("de"), .tvShow: .language("es"), .anime: .language("it")
+        ]
+        var subtitles = SubtitlePolicy.smartDefaultOverrides(base: base)
+        subtitles[.movie]?.mode = .all
+        subtitles[.tvShow]?.mode = .off
+        subtitles[.anime]?.mode = .forcedOnly
+        XCTAssertEqual(original.audioPolicy.overrides, audio)
+        XCTAssertEqual(original.subtitlePolicy.overrides, subtitles)
+        let resolved = original.subtitlePolicy.resolvedPolicy(behavior: original.subtitleBehavior.settings)
+        for category in ContentCategory.allCases {
+            XCTAssertEqual(resolved.effectiveRule(for: category).preferredLanguage, "sv")
+        }
+
+        session.addProfile(named: "Guest")
+        let guest = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(guest.profileID, original.profileID)
+        XCTAssertTrue(guest.audioPolicy.overrides.isEmpty)
+        XCTAssertTrue(guest.subtitlePolicy.overrides.isEmpty)
+        try await select("Device language", in: .audio, row: 1, replacing: "Original language")
+        try await select("Forced Only", in: .subtitles, row: 1, replacing: "On")
+        XCTAssertEqual(guest.playback.settings.audioLanguagePreference, .device)
+        XCTAssertEqual(guest.subtitleBehavior.settings.subtitleMode, .forcedOnly)
+        try await toggle(.audio)
+        try await toggle(.subtitles)
+        try await select("Japanese", in: .audio, row: 3, replacing: "Original language")
+        try await select("Off", in: .subtitles, row: 3, replacing: "On")
+        session.select(profile: original.profileID)
+        let returned = try XCTUnwrap(session.viewer)
+        XCTAssertEqual(returned.audioPolicy.overrides, audio)
+        XCTAssertEqual(returned.subtitlePolicy.overrides, subtitles)
+        try await toggle(.audio)
+        XCTAssertTrue(returned.audioPolicy.overrides.isEmpty)
+        XCTAssertEqual(returned.subtitlePolicy.overrides, subtitles)
+        try await toggle(.subtitles)
+        XCTAssertTrue(returned.subtitlePolicy.overrides.isEmpty)
+        XCTAssertEqual(returned.playback.settings.audioLanguagePreference, .language("ja"))
+        XCTAssertEqual(returned.subtitleBehavior.settings, behavior)
+
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        defer { restored.library?.deactivate() }
+        let viewer = try XCTUnwrap(restored.viewer)
+        XCTAssertEqual(viewer.profileID, original.profileID)
+        XCTAssertTrue(viewer.audioPolicy.overrides.isEmpty)
+        XCTAssertTrue(viewer.subtitlePolicy.overrides.isEmpty)
+        XCTAssertEqual(viewer.playback.settings.audioLanguagePreference, .language("ja"))
+        XCTAssertEqual(viewer.subtitleBehavior.settings, behavior)
+        host.rootView = TrackPreferences(session: restored)
+        try await select("Japanese", in: .audio, row: 1, replacing: "Japanese")
+        try await select("Off", in: .subtitles, row: 1, replacing: "Off")
+        try await select("Swedish", in: .subtitles, row: 2, replacing: "Swedish")
+        try await select("Prefer SDH", in: .subtitles, row: 3, replacing: "Prefer SDH")
+        restored.select(profile: guest.profileID)
+        XCTAssertEqual(restored.viewer?.playback.settings.audioLanguagePreference, .device)
+        XCTAssertEqual(restored.viewer?.subtitleBehavior.settings.subtitleMode, .forcedOnly)
+        XCTAssertEqual(restored.viewer?.audioPolicy.overrides[.anime], .language("ja"))
+        XCTAssertEqual(restored.viewer?.subtitlePolicy.overrides[.anime]?.mode, .off)
+        try await select("Japanese", in: .audio, row: 3, replacing: "Japanese")
+        try await select("Off", in: .subtitles, row: 3, replacing: "Off")
+    }
+
     func testContentRatingControlFollowsProfileAndRestoresOnRelaunch() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

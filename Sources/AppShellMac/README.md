@@ -133,7 +133,9 @@ the next episode matches the chosen language, role and mix instead of reusing
 a stream number. Only manual changes update the preference.
 
 Audio language and subtitle mode can be set separately for movies, TV shows
-and anime. The subtitle language and SDH preference apply across categories.
+and anime. Turning off separate settings clears only that profile's overrides
+for audio or subtitles. The **Everything else** choice becomes the default
+for all categories. Subtitle language and SDH preference apply across categories.
 **Remember subtitles per series** in Settings > Subtitles saves a manual
 primary language or Off for the current profile. Forced selections stay off
 when the next episode has no matching forced track. Changing secondary
