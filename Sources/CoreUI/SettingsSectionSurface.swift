@@ -31,6 +31,47 @@ public enum MobileSettingsMetrics {
     public static let previewContentCornerRadius = previewCardCornerRadius - previewCardInset
 }
 
+// A control's own inset can be nested inside a label or a described row.
+// The guide propagates through those wrappers to the group's layout.
+private enum SettingsControlPadding: AlignmentID {
+    static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[.top] }
+    static let alignment = VerticalAlignment(Self.self)
+}
+
+extension View {
+    func settingsControlOwnsPadding() -> some View {
+        alignmentGuide(SettingsControlPadding.alignment) { $0[.top] }
+    }
+
+    func settingsControlContentPadding() -> some View {
+        padding(.vertical, MobileSettingsMetrics.controlContentInset)
+            .settingsControlOwnsPadding()
+    }
+}
+
+private struct MobileSettingsRowLayout: Layout {
+    let ownsInsets: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let row = subviews[0].dimensions(in: ProposedViewSize(width: proposal.width, height: nil))
+        let inset: CGFloat
+        if ownsInsets {
+            inset = 0
+        } else if row[.lastTextBaseline] > row[.firstTextBaseline],
+                  row[explicit: SettingsControlPadding.alignment] == nil {
+            inset = MobileSettingsMetrics.descriptionBottomInset
+        } else {
+            inset = MobileSettingsMetrics.controlVerticalInset
+        }
+        return CGSize(width: row.width, height: max(MobileSettingsMetrics.rowMinHeight, row.height + 2 * inset))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 struct SettingsRowTitleAnchorKey: PreferenceKey {
     static var defaultValue: [Anchor<CGRect>] { [] }
     static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
@@ -184,8 +225,7 @@ private struct SettingsMenuContentStyle: LabeledContentStyle {
         LabeledContent {
             configuration.content.anchorPreference(key: MenuValueBounds.self, value: .bounds) { $0 }
         } label: {
-            configuration.label
-                .padding(.vertical, MobileSettingsMetrics.controlContentInset)
+            configuration.label.settingsControlContentPadding()
         }
     }
 }
@@ -476,7 +516,6 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
         #elseif os(iOS)
         let cornerRadius = MobileSettingsMetrics.groupCornerRadius
         let horizontalInset = MobileSettingsMetrics.rowInset
-        let verticalInset = MobileSettingsMetrics.controlVerticalInset
         let captionSpacing: CGFloat = 8
         #else
         let cornerRadius: CGFloat = 18
@@ -518,13 +557,16 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
                             bottomTrailing: last ? cardRadii.bottomTrailing : 0, topTrailing: first ? cardRadii.topTrailing : 0
                         )
                         #endif
-                        subview
+                        let ownsInsets = subview.containerValues.settingsContentOwnsInsets
+                        let row = subview
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, subview.containerValues.settingsContentOwnsInsets ? 0 : horizontalInset)
-                            .padding(.vertical, subview.containerValues.settingsContentOwnsInsets ? 0 : verticalInset)
-                            #if os(iOS)
-                            .frame(minHeight: MobileSettingsMetrics.rowMinHeight)
-                            #endif
+                            .padding(.horizontal, ownsInsets ? 0 : horizontalInset)
+                        #if os(iOS)
+                        let paddedRow = MobileSettingsRowLayout(ownsInsets: ownsInsets) { row }
+                        #else
+                        let paddedRow = row.padding(.vertical, ownsInsets ? 0 : verticalInset)
+                        #endif
+                        paddedRow
                             .contentShape(Rectangle())
                             #if os(iOS)
                             .modifier(SettingsSearchRowHighlight(cornerRadii: radii))

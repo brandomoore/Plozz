@@ -91,6 +91,39 @@ final class MDBListAuthorizationTests: XCTestCase {
         }
     }
 
+    func testNetworkInterruptionKeepsTheIssuedCodeAndBacksOffUntilApproval() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/oauth/device-authorization/", json: deviceReply)
+        http.stub(pathSuffix: "/oauth/token/", json: tokenReply)
+        let clock = DeviceClock()
+        let auth = MDBListAuthService(config: config, http: http, now: { clock.now }, sleep: { interval in
+            clock.advance(interval)
+            http.error = clock.sleeps.count == 1 ? .serverUnreachable : nil
+        })
+        let code = try await auth.beginDeviceCode()
+        let grant = try await auth.awaitToken(for: code, expiresAt: clock.now.addingTimeInterval(code.expiresIn))
+        XCTAssertEqual(grant.accessToken, "access")
+        XCTAssertEqual(clock.sleeps, [5, 10])
+        XCTAssertEqual(http.sentPaths, ["/oauth/device-authorization/", "/oauth/token/", "/oauth/token/"])
+        XCTAssertEqual(http.sent[1].body, http.sent[2].body)
+    }
+
+    @MainActor
+    func testUnreachableDeviceEndpointNamesMDBListAndDoesNotEnableTracking() async throws {
+        let http = RecordingHTTPClient()
+        http.error = .serverUnreachable
+        let service = MDBListService(
+            config: config, http: http, tokenStore: InMemoryTrackerTokenStore(), coordinator: .init()
+        )
+        service.connect()
+        await service.connectTask?.value
+        guard case let .error(message) = service.phase else { return XCTFail("Expected connection failure") }
+        XCTAssertTrue(String(localized: message).contains("MDBList"))
+        XCTAssertNil(service.client)
+        XCTAssertFalse(service.isTrackingEnabled)
+        XCTAssertFalse(service.isWatchlistEnabled)
+    }
+
     func testDeviceGrantRejectsUntrustedVerificationLinkAndStopsOnDenial() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/oauth/device-authorization/", json: deviceReply.replacingOccurrences(

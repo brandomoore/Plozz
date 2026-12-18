@@ -62,6 +62,11 @@ struct MDBListAuthService: TrackerTokenRefreshing {
                 continue
             } catch MDBListAuthorizationError.slowDown {
                 delay += 5
+            } catch AppError.serverUnreachable {
+                // Returning from the browser can interrupt an in-flight poll.
+                // Keep the issued code and back off, never extend its deadline.
+                try Task.checkCancellation()
+                delay = max(delay, min(30, delay * 2))
             } catch AppError.rateLimited(let retryAfter) {
                 delay = max(delay + 5, retryAfter ?? 0)
             }

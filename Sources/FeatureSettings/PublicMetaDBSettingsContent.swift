@@ -27,10 +27,6 @@ public struct PublicMetaDBSettingsContent: View {
                 .id(connectionID)
         }
         SettingsSectionGroup("Account") {
-            if !service.hasSavedKey, service.phase == .disconnected, !showingEntry {
-                Text("Connect to send movie and episode playback to PublicMetaDB.")
-                    .plozzForeground(.secondary)
-            }
             if !showingEntry && (service.phase != .disconnected || service.hasSavedKey) {
                 PublicMetaDBConnectionStatus(phase: service.phase)
             }

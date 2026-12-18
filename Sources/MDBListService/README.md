@@ -20,6 +20,11 @@ this URL on the Public PKCE app. Mobile builds without the verified
 The fallback in [pairing-links](../../web/pairing-links) never exchanges or
 displays callback parameters. A new Worker route requires deployment separately.
 
+An interrupted approval poll backs off and reuses the same device code until
+its original expiry. The initial request and browser code exchange are not
+replayed. Explicit diagnostic submissions distinguish the device request,
+approval polling and browser exchange without including codes or tokens.
+
 MDBList requires `write` scope even to browse. It grants access to profile,
 lists, Watchlist, ratings, collection and playback information. The service
 uses bearer authentication, decodes only the username from `/user` and never

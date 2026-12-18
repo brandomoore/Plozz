@@ -58,7 +58,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     }
 
     public init(
-        config: MDBListConfig, http: any HTTPClient = URLSessionHTTPClient(),
+        config: MDBListConfig, http: any HTTPClient = URLSessionHTTPClient(session: .plozzSignIn),
         tokenStore: any TrackerTokenStoring, namespace: String? = nil,
         coordinator: TrackerTokenCoordinator = .shared, defaults: UserDefaults = .standard
     ) {
@@ -184,10 +184,18 @@ public final class MDBListService: TrackerHistorySyncReading {
     public func connect() {
         guard supportsDeviceAuthorization else { phase = .unavailable; return }
         startConnection { [auth] present in
-            let code = try await auth.beginDeviceCode()
+            let code = try await ServerConnectionDiagnostics.shared.capture(
+                provider: nil, stage: .mdbListDeviceCode, baseURL: MDBListConfig.apiBaseURL
+            ) {
+                try await auth.beginDeviceCode()
+            }
             let deadline = auth.now().addingTimeInterval(code.expiresIn)
             present(code, deadline)
-            return try await auth.awaitToken(for: code, expiresAt: deadline)
+            return try await ServerConnectionDiagnostics.shared.capture(
+                provider: nil, stage: .mdbListApproval, baseURL: MDBListConfig.apiBaseURL
+            ) {
+                try await auth.awaitToken(for: code, expiresAt: deadline)
+            }
         }
     }
 
@@ -200,7 +208,13 @@ public final class MDBListService: TrackerHistorySyncReading {
             )
             let callback = try await authorize(request.authorizationURL, request.redirectURI)
             try Task.checkCancellation()
-            return try await auth.exchange(code: request.authorizationCode(from: callback), verifier: request.verifier)
+            let code = try request.authorizationCode(from: callback)
+            let verifier = request.verifier
+            return try await ServerConnectionDiagnostics.shared.capture(
+                provider: nil, stage: .mdbListBrowserExchange, baseURL: MDBListConfig.apiBaseURL
+            ) {
+                try await auth.exchange(code: code, verifier: verifier)
+            }
         }
     }
 
@@ -401,6 +415,8 @@ public final class MDBListService: TrackerHistorySyncReading {
             phase = .error("MDBList sign-in was declined.")
         } else if case MDBListAuthorizationError.invalidClient = error {
             phase = .error("MDBList rejected this app’s registration.")
+        } else if (error as? AppError) == .serverUnreachable {
+            phase = .error("Can’t reach MDBList. Check your internet connection and try again.")
         } else if let failure = error as? AppError {
             phase = .error(failure.userMessage)
         } else {
@@ -412,7 +428,7 @@ public final class MDBListService: TrackerHistorySyncReading {
 public enum MDBListServiceFactory {
     @MainActor
     public static func make(
-        config: MDBListConfig = .resolved(), http: any HTTPClient = URLSessionHTTPClient(),
+        config: MDBListConfig = .resolved(), http: any HTTPClient = URLSessionHTTPClient(session: .plozzSignIn),
         tokenStore: (any TrackerTokenStoring)? = nil, namespace: String? = nil
     ) -> MDBListService {
         MDBListService(

@@ -200,7 +200,6 @@ private struct TrackerTwoWaySyncRows: View {
             }
             #if os(iOS)
             .lineLimit(nil)
-            .padding(.vertical, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
             .fixedSize(horizontal: false, vertical: true)
             #endif
         } else if sync.isEnabled {
@@ -242,7 +241,9 @@ private struct TrackerTwoWaySyncRows: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(nil)
+        #if os(tvOS)
         .padding(.vertical, 12)
+        #endif
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("tracker-history.progress")

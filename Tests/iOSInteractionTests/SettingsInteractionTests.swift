@@ -1427,19 +1427,25 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrackersOpenNamedAccountPagesAndReturnToOneList() {
-        openSettingsPage("Trackers")
+        app.launchEnvironment["MDBLIST_DEVICE_CLIENT_ID"] = "fixture"
+        openSettingsPage("Trackers", arguments: ["--streaming-settings-source"])
         XCTAssertFalse(app.buttons["settings-page-wetrakr"].exists)
         XCTAssertFalse(app.buttons["settings-page-lastfm"].exists)
         XCTAssertFalse(app.buttons["publicmetadb.pair"].exists, "The index has links, not account controls.")
         for (id, title) in [("trakt", "Trakt"), ("simkl", "Simkl"), ("anilist", "AniList"),
-                            ("mal", "MyAnimeList"), ("publicmetadb", "PublicMetaDB")] {
+                            ("mal", "MyAnimeList"), ("mdblist", "MDBList"), ("publicmetadb", "PublicMetaDB")] {
             let row = app.buttons["settings-page-\(id)"]
             reveal(row)
             row.tap()
             let bar = app.navigationBars[title]
             XCTAssertTrue(bar.waitForExistence(timeout: 5), app.debugDescription)
-            if id == "publicmetadb" {
-                XCTAssertTrue(app.buttons["publicmetadb.pair"].waitForExistence(timeout: 5))
+            if id == "publicmetadb" || id == "mdblist" {
+                let connect = app.buttons[id == "mdblist" ? "mdblist.connect" : "publicmetadb.pair"]
+                XCTAssertTrue(connect.waitForExistence(timeout: 5))
+                XCTAssertEqual(connect.label, "Connect \(title)")
+                let account = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Account")).firstMatch
+                XCTAssertLessThan(connect.frame.minY - account.frame.maxY, 24, "Connect should be the first row.")
+                capture("disconnected-\(id)")
             } else {
                 XCTAssertFalse(app.buttons["publicmetadb.pair"].exists)
             }

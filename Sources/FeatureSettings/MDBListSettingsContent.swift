@@ -158,7 +158,7 @@ private struct MDBListAccountSettings: View {
             case .unavailable:
                 Text("This tracker isn't configured in this build.")
             case .disconnected:
-                connectRows
+                connectButton
             case .authorizing:
                 ProgressView("Waiting for approval…")
                 cancelButton
@@ -190,11 +190,15 @@ private struct MDBListAccountSettings: View {
                 if service.hasSavedConnection {
                     recoveryRows(canReconnect: true)
                 } else {
-                    connectRows
+                    connectButton
                 }
             case let .syncError(message, canReconnect):
                 Text(message).plozzForeground(.secondary)
                 recoveryRows(canReconnect: canReconnect)
+            }
+        } footer: {
+            if case .connecting = service.phase {
+                Text("Approving the code gives Plozz read and write access to your MDBList account.")
             }
         }
         .disabled(operation != nil)
@@ -232,9 +236,7 @@ private struct MDBListAccountSettings: View {
         }
     }
 
-    @ViewBuilder private var connectRows: some View {
-        Text("MDBList grants Plozz read and write access to your account, including lists, ratings, collection and watch history. Playback tracking and watchlist sync are off by default.")
-            .plozzForeground(.secondary)
+    private var connectButton: some View {
         Button("Connect MDBList", action: connect)
             .settingsActionRow()
             .accessibilityIdentifier("mdblist.connect")

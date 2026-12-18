@@ -24,8 +24,9 @@ The implementation notes for those tools below describe deferred code, not shipp
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
 app registration. Apple TV shows a QR code and manual code. iPhone and iPad use
 an ephemeral web session with PKCE when the app has its registered HTTPS callback,
-otherwise a registered device-code client. The account page explains MDBList's
-read/write access before authorization. Connecting alone enables neither playback
+otherwise a registered device-code client. Like PublicMetaDB, the disconnected
+account shows only its Connect action. Access is explained during authorization,
+including alongside the device code. Connecting alone enables neither playback
 reporting nor bidirectional watchlist sync. **Manage lists** works without either
 switch. **Track playback** enables reporting; avoid duplicate reporting from a
 server plugin. Ongoing sync for eligible media shares is a separate choice.

@@ -880,7 +880,11 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .environment(\.mdbListService, appModel.activeMDBListService)
                     .task {
+                        if ProcessInfo.processInfo.environment["MDBLIST_DEVICE_CLIENT_ID"] != nil {
+                            await appModel.ensureTrackersScopedToActiveProfile()
+                        }
                         guard ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture") else { return }
                         await appModel.music?.availability.probe(
                             accounts: appModel.accountsProviders.homeAccounts,

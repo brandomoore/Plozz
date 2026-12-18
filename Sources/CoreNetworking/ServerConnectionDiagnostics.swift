@@ -7,13 +7,14 @@ public final class ServerConnectionDiagnostics: Sendable {
 
     public enum Stage: String, Encodable, Sendable {
         case addressValidation, passwordSignIn, quickConnectBegin, quickConnectApproval
+        case mdbListDeviceCode, mdbListApproval, mdbListBrowserExchange
     }
 
     private enum Scheme: String, Encodable, Sendable { case http, https, other }
     private enum Outcome: String, Encodable, Sendable { case succeeded, failed }
 
     private struct Facts: Encodable, Sendable {
-        let provider: ProviderKind
+        let provider: ProviderKind?
         let stage: Stage
         let scheme: Scheme
         let explicitPort: Bool
@@ -35,7 +36,7 @@ public final class ServerConnectionDiagnostics: Sendable {
     }
 
     public func capture<Value: Sendable>(
-        provider: ProviderKind, stage: Stage, baseURL: URL?, candidate: Int? = nil,
+        provider: ProviderKind?, stage: Stage, baseURL: URL?, candidate: Int? = nil,
         _ work: @Sendable () async throws -> Value
     ) async throws -> Value {
         let started = ProcessInfo.processInfo.systemUptime

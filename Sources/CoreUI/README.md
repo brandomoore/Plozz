@@ -103,6 +103,10 @@ cache that every feature module reuses on tvOS and iOS/iPadOS — guarded behind
 Mobile Settings roots and detail pages share `MobileSettingsMetrics`: 16-point
 page/row insets, 28-point section gaps, 52-point minimum rows and 26-point
 continuous group corners. Rows grow with their content and Dynamic Type.
+`SettingsSectionGroup` measures the first and last text baselines at the actual
+row width. Wrapped text gets 12 points above and below, including error and
+status messages. Do not add local vertical padding to text rows. Shared controls
+mark their built-in clearance, and rows with explicit insets keep those insets.
 Each updating library in the Settings scan card gets the normal row padding above
 its name and below its counts; the bar keeps the group's full content width.
 [Settings copy and placement](../../docs/swiftui-guidelines.md#settings-copy-and-placement)
