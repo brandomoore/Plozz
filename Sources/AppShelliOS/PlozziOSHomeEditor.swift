@@ -212,7 +212,10 @@ struct PlozziOSHomeEditor: View {
     private func positionedEditor(_ rows: PlozziOSHomeEditRows) -> some View {
         let target = revealRow.flatMap { rows.sections.enabled.contains($0) ? $0 : nil }
         return ScrollViewReader { scroll in
-            editor(rows)
+            editor(rows, onContentHeightChange: {
+                // The lazy stack replaces estimated heights as distant rows mount.
+                if let target, target == addedRow { scroll.scrollTo(target, anchor: .center) }
+            })
                 .overlay {
                     if let landingRow = visibleLanding {
                         GeometryReader { viewport in
@@ -248,17 +251,23 @@ struct PlozziOSHomeEditor: View {
                     scroll.scrollTo(id, anchor: id == addedRow ? .center : .top)
                     if id != addedRow { revealRow = nil }
                 }
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                    // List replaces estimated heights as distant rows mount.
-                    if let target, target == addedRow { scroll.scrollTo(target, anchor: .center) }
-                }
+                .modifier(HomeEditCardSurfaces())
         }
     }
 
-    private func editor(_ arrangement: PlozziOSHomeEditRows) -> some View {
+    private func editor(_ arrangement: PlozziOSHomeEditRows, onContentHeightChange: @escaping () -> Void) -> some View {
         let rows = arrangement.rows
         let byID = Dictionary(presentations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return List {
+        return HomeEditReorderScroll(
+            rows: rows, viewport: viewport, canLift: sheet == nil && visibleLanding == nil,
+            onScroll: { addedRow = nil; revealRow = nil }, onContentHeightChange: onContentHeightChange
+        ) { offsets, destination in
+            addedRow = nil
+            let updated = OrderedVisibilityList.moving(
+                fromOffsets: offsets, toOffset: destination, in: arrangement.sections
+            )
+            arrangement.save(updated, to: visibility)
+        } header: {
             if hero.settings.isEnabled || !rows.isEmpty {
                 Group {
                     if rows.count > 1 { Text("Tap to edit. Hold and drag rows to reorder.") }
@@ -267,12 +276,9 @@ struct PlozziOSHomeEditor: View {
                 .settingsHelperText()
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .listRowInsets(EdgeInsets(
-                    top: HomeEditCardLayout.gap, leading: PlozziOSPageHeaderLayout.horizontalInset,
-                    bottom: HomeEditCardLayout.bottom, trailing: PlozziOSPageHeaderLayout.horizontalInset
-                ))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                .padding(.top, HomeEditCardLayout.gap)
+                .padding(.bottom, HomeEditCardLayout.bottom)
             }
             if hero.settings.isEnabled {
                 PlozziOSHomeEditCard(title: Text("Hero"), identifier: "hero", moving: false) {
@@ -282,77 +288,50 @@ struct PlozziOSHomeEditor: View {
                 } preview: { _ in
                     PlozziOSHomeHeroPreview(item: heroItem, spoilers: spoilers)
                 } actions: { EmptyView() }
-                .moveDisabled(true)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
             }
-            ForEach(rows) { choice in
-                let presentation = byID[choice.id]
-                let emptyMessage = emptyMessage(for: choice.id, presentation: presentation)
-                let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
-                    ?? presentation?.choice.displayName ?? choice.displayName
-                let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
-                let rotating = choice.collectionSection?.rotatesDaily == true
-                let arriving = landingRow == choice.id
-                PlozziOSHomeEditCard(
-                    title: title, identifier: choice.id.presentationID, moving: sheet == nil && rows.count > 1,
-                    pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id, emptyMessage: emptyMessage
-                ) {
-                    sheet = .row(choice.id)
-                } remove: {
-                    apply(.hide, to: choice.id, in: arrangement)
-                } preview: { heading in
-                    PlozziOSHomeRowPreview(
-                        title: heading, presentation: presentation, emptyMessage: emptyMessage,
-                        appModel: appModel, viewModel: viewModel
-                    )
-                } actions: {
-                    if choice.id != rows.first?.id {
-                        Button("Move up") { apply(.moveUp, to: choice.id, in: arrangement) }
-                    }
-                    if choice.id != rows.last?.id {
-                        Button("Move down") { apply(.moveDown, to: choice.id, in: arrangement) }
-                    }
-                    if visibility.visibility.shufflesRowsDaily {
-                        Button {
-                            visibility.setRowPinned(choice.id, pinned: !pinned)
-                        } label: {
-                            if pinned { Text("Unpin") } else { Text("Pin") }
-                        }
-                    }
-                }
-                .moveDisabled(rows.count < 2)
-                .modifier(PlozziOSHomeRowAnchor(id: choice.id, viewport: viewport))
-                .onGeometryChange(for: CGRect?.self) { geometry in
-                    arriving ? geometry.frame(in: .global) : nil
-                } action: { frame in
-                    if let frame, landingRow == choice.id { landingFrame = frame }
-                }
-                .onScrollVisibilityChange(threshold: 0.25) { visible in
-                    if visible, revealRow == choice.id { revealRow = nil }
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-            .onMove { offsets, destination in
-                addedRow = nil
-                let updated = OrderedVisibilityList.moving(
-                    fromOffsets: offsets, toOffset: destination, in: arrangement.sections
+        } card: { choice, lifted in
+            let presentation = byID[choice.id]
+            let emptyMessage = emptyMessage(for: choice.id, presentation: presentation)
+            let title = visibility.visibility.homeRowName(for: choice.id).map { Text(verbatim: $0) }
+                ?? presentation?.choice.displayName ?? choice.displayName
+            let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
+            let rotating = choice.collectionSection?.rotatesDaily == true
+            let arriving = landingRow == choice.id
+            PlozziOSHomeEditCard(
+                title: title, identifier: choice.id.presentationID, moving: !lifted && sheet == nil && rows.count > 1,
+                pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id, emptyMessage: emptyMessage
+            ) {
+                sheet = .row(choice.id)
+            } remove: {
+                apply(.hide, to: choice.id, in: arrangement)
+            } preview: { heading in
+                PlozziOSHomeRowPreview(
+                    title: heading, presentation: presentation, emptyMessage: emptyMessage,
+                    appModel: appModel, viewModel: viewModel
                 )
-                arrangement.save(updated, to: visibility)
+            } actions: {
+                if choice.id != rows.first?.id {
+                    Button("Move up") { apply(.moveUp, to: choice.id, in: arrangement) }
+                }
+                if choice.id != rows.last?.id {
+                    Button("Move down") { apply(.moveDown, to: choice.id, in: arrangement) }
+                }
+                if visibility.visibility.shufflesRowsDaily {
+                    Button {
+                        visibility.setRowPinned(choice.id, pinned: !pinned)
+                    } label: {
+                        if pinned { Text("Unpin") } else { Text("Pin") }
+                    }
+                }
             }
-        }
-        .listStyle(.plain)
-        .listRowSpacing(0)
-        .contentMargins(.horizontal, 0, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .onScrollGeometryChange(for: Bool.self) {
-            $0.contentOffset.y + $0.contentInsets.top <= PlozziOSPageHeaderLayout.actionDiameter
-        } action: { _, atTop in viewport.isAtTop = atTop }
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting { addedRow = nil; revealRow = nil }
+            .onGeometryChange(for: CGRect?.self) { geometry in
+                arriving ? geometry.frame(in: .global) : nil
+            } action: { frame in
+                if let frame, landingRow == choice.id { landingFrame = frame }
+            }
+            .onScrollVisibilityChange(threshold: 0.25) { visible in
+                if visible, revealRow == choice.id { revealRow = nil }
+            }
         }
     }
 

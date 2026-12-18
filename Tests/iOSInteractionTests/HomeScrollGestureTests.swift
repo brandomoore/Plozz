@@ -130,6 +130,24 @@ final class HomeScrollGestureTests: XCTestCase {
         tap("home-edit-done")
     }
 
+    func testEditHomeDragScrollsPastVisibleArtworkAndKeepsTheDrop() {
+        let (app, tap) = openEditor()
+        let premiere = app.buttons["home-edit-home-server-9:server-00-premieres"]
+        let favorites = app.buttons["home-edit-home-server-9:server-00-favorites"]
+        XCTAssertTrue(premiere.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let start = premiere.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.4))
+        let bottom = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.955))
+        start.press(forDuration: 0.8, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 1.6)
+        XCTAssertTrue(favorites.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertGreaterThan(premiere.frame.midY, favorites.frame.midY)
+        let origin = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.32))
+        origin.press(forDuration: 0.03, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.buttons["home-edit-home-continueWatching"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(favorites.isHittable)
+        XCTAssertFalse(app.buttons["home-edit-close"].exists)
+        tap("home-edit-done")
+    }
+
     func testEditHomeOptionsAndHeroRestoration() {
         let (app, tap) = openEditor()
         tap("home-edit-options")

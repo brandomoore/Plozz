@@ -606,8 +606,9 @@ server addresses, credentials, media IDs/titles or response bodies.
 - **Edit Home on iPhone and iPad** — Open the profile menu on Home and choose
   **Edit Home**. **Settings** still opens the whole app’s settings. Tap a preview
   to configure it, hold and drag a row to reorder it, or use the accessibility
-  actions to move it up or down. Dragging lifts the rounded card and its minus
-  button without the surrounding list margins. The minus removes a row or the fixed hero;
+  actions to move it up or down. Dragging lifts a single solid card and its
+  minus button, leaving an empty slot. Hold near an edge to scroll. The order
+  is saved only on drop. The minus removes a row or the fixed hero;
   **Undo** restores the last removal. Preview cards have 16-point inner insets
   and 20-point gaps matching the page margins. Each movable row tilts and
   drifts on both axes with independent phases. The fixed Hero stays still and

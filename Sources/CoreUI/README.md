@@ -54,6 +54,10 @@ Home places its horizontal mute/profile group inside one native toolbar item,
 so toolbar item padding cannot change the shared action gap. Native vertical
 toolbar placement and iPad tab/sidebar integration stay with the system.
 
+`HomeEditCardSurfaces` shares one page-aligned texture of Home's artwork gradient
+across the editor. `homeEditCardSurface()` uses it for an opaque card, so text
+and artwork never show through the lifted row. Gradient Off uses the raised fill.
+
 `HomeRowPreviewView` renders the actual Home rail presentation, not a separately
 scaled card sample. TV uses `MediaRowView`; mobile Home and the preview share
 `PlozziOSHomeRailLayout`, `PlozziOSMediaSection` and `PlozziOSMediaRailScroll`.

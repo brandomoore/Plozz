@@ -7,22 +7,9 @@ import SwiftUI
 enum HomeEditCardLayout {
     static let contentInset = PlozzTheme.Spacing.medium
     static let gap = PlozziOSPageHeaderLayout.horizontalInset
-    // Leave space inside the List cell for the remove button's full hit target.
+    // Leave space inside the row for the remove button's full hit target.
     static let top = PlozzTheme.Spacing.medium
     static let bottom = gap - top
-}
-
-private struct HomeEditLiftShape: Shape {
-    let badgeDiameter: CGFloat
-
-    var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
-
-    func path(in rect: CGRect) -> Path {
-        let card = RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius).path(in: rect)
-        let offset = (PlozziOSPageHeaderLayout.actionDiameter - badgeDiameter) / 2 - HomeEditCardLayout.top
-        let badge = CGRect(x: rect.minX + offset, y: rect.minY + offset, width: badgeDiameter, height: badgeDiameter)
-        return card.union(Path(ellipseIn: badge))
-    }
 }
 
 private struct HomeEditJiggle: ViewModifier {
@@ -89,7 +76,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
             .padding([.leading, .vertical], HomeEditCardLayout.contentInset)
             .clipped()
             .padding(.trailing, HomeEditCardLayout.contentInset)
-            .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
+            .homeEditCardSurface()
             .overlay {
                 Button(action: edit) {
                     Color.clear.contentShape(Rectangle())
@@ -114,7 +101,6 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
                 .accessibilityIdentifier("home-remove-\(identifier)")
                 .padding([.leading, .top], -HomeEditCardLayout.top)
             }
-            .contentShape(.dragPreview, HomeEditLiftShape(badgeDiameter: badgeDiameter))
             .modifier(HomeEditJiggle(active: animates, identifier: identifier))
             .opacity(arriving && !reduceMotion ? 0 : 1)
             .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
@@ -146,8 +132,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     }
 }
 
-/// The native list clips its cells, so the incoming card travels above the list
-/// until it reaches the real row. The preview keeps loading in its final slot.
+/// The incoming card travels above the editor while its preview loads in the final slot.
 struct HomeRowLanding: View {
     let frame: CGRect
     let onLanded: () -> Void
@@ -155,7 +140,6 @@ struct HomeRowLanding: View {
     @State private var settled = false
 
     var body: some View {
-        let radius = MobileSettingsMetrics.groupCornerRadius
         let width = max(0, frame.width - 2 * PlozziOSPageHeaderLayout.horizontalInset)
         let height = max(0, frame.height - HomeEditCardLayout.gap)
         VStack(alignment: .leading, spacing: 7) {
@@ -165,8 +149,7 @@ struct HomeRowLanding: View {
         .foregroundStyle(palette.primaryText.opacity(0.16))
         .padding(.leading, HomeEditCardLayout.contentInset)
         .frame(width: width, height: height, alignment: .leading)
-        .background(palette.backgroundBase, in: RoundedRectangle(cornerRadius: radius))
-        .settingsGroupSurface(cornerRadius: radius)
+        .homeEditCardSurface()
         .shadow(color: .black.opacity(settled ? 0 : 0.22), radius: 18, y: 8)
         .scaleEffect(settled ? 1 : 1.16)
         .position(x: frame.midX, y: frame.minY + HomeEditCardLayout.top + height / 2)

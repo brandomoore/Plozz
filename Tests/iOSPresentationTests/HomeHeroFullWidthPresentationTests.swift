@@ -962,6 +962,37 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
         }
     }
 
+    func testEditHomeCardKeepsTheGradientButBlocksTheRowUnderneath() async throws {
+        let item = try await artworkItem()
+        try await withWindow(
+            item: item, size: CGSize(width: 402, height: 874), sizeClass: .compact,
+            insets: .zero, pull: PlozziOSHomeHeroPullModel()
+        ) { window, host in
+            var samples: [[[UInt8]]] = []
+            for underlay in [Color.red, .blue] {
+                host.rootView = AnyView(
+                    PlozziOSHomeEditCard(title: Text("Watchlist"), identifier: "watchlist", moving: false) {
+                    } remove: {} preview: { _ in
+                        Color.clear.frame(height: 120)
+                    } actions: { EmptyView() }
+                    .background(underlay)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(HomeEditCardSurfaces())
+                    .environment(\.themePalette, .dark)
+                    .environment(\.gradientBackgroundsEnabled, true)
+                    .environment(\.plozzReduceTransparency, false)
+                )
+                try await waitForHostedLayout(window)
+                let image = snapshot(window, name: "Home card over \(underlay)")
+                samples.append(try [60, window.bounds.width - 60].map {
+                    try pixel(image, at: CGPoint(x: $0, y: window.bounds.midY))
+                })
+            }
+            XCTAssertEqual(samples[0], samples[1], "The card must not show a row behind it.")
+            XCTAssertNotEqual(samples[0][0], samples[0][1], "The solid backing must retain the Home gradient.")
+        }
+    }
+
     func testOpaqueSettingsGroupsKeepPageGradientAndRejectUnderlyingContent() async throws {
         let item = try await artworkItem()
         try await withWindow(
