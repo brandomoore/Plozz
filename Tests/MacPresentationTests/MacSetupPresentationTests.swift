@@ -1456,6 +1456,48 @@ final class MacSetupPresentationTests: XCTestCase {
             }
         }
         try await captureLyrics("NowPlaying-Lyrics", activeY: 306)
+        func swapPanel(to panel: MacSession.MusicPanel) async throws {
+            try click(window, at: CGPoint(x: host.bounds.width - (panel == .queue ? 30 : 68), y: 28))
+            try await waitFor("Panel did not switch") { session.musicPanel == panel }
+            let deadline = ContinuousClock.now + .seconds(2)
+            var sawDissolve = false
+            var last = (queue: CGFloat.zero, lyrics: CGFloat.zero)
+            while ContinuousClock.now < deadline {
+                let frame = try await compositedFixture(window)
+                let scale = window.backingScaleFactor
+                func peak(_ columns: Range<Int>, _ rows: Range<Int>) -> CGFloat {
+                    var result: CGFloat = 0
+                    for x in stride(from: columns.lowerBound, to: columns.upperBound, by: 2) {
+                        for y in rows {
+                            let color = frame.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))
+                            result = max(result, color?.usingColorSpace(.sRGB)?.greenComponent ?? 0)
+                        }
+                    }
+                    return result
+                }
+                // Only the queue heading and the first lyric draw in these two regions.
+                let queue = peak(550..<610, 65..<93)
+                let lyrics = peak(770..<910, 285..<320)
+                last = (queue, lyrics)
+                if !sawDissolve, (0.27...0.81).contains(queue), (0.31...0.91).contains(lyrics) {
+                    try attach(frame, name: panel == .queue ? "NowPlaying-ToQueue" : "NowPlaying-ToLyrics")
+                    let cover = artworkBounds(frame, centered: false)
+                    XCTAssertEqual(cover.midX, 269.5, accuracy: 2)
+                    XCTAssertEqual(cover.width, 407, accuracy: 2)
+                    sawDissolve = true
+                }
+                if panel == .queue ? (queue > 0.82 && lyrics < 0.28) : (lyrics > 0.92 && queue < 0.24) {
+                    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                        XCTAssertTrue(sawDissolve, "Switched to \(panel) without a dissolve")
+                    }
+                    return
+                }
+            }
+            try attach(await compositedFixture(window), name: "NowPlaying-Unsettled")
+            XCTFail("Panel did not finish changing: \(last)")
+        }
+        try await swapPanel(to: .queue)
+        try await swapPanel(to: .lyrics)
         XCTAssertNotEqual(window.toolbar?.isVisible, true)
         XCTAssertTrue(session.player === player)
         XCTAssertEqual(session.queue, tracks)

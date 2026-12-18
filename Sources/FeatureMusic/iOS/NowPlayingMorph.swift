@@ -1611,7 +1611,7 @@ struct NowPlayingMorphContainer: View {
             // left visibly moving was the rebuilt panel replaying its own entrance.
             Task { @MainActor in
                 guard generation == panelSwapGeneration else { return }
-                withAnimation(Self.panelSwapFade) {
+                withAnimation(MusicPlayerMorph.panelSwap) {
                     panelSwapP = 1
                 } completion: {
                     guard generation == panelSwapGeneration else { return }
@@ -1697,15 +1697,6 @@ struct NowPlayingMorphContainer: View {
     }
 
     // MARK: Lyrics immersive takeover
-
-    /// The dissolve when swapping the queue body for the lyrics body (or back)
-    /// while the panel stays open.
-    ///
-    /// Deliberately quick. The card and artwork above don't move at all, and the
-    /// two bodies are completely different text — linger over that and you read it
-    /// as both sets of words on screen at once rather than as one changing into the
-    /// other.
-    private static let panelSwapFade = Animation.easeInOut(duration: 0.18)
 
     /// How long the lyrics sit alongside the full transport before the chrome
     /// fades and they take over the screen. Long enough to scrub or skip without

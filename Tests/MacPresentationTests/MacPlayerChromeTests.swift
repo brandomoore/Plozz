@@ -68,6 +68,83 @@ func selectPlayerTab(_ title: String, in host: NSView) async throws -> NSSegment
 
 @MainActor
 final class MacPlayerChromeTests: XCTestCase {
+    private func areas(_ view: NSView) -> [MacPlayerTrackingArea.Surface] {
+        if let surface = view as? MacPlayerTrackingArea.Surface { return [surface] }
+        return view.subviews.flatMap(areas)
+    }
+
+    func testMusicHoverKeepsIconCentersAndUsesRoundTargets() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/Users/u/Items/1") {
+                return .json(#"{"Id":"1","Name":"Orbit","Type":"Audio","Container":"wav"}"#)
+            }
+            return .init(status: 204)
+        }
+        addTeardownBlock { await server.stop() }
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Music", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        session.playTracks([.init(id: "1", title: "Orbit"), .init(id: "2", title: "Coast")], startingAt: 0)
+        try await waitFor("Music player didn't load") { session.player?.isMusic == true }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+
+        let layouts: [(width: CGFloat, pitch: CGFloat, diameters: [CGFloat])] = [
+            (488, 87, [48, 48, 48, 48, 48]),
+            (180, 38, [36, 36, 36, 36, 36]),
+            (146, 32.5, [24, 31, 40, 31, 24])
+        ]
+        for (width, pitch, diameters) in layouts {
+            session.repeatMode = .all
+            let dock = width == 146
+            let host = NSHostingView(rootView: MacMusicTransport(player: player, inlineModes: true, expandedWidth: dock ? nil : width)
+                .frame(width: width, height: 64).padding(.horizontal, 16)
+                .background(.black).environment(session).environment(\.colorScheme, .dark)
+                .environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, true))
+            let window = offscreenWindow(size: .init(width: width + 32, height: 64))
+            window.contentView = host
+            window.orderFront(nil)
+            defer { window.close() }
+            let rest = try capture(host, name: "NowPlaying-Rest-\(Int(width))")
+            let buttons = areas(host).sorted { $0.convert($0.bounds, to: host).midX < $1.convert($1.bounds, to: host).midX }
+            let inset: CGFloat = dock ? 13 : 15
+            let centers = [inset, width / 2 - pitch, width / 2, width / 2 + pitch, width - inset]
+            guard buttons.count == centers.count else { return XCTFail("Expected five transport buttons") }
+            let scale = CGFloat(rest.pixelsWide) / host.bounds.width
+            for (index, button) in buttons.enumerated() {
+                let frame = button.convert(button.bounds, to: host)
+                XCTAssertEqual(frame.midX, centers[index] + 16, accuracy: 0.5)
+                XCTAssertEqual(frame.midY, 32, accuracy: 0.5)
+                let radius = diameters[index] / 2
+                func lit(_ image: NSBitmapImageRep, _ dx: CGFloat, _ dy: CGFloat) -> Bool {
+                    let color = image.colorAt(x: Int((frame.midX + dx) * scale), y: Int((frame.midY + dy) * scale))
+                    return (color?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.08
+                }
+                button.changed?(true)
+                try await waitFor("Missing highlight for control \(index)") {
+                    guard let image = try? renderedShelf(host) else { return false }
+                    return lit(image, 0, 2 - radius)
+                }
+                let image = try capture(host, name: "NowPlaying-Hover-\(Int(width))-\(index)")
+                let edge = radius - 2
+                XCTAssertTrue(lit(image, edge, 0) && lit(image, -edge, 0) && lit(image, 0, edge))
+                XCTAssertFalse(lit(image, edge, edge) || lit(image, 0, radius + 1) || lit(image, radius + 1, 0))
+                button.changed?(false)
+            }
+            if dock { continue }
+            let repeatButton = try XCTUnwrap(buttons.last)
+            let rect = repeatButton.convert(repeatButton.bounds, to: nil)
+            try click(window, at: CGPoint(x: rect.maxX - 2, y: rect.midY))
+            XCTAssertEqual(session.repeatMode, .one, "The outer edge of the highlight should be clickable")
+        }
+    }
+
     func testPlayerButtonsHighlightOnHoverWithoutActivation() async throws {
         var pressed = false
         let host = NSHostingView(rootView: HStack(spacing: 0) {
@@ -93,10 +170,6 @@ final class MacPlayerChromeTests: XCTestCase {
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: area) else { return -1 }
             host.cacheDisplay(in: area, to: bitmap)
             return bitmap.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)?.brightnessComponent ?? -1
-        }
-        func areas(_ view: NSView) -> [MacPlayerTrackingArea.Surface] {
-            if let surface = view as? MacPlayerTrackingArea.Surface { return [surface] }
-            return view.subviews.flatMap(areas)
         }
         func hover(_ surface: MacPlayerTrackingArea.Surface, entered: Bool) throws {
             let rect = surface.convert(surface.bounds, to: nil)
