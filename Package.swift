@@ -1163,7 +1163,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AppShellTests",
-            dependencies: ["AppRuntime", "AppShell", "CoreModels", "FeatureHomeCore", "FeatureShareOnboarding", "MediaTransportHTTP", "MediaTransportSFTP", "MediaTransportFTP", "MediaTransportNFS", "MediaTransportWebDAV"]
+            dependencies: ["AppRuntime", "AppShell", "CoreModels", "FeatureHomeCore", "FeatureShareOnboarding", "MediaTransportHTTP", "MediaTransportSFTP", "MediaTransportFTP", "MediaTransportNFS", "MediaTransportWebDAV", "TrackerRuntime"]
         ),
         .testTarget(
             name: "CoreUITests",

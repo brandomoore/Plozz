@@ -97,7 +97,7 @@ private struct MacSetupProfiles: View {
                         MacProfileAvatar(profile: profile, size: 72)
                         HStack {
                             Text(verbatim: profile.name).lineLimit(1)
-                            if profile.isLocked {
+                            if profile.showsPINLock {
                                 Image(systemName: "lock.fill").accessibilityHidden(true)
                             }
                         }.font(.headline)
@@ -108,7 +108,7 @@ private struct MacSetupProfiles: View {
                 }
                 .buttonStyle(MacCardButtonStyle())
                 .help(Text(verbatim: profile.name))
-                .accessibilityValue(Text("Locked"), isEnabled: profile.isLocked)
+                .accessibilityValue(Text("Locked"), isEnabled: profile.showsPINLock)
             }
         }
         .frame(maxWidth: CGFloat(profiles.count) * 148)
@@ -119,6 +119,8 @@ struct MacWelcome: View {
     @Environment(MacSession.self) private var session
     @State private var editingPIN = false
     @State private var removingPIN = false
+    @State private var addingProfile = false
+    @State private var managingProfiles = false
 
     var body: some View {
         MacSetupPage { compact in
@@ -129,25 +131,35 @@ struct MacWelcome: View {
                 MacSetupProfiles()
             } else {
                 if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
-                if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
+                if session.canManageProfiles, let profile = session.activeProfile, profile.lock != nil {
                     Menu(profile.name, systemImage: "lock.open") {
                         Button("Lock Profile", action: session.lockCurrentProfile)
                         Button { editingPIN = true } label: { Text(ProfileLockCopy.editPIN) }
                         Button { removingPIN = true } label: { Text(ProfileLockCopy.delete) }
                     }
                 }
-                MacProviderChoices { provider in
-                    session.initialProvider = provider
-                    session.choosingServer = true
+                if session.canManageProfiles {
+                    HStack {
+                        Button("Add Profile") { addingProfile = true }
+                        Button("Manage Profiles") { managingProfiles = true }
+                    }
+                    MacProviderChoices { provider in
+                        session.initialProvider = provider
+                        session.choosingServer = true
+                    }
+                    Button("Open File", systemImage: "folder") { session.importing = true }
+                        .buttonBorderShape(.capsule)
+                } else {
+                    Text("No libraries available.")
                 }
-                Button("Open File", systemImage: "folder") { session.importing = true }
-                    .buttonBorderShape(.capsule)
             }
         }
         .disabled(session.player != nil)
         .accessibilityHidden(session.player != nil)
         .sheet(isPresented: $editingPIN) { MacProfilePIN(request: nil, editing: true) }
         .sheet(isPresented: $removingPIN) { MacProfilePIN(request: nil, editing: true, removing: true) }
+        .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
+        .sheet(isPresented: $managingProfiles) { MacProfileManagement(session: session) { _, _ in } }
     }
 }
 

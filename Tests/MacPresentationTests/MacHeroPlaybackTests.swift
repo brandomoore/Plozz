@@ -10,6 +10,54 @@ import XCTest
 
 @MainActor
 final class MacHeroPlaybackTests: XCTestCase {
+    func testIncomingLinkWaitsForUnlockAndRejectsReplacedViewerAndWrongOwner() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("/Items/local") || request.target.contains("Ids=local") {
+                let movie = #"{"Id":"local","Name":"Daybreak","Type":"Movie"}"#
+                return request.target.contains("Ids=local") ? .json(#"{"Items":[\#(movie)]}"#) : .json(movie)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        let session = try await session(using: listener)
+        let viewer = try XCTUnwrap(session.viewer)
+        let root = try XCTUnwrap(session.library)
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: root.account.mediaLinkSourceID, itemID: "local"))
+        let links = session.mediaLinks
+        links.receive(url, in: session)
+        XCTAssertNil(links.request)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        links.update(in: session)
+        var opened: [MediaItem] = []
+        await links.resolve(in: session) { opened.append($0) }
+        XCTAssertEqual(opened.map(\.id), ["local"])
+        XCTAssertEqual(opened.first?.sourceAccountID, root.account.id)
+        XCTAssertNil(session.player)
+        links.receive(try XCTUnwrap(MediaDeepLink.itemURL(accountID: "wrong", itemID: "local")), in: session)
+        await links.resolve(in: session) { _ in XCTFail("A foreign source was selected") }
+        XCTAssertNotNil(session.failure)
+        session.failure = nil
+        links.receive(url, in: session)
+        session.select(profile: session.profileID)
+        await links.resolve(in: session) { _ in XCTFail("The previous activation delivered a link") }
+        XCTAssertFalse(links.active)
+        try await session.setProfilePIN("4567")
+        session.lockCurrentProfile()
+        session.select(profile: session.profileID)
+        let request = try XCTUnwrap(session.unlockRequest)
+        links.receive(try XCTUnwrap(URL(string: url.absoluteString + "?play")), in: session)
+        XCTAssertNil(links.request)
+        try await session.unlock(request, pin: "4567")
+        links.update(in: session)
+        await links.resolve(in: session) { opened.append($0) }
+        XCTAssertEqual(opened.map(\.id), ["local", "local"])
+        XCTAssertTrue(session.busy)
+        links.receive(url, in: session)
+        links.cancel()
+        XCTAssertFalse(links.active)
+    }
+
     private func session(using listener: LoopbackHTTPServer) async throws -> MacSession {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -116,7 +164,7 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertEqual(session.player?.volume, 0)
     }
 
-    func testSeriesStartsNextEpisodeWithoutRequestingEverySeason() async throws {
+    func testSeriesFindsProgressWhenSeasonSummariesOmitIt() async throws {
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path == "/Users/viewer/Items", request.target.contains("ParentId=show") {
@@ -133,8 +181,11 @@ final class MacHeroPlaybackTests: XCTestCase {
                            "UserData":{"Played":true}}]}
                 """)
             }
-            if path == "/Users/viewer/Items", request.target.contains("Ids=next") {
-                return .json(#"{"Items":[{"Id":"next","Type":"Episode","SeriesId":"show","SeasonId":"one","Name":"Next"}]}"#)
+            if path == "/Shows/show/Episodes", request.target.contains("SeasonId=two") {
+                return .json(#"{"Items":[{"Id":"resume","Type":"Episode","SeriesId":"show","SeasonId":"two","Name":"Resume","IndexNumber":2,"RunTimeTicks":24000000000,"UserData":{"PlaybackPositionTicks":6000000000}}]}"#)
+            }
+            if path == "/Users/viewer/Items", request.target.contains("Ids=resume") {
+                return .json(#"{"Items":[{"Id":"resume","Type":"Episode","SeriesId":"show","SeasonId":"two","Name":"Resume"}]}"#)
             }
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
@@ -148,8 +199,8 @@ final class MacHeroPlaybackTests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(5)
         while session.busy, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         let requests = await listener.requests
-        XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 1)
-        XCTAssertTrue(requests.contains { $0.target.contains("Ids=next") })
+        XCTAssertEqual(requests.filter { $0.target.hasPrefix("/Shows/show/Episodes") }.count, 2)
+        XCTAssertTrue(requests.contains { $0.target.contains("Ids=resume") })
         XCTAssertFalse(requests.contains { $0.target.contains("Ids=show") || $0.target.contains("Ids=one") })
     }
 

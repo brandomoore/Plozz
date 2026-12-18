@@ -1,5 +1,6 @@
 import XCTest
 @testable import AppRuntime
+@testable import TrackerRuntime
 import CoreModels
 @testable import AppShell
 
@@ -226,6 +227,17 @@ final class IdentityIndexModelTests: XCTestCase {
                 XCTFail("An unavailable exact target can't fall back")
             } catch AppError.notFound {}
         }
+    }
+
+    func testExactLinkRejectsAConflictingSourceOnTheReturnedCopy() async throws {
+        let source = resolved("a", movies: [movie("123", account: "b", tmdb: "1")])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [source] })
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: source.account.mediaLinkSourceID, itemID: "123"))
+        let link = try XCTUnwrap(MediaDeepLink.parse(url))
+        do {
+            _ = try await model.resolveMediaLink(link, accounts: [source])
+            XCTFail("A foreign copy cannot be relabeled as the requested source")
+        } catch AppError.notFound {}
     }
 
     func testHiddenConflictingSupplierTagDoesNotMaskVisibleFilm() async throws {

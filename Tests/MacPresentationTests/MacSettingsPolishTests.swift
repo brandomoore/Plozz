@@ -7,6 +7,35 @@ import XCTest
 
 @MainActor
 final class MacSettingsPolishTests: XCTestCase {
+    func testCardLabelsOpensFromTitleWhitespaceAndChevron() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "test", defaults: defaults)
+        let state = DisclosureState()
+        let host = NSHostingView(rootView: MacCardLabels(cards: viewer.cards, expanded: Bindable(state).expanded)
+            .disclosureGroupStyle(MacSettingsDisclosureStyle())
+            .frame(width: 480, height: 480, alignment: .topLeading))
+        let window = offscreenWindow(size: .init(width: 480, height: 480))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        for x in [35, 245, 473] {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            try click(window, at: CGPoint(x: x, y: 468))
+            XCTAssertTrue(state.expanded)
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            try click(window, at: CGPoint(x: x, y: 468))
+            XCTAssertFalse(state.expanded)
+        }
+    }
+
+    @MainActor @Observable final class DisclosureState {
+        var expanded = false
+    }
+
     func testSearchTracksViewerAndVisibleControls() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -72,7 +101,7 @@ final class MacSettingsPolishTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         let playback = viewer.playback.settings
         let captions = viewer.cards.captions
-        for theme in [AppTheme.dark, .light] {
+        for theme in [AppTheme.dark, .light, .pureBlack] {
             viewer.appearance.theme = theme
             let host = NSHostingView(rootView: MacPlaybackSettings(session: session).defaultAppStorage(defaults)
                 .environment(\.locale, Locale(identifier: "en_US")))
@@ -81,7 +110,7 @@ final class MacSettingsPolishTests: XCTestCase {
                                   styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
-            window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+            window.appearance = NSAppearance(named: theme == .light ? .aqua : .darkAqua)
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
             defer { window.close() }
@@ -123,6 +152,44 @@ final class MacSettingsPolishTests: XCTestCase {
                 return image
             }
             try await wait("Settings didn't open") { !host.subviews.isEmpty }
+            func checkSelection(_ image: NSBitmapImageRep) throws {
+                let scale = image.pixelsWide / 760
+                for y in stride(from: 64, through: 230, by: 2) {
+                    for x in 17..<34 {
+                        let color = try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                        guard color.saturationComponent * color.brightnessComponent < 0.15 else {
+                            return XCTFail("Unexpected colored Settings icon in \(theme)")
+                        }
+                    }
+                }
+                for interval in [18..<40, 46..<150] {
+                    let pixels = try (65..<88).flatMap { y in
+                        try interval.map { x in
+                            try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB)).brightnessComponent
+                        }
+                    }
+                    XCTAssertGreaterThan((pixels.max() ?? 0) - (pixels.min() ?? 1), 0.4, "Unreadable selected \(theme) row")
+                }
+            }
+            try checkSelection(capture("active"))
+            window.resignKey()
+            window.displayIfNeeded()
+            try checkSelection(capture("inactive"))
+            window.makeKeyAndOrderFront(nil)
+            if theme == .light {
+                try click(window, at: .init(x: 264, y: 580 - 367))
+                await Task.yield()
+                host.layoutSubtreeIfNeeded()
+                _ = try capture("expanded-labels")
+                try await choose("Off") { try queueClick(window, at: .init(x: 701, y: 580 - 411)) }
+                try await wait("The Home rows picker did not apply") {
+                    viewer.cards.captions.customization(in: .home) == .hide
+                }
+                XCTAssertEqual(MacViewer(profileID: viewer.profileID, defaults: defaults).cards.captions.customization(in: .home), .hide)
+                XCTAssertEqual(viewer.cards.captions.customization(in: .search), captions.customization(in: .search))
+                viewer.cards.captions = captions
+            }
+            if theme == .pureBlack { continue }
             try command("f", 3)
             for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
                                 ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
@@ -271,8 +338,8 @@ final class MacSettingsPolishTests: XCTestCase {
         try capture("Default")
         try click(window, at: .init(x: 410, y: 720 - 66))
         try click(window, at: .init(x: 296, y: 720 - 104))
-        try click(window, at: .init(x: 504, y: 720 - 246))
-        try click(window, at: .init(x: 402, y: 720 - 307))
+        try click(window, at: .init(x: 504, y: 720 - 267))
+        try click(window, at: .init(x: 402, y: 720 - 355))
         try await waitForEdits()
         func waitForEdits() async throws {
             let deadline = ContinuousClock.now + .seconds(3)

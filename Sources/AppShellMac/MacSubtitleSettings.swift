@@ -49,6 +49,7 @@ struct MacSubtitleSettings: View {
 
     var body: some View {
         let editingLive = live && supportsLiveTV
+        let page = section.availablePage(isLiveTV: editingLive)
         let inherits = !inPlayer && editingLive && !model.usesSeparateLiveTVStyle
         let saved = editingLive ? $model.resolvedLiveTVStyle : $model.style
         let style = Binding(get: { saved.wrappedValue }, set: { proposed in
@@ -76,13 +77,13 @@ struct MacSubtitleSettings: View {
                 .padding(.bottom, 12)
             }
             if !bitmap {
-                MacSubtitlePreview(style: style.wrappedValue, section: section)
+                MacSubtitlePreview(style: style.wrappedValue, section: page)
                     .padding(.horizontal, 20)
-                Picker("Subtitle appearance", selection: $section) {
+                Picker("Subtitle appearance", selection: Binding(get: { page }, set: { section = $0 })) {
                     Text("Text").tag(SettingsSearchSubtitlePage.appearance)
                     Text("Outline").tag(SettingsSearchSubtitlePage.outline)
                     Text("Background").tag(SettingsSearchSubtitlePage.background)
-                    if !inPlayer || !editingLive {
+                    if !editingLive {
                         Text("Secondary").tag(SettingsSearchSubtitlePage.dual)
                     }
                     Text("Formatting").tag(SettingsSearchSubtitlePage.formatting)
@@ -102,7 +103,7 @@ struct MacSubtitleSettings: View {
                     Text("Bottom of video moves lower captions, not artwork. Image subtitles keep their original font and color.")
                         .foregroundStyle(.secondary).font(.callout)
                 } else {
-                    switch section {
+                    switch page {
                     case .appearance:
                         textControls(style)
                         positionControls(style)
@@ -118,7 +119,7 @@ struct MacSubtitleSettings: View {
                     }
                 }
             }
-            .id(section)
+            .id(page)
             .toggleStyle(MacSettingsSwitchStyle())
             .scrollContentBackground(.hidden)
             .disabled(inherits)

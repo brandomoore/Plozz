@@ -265,6 +265,8 @@ struct MacDownloadsView: View {
                     ForEach(downloads.records) { record in
                         MacDownloadRow(record: record, label: MacDownloadLabel(record, spoilers: session.spoilers)) {
                             Task { await downloads.play(record, session: session) }
+                        } pause: {
+                            Task { await downloads.queue.pause(identityKey: record.identityKey) }
                         } restart: {
                             Task { await downloads.queue.resume(identityKey: record.identityKey) }
                         } remove: {
@@ -302,6 +304,7 @@ struct MacDownloadRow: View {
     let record: DownloadedMediaRecord
     let label: MacDownloadLabel
     let play: () -> Void
+    let pause: () -> Void
     let restart: () -> Void
     let remove: () -> Void
 
@@ -336,7 +339,7 @@ struct MacDownloadRow: View {
         .contentShape(.rect)
         .contextMenu {
             primaryAction
-            if !record.status.isActive { Divider() }
+            Divider()
             Button("Remove", systemImage: "trash", role: .destructive, action: remove)
         }
         .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
@@ -352,7 +355,9 @@ struct MacDownloadRow: View {
                 .help("Restart from the beginning")
                 .accessibilityLabel("Restart \(label.summary)")
         case .queued, .preparing, .downloading:
-            EmptyView()
+            Button("Stop", systemImage: "stop.fill", action: pause)
+                .help("Stop this download. Restarting downloads the whole file again.")
+                .accessibilityLabel("Stop \(label.summary)")
         }
     }
 }
@@ -390,6 +395,8 @@ private struct MacDownloadStatus: View {
             Label("Downloaded", systemImage: "checkmark.circle.fill")
         case .paused where record.pauseReason == .networkPolicy:
             Label("Waiting for Wi-Fi", systemImage: "wifi.slash")
+        case .paused where record.pauseReason == .manual:
+            Label("Stopped", systemImage: "stop.circle")
         case .paused, .failed:
             Label("Download interrupted", systemImage: "exclamationmark.triangle")
         case .queued:

@@ -116,10 +116,12 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     var accountsProviders: MacTrackerRuntime { self }
     var accounts: [Account] { resolvedActiveAccounts.map(\.account) }
     var homeAccounts: [ResolvedAccount] { resolvedActiveAccounts }
-    var credentialRevision: @MainActor (Account) -> CredentialRevision { { $0.credentialRevision } }
+    var credentialRevision: @MainActor (Account) -> CredentialRevision {
+        { [weak self] account in self?.root?.source(account.id)?.account.credentialRevision ?? account.credentialRevision }
+    }
     var resolvedActiveAccounts: [ResolvedAccount] {
         guard authorized, let root else { return [] }
-        return ([root] + root.additional).filter(\.authorized).map { ResolvedAccount(account: $0.account, provider: $0.provider) }
+        return ([root] + root.additional).filter(\.authorized).map(\.resolvedAccount)
     }
     var watchMutationServerScope: WatchMutationServerScope { .init(profile: historyProfile, accounts: accounts) }
     var trackerWatchlistDestinations: [any WatchlistDestination] { services.destinations }
@@ -137,13 +139,13 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         }
     }
 
-    private func isPlexOwner(_ id: String) -> Bool {
+    private func hasResolvedPlexIdentity(_ id: String) -> Bool {
         guard let owner = root?.source(id), owner.authorized, owner.provider.kind == .plex else { return false }
-        return historyProfile.homeUserBinding(forPlexAccount: id) == nil
+        return historyProfile.homeUserBinding(forPlexAccount: id)?.homeUserID == owner.plexGrant?.user.id
     }
 
     private func permitsDelivery(_ scope: WatchMutationServerScope) -> Bool {
-        isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: isPlexOwner)
+        isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: hasResolvedPlexIdentity)
     }
 
     func provider(forAccountID id: String) -> (any MediaProvider)? {
@@ -196,6 +198,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
 
     func retire() {
         retired = true
+        plexDiscoverTokens.removeAll()
         foreground(false)
         preparation?.cancel()
         universalWatchlistIdentityUpdateTask?.cancel()
@@ -218,7 +221,7 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         makeTrackerHistoryImportSession(
             tracker: reader, reconciler: reconciler, syncStore: store,
             index: { [index = identityIndex.identitySnapshotStore] in index.current },
-            isPlexIdentityResolved: { [weak self] in self?.isPlexOwner($0) == true },
+            isPlexIdentityResolved: { [weak self] in self?.hasResolvedPlexIdentity($0) == true },
             isAuthorized: { [weak self] in self?.authorized == true }
         )
     }

@@ -3,6 +3,7 @@ import FeatureAuthCore
 import MediaTransportCore
 import MediaDownloads
 import ProviderIPTV
+import ProviderPlex
 import SharedRendering
 import XCTest
 import SwiftUI
@@ -424,9 +425,10 @@ final class MacLibraryTests: XCTestCase {
         profiles.setActiveProfileID(child.id)
         let session = MacSession(defaults: defaults)
         session.restore { store }
-        XCTAssertNil(session.viewer)
+        XCTAssertEqual(session.viewer?.profileID, child.id)
+        XCTAssertFalse(session.canManageProfiles)
         XCTAssertNil(session.unlockRequest)
-        XCTAssertEqual(session.selectableProfiles.map(\.id), [adult.id])
+        XCTAssertEqual(session.selectableProfiles.map(\.id), [adult.id, child.id])
         session.select(profile: adult.id)
         let first = try XCTUnwrap(session.unlockRequest)
         XCTAssertTrue(first.parental)
@@ -435,7 +437,7 @@ final class MacLibraryTests: XCTestCase {
         try await session.unlock(first, pin: "2345")
         let second = try XCTUnwrap(session.unlockRequest)
         XCTAssertFalse(second.parental)
-        XCTAssertNil(session.viewer)
+        XCTAssertEqual(session.viewer?.profileID, child.id)
         XCTAssertEqual(profiles.activeProfileID(), child.id)
         session.unlockRequest = nil
         do { try await session.unlock(second, pin: "6789"); XCTFail("Cancelled switch succeeded") }
@@ -449,7 +451,7 @@ final class MacLibraryTests: XCTestCase {
         profiles.saveProfiles([adult, child])
         do { try await session.unlock(stale, pin: "6789"); XCTFail("Stale parental approval was reused") }
         catch AppError.accessRestricted {}
-        XCTAssertNil(session.viewer)
+        XCTAssertEqual(session.viewer?.profileID, child.id)
         XCTAssertEqual(profiles.activeProfileID(), child.id)
         session.select(profile: adult.id)
         try await session.unlock(XCTUnwrap(session.unlockRequest), pin: "3456")
@@ -504,6 +506,120 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(session.library)
         XCTAssertNil(session.store)
         XCTAssertNotNil(session.failure)
+    }
+
+    func testKidsMembershipSurvivesRelaunchWithoutManagementOrDiscovery() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfileStore(defaults: defaults)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        let parent = session.profileID
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .jellyfin)
+        for user in ["family", "private"] {
+            session.choosingServer = true
+            try session.connect(.init(server: server, userID: user, userName: user, deviceID: "test", accessToken: "fixture"))
+        }
+        let family = try XCTUnwrap(session.accounts.first { $0.userID == "family" })
+        let other = try XCTUnwrap(session.accounts.first { $0.userID == "private" })
+        profiles.setFirstRunProfileSetupComplete(true)
+        session.addProfile(named: "Child")
+        let child = try XCTUnwrap(session.activeProfile)
+        session.select(profile: parent)
+        try await session.setParentalPIN("4321", currentPIN: nil)
+        let owner = try XCTUnwrap(session.library?.source(family.id))
+        owner.libraries = [.init(id: "films", title: "Films", kind: .movie)]
+        let key = try XCTUnwrap(owner.accountLibraries.first?.key)
+        try session.saveAccess(child, membership: [other.id], selected: [family.id], kids: true, libraryChanges: [key: false])
+        XCTAssertTrue(owner.home.isEnabled(key))
+        session.select(profile: child.id)
+        XCTAssertFalse(try XCTUnwrap(session.library).home.isEnabled(key))
+        XCTAssertEqual(session.accounts.map(\.id), [family.id])
+        XCTAssertFalse(session.canManageProfiles)
+        XCTAssertFalse(session.canOpenFile)
+        XCTAssertFalse(try XCTUnwrap(session.viewer).hero.allowsDiscovery)
+        XCTAssertThrowsError(try session.managementModel())
+        XCTAssertNil(session.library?.source(other.id))
+        session.addProfile(named: "Not allowed")
+        XCTAssertEqual(session.roster.count, 2)
+        session.disconnect()
+        XCTAssertEqual(store.loadAccounts().count, 2)
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        XCTAssertEqual(restored.viewer?.profileID, child.id)
+        XCTAssertFalse(try XCTUnwrap(restored.library).home.isEnabled(key))
+        XCTAssertFalse(restored.canManageProfiles)
+        restored.select(profile: parent)
+        let request = try XCTUnwrap(restored.unlockRequest)
+        XCTAssertTrue(request.parental)
+        try await restored.unlock(request, pin: "4321")
+        XCTAssertEqual(restored.accounts.count, 2)
+        XCTAssertTrue(restored.canManageProfiles)
+        session.library?.deactivate()
+        restored.library?.deactivate()
+    }
+
+    func testPlexHomeRequiresFreshGrantAndNeverPublishesTheOwnerAsTheManagedUser() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { store }
+        session.choosingServer = true
+        let server = MediaServer(id: "cinema", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "owner-fixture"))
+        let source = try XCTUnwrap(session.accounts.first)
+        let owner = try XCTUnwrap(session.library)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"kid","title":"Kid","restricted":true,"protected":true}]}"#)
+        http.stub(pathSuffix: "/api/v2/home/users/kid/switch", json: #"{"authToken":"cloud-fixture"}"#)
+        http.stub(pathSuffix: "/api/v2/resources", json: #"[{"clientIdentifier":"cinema","provides":"server","accessToken":"server-fixture"}]"#)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
+        try session.addPlexProfile(.init(id: "kid", name: "Kid", requiresPIN: false, isRestricted: true), from: source)
+        let first = try XCTUnwrap(session.plexHome.pending)
+        let challenge = try await session.advancePlexSwitch(first, challenge: nil, pin: "")
+        XCTAssertEqual(challenge?.id, source.id)
+        XCTAssertTrue(session.library === owner)
+        XCTAssertFalse(http.sentPaths.contains { $0.hasSuffix("/switch") })
+        session.cancelPlexSwitch()
+        do {
+            _ = try await session.advancePlexSwitch(first, challenge: challenge, pin: "1234")
+            XCTFail("Cancelled activation was published")
+        } catch is CancellationError {}
+        session.select(profile: first.selection.target.id)
+        let pending = try XCTUnwrap(session.plexHome.pending)
+        let next = try await session.advancePlexSwitch(pending, challenge: nil, pin: "")
+        let done = try await session.advancePlexSwitch(pending, challenge: next, pin: "1234")
+        XCTAssertNil(done)
+        let child = try XCTUnwrap(session.library)
+        XCTAssertFalse(owner.active)
+        XCTAssertEqual(child.resolvedAccount.plexHomeUserID, "kid")
+        XCTAssertEqual(child.provider.session.userID, "kid")
+        XCTAssertTrue(child.provider.session.accessToken == "server-fixture")
+        XCTAssertNotEqual(child.account.credentialRevision, source.credentialRevision)
+        XCTAssertTrue(store.token(for: source.id) == "owner-fixture")
+        XCTAssertFalse(session.canManageProfiles)
+        let restored = MacSession(defaults: defaults, initialVolume: 0)
+        restored.restore { store }
+        XCTAssertNil(restored.library)
+        let stale = try XCTUnwrap(restored.plexHome.pending)
+        restored.plexHome.client = session.plexHome.client
+        let freshChallenge = try await restored.advancePlexSwitch(stale, challenge: nil, pin: "")
+        let count = http.sentPaths.count
+        ProfileStore(defaults: defaults).setActiveAccountIDs([], forProfile: session.profileID)
+        do {
+            _ = try await restored.advancePlexSwitch(stale, challenge: freshChallenge, pin: "1234")
+            XCTFail("The changed profile membership admitted a stale PIN")
+        } catch AppError.accessRestricted {}
+        XCTAssertEqual(http.sentPaths.count, count)
+        XCTAssertNil(restored.library)
+        XCTAssertNil(restored.plexHome.pending)
+        session.lockCurrentProfile()
+        XCTAssertFalse(child.authorized)
+        XCTAssertNil(session.library)
     }
 
     func testMatchedPlexHomeUsesPromotedRowsAndBatchesTheLibraryRequest() async throws {

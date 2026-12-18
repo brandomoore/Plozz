@@ -6,7 +6,7 @@ public enum HeroEpisodeResolver {
     public enum SeasonSearch: Sendable {
         /// Find progress even when a provider omits it from the season summaries.
         case all
-        /// Interactive Play with a history fast path: request at most one season.
+        /// Prefer the current season when summaries establish progress.
         case current
         /// The detail hero restarts completed shows rather than offering the finale.
         case detail
@@ -45,8 +45,9 @@ public enum HeroEpisodeResolver {
         var seasons = entries.filter { $0.kind == .season }.sorted {
             ($0.seasonNumber ?? .max) < ($1.seasonNumber ?? .max)
         }
-        if search != .all {
-            let restart = !SeriesResume.hasStarted(seasons: seasons, episodes: [])
+        let hasProgress = SeriesResume.hasStarted(seasons: seasons, episodes: [])
+        if search == .detail || (search == .current && hasProgress) {
+            let restart = !hasProgress
                 || (search == .detail && SeriesResume.isFinished(seasons: seasons, episodes: []))
             let current = restart ? SeriesResume.restartSeason(in: seasons) : SeriesResume.nextUp(in: seasons)
             guard let current else { return nil }
@@ -62,7 +63,7 @@ public enum HeroEpisodeResolver {
                 rows = try await provider.episodes(inSeason: season.id, ofSeries: item.id)
             } catch {
                 try Task.checkCancellation()
-                guard search == .all, !(error is CancellationError) else { throw error }
+                guard search == .all || (search == .current && !hasProgress), !(error is CancellationError) else { throw error }
                 if let failure = error as? AppError, failure.interruptsAccountReads || failure.deniesLibraryAccess {
                     throw failure
                 }

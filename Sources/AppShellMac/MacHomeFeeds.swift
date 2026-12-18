@@ -65,7 +65,7 @@ final class MacHomeFeeds {
     }
 
     func recordPlayback(_ item: MediaItem, owner: MacLibrary) {
-        let account = ResolvedAccount(account: owner.account, provider: owner.provider)
+        let account = owner.resolvedAccount
         let scope = WatchMutationServerScope(profileID: owner.profileID, resolvedAccounts: [account])
         guard let identity = scope.accounts.first, !item.isExtra else { return }
         ContinueWatchingOrigin.record(item.taggingSource(owner.account.id), viewer: identity,
@@ -102,7 +102,7 @@ final class MacHomeFeeds {
         let request = root.homeRequest
         let visibility = root.home.visibility
         let owners = [root] + root.additional
-        let accounts = owners.filter(\.authorized).map { ResolvedAccount(account: $0.account, provider: $0.provider) }
+        let accounts = owners.filter(\.authorized).map(\.resolvedAccount)
         let completeRoster = accounts.count == owners.count && !root.unavailableSource
         if !completeRoster {
             let allowed = Set(accounts.map(\.account.id))

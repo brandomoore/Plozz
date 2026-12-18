@@ -82,6 +82,10 @@ targets:
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
+        CFBundleURLTypes:
+          - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
+            CFBundleURLSchemes:
+              - ${PLOZZ_URL_SCHEME}
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"

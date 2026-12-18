@@ -130,6 +130,46 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertEqual(Set(rows.compactMap(\.choice.serverRow?.accountID)), [root.account.id, other.account.id])
     }
 
+    func testServerRowRetainsItsPageOnAnOutageButNotAfterAccessIsDenied() async throws {
+        actor Feed {
+            var status = 200
+            func set(_ value: Int) { status = value }
+        }
+        let feed = Feed()
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                return .json(#"{"CustomPrefs":{"homesection5":"none"}}"#)
+            }
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            }
+            if request.target.contains("/Latest") {
+                let status = await feed.status
+                if status != 200 { return .init(status: status) }
+                return .json(#"[{"Id":"film","Name":"Title","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        await root.shelves.loadServerRows(for: root)
+        let first = try XCTUnwrap(root.shelves.serverRows.first { !$0.items.isEmpty })
+        await feed.set(503)
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        let retained = try XCTUnwrap(root.shelves.serverRows.first { $0.definition == first.definition })
+        XCTAssertNotNil(retained.failure)
+        XCTAssertEqual(retained.items, first.items)
+        XCTAssertEqual(retained.browseID, first.browseID)
+        XCTAssertEqual(retained.hasMore, first.hasMore)
+        await feed.set(401)
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertTrue(root.shelves.serverRows.flatMap(\.items).isEmpty)
+    }
+
     func testRetiredHomeCannotAcceptLateServerLayout() async throws {
         let gate = AsyncStream.makeStream(of: Void.self)
         let server = try LoopbackHTTPServer { request in

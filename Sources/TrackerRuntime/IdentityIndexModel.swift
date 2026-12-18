@@ -543,11 +543,11 @@ public final class IdentityIndexModel {
                         && scope.allows(accountID: source.account.id, libraryID: $0.libraryID)
                 }?.libraryID
             }
-            guard scope.allows(accountID: source.account.id, libraryID: item.libraryID), item.locallyValidatedPlayableSource,
+            guard item.sourceAccountID.map({ $0 == source.account.id }) != false,
+                  scope.allows(accountID: source.account.id, libraryID: item.libraryID), item.locallyValidatedPlayableSource,
                   [.movie, .series, .season, .episode, .video].contains(item.kind) else { throw AppError.notFound }
             if let kind = link.entityKind {
-                guard item.kind == kind, !item.isExtra, !item.isUpcomingUnaired,
-                      item.sourceAccountID.map({ $0 == source.account.id }) != false else { throw AppError.notFound }
+                guard item.kind == kind, !item.isExtra, !item.isUpcomingUnaired else { throw AppError.notFound }
             }
             if let version {
                 let files = item.versions.filter { $0.playbackMediaSourceID.map(MediaDeepLink.fingerprint) == version }

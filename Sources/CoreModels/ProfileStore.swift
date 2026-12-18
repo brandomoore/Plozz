@@ -867,7 +867,11 @@ public final class ProfilesModel {
     /// The one predicate every surface asks, so a new screen can't accidentally
     /// expose an escalation route the others close.
     public func canEditRestrictedSettings(of profile: Profile) -> Bool {
-        !(profile.isKids && enforcesKidsRestrictions)
+        Self.canEditRestrictedSettings(of: profile, parentalPIN: parentalPIN)
+    }
+
+    package static func canEditRestrictedSettings(of profile: Profile, parentalPIN: ParentalPIN?) -> Bool {
+        !(profile.isKids && parentalPIN != nil)
     }
 
     /// Whether switching from `from` to `to` has to be authorised first.

@@ -65,13 +65,14 @@ struct MacBrowser: View {
     @State private var paths: [Destination: NavigationPath] = [:]
     @State private var search = MacSearchState()
     @State private var addingProfile = false
+    @State private var managingProfiles = false
     @State private var editingProfile: Profile?
     private enum PINAction: Int, Identifiable {
         case create, change, remove
         var id: Int { rawValue }
     }
     @State private var pinAction: PINAction?
-    @State private var profileName = ""
+    @State private var plexSelection: (PlexHomeUser, Account)?
     @State private var signingOut = false
 
     var body: some View {
@@ -160,16 +161,21 @@ struct MacBrowser: View {
                         MacProfilePicker()
                             .disabled(session.player != nil)
                     }
-                    Button("Edit Profile") { editingProfile = session.roster.first { $0.id == session.profileID } }
-                        .disabled(session.player != nil)
-                    Button("Add Profile") { profileName = ""; addingProfile = true }
-                        .disabled(session.player != nil)
-                    if session.roster.first(where: { $0.id == session.profileID })?.lock != nil {
-                        Button("Lock Profile", action: session.lockCurrentProfile)
-                        Button { pinAction = .change } label: { Text(ProfileLockCopy.editPIN) }.disabled(session.player != nil)
-                        Button { pinAction = .remove } label: { Text(ProfileLockCopy.delete) }.disabled(session.player != nil)
-                    } else {
-                        Button { pinAction = .create } label: { Text(ProfileLockCopy.create) }.disabled(session.player != nil)
+                    if profile?.lock != nil || library.plexGrant != nil {
+                        Button("Lock Profile", action: session.lockCurrentProfile).disabled(session.player != nil)
+                    }
+                    if session.canManageProfiles {
+                        Group {
+                            Button("Edit Profile") { editingProfile = profile }
+                            Button("Add Profile") { addingProfile = true }
+                            Button("Manage Profiles") { managingProfiles = true }
+                            if profile?.lock != nil {
+                                Button { pinAction = .change } label: { Text(ProfileLockCopy.editPIN) }
+                                Button { pinAction = .remove } label: { Text(ProfileLockCopy.delete) }
+                            } else {
+                                Button { pinAction = .create } label: { Text(ProfileLockCopy.create) }
+                            }
+                        }.disabled(session.player != nil)
                     }
                     Divider()
                     Picker("Server", selection: Binding(get: { library.account.id }, set: {
@@ -179,8 +185,10 @@ struct MacBrowser: View {
                             Text(verbatim: "\(account.server.name) · \(account.userName)").tag(account.id)
                         }
                     }.disabled(session.player != nil)
-                    Button("Connect a server") { session.choosingServer = true }.disabled(session.player != nil)
-                    Button("Open File…") { session.importing = true }.disabled(session.player != nil)
+                    if session.canManageProfiles {
+                        Button("Connect a server") { session.choosingServer = true }.disabled(session.player != nil)
+                        Button("Open File…") { session.importing = true }.disabled(session.player != nil)
+                    }
                     Menu("Playback") {
                         @Bindable var playback = library.playback
                         Toggle("Autoplay next episode", isOn: $playback.settings.autoPlayNextEpisode)
@@ -190,8 +198,10 @@ struct MacBrowser: View {
                         ))
                     }
                     SettingsLink()
-                    Divider()
-                    Button("Sign Out") { signingOut = true }.disabled(session.player != nil)
+                    if session.canManageProfiles {
+                        Divider()
+                        Button("Sign Out") { signingOut = true }.disabled(session.player != nil)
+                    }
                 } label: {
                     Label {
                         Text(verbatim: profile?.name ?? library.account.userName)
@@ -208,14 +218,15 @@ struct MacBrowser: View {
                     MacProfileEditor(profile: profile) { editingProfile = nil }
                         .environment(session).padding(24).frame(width: 648)
                 }
-                .alert("Add Profile", isPresented: $addingProfile) {
-                    TextField("Name", text: $profileName)
-                    Button("Cancel", role: .cancel) {}
-                    Button("Add") { session.addProfile(named: profileName) }
-                        .disabled(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } message: {
-                    Text("This profile will share the current server account and watch history.")
+                .sheet(isPresented: $managingProfiles, onDismiss: {
+                    guard let (user, source) = plexSelection, session.library === library else { return }
+                    plexSelection = nil
+                    do { try session.addPlexProfile(user, from: source) }
+                    catch { session.failure = "Couldn’t add this profile." }
+                }) {
+                    MacProfileManagement(session: session) { plexSelection = ($0, $1) }
                 }
+                .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
                 .confirmationDialog("Sign out of this account for all profiles?", isPresented: $signingOut, titleVisibility: .visible) {
                     Button("Sign Out", role: .destructive, action: session.disconnect)
                 }
@@ -256,7 +267,7 @@ struct MacBrowser: View {
                     switch current {
                     case .home:
                         MacHome(library: library, obscured: paths[current]?.isEmpty == false || editingProfile != nil
-                                || addingProfile || signingOut || pinAction != nil, openDetails: { item in
+                                || addingProfile || managingProfiles || signingOut || pinAction != nil, openDetails: { item in
                             paths[.home, default: NavigationPath()].append(MacTitleRoute(item: item))
                         }) { entry in
                             page.wrappedValue = .library(entry.accountID, entry.library.id)
@@ -290,7 +301,8 @@ struct MacBrowser: View {
                 }
                 .navigationDestination(for: MacTitleRoute.self) { route in
                     let item = route.item
-                    if let owner = library.source(item.sourceAccountID) {
+                    if let owner = library.source(item.sourceAccountID), owner.authorized,
+                       item.editionOpeningSource == nil || library.discoveryScope.allows(accountID: owner.account.id, libraryID: item.libraryID) {
                         if item.kind == .playlist {
                             MacVideoPlaylistMembers(owner: owner, playlist: item)
                         } else {
@@ -337,6 +349,48 @@ struct MacBrowser: View {
             MacMusicDock()
                 .frame(width: detailWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { musicInset = $0 }
+        }
+        .task(id: session.mediaLinks.request?.id) {
+            let destination = selection ?? .home
+            let activation = stackID
+            let count = paths[destination]?.count
+            await session.mediaLinks.resolve(in: session, isCurrent: {
+                stackID == activation && library === session.library && paths[destination]?.count == count
+            }) { item in
+                paths[destination, default: NavigationPath()].append(MacTitleRoute(item: item))
+            }
+        }
+        .onChange(of: stackID) { session.mediaLinks.cancel() }
+        .overlay {
+            if session.mediaLinks.request != nil {
+                VStack {
+                    ProgressView()
+                    Button("Cancel", action: session.mediaLinks.cancel).keyboardShortcut(.cancelAction)
+                }
+                .padding(20).background(.regularMaterial, in: .rect(cornerRadius: 16))
+            }
+        }
+        .sheet(item: Bindable(session.mediaLinks).choice) { choice in
+            VStack(alignment: .leading) {
+                Text("Choose a title").font(.headline)
+                List(choice.items, id: \.stablePresentationID) { item in
+                    Button {
+                        session.mediaLinks.select(item, from: choice)
+                    } label: {
+                        HStack {
+                            Text(verbatim: item.title)
+                            if let kind = item.kind.mediaLinkChoiceLabel { Text(kind) }
+                            if let year = item.productionYear { Text(verbatim: String(year)) }
+                            Spacer()
+                            if let source = library.source(item.sourceAccountID) {
+                                Text(verbatim: source.account.server.name)
+                            }
+                        }.contentShape(.rect)
+                    }.buttonStyle(.plain)
+                }
+                Button("Cancel", action: session.mediaLinks.cancel).keyboardShortcut(.cancelAction)
+            }
+            .padding().frame(width: 480, height: 320)
         }
         .onChange(of: session.musicNavigation) { _, route in
             guard let route else { return }
@@ -967,8 +1021,10 @@ struct MacHome: View {
             }
         }
         .toolbar {
-            Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
-                .help("Customize Home")
+            if session.canManageProfiles {
+                Button("Customize Home", systemImage: "slider.horizontal.3") { customizing = true }
+                    .help("Customize Home")
+            }
             Button("Refresh", systemImage: "arrow.clockwise") { library.revision = UUID() }
                 .keyboardShortcut("r")
         }
@@ -3092,7 +3148,7 @@ struct MacDetail: View {
                     if !session.spoilers.shouldHideText(for: resolved) {
                         MacDetailCredits(owner: library, credits: resolved.detailCredits)
                         if !extras.isEmpty { MacDetailExtras(extras: extras) }
-                        if session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
+                        if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
                             let origin = item.id == resolved.id && item.sourceAccountID == library.account.id ? item.libraryID : nil
                             MacRelatedTitles(owner: library, item: resolved.taggingLibrary(resolved.libraryID ?? origin))
                                 .id(resolved.stablePresentationID)

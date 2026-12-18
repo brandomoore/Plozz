@@ -25,13 +25,14 @@ struct MacSettingsCatalog {
     let entries: [SettingsSearchEntry]
 
     init(session: MacSession) {
-        guard let viewer = session.viewer, viewer.profileID == session.profileID, session.unlockRequest == nil,
+        guard let viewer = session.viewer, viewer.profileID == session.profileID, !session.switchingProfile,
               let profile = session.roster.first(where: { $0.id == viewer.profileID }) else {
             pages = [:]
             entries = []
             return
         }
         let library = session.library
+        let canManage = session.canManageProfiles
         var routes: [String: Page] = [:]
         var nativeEntries: [SettingsSearchEntry] = []
         func add(_ page: Page, _ ids: [String]) {
@@ -78,7 +79,7 @@ struct MacSettingsCatalog {
         }
         if let library, library.active, library.profileID == viewer.profileID {
             add(.subtitles, ["subtitle-remember"])
-            add(.appearance, ["mac-related"])
+            if viewer.hero.allowsDiscovery { add(.appearance, ["mac-related"]) }
             nativeEntries.append(.init("mac-related", page: .detail, title: "Related titles",
                                        keywords: "recommendations similar movies shows anime TMDB AniList",
                                        preferredQueries: ["related titles"]))
@@ -109,7 +110,7 @@ struct MacSettingsCatalog {
                     add(.home, ["hero-all-libraries"])
                 }
             }
-            if session.roster.first?.parentalPIN == nil,
+            if canManage,
                ([library] + library.additional).contains(where: { !$0.accountLibraries.isEmpty }) {
                 add(.libraries, ["profile-library-inclusion"])
             }
@@ -124,7 +125,8 @@ struct MacSettingsCatalog {
         ]
         pages = routes
         entries = (SettingsSearchCatalog.entries + nativeEntries).compactMap { entry in
-            guard let route = routes[entry.id], entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
+            guard let route = routes[entry.id], canManage || (route != .home && route != .libraries),
+                  entry.platform == nil || route == .trackers, !(profile.isKids && entry.requiresAdultProfile),
                   !entry.page.requiresParentalAuthorization || (!profile.isKids && !session.needsUnlock) else { return nil }
             guard let title = titles[entry.id] else { return entry }
             let queries = entry.id == "home-row-arrangement"
@@ -336,24 +338,24 @@ struct MacSettingsNavigation<Destination: View>: View {
 private struct MacSettingsSidebar: View {
     let pages: [MacPlaybackSettings.Page]
     @Binding var selection: MacPlaybackSettings.Page?
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         List(pages, id: \.self, selection: $selection) { page in
-            Label {
-                Text(page.title).foregroundStyle(.primary)
-            } icon: {
-                Image(systemName: page.icon.symbol)
-                    .resizable().scaledToFit().fontWeight(.medium)
-                    .foregroundStyle(.white)
-                    .frame(width: 14, height: 14)
+            HStack(spacing: 8) {
+                Image(systemName: page.icon)
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(palette.primaryText)
                     .frame(width: 21, height: 21)
-                    .background(page.icon.color.gradient, in: .rect(cornerRadius: 5))
                     .accessibilityHidden(true)
+                Text(page.title)
             }
             .padding(.vertical, 4)
+            .listRowSeparator(.hidden)
             .tag(page)
         }
-        .listStyle(.sidebar)
+        .listStyle(.inset)
+        .tint(.gray)
         .environment(\.defaultMinListRowHeight, 34)
         .accessibilityLabel("Settings")
         .accessibilityIdentifier("settings-sidebar")

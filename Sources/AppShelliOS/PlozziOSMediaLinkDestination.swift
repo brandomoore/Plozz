@@ -10,51 +10,8 @@ extension EnvironmentValues {
     @Entry var plozziOSInitialSeasonRequest: MediaItemSourceIdentity?
 }
 
-struct PlozziOSMediaLinkInbox {
-    struct Context: Equatable {
-        let viewer: String?
-        let scope: PlozziOSMediaLinkRequest.Scope?
-        let ready: Bool
-    }
-
-    private var pending: (link: MediaDeepLink, received: Context)?
-    var hasPending: Bool { pending != nil }
-
-    mutating func receive(_ link: MediaDeepLink, context: Context) {
-        pending = (link, context)
-    }
-
-    @MainActor mutating func take(in context: Context) -> PlozziOSMediaLinkRequest? {
-        guard let pending else { return nil }
-        if pending.received.viewer.map({ $0 != context.viewer }) == true ||
-            pending.received.scope.map({ $0 != context.scope }) == true {
-            self.pending = nil
-            return nil
-        }
-        guard context.ready, let scope = context.scope else { return nil }
-        self.pending = nil
-        return .init(link: pending.link, scope: scope)
-    }
-}
-
-@MainActor @Observable
-final class PlozziOSMediaLinkRequest: Identifiable {
-    struct Scope: Equatable {
-        let authorization: String
-        let identity: String
-        let hiddenLibraries: Set<String>
-    }
-
-    let id = UUID()
-    let link: MediaDeepLink
-    let scope: Scope
-    var resolvedItem: MediaItem?
-
-    init(link: MediaDeepLink, scope: Scope) {
-        self.link = link
-        self.scope = scope
-    }
-}
+typealias PlozziOSMediaLinkInbox = MediaLinkInbox
+typealias PlozziOSMediaLinkRequest = MediaLinkRequest
 
 /// Owns its navigation above the current tab, including Music and native More,
 /// without resetting that tab's existing detail path when the link closes.

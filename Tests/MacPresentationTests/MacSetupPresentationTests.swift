@@ -2308,6 +2308,15 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             viewer.appearance.gradientEnabled = true
+            try await render("AddProfile-\(scheme == .dark ? "dark" : "light")",
+                             size: CGSize(width: 480, height: 400), scheme: scheme) {
+                MacNewProfile(session: session).macAppearance(viewer.appearance)
+            }
+            try await render("ManageProfiles-\(scheme == .dark ? "dark" : "light")",
+                             size: CGSize(width: 510, height: 480), scheme: scheme) {
+                MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
+                    .macAppearance(viewer.appearance)
+            }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: true)
             viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
             for page in [MacPlaybackSettings.Page.appearance, .home, .libraries, .playback, .subtitles] {

@@ -1864,15 +1864,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private func retainingServerRowContent(
         _ rows: [HomeServerRow], previous: [HomeServerRow]
     ) -> [HomeServerRow] {
-        rows.map { row in
-            guard !(trackerOnly && row.definition.section.kind.isWatchHistory), row.isLoading || row.failure != nil,
-                  let cached = previous.first(where: { $0.definition == row.definition }) else { return row }
-            var row = row
-            row.items = cached.items
-            row.hasMore = cached.hasMore
-            row.browseID = cached.browseID
-            return row
-        }
+        let cached = Dictionary(previous.map { ($0.definition, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.map { $0.retainingContent(from: cached[$0.definition], trackerOnly: trackerOnly) }
     }
 
     private func retainingLibraryRowContent(

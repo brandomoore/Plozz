@@ -34,7 +34,7 @@ extension MacLibrary {
         guard active else { return [] }
         return ([self] + additional).compactMap { owner in
             guard owner.provider.kind != .subsonic, owner.authorized else { return nil }
-            return ResolvedAccount(account: owner.account, provider: owner.provider)
+            return owner.resolvedAccount
         }
     }
 

@@ -38,6 +38,10 @@ public enum SettingsSearchQualityNetwork: String, CaseIterable, Sendable {
 public enum SettingsSearchSubtitlePage: String, CaseIterable, Sendable {
     case appearance, outline, background, formatting, dual
 
+    package func availablePage(isLiveTV: Bool) -> Self {
+        isLiveTV && self == .dual ? .appearance : self
+    }
+
     public var title: LocalizedStringResource {
         switch self {
         case .appearance: "Appearance"

@@ -15,7 +15,9 @@ The native target uses the [shared localization pipeline](../../docs/localizatio
 including profile and music resources and the iOS local-network permission prompt.
 
 Onboarding opens the server chooser with a default profile created silently.
-Only added profiles start with the profile editor. Connect a server and choose
+Use **Add Profile** to choose which accounts to share. New selections start
+empty. **Manage Profiles** controls server and library access, Kids profiles,
+the household PIN and adding Plex Home viewers. Connect a server and choose
 libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
 the current profile's playback and subtitle preferences.
@@ -128,7 +130,7 @@ Burned-in and system-rendered captions cannot be restyled by the overlay.
 | Music | Search for artists, albums, playlists and songs. **Continue Searching** loads more pages. Playlists may be account-wide. Right-click a song to play it alone, play it next or add it to the current account’s queue without interrupting playback. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
-| Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
+| Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Stopped and interrupted files restart from the beginning. Offline progress stays local. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
 Settings > Libraries controls Live TV sources per profile. Enable **Live TV**
@@ -180,14 +182,20 @@ capabilities there, not in a separate Mac service list. `MacTrackerRuntime`
 binds those modules to one viewer activation and retires on lock or switch.
 
 This is not yet an iPad replacement. Cloud sync and the full mobile
-customization and discovery surfaces are not implemented. Mixed
-households can open eligible profiles with explicit account selections. A
-remembered Kids or Plex Home profile stays closed at the picker. Leaving a
-protected Kids profile requires the household PIN before the destination
-profile's own lock. Neither approval survives a cancelled switch. Kids profiles,
-Plex Home identities and profiles awaiting identity setup cannot play on Mac yet.
+customization and discovery surfaces are not implemented. Kids profiles disable
+Discovery. Content restrictions come from the server user, not an age filter.
+Leaving a protected Kids profile requires the household PIN before the
+destination profile's own lock. Plex Home activation checks the current roster,
+any required Plex PIN and the viewer's grant to each mapped server before
+switching. Cancelling discards the pending approvals. Unresolved identity
+setup remains blocked. Downloads are unavailable to Kids and Plex Home viewers.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
+
+Incoming `plozz://` title links use the shared exact-copy and catalog resolver.
+Add `?play` to request playback. Links wait for sign-in and unlock, respect
+library visibility and open in the current sidebar stack. Back returns to the
+previous page. A profile switch or change of access invalidates an active lookup.
 
 Picture in Picture starts manually from the video controls once the media
 clock advances and AVKit reports readiness. Native video uses system subtitle
@@ -246,6 +254,7 @@ immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
 Labels follow Home by default, with an independent override for this row.
 Settings > Appearance > Cards controls progress bars and labels by surface.
+Click anywhere on **Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 
 Continue Watching opens details by default, or plays directly if selected.

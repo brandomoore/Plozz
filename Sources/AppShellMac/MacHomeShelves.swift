@@ -39,6 +39,7 @@ final class MacHomeShelves {
     private(set) var serverRows: [HomeServerRow] = []
     private(set) var loadingServerRows = false
     @ObservationIgnored private var serverGeneration = UUID()
+    @ObservationIgnored private var previousRequest: ServerRequest?
 
     func retire() {
         generation = UUID()
@@ -69,6 +70,11 @@ final class MacHomeShelves {
         let token = UUID()
         serverGeneration = token
         let request = root.serverHomeRequest
+        if previousRequest?.disabled != request.disabled || previousRequest?.hideWatched != request.hideWatched ||
+            previousRequest?.mergeNextUp != request.mergeNextUp {
+            serverRows = []
+        }
+        previousRequest = request
         let accounts = root.customRowAccounts
         let owners = Set(accounts.map(\.account.id))
         serverRows.removeAll { !owners.contains($0.definition.accountID) }
@@ -94,17 +100,15 @@ final class MacHomeShelves {
         guard !planned.isEmpty else { return }
         let loader = HomeAggregator(globalRows: [], includesServerRows: true)
         _ = await loader.feeds(from: accounts, visibility: visibility) { [weak self] progress in
-            await self?.publishServerRows(progress.content.serverRows, current: current)
+            await self?.publishServerRows(progress.content.serverRows, trackerOnly: root.playback.trackerWatchHistory.enabled,
+                                          current: current)
         }
     }
 
-    private func publishServerRows(_ rows: [HomeServerRow], current: @MainActor () -> Bool) {
+    private func publishServerRows(_ rows: [HomeServerRow], trackerOnly: Bool, current: @MainActor () -> Bool) {
         guard !Task.isCancelled, current() else { return }
         let previous = Dictionary(serverRows.map { ($0.definition, $0) }, uniquingKeysWith: { first, _ in first })
-        serverRows = rows.map { row in
-            guard row.isLoading, let cached = previous[row.definition], !cached.items.isEmpty else { return row }
-            return cached
-        }
+        serverRows = rows.map { $0.retainingContent(from: previous[$0.definition], trackerOnly: trackerOnly) }
     }
 
     func groups(for libraries: [AggregatedLibrary]) -> [HomeLibrarySectionGroup] {
