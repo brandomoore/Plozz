@@ -188,7 +188,8 @@ They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
 PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
 uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
 anime accounts, manual API key entry for PublicMetaDB and browser approval
-for Last.fm. Pausing tracking keeps the connection. Last.fm reports music,
+for Last.fm. Tracker credentials stay in this Mac’s Keychain, scoped to the
+profile. Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
 
 **Use only trackers for watch history** replaces server watch history, not

@@ -597,7 +597,8 @@ let package = Package(
                 "TrackerRuntime", "CoreModels", "CoreNetworking", "SharedRendering",
                 .target(name: "CoreUI", condition: .when(platforms: [.iOS, .tvOS])),
                 "TraktService", "SimklService", "WetrakrService", "PublicMetaDBService", "AniListService", "MALService", "LastFmService"
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         .target(
             name: "FeatureSettings",

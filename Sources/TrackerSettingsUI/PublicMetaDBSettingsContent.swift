@@ -91,10 +91,12 @@ public struct PublicMetaDBSettingsContent: View {
                 .id(connectionID)
         }
         SettingsSectionGroup("Account") {
+            #if !os(macOS)
             if !service.hasSavedKey, service.phase == .disconnected, !showingEntry {
                 Text("Connect to send movie and episode playback to PublicMetaDB.")
                     .plozzForeground(.secondary)
             }
+            #endif
             if !showingEntry && (service.phase != .disconnected || service.hasSavedKey) {
                 PublicMetaDBConnectionStatus(phase: service.phase)
             }
@@ -133,7 +135,11 @@ public struct PublicMetaDBSettingsContent: View {
             Button("Replace API key", role: .destructive, action: beginEntry)
             Button("Cancel", role: .cancel) {}
         } message: {
+            #if os(macOS)
+            Text("Replaces this profile’s key on this Mac. The old key stays valid on PublicMetaDB.")
+            #else
             Text("Replaces the key on this profile’s synced devices. The old key stays valid on PublicMetaDB.")
+            #endif
         }
         .confirmationDialog("Disconnect PublicMetaDB?", isPresented: $confirmingDisconnect) {
             Button("Disconnect", role: .destructive) {
@@ -142,7 +148,11 @@ public struct PublicMetaDBSettingsContent: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
+            #if os(macOS)
+            Text("Removes this profile’s key from this Mac. Your history stays intact. To revoke the key, use PublicMetaDB.")
+            #else
             Text("Removes the key from this profile’s synced devices. Your history stays intact. To revoke the key, use PublicMetaDB.")
+            #endif
         }
         .alert("PublicMetaDB", isPresented: Binding(
             get: { storageError != nil }, set: { if !$0 { storageError = nil } }

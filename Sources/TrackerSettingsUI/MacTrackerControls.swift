@@ -48,7 +48,7 @@ struct SettingsCheckmark: View {
 }
 
 extension View {
-    func settingsActionRow() -> some View { buttonStyle(.automatic) }
+    func settingsActionRow() -> some View { controlSize(.large) }
     func settingsRowSecondary() -> some View { foregroundStyle(.secondary) }
     func plozzForeground(_ style: HierarchicalShapeStyle) -> some View { foregroundStyle(style) }
     func settingsSearchAnchor(_ id: String, fallbackFor targets: [String] = []) -> some View {
