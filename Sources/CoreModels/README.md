@@ -122,8 +122,8 @@ checks, not an atomic transaction with either remote service.
 
 - Domain value types: `MediaItem`, `MediaLibrary`, `MediaServer`,
   `UserSession`, `Account`, `Profile`, `MusicTrack`, `Person`, etc.
-- `MusicQueueOrder` shares occurrence identity, reversible shuffle and
-  queue edits between the native Mac and mobile/TV music transports.
+- `MusicQueueOrder` shares occurrence identity, reversible shuffle, edits
+  and Previous, Next and natural-end decisions across Mac, mobile and TV.
 - An explicit `MediaItemMutation.played` change updates both the played
   badge and the completion flag used by Unwatched. Progress alone does not
   clear an earlier completion.

@@ -5,9 +5,11 @@ import AppKit
 import AVKit
 import Combine
 import CoreModels
+import struct CoreModels.MusicTrack
 import CoreNetworking
 import EngineTransport
 import MediaTransportCore
+import MediaPlayer
 import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
@@ -237,6 +239,60 @@ package final class MacPlayer {
         return false
     }
     package var musicPaused: Bool { isMusic && state == .paused }
+
+    package func enableSystemPlayback(acceptsCommands: @escaping @MainActor () -> Bool) {
+        // Mac uses the engine's own surface, not AVPlayerViewController. Keep exactly
+        // one system publisher across the native, software and audio-only routes.
+        engine.ownsAudioNowPlaying = true
+        engine.ownsVideoNowPlayingSession = true
+        engine.ownsVideoNowPlayingCommands = true
+        engine.ownsSoftwareNowPlaying = true
+        engine.remoteSkipInterval = forward.seconds
+        engine.nowPlayingCommandInterceptor = { [weak self] command in
+            guard let self, !stopped, acceptsCommands() else { return true }
+            switch command {
+            case .skip(let seconds):
+                if seconds < 0 { skipBackward() } else { skipForward() }
+            case .changePosition(let time):
+                seek(time)
+            default:
+                return false
+            }
+            return true
+        }
+    }
+
+    package func setSystemTrackCommands(next: (@MainActor @Sendable () -> Void)?,
+                                        previous: (@MainActor @Sendable () -> Void)?) {
+        guard !stopped else { return }
+        engine.setNowPlayingTrackCommands(next: next, previous: previous)
+    }
+
+    private var systemMediaType: MPNowPlayingInfoMediaType {
+        if isMusic { return .audio }
+        if case .url(let url) = input, url.isFileURL,
+           UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true { return .audio }
+        return .video
+    }
+
+    package func setSystemMedia(track: MusicTrack?, artwork: CGImage? = nil) {
+        guard !stopped else { return }
+        let video = panelContent?.info
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track?.title ?? video?.title ?? title,
+            MPNowPlayingInfoPropertyMediaType: systemMediaType.rawValue
+        ]
+        if let artist = track?.artistName ?? video?.subtitle { info[MPMediaItemPropertyArtist] = artist }
+        if let album = track?.albumTitle { info[MPMediaItemPropertyAlbumTitle] = album }
+        if let artwork {
+            let size = CGSize(width: artwork.width, height: artwork.height)
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: size) { @Sendable _ in
+                NSImage(cgImage: artwork, size: size)
+            }
+        }
+        engine.setNowPlayingInfo(info)
+    }
+
     package func activeLyricLine(in lyrics: Lyrics) -> AnyPublisher<Int?, Never> {
         guard lyrics.isSynced else { return Just(nil).eraseToAnyPublisher() }
         return seekPosition.combineLatest(engine.clock.$currentTime)
@@ -292,8 +348,11 @@ package final class MacPlayer {
     private struct TimelineInteraction {
         var scrubbing = false
         var expanded = false
+        var restartsSong = false
     }
     private var timeline = TimelineInteraction()
+    @ObservationIgnored private var musicRestartObserver: AnyCancellable?
+    package var restartsSongOnPrevious: Bool { timeline.restartsSong }
     var scrubbing: Bool {
         get { timeline.scrubbing }
         set { timeline.scrubbing = newValue }
@@ -448,6 +507,13 @@ package final class MacPlayer {
 
     func startPlayback() {
         guard playbackTask == nil, !stopped else { return }
+        if isMusic {
+            // Publish only threshold crossings, not clock ticks, to the dock and system controls.
+            musicRestartObserver = seekPosition.combineLatest(engine.clock.$currentTime)
+                .map { target, time in MusicTransportCommand.restartsCurrentSong(at: target ?? time) }
+                .removeDuplicates()
+                .sink { [weak self] in self?.timeline.restartsSong = $0 }
+        }
         pip.attach(to: self)
         let start: @MainActor @Sendable () async -> Void = { [weak self] in
             await self?.load()
@@ -670,6 +736,7 @@ package final class MacPlayer {
         trackMemory = nil
         onVideoStart = nil
         livePresentation = nil
+        musicRestartObserver = nil
         pip.detach()
         endActivity()
         let playback = playbackTask
@@ -687,6 +754,11 @@ package final class MacPlayer {
         transportReader = nil
         reader?.closeAllReaders()
         engine.stop()
+        if engine.ownsAudioNowPlaying {
+            engine.setNowPlayingTrackCommands(next: nil, previous: nil)
+            engine.nowPlayingCommandInterceptor = nil
+            engine.setNowPlayingInfo([:])
+        }
         scopedFiles.forEach { $0.stopAccessingSecurityScopedResource() }
         scopedFiles.removeAll()
         if let provider, let request {
@@ -847,6 +919,7 @@ private enum MacVideoLayout {
     static let barWidth: CGFloat = 624
     static let button: CGFloat = 28
     static let sliderTarget: CGFloat = 28
+    static let dockTargetExtension: CGFloat = 4
     static let captionInset: CGFloat = 68
 }
 
@@ -1153,6 +1226,7 @@ package struct MacMusicTimeline: View {
     package var body: some View {
         MacTimeline(player: player, expansion: expansion, fullPlayer: fullPlayer)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, fullPlayer ? 0 : -MacVideoLayout.dockTargetExtension)
     }
 }
 
@@ -1242,7 +1316,7 @@ private struct MacTimeline: NSViewRepresentable {
     }
 
     final class MusicPosition: Position {
-        static let hoverHeight: CGFloat = 12
+        static let hoverHeight: CGFloat = 20
         var fullPlayer = false
         private var hoverTask: Task<Void, Never>?
         private var hovered = false
@@ -1309,7 +1383,7 @@ private struct MacTimeline: NSViewRepresentable {
         override func draw(_ dirtyRect: NSRect) {
             let progress = pressed ? 1 : expansion
             let height: CGFloat = pressed ? 10 : fullPlayer ? 6 : 2 + 6 * progress
-            let inset = 6 + 8 * progress
+            let inset = 6 + 8 * progress + (fullPlayer ? 0 : MacVideoLayout.dockTargetExtension)
             let y = isFlipped ? bounds.maxY - inset : bounds.minY + inset
             let track = CGRect(x: bounds.minX, y: y - height / 2, width: bounds.width, height: height)
             let path = NSBezierPath(roundedRect: track, xRadius: height / 2, yRadius: height / 2)
@@ -1372,7 +1446,8 @@ private struct MacTimeline: NSViewRepresentable {
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.controlSize = .small
         // The visual track can shrink without shrinking the pointer target.
-        slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget).isActive = true
+        let extensionHeight = player.isMusic && !fullPlayer ? MacVideoLayout.dockTargetExtension : 0
+        slider.heightAnchor.constraint(equalToConstant: MacVideoLayout.sliderTarget + extensionHeight).isActive = true
         slider.trackFillColor = .labelColor
         for label in [slider.elapsed, slider.total] {
             let style: NSFont.TextStyle = fullPlayer ? .caption1 : player.isMusic ? .body : .callout

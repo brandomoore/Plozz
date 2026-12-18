@@ -12,6 +12,11 @@ with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
 for the song menu. Each link keeps the source account and requires a nonblank
 provider ID.
 
+`MusicQueueOrder.step` drives transport and queue previews across platforms.
+Previous restarts after three seconds. Repeat One applies to natural ends, not
+manual skips. The player prerolls only a known, distinct queue occurrence;
+shuffled Repeat All chooses the next pass at the boundary.
+
 The mobile Music landing page puts its large title and the shell's shared circular
 profile button in one scrolling header. The header remains available during
 loading, empty, and failed states. Pushed music pages retain their own native

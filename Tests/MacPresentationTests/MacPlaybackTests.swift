@@ -946,7 +946,7 @@ final class MacPlaybackTests: XCTestCase {
                 try await eventually("Secondary music stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                 XCTAssertEqual(session.player?.engine.volume, 0)
                 XCTAssertTrue(session.library === root)
-                session.advance(by: 1)
+                session.advance(.next)
                 try await eventually("Secondary queue stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                 XCTAssertEqual(session.queueIndex, 1)
                 let last = try XCTUnwrap(session.player)
@@ -1318,7 +1318,7 @@ final class MacPlaybackTests: XCTestCase {
                     session.playTracks(tracks, startingAt: 0)
                     try await eventually("First song stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                     XCTAssertEqual(session.player?.engine.volume, 0)
-                    session.advance(by: 1)
+                    session.advance(.next)
                     try await eventually("Second song stalled") { session.player?.engine.currentTime ?? 0 > 1 }
                     XCTAssertEqual(session.queueIndex, 1)
                     XCTAssertEqual(session.player?.engine.volume, 0)

@@ -17,8 +17,8 @@ package protocol MacPlayerPanelContent: AnyObject {
 }
 
 package struct MacPlayerInfo {
-    let title: String // l10n:content — playing title
-    let subtitle: String? // l10n:content — episode or song metadata
+    package let title: String // l10n:content — playing title
+    package let subtitle: String? // l10n:content — episode or song metadata
     let name: String
     let facts: String?
     let overview: String?

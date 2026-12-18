@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import CoreNetworking
 import EnginePlozzigenMac
 import SharedRendering
 import SwiftUI
@@ -24,6 +25,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
     }
 
     private var item: MediaItem { shelves?.item ?? selected }
+    var accountID: String? { owner?.account.id }
     private var spoilers: SpoilerSettings { protection.settings }
     var hideSpoilers: Bool { spoilers.shouldHideText(for: item) || spoilers.shouldHideText(for: selected) }
 
@@ -40,7 +42,7 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
                              overview: hideSpoilers ? nil : detail.summary, artwork: artwork)
     }
 
-    private var artwork: AnyView? {
+    var artworkSource: MacEpisodeArtwork? {
         guard owner?.active == true else { return nil }
         let media = item
         let placement: ArtworkPlacement = media.kind == .episode ? .episodeThumbnail : .landscapeCard
@@ -49,8 +51,11 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
             return nil
         }.first ?? media.backdropURL
         let subject = spoilers.shouldHideThumbnail(for: selected) ? selected : media
-        let art = MacEpisodeArtwork(subject, url: url, spoilers: spoilers)
-        guard let url = art.url else { return nil }
+        return MacEpisodeArtwork(subject, url: url, spoilers: spoilers)
+    }
+
+    private var artwork: AnyView? {
+        guard let art = artworkSource, let url = art.url else { return nil }
         return AnyView(MacPanelImage(url: url, blurred: art.blurred))
     }
 
@@ -84,6 +89,54 @@ final class MacPlaybackPanel: MacPlayerPanelContent {
         }
         guard let shelves, let episode = shelves.next else { return nil }
         return { shelves.play(episode) }
+    }
+}
+
+/// Identity follows the queue and spoiler policy. The engine owns elapsed time,
+/// playback state, remote command registration and cleanup on every route.
+struct MacSystemMediaUpdates: View {
+    let session: MacSession
+    let player: MacPlayer
+
+    private struct Identity: Equatable {
+        let title: String // l10n:content — current media title
+        let subtitle: String? // l10n:content — episode, artist or album metadata
+        let url: URL?
+        let blurred: Bool
+    }
+
+    var body: some View {
+        let track = player.isMusic && session.musicLibrariesAvailable ? session.queue[session.queueIndex] : nil
+        let panel = player.panelContent as? MacPlaybackPanel
+        let info = panel?.info
+        let artwork = panel?.artworkSource
+        let identity = Identity(title: track?.title ?? info?.title ?? player.title, subtitle: track?.subtitle ?? info?.subtitle,
+                                url: track?.artworkURL ?? artwork?.url, blurred: artwork?.blurred == true)
+        Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+            .onChange(of: player.restartsSongOnPrevious, initial: true) {
+                if session.player === player { session.refreshMusicCommands() }
+            }
+            .task(id: identity) {
+                guard session.player === player, session.unlockRequest == nil, !Task.isCancelled,
+                      !player.isMusic || track != nil else { return }
+                if panel != nil { player.setSystemMedia(track: nil) }
+                guard let url = identity.url, let library = session.library,
+                      let owner = library.source(track?.sourceAccountID ?? panel?.accountID), owner.authorized else { return }
+                do {
+                    let image = try await library.artwork.image(url: url, maxPixels: player.isMusic ? 560 : 448,
+                                                                library: library, blurred: identity.blurred)
+                    try Task.checkCancellation()
+                    guard session.player === player, session.unlockRequest == nil, session.library === library,
+                          library.source(owner.account.id) === owner, owner.authorized,
+                          owner.profileID == session.profileID, !player.isMusic || session.musicLibrariesAvailable,
+                          panel?.artworkSource == artwork else { return }
+                    player.setSystemMedia(track: track, artwork: image)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if !Task.isCancelled { PlozzLog.playback.error("System playback artwork unavailable.") }
+                }
+            }
     }
 }
 

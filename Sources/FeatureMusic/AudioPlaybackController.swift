@@ -68,9 +68,7 @@ private final class PrerollContinuationBox: @unchecked Sendable {
 @MainActor
 @Observable
 public final class AudioPlaybackController {
-    public enum RepeatMode: Sendable, CaseIterable {
-        case off, all, one
-    }
+    public typealias RepeatMode = MusicRepeatMode
 
     /// Closure that resolves a playable stream (URL + fidelity) for a track
     /// (provider-backed), allowing the engine to stay decoupled from any concrete
@@ -345,7 +343,7 @@ public final class AudioPlaybackController {
     /// while the URL is still resolving (intent is recorded synchronously so
     /// re-entrant prepares dedupe).
     private struct PreparedNext {
-        let trackID: MusicTrack.ID
+        let occurrence: Int
         var item: AVPlayerItem?
         var quality: PlaybackQuality?
     }
@@ -605,19 +603,11 @@ public final class AudioPlaybackController {
     }
 
     public func next() {
-        advance(by: 1, userInitiated: true)
+        advance(.next)
     }
 
     public func previous() {
-        // Match the platform convention: restart the track if we're more than a
-        // few seconds in, otherwise step back.
-        if currentTime > 3 {
-            lastTransportWasBackward = true
-            transportGeneration &+= 1
-            Task { await seek(to: 0) }
-            return
-        }
-        advance(by: -1, userInitiated: true)
+        advance(.previous)
     }
 
     /// Jumps to a specific queue position (e.g. tapping a row in Up Next).
@@ -702,28 +692,27 @@ public final class AudioPlaybackController {
     public func toggleShuffle() {
         guard !queue.isEmpty else { return }
         index = playOrder.toggleShuffle(keeping: index)
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        refreshQueueTransport()
     }
 
     public func cycleRepeatMode() {
-        switch repeatMode {
-        case .off: repeatMode = .all
-        case .all: repeatMode = .one
-        case .one: repeatMode = .off
-        }
-        // Repeat mode changes what plays next (a wrap-around track, or the same
-        // track under repeat-one), so re-arm the treadmill for the new mode.
+        repeatMode = repeatMode.next
+        refreshQueueTransport()
+    }
+
+    private func refreshQueueTransport() {
         clearPreparedNext(removeFromPlayer: true)
         prepareNextInQueue()
+        #if canImport(MediaPlayer)
+        updateNowPlayingInfo()
+        #endif
     }
 
     public func moveUpNext(fromOffset: Int, toOffset: Int) {
         var edited = playOrder
         guard edited.moveUpNext(after: index, fromOffset: fromOffset, toOffset: toOffset) else { return }
         playOrder = edited
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        refreshQueueTransport()
     }
 
     public func clearHistory() {
@@ -731,15 +720,13 @@ public final class AudioPlaybackController {
         playOrder.clearHistory(before: index)
         // Removing history does not change the playing song.
         index = 0
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        refreshQueueTransport()
     }
 
     public func clearUpNext() {
         guard index + 1 < queue.count else { return }
         playOrder.clearUpNext(after: index)
-        clearPreparedNext(removeFromPlayer: true)
-        prepareNextInQueue()
+        refreshQueueTransport()
     }
 
     /// Stops playback and clears the queue — hides the mini-player.
@@ -786,39 +773,35 @@ public final class AudioPlaybackController {
 
     // MARK: Queue advancement
 
-    private func advance(by offset: Int, userInitiated: Bool) {
-        guard hasActivePlayback else { return }
-        recordTransport(backward: offset < 0)
-        let next = index + offset
-        if next < 0 {
-            index = 0
-            scheduleStart(debounced: userInitiated)
-            return
+    func step(_ command: MusicTransportCommand) -> MusicQueueOrder.Step? {
+        playOrder.step(command, at: index, repeatMode: repeatMode,
+                       restartPrevious: command == .previous && MusicTransportCommand.restartsCurrentSong(at: currentTime))
+    }
+
+    private func advance(_ command: MusicTransportCommand) {
+        guard let step = step(command) else { return }
+        if command != .ended || repeatMode != .one {
+            recordTransport(backward: command == .previous)
         }
-        if next >= queue.count {
-            // Past the end: wrap on repeat-all, otherwise stop at the last track.
-            if repeatMode == .all {
-                if isShuffled {
-                    // Reshuffle for a fresh pass so each repeat-all loop differs
-                    // rather than replaying the same shuffled order. The loop track
-                    // is intentionally NOT pre-enqueued while shuffled (see
-                    // sequentialNextTrack), so drop any stale treadmill item and
-                    // take the normal start path into the newly shuffled order.
-                    playOrder.reshuffle(avoiding: index)
-                    clearPreparedNext(removeFromPlayer: true)
-                }
-                index = 0
-                scheduleStart(debounced: userInitiated)
-            } else if userInitiated {
-                index = queue.count - 1
-                scheduleStart(debounced: userInitiated)
-            } else {
-                pause()
+        switch step {
+        case .restart:
+            let generation = trackTransitionGeneration
+            Task { [weak self] in
+                guard let self, generation == trackTransitionGeneration else { return }
+                await seek(to: 0)
             }
             return
+        case .play(let target):
+            index = target
+        case .reshuffle:
+            playOrder.reshuffle(avoiding: index)
+            clearPreparedNext(removeFromPlayer: true)
+            index = 0
+        case .finish:
+            pause()
+            return
         }
-        index = next
-        scheduleStart(debounced: userInitiated)
+        scheduleStart(debounced: command != .ended)
     }
 
     /// Called when the current item finishes on its own.
@@ -835,11 +818,7 @@ public final class AudioPlaybackController {
             diag("start", "Outgoing item ended while a requested transition is pending; preserving selection")
             return
         }
-        if repeatMode == .one {
-            scheduleStart(debounced: false)
-        } else {
-            advance(by: 1, userInitiated: false)
-        }
+        advance(.ended)
     }
 
     /// (Re)schedules a start of the current index. User-initiated skips are
@@ -930,7 +909,7 @@ public final class AudioPlaybackController {
         // session deactivate→reactivate cycle to force the HomePod to re-establish
         // its AirPlay 2 stream (advanceToNextItem alone makes it re-negotiate, and a
         // plain play() into that window silently drops the sink).
-        if let prepared = preparedNext, prepared.trackID == track.id,
+        if let prepared = preparedNext, prepared.occurrence == playOrder.occurrences[index],
            let item = prepared.item,
            player.items().count >= 2, player.items()[1] === item {
             diag("start", "FAST-PATH gen=\(generation) track=\"\(track.title)\" route=\(routeSummary()) preState=[\(playerStateSummary())]")
@@ -1146,45 +1125,30 @@ public final class AudioPlaybackController {
         #endif
     }
 
-    /// The track a natural end or a Next would advance to — the one worth
-    /// pre-enqueuing. `nil` when there's nothing to preroll (end of a non-repeating
-    /// queue, or repeat-one where the same item simply replays).
-    private func sequentialNextTrack() -> MusicTrack? {
-        guard hasActivePlayback else { return nil }
-        if repeatMode == .one { return nil }
-        let next = index + 1
-        if queue.indices.contains(next) { return queue[next] }
-        // Past the end: repeat-all loops back to the top (but a single-track queue
-        // has no distinct "next" to enqueue). While shuffled we deliberately DON'T
-        // pre-enqueue the loop-around — the queue is reshuffled at the wrap for a
-        // fresh pass, so any pre-enqueued loop track would be the wrong one. That
-        // costs a tiny gap once per full loop, which is fine.
-        if repeatMode == .all, queue.count > 1, !isShuffled { return queue.first }
-        return nil
-    }
-
     /// Resolves and inserts the upcoming track behind the current item so it
     /// prerolls in the live pipeline (the treadmill). Idempotent per target track;
     /// the async resolve bails if a newer transition superseded it, preventing a
     /// double-insert during rapid skipping.
     private func prepareNextInQueue() {
-        guard let resolver, let nextTrack = sequentialNextTrack() else {
+        // A shuffled wrap is not knowable yet, and Repeat One needs no successor.
+        guard let resolver, case .play(let next) = step(.ended), next != index else {
             clearPreparedNext(removeFromPlayer: true)
             return
         }
         // Already prepared (or preparing) for this exact track — leave it be.
-        if preparedNext?.trackID == nextTrack.id { return }
+        let occurrence = playOrder.occurrences[next]
+        if preparedNext?.occurrence == occurrence { return }
         clearPreparedNext(removeFromPlayer: true)
         let generation = trackTransitionGeneration
-        let trackID = nextTrack.id
+        let nextTrack = queue[next]
         // Record intent synchronously so a re-entrant prepare dedupes even before
         // the URL resolves; the item is filled in once resolved + inserted.
-        preparedNext = PreparedNext(trackID: trackID, item: nil, quality: nil)
+        preparedNext = PreparedNext(occurrence: occurrence, item: nil, quality: nil)
         Task { [weak self] in
             guard let self else { return }
             guard let resolved = await resolver(nextTrack),
                   self.trackTransitionGeneration == generation,
-                  self.preparedNext?.trackID == trackID,
+                  self.preparedNext?.occurrence == occurrence,
                   self.preparedNext?.item == nil else { return }
             let item = AVPlayerItem(url: resolved.url)
             // Buffer further ahead than the default so the pre-enqueued track has a
@@ -1196,7 +1160,7 @@ public final class AudioPlaybackController {
                 return
             }
             self.player.insert(item, after: self.player.currentItem)
-            self.preparedNext = PreparedNext(trackID: trackID, item: item, quality: resolved.quality)
+            self.preparedNext = PreparedNext(occurrence: occurrence, item: item, quality: resolved.quality)
         }
     }
 
@@ -1542,7 +1506,11 @@ public final class AudioPlaybackController {
                 guard !self.startPending else { return }
                 // A queued callback can belong to the item replaced by a selection.
                 let seconds = self.player.currentTime().seconds
+                let previousEnabled = self.step(.previous) != nil
                 if seconds.isFinite { self.currentTime = seconds }
+                #if canImport(MediaPlayer)
+                if previousEnabled != (self.step(.previous) != nil) { self.updateNowPlayingInfo() }
+                #endif
                 if self.duration == 0, let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
                     self.duration = d
                 }
@@ -1940,8 +1908,8 @@ public final class AudioPlaybackController {
             info, state: isPlaying ? .playing : .paused,
             transport: .init(
                 canSeek: duration.isFinite && duration > 0,
-                hasNext: index + 1 < queue.count || repeatMode == .all,
-                hasPrevious: currentTime > 3 || index > 0 || repeatMode == .all
+                hasNext: step(.next) != nil,
+                hasPrevious: step(.previous) != nil
             )
         )
     }
