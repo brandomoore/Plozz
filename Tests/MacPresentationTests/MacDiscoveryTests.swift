@@ -1,0 +1,303 @@
+import AppKit
+import CoreModels
+import FeatureAuthCore
+import FeatureSearchCore
+import SwiftUI
+import Vision
+import XCTest
+@testable import AppShellMac
+@testable import SeerService
+
+@MainActor
+final class MacDiscoveryTests: XCTestCase {
+    private func fixture(_ http: SeerRecordingHTTPClient) async throws -> MacSession {
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("searchTerm=Harbor") {
+                return .json(#"{"Items":[{"Id":"local","Name":"Harbor","Type":"Movie","ProviderIds":{"Tmdb":"10"}}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let connections = InMemorySeerAccountConnectionStore()
+        let config = MacDiscovery.Configuration(connections: connections) {
+            SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
+        }
+        let session = MacSession(defaults: defaults, initialVolume: 0, discovery: config)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let media = MediaServer(id: "test", name: "Library", baseURL: try await server.start(), provider: .jellyfin)
+        try session.connect(.init(server: media, userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        let seer = try XCTUnwrap(session.library?.searchDiscovery?.seer)
+        let url = try XCTUnwrap(URL(string: "https://requests.example.test/prefix"))
+        let credential = SeerSessionCredential(cookie: "connect.sid=fixture", userID: 10, name: "Viewer",
+                                               permissions: 32, expiresAt: .distantFuture)
+        try seer.saveAccount(.init(baseURL: url, credential: .session(credential), user: .init(id: 10, name: "Viewer")),
+                             expectedProfileID: session.profileID, expectedRevision: seer.connectionRevision)
+        addTeardownBlock { @MainActor in
+            session.library?.deactivate()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        return session
+    }
+
+    func testSearchMergesVerifiedCopiesAndRevokesDiscoveryHistoryAndPendingSearch() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let library = try XCTUnwrap(session.library)
+        let discovery = try XCTUnwrap(library.searchDiscovery)
+        let settings = MacSettingsCatalog(session: session)
+        XCTAssertEqual(settings.pages["discover-in-search"], .screensNavigation)
+        XCTAssertEqual(settings.pages["mac-seerr"], .seerr)
+        http.stub(pathSuffix: "/search", json: """
+            {"page":1,"totalPages":1,"totalResults":2,"results":[
+              {"mediaType":"movie","id":10,"title":"Harbor"},
+              {"mediaType":"movie","id":11,"title":"Harbor Lights"}]}
+            """)
+        let search = MacSearchState()
+        search.query = "Harbor"
+        let request = search.request(in: library)
+        await search.load(request, in: library)
+        let result = search.results(for: request, in: library)
+        XCTAssertEqual(Set(result.items.map(\.id)), ["local", "seer:movie:11"])
+        let remote = try XCTUnwrap(result.sections.first { $0.kind == .notInLibrary }?.items.first)
+        XCTAssertFalse(remote.hasPlayableLibraryTarget())
+        XCTAssertTrue(search.record(.item(remote), for: request, in: library, session: session))
+        XCTAssertEqual(try session.searchHistory(for: library)?.store.results().count, 1)
+        var path = NavigationPath()
+        library.openSearchItem(remote, path: .init(get: { path }, set: { path = $0 }))
+        XCTAssertEqual(path.count, 1)
+        http.suspend(pathSuffix: "/search", onRequestNumber: 2)
+        search.query = "Harbor Lights"
+        let stale = search.request(in: library)
+        let pending = Task { await search.load(stale, in: library) }
+        defer { http.resume(pathSuffix: "/search"); pending.cancel() }
+        try await wait { http.sentPaths.filter { $0.hasSuffix("/search") }.count == 2 }
+        library.viewer.navigation.showsDiscoverInSearch = false
+        http.resume(pathSuffix: "/search")
+        await pending.value
+        XCTAssertTrue(search.results(for: stale, in: library).items.isEmpty)
+        XCTAssertNil(library.searchDiscovery)
+        XCTAssertTrue(discovery.authorized)
+        XCTAssertEqual(try session.searchHistory(for: library)?.store.results().count, 0)
+        library.viewer.refreshSyncedSettings()
+        XCTAssertFalse(library.viewer.navigation.showsDiscoverInSearch)
+        let local = search.request(in: library)
+        await search.load(local, in: library)
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/search") }.count, 2)
+        XCTAssertFalse(search.record(.item(remote), for: request, in: library, session: session))
+    }
+
+    func testSearchOutageRetainsLibraryAndRetryRestoresCatalogPeople() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let library = try XCTUnwrap(session.library)
+        let search = MacSearchState()
+        search.query = "Harbor"
+        http.stub(pathSuffix: "/search", json: "{}", status: 503)
+        let first = search.request(in: library)
+        await search.load(first, in: library)
+        let partial = search.results(for: first, in: library)
+        XCTAssertNotNil(partial.failure)
+        XCTAssertEqual(partial.items.map(\.id), ["local"])
+        http.stub(pathSuffix: "/search", json: """
+            {"page":1,"totalPages":1,"totalResults":1,"results":[
+              {"mediaType":"person","id":88,"name":"Taylor Harbor","knownFor":[{"mediaType":"movie","id":12,"title":"Clouds"}]}]}
+            """)
+        search.invalidate()
+        let next = search.request(in: library)
+        await search.load(next, in: library)
+        let recovered = search.results(for: next, in: library)
+        XCTAssertNil(recovered.failure)
+        let person = try XCTUnwrap(recovered.people.first)
+        XCTAssertNil(person.accountID)
+        XCTAssertEqual(person.sources.knownFor.first?.title, "Clouds")
+        let seer = try XCTUnwrap(library.searchDiscovery?.seer)
+        try seer.removeConnection(XCTUnwrap(seer.profileConnections.selected?.id))
+        XCTAssertTrue(search.results(for: next, in: library).people.isEmpty)
+    }
+
+    func testOfflineAndKidsCannotBorrowActiveDiscoveryOrLateStatus() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let library = try XCTUnwrap(session.library)
+        let discovery = try XCTUnwrap(library.searchDiscovery)
+        let scope = try XCTUnwrap(discovery.audience)
+        let search = MacSearchState()
+        search.query = "Remote"
+        let previous = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(previous) }
+        OfflineMode.shared.setEnabled(true)
+        XCTAssertNil(library.searchDiscovery)
+        await search.load(search.request(in: library), in: library)
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        OfflineMode.shared.setEnabled(false)
+        let item = MediaItem(id: "seer:movie:12", title: "Remote", kind: .movie, locallyValidatedPlayableSource: false)
+        http.stub(pathSuffix: "/movie/12", json: #"{"mediaInfo":{"status":3}}"#)
+        http.suspend(pathSuffix: "/movie/12")
+        let state = MacRequestState()
+        let pending = Task { await state.refresh(item, discovery: discovery, scope: scope) }
+        defer { http.resume(pathSuffix: "/movie/12"); pending.cancel() }
+        try await wait { http.lastSent(pathSuffix: "/movie/12") != nil }
+        session.addProfile(named: "Child", sourceIDs: [library.account.id], kids: true)
+        http.resume(pathSuffix: "/movie/12")
+        await pending.value
+        XCTAssertEqual(session.activeProfile?.isKids, true)
+        XCTAssertNil(state.status.availability)
+        XCTAssertFalse(discovery.seer.isConfigured)
+        XCTAssertNil(session.viewer?.discovery)
+        XCTAssertEqual(session.viewer?.navigation.showsDiscoverInSearch, false)
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["mac-seerr"])
+    }
+
+    func testSeasonRequestRecoveryAndRevocationDuringPermissionCheck() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let discovery = try XCTUnwrap(session.library?.searchDiscovery)
+        let scope = try XCTUnwrap(discovery.audience)
+        let item = MediaItem(id: "seer:series:42", title: "Remote", kind: .series, locallyValidatedPlayableSource: false)
+        let state = MacRequestState()
+        http.stub(pathSuffix: "/tv/42", json: "{}", status: 500)
+        await state.refresh(item, discovery: discovery, scope: scope)
+        XCTAssertTrue(state.refreshFailed)
+        http.stub(pathSuffix: "/tv/42", json: """
+            {"seasons":[{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3}],
+             "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]}}
+            """)
+        await state.refresh(item, discovery: discovery, scope: scope)
+        XCTAssertEqual(state.status.availability?.requestableSeasonNumbers, [2, 3])
+        XCTAssertEqual(discovery.seer.mediaManagementURL(for: item)?.path, "/prefix/tv/42")
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        http.stub(pathSuffix: "/request", json: #"{"id":9,"status":1}"#)
+        let owned = MediaItem(id: "local-season", title: "Season 3", kind: .season, seasonNumber: 3)
+        await state.submit(item, seasons: [2, 3], children: [owned], discovery: discovery, scope: scope)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+        await state.submit(item, seasons: [2], discovery: discovery, scope: scope)
+        XCTAssertEqual(http.lastSent(pathSuffix: "/request")?.json?["seasons"] as? [Int], [2])
+        await state.refresh(item, discovery: discovery, scope: scope)
+        XCTAssertEqual(state.status.availability?.requestableSeasonNumbers, [3])
+        http.suspend(pathSuffix: "/auth/me", onRequestNumber: 2)
+        let pending = Task { await state.submit(item, seasons: [3], discovery: discovery, scope: scope) }
+        defer { http.resume(pathSuffix: "/auth/me"); pending.cancel() }
+        try await wait { http.sentPaths.filter { $0.hasSuffix("/auth/me") }.count == 2 }
+        session.viewer?.navigation.showsDiscoverInSearch = false
+        http.resume(pathSuffix: "/auth/me")
+        await pending.value
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/request") }.count, 1)
+        XCTAssertFalse(state.submitting)
+    }
+
+    func testMountedSearchShowsVerifiedDiscoveryRailAndRequestStatus() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let root = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(root.searchDiscovery?.audience)
+        for path in ["movies", "tv", "movies/upcoming", "tv/upcoming"] {
+            http.stub(pathSuffix: "/discover/\(path)", json: #"{"page":1,"totalPages":1,"totalResults":0,"results":[]}"#)
+        }
+        http.stub(pathSuffix: "/discover/trending", json: """
+            {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":17,"mediaType":"movie","title":"Moonbeam"}]}
+            """)
+        let window = offscreenWindow(size: .init(width: 920, height: 650))
+        defer { window.close() }
+        let host = NSHostingView(rootView: NavigationStack {
+            MacSearchLanding(library: root, prompt: "Search", focusSearch: {})
+        }.environment(session))
+        window.contentView = host
+        window.orderFront(nil)
+        try await wait { http.sentPaths.filter { $0.contains("/discover/") }.count >= 5 }
+        try await rendered("Moonbeam", in: host)
+        http.stub(pathSuffix: "/movie/17", json: #"{"mediaInfo":{"status":2}}"#)
+        let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie, locallyValidatedPlayableSource: false)
+        let detail = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))
+            .environment(session))
+        window.contentView = detail
+        try await rendered("Requested", in: detail)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
+    func testMountedSeerrSettingsPreparesOnlyTheSelectedAccountAndFollowsProfile() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let root = try XCTUnwrap(session.library)
+        let seer = try XCTUnwrap(root.searchDiscovery?.seer)
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":32}"#)
+        let window = offscreenWindow(size: .init(width: 900, height: 640))
+        defer { window.close() }
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .seerr))
+        window.contentView = host
+        window.orderFront(nil)
+        try await rendered("Add account", in: host)
+        try await wait { http.lastSent(pathSuffix: "/auth/me") != nil }
+        XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/auth/me") }.count, 1)
+        let id = try XCTUnwrap(seer.profileConnections.selected?.id)
+        try seer.setRequestDefaults(.init(server: .ask), connectionID: id, isTV: false,
+                                    expectedRevision: seer.connectionRevision)
+        let original = session.profileID
+        session.addProfile(named: "Second", sourceIDs: [root.account.id])
+        XCTAssertNotEqual(session.profileID, original)
+        XCTAssertFalse(seer.isConfigured)
+        XCTAssertEqual(session.viewer?.discovery?.seer.isConfigured, false)
+        session.select(profile: original)
+        let restored = try XCTUnwrap(session.viewer?.discovery?.seer)
+        let connection = try XCTUnwrap(restored.profileConnections.selected)
+        XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: false).server, .ask)
+        XCTAssertEqual(restored.profileConnections.requestDefaults(for: connection, isTV: true).server, .seerr)
+    }
+
+    func testCancelledDestinationDoesNotSubmitOrLeaveContinuationForNextViewer() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let discovery = try XCTUnwrap(session.library?.searchDiscovery)
+        let service = discovery.seer
+        let url = try XCTUnwrap(URL(string: "https://other.example.test/"))
+        try service.saveAccount(.init(baseURL: url, credential: .apiKey(key: "fixture", userID: nil, userName: "Other"),
+                                      user: .init(id: 1, name: "Other")),
+                                expectedProfileID: session.profileID, expectedRevision: service.connectionRevision)
+        let scope = try XCTUnwrap(discovery.audience)
+        http.stub(pathSuffix: "/movie/17", json: "{}")
+        let item = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie, locallyValidatedPlayableSource: false)
+        let state = MacRequestState()
+        await state.refresh(item, discovery: discovery, scope: scope)
+        let task = Task { await state.submit(item, seasons: nil, discovery: discovery, scope: scope) }
+        defer { task.cancel() }
+        try await wait { service.pendingDestination != nil }
+        task.cancel()
+        await task.value
+        XCTAssertNil(service.requestPickerID)
+        XCTAssertNil(service.pendingDestination)
+        XCTAssertFalse(state.submitting)
+        XCTAssertNil(state.failure)
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
+    private func wait(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { XCTFail("Fixture did not reach expected state"); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func rendered(_ title: String, in host: NSView) async throws {
+        let deadline = ContinuousClock.now + .seconds(6)
+        var labels: [String] = []
+        repeat {
+            try await Task.sleep(for: .milliseconds(40))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+            labels = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            if labels.contains(where: { $0.localizedCaseInsensitiveContains(title) }) { return }
+        } while ContinuousClock.now < deadline
+        XCTFail("Missing \(title) in \(labels)")
+    }
+}

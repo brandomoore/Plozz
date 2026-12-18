@@ -328,6 +328,17 @@ public final class SeerService {
         }
     }
 
+    /// End a window's authorization without deleting the profile's saved connections.
+    package func retireProfile() {
+        setupDiscovery.reset()
+        _ = beginConnectionIntent()
+        profileSource = nil
+        activeProfileID = nil
+        profileConnections = .init()
+        replaceConfig(with: .init())
+        phase = .unconfigured
+    }
+
     public var setupDiscoveryScope: SeerSetupDiscovery.Scope {
         let sources = setupSources()
         let preferred = profileConnections.setupServer?.canonicalURL ?? savedBaseURLString
@@ -1223,11 +1234,13 @@ public final class SeerService {
     public func request(
         _ item: MediaItem,
         seasons: [Int]? = nil,
-        identity: SeerRequestIdentity = .admin
+        identity: SeerRequestIdentity = .admin,
+        isCurrent: @MainActor () -> Bool = { true }
     ) async -> SeerRequestOutcome {
         // Snapshot first. Requests already in flight are intentionally allowed to
         // finish against this endpoint after a reconnect, but a mapping must
         // match this captured endpoint before any HTTP/default lookup occurs.
+        guard !Task.isCancelled, isCurrent() else { return .failure(.cancelled) }
         synchronizeProfile()
         let requestProfileID = activeProfileID
         let selectionGeneration = connectionAttemptGeneration
@@ -1294,7 +1307,7 @@ public final class SeerService {
         }
         func verify(_ user: SeerUserDTO) throws {
             synchronizeProfile()
-            guard !Task.isCancelled, !openedPicker || requestPickerID == pickerID,
+            guard !Task.isCancelled, isCurrent(), !openedPicker || requestPickerID == pickerID,
                   requestProfileID == activeProfileID, activeRevision == connectionRevision,
                   selectionGeneration == connectionAttemptGeneration else { throw CancellationError() }
             guard user.id == (activeConfig.session?.userID ?? activeConfig.userId ?? 1) else {
@@ -1464,7 +1477,7 @@ public final class SeerService {
                 if refusesAdminRequests() { return .failure(.noPermission) }
             }
             try Task.checkCancellation()
-            guard !openedPicker || requestPickerID == pickerID else { throw CancellationError() }
+            guard isCurrent(), !openedPicker || requestPickerID == pickerID else { throw CancellationError() }
             closePicker()
             let body = SeerRequestBody(
                 mediaType: mediaType, mediaId: tmdbID,
@@ -1484,6 +1497,7 @@ public final class SeerService {
             }
             let result = try await activeClient.createRequest(body, actingUserID: actingUserID)
             synchronizeProfile()
+            guard isCurrent() else { return .failure(.cancelled) }
             if profileSource != nil,
                requestProfileID != activeProfileID || connectionRevision != activeRevision {
                 return .failure(.cancelled)

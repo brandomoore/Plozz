@@ -336,6 +336,10 @@ struct MacBrowser: View {
                     MacPersonDetail(library: library, route: route)
                         .background { MacPageBackground() }
                 }
+                .navigationDestination(for: MacDiscoverRoute.self) { route in
+                    MacDiscoverDestination(library: library, route: route)
+                        .background { MacPageBackground() }
+                }
                 .navigationDestination(for: HomeRowBrowseModel.self) { model in
                     MacTagGrid(library: library, model: model)
                         .background { MacPageBackground() }
@@ -2126,6 +2130,7 @@ enum MacRailDestination {
     case home(@MainActor () -> Void)
     case custom(MacCustomRowDestination)
     case related(MacRelatedGrid)
+    case discovery(MacDiscoverGrid)
 
     @MainActor @ViewBuilder
     func link<Label: View>(@ViewBuilder label: () -> Label) -> some View {
@@ -2133,6 +2138,7 @@ enum MacRailDestination {
         case .home(let open): Button(action: open, label: label)
         case .custom(let destination): NavigationLink(destination: destination, label: label)
         case .related(let destination): NavigationLink(destination: destination, label: label)
+        case .discovery(let destination): NavigationLink(destination: destination, label: label)
         }
     }
 }
@@ -2421,6 +2427,7 @@ struct MacGrid: View {
     var open: ((MediaItem) -> Void)?
 
     private func caption(for item: MediaItem) -> String? {
+        if captionView == .search, let status = item.macDiscoveryStatus { return String(localized: status) }
         if let library, !library.additional.isEmpty, let id = item.sourceAccountID,
            let account = library.source(id)?.account {
             return "\(account.server.name) · \(account.userName)"
@@ -2663,7 +2670,7 @@ extension MacLibrary {
     }
 }
 
-private struct MacSearchLanding: View {
+struct MacSearchLanding: View {
     let library: MacLibrary
     let prompt: LocalizedStringKey
     let focusSearch: () -> Void
@@ -2678,7 +2685,7 @@ private struct MacSearchLanding: View {
         let history = session.searchHistory(for: library)
         let recent = history?.audience == audience ? selections : []
         Group {
-            if suggestions.isEmpty && recent.isEmpty && !failed {
+            if suggestions.isEmpty && recent.isEmpty && !failed && library.searchDiscovery == nil {
                 ContentUnavailableView(prompt, systemImage: "magnifyingglass",
                                        description: Text("Results come from your selected libraries."))
             } else {
@@ -2709,7 +2716,9 @@ private struct MacSearchLanding: View {
                                 }
                             }
                         }
-                        if !suggestions.isEmpty {
+                        if let discovery = library.searchDiscovery, let scope = discovery.audience {
+                            MacDiscoverBrowse(discovery: discovery, scope: scope).id(scope)
+                        } else if !suggestions.isEmpty {
                             MacBrowseHeading(title: Text("Recently Added"), count: nil)
                             MacGrid(items: suggestions, library: library, captionView: .search)
                         }
@@ -2745,7 +2754,7 @@ private struct MacSearchLanding: View {
     private func recentTitle(_ item: MediaItem, audience: RecentSearchStore.Audience) -> some View {
         Button {
             guard let path, reopen(.item(item), audience: audience) else { return }
-            path.wrappedValue.append(MacTitleRoute(item: item))
+            library.openSearchItem(item, path: path)
         } label: {
             HStack(spacing: 14) {
                 MacCardFace(item: item, style: .poster, titleLogo: .off).frame(width: 44).frame(width: 54)
@@ -2799,7 +2808,7 @@ struct MacSearchResults: View {
                 if !items.isEmpty {
                     MacGrid(items: items, library: library, captionView: .search) { item in
                         guard let path, search.record(.item(item), for: request, in: library, session: session) else { return }
-                        path.wrappedValue.append(MacTitleRoute(item: item))
+                        library.openSearchItem(item, path: path)
                     }
                 }
                 if !people.isEmpty {
@@ -2875,7 +2884,7 @@ private struct MacWatchlist: View {
     }
 }
 
-private struct MacSourceDetail: View {
+struct MacSourceDetail: View {
     let root: MacLibrary
     let owner: MacLibrary
     let item: MediaItem

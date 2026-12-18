@@ -1,5 +1,9 @@
 import CoreModels
+#if os(macOS)
+import DiscoveryBrowseKit
+#else
 import FeatureHomeCore
+#endif
 import XCTest
 
 @MainActor

@@ -30,6 +30,7 @@ public final class SearchViewModel {
     private var loadedQuery: String?
     private var generation = 0
     package private(set) var hasSourceFailures = false
+    package private(set) var discoveryFailed = false
 
     private let accounts: [ResolvedAccount]
     private let limit: Int
@@ -112,6 +113,7 @@ public final class SearchViewModel {
         availabilityCueEnrichmentTask?.cancel()
         availabilityCueEnrichmentTask = nil
         hasSourceFailures = false
+        discoveryFailed = false
         generation += 1
         let currentGeneration = generation
         let searchQuery = LibrarySearchQuery(query)
@@ -229,6 +231,7 @@ public final class SearchViewModel {
         }
         let (sections, dedupedLibrary, discoveryItems) = ranked(results, discovery: discovery, correcting: typo != nil)
         hasSourceFailures = results.contains(where: \.failed)
+        discoveryFailed = discoverySearch != nil && discovery == nil
         let libraryError = results.allSatisfy(\.failed) ? results.flatMap(\.failures).first : nil
         outcome = libraryError == nil ? .succeeded : .failed
         metrics = .init(items: sections.first?.items.count ?? 0, rows: sections.count)

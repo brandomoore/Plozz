@@ -29,6 +29,8 @@ the current profile's playback and subtitle preferences.
 Back keeps the connected source. When available, Close returns to profile selection. Reopening
 a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
+**Connect Seerr** is optional on the library step. Add or change accounts later
+in **Settings > Seerr**. Each profile has its own connections and request defaults.
 Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
@@ -202,7 +204,7 @@ replaces cloud data from this device. **Erase Sync Data** deletes shared data
 and resets local accounts and profiles. Builds without the entitlement and
 hosted tests never construct a CloudKit container.
 
-Not all mobile customization and discovery surfaces are implemented. The Mac
+Not all mobile customization surfaces are implemented. The Mac
 honors the trailer source setting for manual playback, not background autoplay
 or theme music. Kids profiles disable
 Discovery. Content restrictions come from the server user, not an age filter.
@@ -312,10 +314,25 @@ Use the arrows beside a row heading to page by whole cards. Rows start
 aligned with their headings and scroll to the edge of the sidebar. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
-a download for the actions available at its current stage. Search can show
-Recently Added from visible libraries before typing. **Recently Searched**
+a download for the actions available at its current stage.
+
+Search shows **Discover** before typing for eligible online profiles. Browse
+Trending, Popular and Upcoming movies and shows, filter by library availability
+or hide watched titles. **Settings > Screens & Navigation > Show Discover in Search**
+turns off both these feeds and Seerr search, leaving library search and Recently
+Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
+and live library matching with iPhone, iPad and Apple TV. Only verified copies
+open library playback. A title's Seerr status alone cannot authorize playback.
+
+With Seerr connected, open **My Requests** or an individual result to check
+status, request a movie or missing seasons, or manage the title in Seerr.
+Expand an account in Settings to sign in again, remove it or choose available
+movie and TV defaults. Server permissions determine the choices. Multiple
+accounts prompt for a destination unless you select a default.
+
+**Recently Searched**
 saves only titles and people opened from results on this Mac, not typed queries.
-It follows the current profile, accounts and library access. Reopening a selection
+It follows the current profile, accounts, library access and discovery identity. Reopening a selection
 moves it to the top. **Clear** removes the profile's recent selections and
 returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access

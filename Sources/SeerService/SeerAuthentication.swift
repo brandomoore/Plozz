@@ -93,6 +93,47 @@ public actor SeerAuthentication {
     }
 
     public func jellyfin(
+        server: URL, authorization: String,
+        requireCurrent: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws -> SeerAuthenticatedAccount {
+        try await jellyfin { code in
+            try await requireCurrent()
+            let endpoint = Endpoint(
+                method: .post, path: "/QuickConnect/Authorize",
+                queryItems: [URLQueryItem(name: "code", value: code)],
+                headers: ["Authorization": authorization], redirectPolicy: .sameOrigin,
+                allowsAutomaticAddressRetry: false
+            )
+            let approved = try await Self.makeHTTPClient().decode(Bool.self, from: endpoint, baseURL: server)
+            guard approved else { throw AppError.unauthorized }
+            try await requireCurrent()
+        }
+    }
+
+    public static func suggestedAddress(server: URL, authorization: String) async throws -> URL? {
+        let endpoint = Endpoint(
+            path: "/Streamyfin/config", headers: ["Authorization": authorization],
+            redirectPolicy: .sameOrigin, allowsAutomaticAddressRetry: false
+        )
+        let (data, response) = try await makeHTTPClient(timeout: 3).sendRaw(endpoint, baseURL: server)
+        try Task.checkCancellation()
+        if response.statusCode == 404 { return nil }
+        guard response.statusCode == 200 else { throw AppError.invalidResponse }
+        struct Plugin: Decodable {
+            struct Settings: Decodable {
+                struct Value: Decodable { var value: String? }
+                var seerrServerUrl: Value?
+            }
+            var settings: Settings?
+        }
+        let plugin = try JSONDecoder().decode(Plugin.self, from: data)
+        guard let raw = plugin.settings?.seerrServerUrl?.value,
+              let url = SeerConfig.normalizedBaseURL(from: raw),
+              SeerServerIdentity(baseURL: url) != nil else { return nil }
+        return url
+    }
+
+    public func jellyfin(
         approve: @Sendable (String) async throws -> Void
     ) async throws -> SeerAuthenticatedAccount {
         let methods = try await methods()

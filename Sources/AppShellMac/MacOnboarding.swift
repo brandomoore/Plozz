@@ -4,6 +4,7 @@ import CoreSecureStore
 import FeatureShareOnboarding
 import HomeBrowseKit
 import MetadataKit
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -366,6 +367,8 @@ final class MacViewer {
     private(set) var appearance: ThemeSettingsModel
     let playback: PlaybackSettingsModel
     var trackers: MacTrackerRuntime?
+    var discovery: MacDiscovery?
+    private(set) var navigation: NavigationStyleSettingsModel
     private(set) var audioPolicy: AudioPolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
@@ -390,6 +393,10 @@ final class MacViewer {
         self.defaults = defaults
         let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
         self.namespace = namespace
+        navigation = NavigationStyleSettingsModel(
+            store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
+            layoutStore: NavigationLibraryLayoutStore(defaults: defaults, namespace: namespace)
+        )
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
@@ -426,6 +433,8 @@ final class MacViewer {
         let fresh = MacViewer(profileID: profileID, defaults: defaults, ownsRoot: namespace == nil)
         let allowed = hero.allowsDiscovery
         fresh.hero.setDiscoveryPolicy { allowed }
+        fresh.navigation.setDiscoveryPolicy { allowed }
+        navigation = fresh.navigation
         appearance = fresh.appearance
         audioPolicy = fresh.audioPolicy
         home = fresh.home
@@ -469,6 +478,7 @@ struct MacFirstRun: View {
     @Environment(MacSession.self) private var session
     @State private var paused = false
     @State private var creatingPIN = false
+    @State private var connectingSeer = false
 
     private func move(_ step: ProfileSetupCheckpoint?) {
         do { try session.moveSetup(viewer, to: step) }
@@ -520,6 +530,19 @@ struct MacFirstRun: View {
                             Text(failure)
                             Button("Retry") { library.revision = UUID() }
                         } else if !library.loaded { ProgressView() }
+                        if let discovery = viewer.discovery, discovery.authorized {
+                            if discovery.seer.isConfigured {
+                                Label("Seerr connected", systemImage: "checkmark.circle")
+                            } else if let failure = discovery.seer.storageFailure {
+                                Text(failure)
+                                Button("Try again", action: discovery.retryStorage)
+                            } else {
+                                Button("Connect Seerr") { connectingSeer = true }
+                                    .sheet(isPresented: $connectingSeer) {
+                                        MacSeerSignIn(discovery: discovery, replacing: nil)
+                                    }
+                            }
+                        }
                     }
                     HStack {
                         Button("Back") { move(.source) }.keyboardShortcut("[")

@@ -47,6 +47,12 @@ struct MacSettingsCatalog {
             for id in ids { routes[id] = page }
         }
         if session.canManageSync { add(.sync, ["icloud-sync"]) }
+        if viewer.discovery?.authorized == true {
+            add(.screensNavigation, ["discover-in-search"])
+            add(.seerr, ["mac-seerr"])
+            nativeEntries.append(.init("mac-seerr", page: .seerr, title: "Seerr",
+                                       keywords: "requests account connections quality server"))
+        }
         if canManage && !profile.isKids {
             add(.profiles, ["manage-profiles", "add-profile"])
             nativeEntries.append(.init("manage-profiles", page: .profiles, title: "Manage Profiles", keywords: "kids parental PIN accounts"))

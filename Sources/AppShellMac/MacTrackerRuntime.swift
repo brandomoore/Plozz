@@ -147,6 +147,11 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         return historyProfile.homeUserBinding(forPlexAccount: id)?.homeUserID == owner.plexGrant?.user.id
     }
 
+    func discoveryMutations() async -> [WatchMutation] {
+        let pending = await reconciler.snapshot().pending
+        return pending.filter { isCurrentWatchMutationServerScope($0.serverScope, isPlexIdentityResolved: hasResolvedPlexIdentity) }
+    }
+
     private func permitsDelivery(_ scope: WatchMutationServerScope) -> Bool {
         isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: hasResolvedPlexIdentity)
     }
