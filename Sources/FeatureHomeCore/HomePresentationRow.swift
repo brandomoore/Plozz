@@ -88,9 +88,11 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         upcoming: UpcomingHomeReleases = .init([]),
         presentation: LibraryPresentationSettings = .default,
         showsEmptySectionMessages: Bool = true,
+        accounts: [ResolvedAccount] = [],
         serverInfo: [String: SourceServerInfo] = [:],
         identitySources: (MediaItem) -> [MediaSourceRef] = { _ in [] }
     ) -> [Self] {
+        let visibility = visibility.forHomePresentation(accounts: accounts)
         let shared = HomeRowChoice.shared
         func entry(_ row: HomeRow) -> Self? {
             var row = row
@@ -254,7 +256,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             ))))
         }
         let byID = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let ordered = visibility.rowSections(choices: available.map(\.choice)).enabled
+        let ordered = visibility.presentedRowOrder(visibility.rowSections(choices: available.map(\.choice)).enabled)
         return ordered.compactMap { byID[$0] }.map { entry in
             let name = visibility.homeRowName(for: entry.id)
             let choice = name.map { entry.choice.renamed(to: $0) } ?? entry.choice

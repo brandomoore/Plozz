@@ -590,6 +590,7 @@ extension PlozziOSAppModel {
         await traktService.refreshStatus()
         await simklService.refreshStatus()
         await wetrakrService.refreshStatus()
+        await mdbListService.refreshStatus()
         await anilistService.refreshStatus()
         await malService.refreshStatus()
     }

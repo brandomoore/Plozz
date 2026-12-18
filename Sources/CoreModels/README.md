@@ -411,6 +411,19 @@ re-adding appends the section and retains its other settings. No-op actions
 do not turn a preset into a custom arrangement. Writes use the existing
 profile-scoped store and never mutate whole-library availability.
 
+**Shuffle daily** is off by default. The Home load captures a local calendar
+day, not a timer or a saved permutation. Only presentation shuffles the enabled
+rows, leaving pinned IDs in their manual or preset slots. The editor still
+reads and writes the unshuffled order. Pins and the shuffle preference travel
+with the profile, independently of preset selection.
+
+Custom rows combine their sources by default. With daily rotation enabled,
+`CollectionSection.presented` cycles through eligible sources in selection
+order, using the same day for preview, loading, diagnostics and browsing.
+The active source supplies the default heading. An explicit name overrides
+it; the editor and profile retain the complete source list. A new Home load
+can advance the day; opening the editor and paging do not advance it.
+
 Next Up merges into Continue Watching by default for every preset and for stored
 settings without a merge preference. An explicit opt-out remains profile-scoped
 and survives preset changes and reloads. Merging preserves separate rows' saved

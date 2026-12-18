@@ -265,12 +265,14 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             }
             // An empty inventory window is not a visible page. Keep the opening
             // placeholder mounted instead of relying on a footer appearance to resume.
+            let scansInventory = contentPager?.filtersInventory == true
+                || contentPager?.sources.contains(where: \.isMDBList) == true
             repeat {
                 if hasMore { try await appendPage(generation: token, complete: !requested.isDefault) }
                 try Task.checkCancellation()
                 guard token == generation, isCurrent() else { throw CancellationError() }
             } while hasMore && error == nil && (!requested.isDefault
-                || (contentPager?.filtersInventory == true && groups.allSatisfy(\.isEmpty)))
+                || (scansInventory && groups.allSatisfy(\.isEmpty)))
             if !requested.isDefault, let error { throw error }
             try await project(query: requested, generation: token)
             appliedQuery = requested

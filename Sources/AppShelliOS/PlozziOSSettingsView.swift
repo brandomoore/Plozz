@@ -1525,7 +1525,7 @@ private struct PlozziOSSettingsSearchDestination: View {
         case .liveTV, .liveTVSources, .liveTVGuide, .liveTVVisibility: profilePage(.liveTV)
         case .language: profilePage(.language)
         case .trackers: profilePage(.trackers)
-        case .publicMetaDB, .trakt, .simkl, .wetrakr, .anilist, .myanimelist:
+        case .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist:
             PlozziOSTrackerAccountPage(page: entry.page, appModel: appModel)
         case .downloads: profilePage(.downloads)
         case .profiles:

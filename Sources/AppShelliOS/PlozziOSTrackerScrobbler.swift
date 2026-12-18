@@ -2,6 +2,7 @@
 import AniListService
 import CoreModels
 import MALService
+import MDBListService
 import SimklService
 import WetrakrService
 import TraktService
@@ -12,6 +13,7 @@ struct PlozziOSTrackerScrobbler: TraktScrobbling {
     let wetrakr: WetrakrScrobbler
     let anilist: any AniListScrobbling
     let mal: any MALScrobbling
+    var mdbList: MDBListScrobbler? = nil
 
     func scrobble(
         item: MediaItem,
@@ -40,7 +42,8 @@ struct PlozziOSTrackerScrobbler: TraktScrobbling {
             event: event
         )
         async let wetrakrResult: Void = wetrakr.scrobble(item: item, progress: progress, event: event)
-        _ = await (traktResult, simklResult, anilistResult, malResult, wetrakrResult)
+        async let mdbListResult: Void? = mdbList?.scrobble(item: item, progress: progress, event: event)
+        _ = await (traktResult, simklResult, anilistResult, malResult, wetrakrResult, mdbListResult)
     }
 }
 #endif

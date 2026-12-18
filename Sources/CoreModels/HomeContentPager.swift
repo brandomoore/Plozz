@@ -14,11 +14,33 @@ public actor HomeContentPager {
     }
 
     private struct Cursor: Sendable {
+        private struct CatalogKey: Hashable, Sendable {
+            let kind: MediaItemKind
+            let identity: MediaIdentity
+        }
+
         var offset: Int? = 0
         var buffer: [MediaItem] = []
         var position = 0
         var seen = Set<String>()
+        private var catalogKeys = Set<CatalogKey>()
         var emitted: [MediaItem] = []
+
+        mutating func fresh(_ items: [MediaItem], for source: HomeContentSource) -> [MediaItem] {
+            items.filter { item in
+                let first = seen.insert(item.stablePresentationID).inserted
+                guard source.isMDBList else { return first }
+                // Different pages can identify the same work by different
+                // primary IDs. Keep the first entry and remember its aliases.
+                let keys = MediaItemIdentity.identities(for: item).compactMap { id -> CatalogKey? in
+                    guard case .external = id else { return nil }
+                    return CatalogKey(kind: item.kind, identity: id)
+                }
+                let fresh = catalogKeys.isDisjoint(with: keys)
+                catalogKeys.formUnion(keys)
+                return first && fresh
+            }
+        }
     }
 
     public nonisolated let sources: [HomeContentSource]
@@ -40,7 +62,7 @@ public actor HomeContentPager {
         self.sources = HomeContentSource.normalized(sources)
         self.cursors = self.sources.map { _ in Cursor() }
         self.serverInfo = serverInfo
-        self.identitySources = identitySources
+        self.identitySources = { $0.discoverySources.contains(.mdbList) ? [] : identitySources($0) }
         self.filtersInventory = filtersInventory
         self.loader = loader
     }
@@ -80,6 +102,12 @@ public actor HomeContentPager {
         try await gate.runUnlessCancelled { try await self.complete() }
     }
 
+    // A cursor and its cached page belong to one page size. Keep previews,
+    // Browse and full traversals on the same chain, even for sparse results.
+    private nonisolated static func requestSize(for source: HomeContentSource, batchSize: Int) -> Int {
+        source.isMDBList ? 20 : batchSize
+    }
+
     private func complete() async throws -> Snapshot {
         if cursors.allSatisfy({ $0.offset == nil && $0.position == $0.buffer.count }) {
             try Task.checkCancellation()
@@ -100,7 +128,7 @@ public actor HomeContentPager {
                 cursor.emitted += cursor.buffer.dropFirst(cursor.position)
                 cursor.buffer = []
                 cursor.position = 0
-                let pageLimit = sources[index].inventoryPageLimit
+                let pageLimit = Self.requestSize(for: sources[index], batchSize: sources[index].inventoryPageLimit)
                 var parallelPages = pageLimit > PageRequest.defaultLimit
                 var stride: Int?
                 var totalCountHint: Int?
@@ -165,8 +193,9 @@ public actor HomeContentPager {
                                 let page = try result.get()
                                 guard page.nextOffset.map({ $0 > expected }) ?? true,
                                       page.items.count <= limit else { throw AppError.invalidResponse }
-                                let fresh = page.items.filter { cursor.seen.insert($0.stablePresentationID).inserted }
-                                guard page.items.isEmpty || !fresh.isEmpty || page.nextOffset == nil else {
+                                let fresh = cursor.fresh(page.items, for: sources[index])
+                                guard page.items.isEmpty || !fresh.isEmpty || page.nextOffset == nil
+                                        || sources[index].isMDBList else {
                                     throw AppError.invalidResponse
                                 }
                                 cursor.emitted += fresh
@@ -251,7 +280,7 @@ public actor HomeContentPager {
                 let fetch: @Sendable ((Int, Int)) async -> (Int, Result<HomeRowPage, AppError>) = { request in
                     do {
                         let source = sources[request.0]
-                        let size = filtersInventory ? source.inventoryPageLimit : batchSize
+                        let size = Self.requestSize(for: source, batchSize: filtersInventory ? source.inventoryPageLimit : batchSize)
                         return (request.0, .success(try await loader(source, request.1, size)))
                     } catch {
                         return (request.0, .failure(
@@ -281,18 +310,18 @@ public actor HomeContentPager {
                 for (index, result) in results {
                     switch result {
                     case let .success(page):
+                        let source = sources[index]
+                        let size = Self.requestSize(for: source, batchSize: filtersInventory ? source.inventoryPageLimit : batchSize)
                         guard let start = next[index].offset,
                               page.nextOffset.map({ $0 > start }) ?? true,
-                              page.items.count <= (filtersInventory ? sources[index].inventoryPageLimit : batchSize)
+                              page.items.count <= size
                         else { throw AppError.invalidResponse }
-                        var seen = next[index].seen
-                        let fresh = page.items.filter { seen.insert($0.stablePresentationID).inserted }
-                        next[index].seen = seen
+                        let fresh = next[index].fresh(page.items, for: source)
                         next[index].offset = page.nextOffset
                         next[index].buffer = fresh
                         next[index].position = 0
                         // Filtered pages advance over nonmatches, which still count toward the scan budget.
-                        scanned += filtersInventory ? sources[index].inventoryPageLimit : max(1, page.items.count)
+                        scanned += filtersInventory || source.isMDBList ? size : max(1, page.items.count)
                     case let .failure(error):
                         if error == .cancelled { throw CancellationError() }
                         failures[sources[index].id] = error

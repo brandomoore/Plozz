@@ -9,6 +9,77 @@ import XCTest
 
 @MainActor
 final class HomeCardRoutingTests: XCTestCase {
+    func testEditHomeKeepsDiscoveredRowsAndUndoesRemovalWithoutRevertingLaterChanges() throws {
+        let suite = "HomeCardRoutingTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults, namespace: "viewer")
+        let model = HomeLibraryVisibilityModel(store: store)
+        let first = HomeServerRowDefinition(
+            accountID: "first", serverName: "First", providerKind: .plex,
+            section: .init(id: "movies", kind: .recommendations, title: "Movies")
+        )
+        let second = HomeServerRowDefinition(
+            accountID: "second", serverName: "Second", providerKind: .jellyfin,
+            section: .init(id: "movies", kind: .recommendations, title: "Movies")
+        )
+        let home = HomeSectionCatalog(libraries: [], serverRows: [first])
+        let inventory = HomeSectionCatalog(libraries: [], serverRows: [first, second])
+        func editor() -> PlozziOSHomeEditRows {
+            PlozziOSHomeEditRows(home: home, inventory: inventory, visibility: model.visibility)
+        }
+        model.useRowDefaults(.provider)
+        model.setShufflesRowsDaily(true)
+        model.setRowPinned(first.id, pinned: true)
+        let original = editor()
+        let index = try XCTUnwrap(original.sections.enabled.firstIndex(of: first.id))
+        let removal = try XCTUnwrap(OrderedVisibilityList.applying(.hide, to: first.id, in: original.sections))
+        original.save(removal.sections, to: model)
+        let hidden = editor()
+        XCTAssertFalse(hidden.rows.contains(where: { $0.id == first.id }))
+        XCTAssertEqual(hidden.rows.filter { $0.id == second.id }.count, 1)
+        model.setHomeRowName("My picks", for: second.id)
+        hidden.save(try XCTUnwrap(hidden.restoring(first.id, at: index)), to: model)
+        XCTAssertEqual(editor().rows.map(\.id), original.rows.map(\.id))
+        XCTAssertEqual(store.load().homeRowName(for: second.id), "My picks")
+        XCTAssertTrue(store.load().isRowPinned(first.id))
+        XCTAssertTrue(store.load().shufflesRowsDaily)
+        XCTAssertEqual(HomeLibraryVisibilityStore(defaults: defaults, namespace: "other").load(), .default)
+    }
+
+    func testEditHomeRejectsAnOldMoveAfterTheViewerChangedPresets() throws {
+        let suite = "HomeCardRoutingTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let catalog = HomeSectionCatalog(libraries: [])
+        model.useRowDefaults(.combined)
+        let editor = PlozziOSHomeEditRows(home: catalog, inventory: catalog, visibility: model.visibility)
+        let move = try XCTUnwrap(OrderedVisibilityList.applying(.moveToTop, to: .libraries, in: editor.sections))
+        model.useRowDefaults(.provider)
+        let current = model.visibility
+        editor.save(move.sections, to: model)
+        XCTAssertEqual(model.visibility, current)
+    }
+
+    func testEditHomeCanUndoARecommendationAfterItDropsOutOfTheFeed() throws {
+        let library = AggregatedLibrary(
+            accountID: "viewer", accountName: "Viewer", serverName: "Movies", providerKind: .plex,
+            library: .init(id: "movies", title: "Movies", kind: .movie)
+        )
+        let id = HomeRowID.library(key: library.key, section: "new-releases")
+        let choice = HomeRowChoice(id: id, title: "New releases", library: library, isProviderDefault: true)
+        let catalog = HomeSectionCatalog(libraries: [library])
+        var visibility = HomeLibraryVisibility.default
+        visibility.rowCustomization = HomeRowCustomization(defaults: .custom, hidden: [id])
+        let editor = PlozziOSHomeEditRows(
+            home: catalog, inventory: catalog, visibility: visibility, removedChoice: choice
+        )
+        let restored = try XCTUnwrap(editor.restoring(id, at: 0))
+        XCTAssertEqual(restored.enabled.first, id)
+        XCTAssertFalse(restored.disabled.contains(id))
+    }
+
     func testDetailPrewarmingCannotReopenAnInactiveViewersCaches() throws {
         let app = PlozziOSAppModel()
         let current = try XCTUnwrap(app.detailRevisitResources(for: app.detailArtworkScopeID))

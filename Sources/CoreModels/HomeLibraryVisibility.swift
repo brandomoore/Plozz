@@ -116,6 +116,9 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
     /// Nil preserves an existing profile's legacy combined/grouped choices.
     public var rowCustomization: HomeRowCustomization?
     public var collectionSections: [CollectionSection]
+    public var shufflesRowsDaily = false
+    private var pinnedRows: Set<HomeRowID> = []
+    private var loadedRowDay: HomeRowDay?
     public var dismissedEmptyHomeRows: Set<HomeRowID>
     /// Profile-owned labels keyed by stable row identity, independent of layout presets.
     public private(set) var homeRowNames: [String: String] = [:]
@@ -162,7 +165,46 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
     public var intent: Self {
         var copy = self
         copy.rowCustomization?.resolvedDefaults = nil
+        copy.loadedRowDay = nil
         return copy
+    }
+
+    public func isRowPinned(_ id: HomeRowID) -> Bool {
+        pinnedRows.contains(id)
+    }
+
+    mutating func setRowPinned(_ id: HomeRowID, pinned: Bool) {
+        if pinned { pinnedRows.insert(id) } else { pinnedRows.remove(id) }
+    }
+
+    package var presentationDay: HomeRowDay { loadedRowDay ?? HomeRowDay() }
+
+    package var needsRowDayRefresh: Bool {
+        loadedRowDay.map { $0 != HomeRowDay() } ?? false
+    }
+
+    package mutating func prepareRowDay(_ day: @autoclosure () -> HomeRowDay) {
+        loadedRowDay = shufflesRowsDaily || collectionSections.contains(where: \.rotatesDaily) ? day() : nil
+    }
+
+    package func forHomePresentation(accounts: [ResolvedAccount], day: HomeRowDay? = nil) -> Self {
+        var copy = self
+        if let day { copy.loadedRowDay = day }
+        if collectionSections.contains(where: \.rotatesDaily) {
+            copy.collectionSections = collectionSections.map { $0.presented(accounts: accounts, visibility: copy) }
+        }
+        return copy
+    }
+
+    /// Only the presentation uses this permutation. All edits use `rowSections`
+    /// so a shuffle can never replace a manual order or freeze a server preset.
+    package func presentedRowOrder(_ enabled: [HomeRowID]) -> [HomeRowID] {
+        guard shufflesRowsDaily else { return enabled }
+        let slots = enabled.indices.filter { !isRowPinned(enabled[$0]) }
+        let movable = presentationDay.shuffled(slots.map { enabled[$0] })
+        var result = enabled
+        for (index, id) in zip(slots, movable) { result[index] = id }
+        return result
     }
 
     public var usesIndividualHomeRows: Bool {
@@ -508,6 +550,8 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
         case continueWatchingAction
         case rowCustomization
         case collectionSections
+        case shufflesRowsDaily
+        case pinnedRows
         case mergeNextUpIntoContinueWatching
         case hideWatchedRecentlyAdded
         case dismissedEmptyHomeRows
@@ -567,6 +611,8 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
             }
         }
         self.collectionSections = try container.decodeIfPresent([CollectionSection].self, forKey: .collectionSections) ?? []
+        shufflesRowsDaily = try container.decodeIfPresent(Bool.self, forKey: .shufflesRowsDaily) ?? false
+        pinnedRows = try container.decodeIfPresent(Set<HomeRowID>.self, forKey: .pinnedRows) ?? []
         self.mergeNextUpIntoContinueWatching = try container.decodeIfPresent(
             Bool.self, forKey: .mergeNextUpIntoContinueWatching
         ) ?? true
@@ -606,6 +652,10 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
             try container.encode(upcomingFilters.mapValues { $0.map(\.rawValue).sorted() }, forKey: .upcomingFilters)
         }
         if !collectionSections.isEmpty { try container.encode(collectionSections, forKey: .collectionSections) }
+        if shufflesRowsDaily { try container.encode(true, forKey: .shufflesRowsDaily) }
+        if !pinnedRows.isEmpty {
+            try container.encode(pinnedRows.sorted { $0.presentationID < $1.presentationID }, forKey: .pinnedRows)
+        }
         try container.encode(mergeNextUpIntoContinueWatching, forKey: .mergeNextUpIntoContinueWatching)
         try container.encode(hideWatchedRecentlyAdded, forKey: .hideWatchedRecentlyAdded)
         if !dismissedEmptyHomeRows.isEmpty {

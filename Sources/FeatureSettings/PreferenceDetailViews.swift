@@ -75,11 +75,9 @@ struct AppearanceDetailView: View {
                 SettingsSplitRow(id: "all-screens", title: "All screens") { EmptyView() }
                     .destination(.allScreens),
                 SettingsSplitRow(
-                    id: "customize-home", title: "Home",
+                    id: "customize-libraries", title: "Libraries",
                     sectionStart: .divider
-                ) { EmptyView() }.destination(.customizeHome),
-                SettingsSplitRow(id: "customize-libraries", title: "Libraries") { EmptyView() }
-                    .destination(.customizeLibraries),
+                ) { EmptyView() }.destination(.customizeLibraries),
                 SettingsSplitRow(id: "title-details", title: "Movie & show details") { EmptyView() }
                     .destination(.detailPage)
             ] + (navigation.allowsDiscover ? [

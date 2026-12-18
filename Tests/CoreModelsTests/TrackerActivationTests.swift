@@ -4,6 +4,21 @@ import XCTest
 
 final class TrackerActivationTests: XCTestCase {
     @MainActor
+    func testOptInOnlyTrackerSnapshotDoesNotAdmitUnseenProfilesOrGrants() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let activation = TrackerActivationStore("mdblist", defaults: defaults, defaultEnabled: false)
+        let snapshot = activation.snapshot()
+        XCTAssertNil(snapshot.admission(for: "first"))
+        try activation.setEnabled(true, for: "first")
+        XCTAssertNotNil(snapshot.admission(for: "first"))
+        XCTAssertNil(snapshot.admission(for: "replacement"))
+        activation.setNamespace("other") {}
+        XCTAssertNil(activation.admission(for: "first"))
+    }
+
+    @MainActor
     func testPauseIsPerGrantAndProfileAndDoesNotReviveOldAdmission() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

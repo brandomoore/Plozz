@@ -58,6 +58,7 @@ let package = Package(
         .library(name: "TraktService", targets: ["TraktService"]),
         .library(name: "CoreTrackerAuth", targets: ["CoreTrackerAuth"]),
         .library(name: "WetrakrService", targets: ["WetrakrService"]),
+        .library(name: "MDBListService", targets: ["MDBListService"]),
         .library(name: "PublicMetaDBService", targets: ["PublicMetaDBService"]),
         .library(name: "SeerService", targets: ["SeerService"]),
         .library(name: "SimklService", targets: ["SimklService"]),        .library(name: "AniListService", targets: ["AniListService"]),
@@ -430,6 +431,10 @@ let package = Package(
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "CoreTrackerAuth"]
         ),
         .target(
+            name: "MDBListService",
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "CoreTrackerAuth"]
+        ),
+        .target(
             name: "PublicMetaDBService",
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
         ),
@@ -532,7 +537,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSettings",
-            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService"]
+            dependencies: ["CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService"]
         ),
         .target(
             name: "FeatureProfiles",
@@ -949,6 +954,7 @@ let package = Package(
                 "SeerService",
                 "SimklService",
                 "WetrakrService",
+                "MDBListService",
                 "PublicMetaDBService",
                 "AniListService",
                 "MALService",
@@ -1006,6 +1012,7 @@ let package = Package(
                 "TraktService",
                 "SimklService",
                 "WetrakrService",
+                "MDBListService",
                 "PublicMetaDBService",
                 "AniListService",
                 "MALService",
@@ -1130,6 +1137,10 @@ let package = Package(
             dependencies: ["WetrakrService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
         ),
         .testTarget(
+            name: "MDBListServiceTests",
+            dependencies: ["MDBListService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
+        ),
+        .testTarget(
             name: "PublicMetaDBServiceTests",
             dependencies: ["PublicMetaDBService", "CoreModels", "CoreNetworking", "CoreSecureStore", "FeatureWatchlistCore", "TestSupportNetworking"]
         ),
@@ -1207,7 +1218,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureSettingsTests",
-            dependencies: ["FeatureSettings", "CoreModels", "PublicMetaDBService", "TestSupportNetworking"]
+            dependencies: ["FeatureSettings", "CoreModels", "CoreTrackerAuth", "MDBListService", "PublicMetaDBService", "TestSupportNetworking"]
         ),
         .testTarget(
             name: "MediaTransportCoreTests",

@@ -14,6 +14,8 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
     // the coordination envelope as an OAuth grant.
     public static let recordPrefix = "trackerToken:com.plozz.trakt.sharedGrant|"
     public static let wetrakrRecordPrefix = "trackerToken:com.plozz.wetrakr.sharedGrant|"
+    public static let mdbListRecordPrefix = "trackerToken:com.plozz.mdblist.sharedGrant|"
+    private static let prefixes = [recordPrefix, wetrakrRecordPrefix, mdbListRecordPrefix]
     private let containerIdentifier: String
     private lazy var container = CKContainer(identifier: containerIdentifier)
     private let schema = CloudSyncSchemaDescriptor.trackerTokensV1
@@ -92,13 +94,19 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
 
     public static func recordName(scope: String) -> String {
         let account = scope.split(separator: "\0", omittingEmptySubsequences: false).last ?? ""
-        let prefix = account == "wetrakr.oauth" || account.hasPrefix("wetrakr.oauth.")
-            ? wetrakrRecordPrefix : recordPrefix
+        let prefix: String
+        if account == "mdblist.oauth" || account.hasPrefix("mdblist.oauth.") {
+            prefix = mdbListRecordPrefix
+        } else if account == "wetrakr.oauth" || account.hasPrefix("wetrakr.oauth.") {
+            prefix = wetrakrRecordPrefix
+        } else {
+            prefix = recordPrefix
+        }
         return prefix + Data(scope.utf8).base64EncodedString()
     }
 
     public static func scope(recordName: String) -> String? {
-        guard let prefix = [recordPrefix, wetrakrRecordPrefix].first(where: { recordName.hasPrefix($0) }),
+        guard let prefix = prefixes.first(where: { recordName.hasPrefix($0) }),
               let data = Data(base64Encoded: String(recordName.dropFirst(prefix.count))),
               let scope = String(data: data, encoding: .utf8),
               scope.split(separator: "\0", omittingEmptySubsequences: false).count == 2,
@@ -109,12 +117,13 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
     /// Freeze legacy Trakt records too: their old LWW transport is only a
     /// migration source, never an authority after the CAS record exists.
     public static func manages(recordName: String) -> Bool {
-        if recordName.hasPrefix(recordPrefix) || recordName.hasPrefix(wetrakrRecordPrefix) { return true }
+        if prefixes.contains(where: { recordName.hasPrefix($0) }) { return true }
         guard recordName.hasPrefix("trackerToken:"),
               let separator = recordName.firstIndex(of: "|") else { return false }
         let account = recordName[recordName.index(after: separator)...]
         return account == "trakt.oauth" || account.hasPrefix("trakt.oauth.")
             || account == "wetrakr.oauth" || account.hasPrefix("wetrakr.oauth.")
+            || account == "mdblist.oauth" || account.hasPrefix("mdblist.oauth.")
     }
 
     public func accountID() async throws -> String {

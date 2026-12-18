@@ -56,6 +56,10 @@
 	<string>$(LASTFM_SHARED_SECRET)</string>
 	<key>MALClientID</key>
 	<string>$(MAL_CLIENT_ID)</string>
+	<key>MDBListDeviceClientID</key>
+	<string>$(MDBLIST_DEVICE_CLIENT_ID)</string>
+	<key>MDBListPKCEClientID</key>
+	<string>$(MDBLIST_PKCE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

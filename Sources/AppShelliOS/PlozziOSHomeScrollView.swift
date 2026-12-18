@@ -1,8 +1,58 @@
 #if os(iOS)
+import CoreModels
 import CoreUI
 import FeatureHomeCore
 import SwiftUI
 import UIKit
+
+/// Home and the editor have different row heights. Track the leading row, not
+/// the scroll offset, and don't invalidate Home as rows pass the viewport edge.
+@MainActor
+final class PlozziOSHomeEditViewport {
+    var leadingRow: HomeRowID?
+    var isAtTop = true
+    var pendingRow: HomeRowID?
+    var anchor: HomeRowID? { isAtTop ? nil : leadingRow }
+
+    func restore(_ id: HomeRowID?) {
+        leadingRow = nil
+        isAtTop = true
+        pendingRow = id
+    }
+}
+
+struct PlozziOSHomeRowAnchor: ViewModifier {
+    let id: HomeRowID
+    let viewport: PlozziOSHomeEditViewport
+
+    func body(content: Content) -> some View {
+        content.id(id)
+            .onGeometryChange(for: Bool.self) { proxy in
+                let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                let edge = PlozziOSPageHeaderLayout.actionDiameter * 2
+                return frame.minY <= edge + PlozziOSMediaRailLayout.sectionSpacing && frame.maxY > edge
+            } action: { leading in
+                if leading { viewport.leadingRow = id }
+                else if viewport.leadingRow == id { viewport.leadingRow = nil }
+            }
+    }
+}
+
+struct PlozziOSHomeRestorePosition: ViewModifier {
+    let viewport: PlozziOSHomeEditViewport
+    let rows: [HomeRowID]
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { scroll in
+            content
+                .onChange(of: rows, initial: true) { _, ids in
+                    guard let id = viewport.pendingRow, ids.contains(id) else { return }
+                    viewport.pendingRow = nil
+                    scroll.scrollTo(id, anchor: .top)
+                }
+        }
+    }
+}
 
 enum PlozziOSHomeContentEntrance {
     case initial, waiting, revealed
@@ -160,6 +210,7 @@ struct PlozziOSHomePageActions: View {
     let showsAudio: Bool
     let isMuted: Bool
     let onToggleMute: () -> Void
+    var onEditHome: (() -> Void)?
     let onShowSettings: () -> Void
 
     var body: some View {
@@ -169,7 +220,7 @@ struct PlozziOSHomePageActions: View {
                 PlozziOSHeroAudioMuteToolbarButton(isMuted: isMuted, onToggle: onToggleMute)
                     .plozziOSPageAction()
             }
-            PlozziOSSettingsAvatarButton(action: onShowSettings)
+            PlozziOSSettingsAvatarButton(onEditHome: onEditHome, action: onShowSettings)
         }
         .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
     }

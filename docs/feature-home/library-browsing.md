@@ -210,6 +210,7 @@ top-level destinations. Mobile retains its existing Watchlist destination handof
 temporarily admitting a hidden navigation entry without changing the saved layout.
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
+
 On TV, browser entry keeps query controls and later cards out of focus until
 the first grid item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
@@ -278,6 +279,28 @@ navigation/supersession, and profile/source visibility is checked again after
 asynchronous work. Watchlist reuses Home's full retained data in its existing tab;
 the preview does not reinterpret its account-wide membership. Browse controls
 are destination-local and do not change the Home row's settings or order.
+
+### MDBList rows
+
+Pinned lists store the numeric list ID, display name and per-row availability
+choice in the profile's Home settings, not a pasted URL or credential. The
+editor, Home and See all share the same 20-entry cursor pages. Paging advances
+by raw list position, not by the number of visible cards. The first occurrence
+of a movie or show wins across duplicate IDs; a movie and a show can share a
+TMDb number. The ordinary Home preview bounds the number of entries inspected.
+
+**In my libraries** is the default. The active viewer's identity index supplies
+candidate copies; Jellyfin, Emby and Plex can also suggest candidates on a cold
+index. Silo and indexed share titles depend on index coverage. Only a live
+library record of the right kind with a matching external ID and no conflicting
+IDs earns playback. Music-only libraries and live channels are not movie/show
+matches. **All titles** also shows unowned discovery cards to unrestricted
+viewers; an index hint alone cannot turn those cards into playable items.
+
+The connected client caches catalog pages in memory for up to 24 hours, not
+playback rights. Refresh happens on use, not on a guaranteed background schedule.
+List edits and manual refresh invalidate catalog data and request a Home reload.
+Playback and watch state always come from the viewer's authorized sources.
 
 ## Browse failures
 

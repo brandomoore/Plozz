@@ -5,6 +5,7 @@ import CoreUI
 import TraktService
 import SimklService
 import WetrakrService
+import MDBListService
 import PublicMetaDBService
 import AniListService
 import MALService
@@ -40,6 +41,7 @@ struct IntegrationsDetailView: View {
     var makeTraktHistoryImport: (@MainActor () -> TrackerHistoryImportSession)? = nil
     var makeSimklHistoryImport: (@MainActor () -> TrackerHistoryImportSession)? = nil
     var makeWetrakrHistoryImport: (@MainActor () -> TrackerHistoryImportSession)? = nil
+    var mdbListHistory: MDBListHistoryActions? = nil
     var makeAniListHistoryImport: (@MainActor () -> TrackerHistoryImportSession)? = nil
     var makeMALHistoryImport: (@MainActor () -> TrackerHistoryImportSession)? = nil
     let anilist: AniListService
@@ -49,6 +51,7 @@ struct IntegrationsDetailView: View {
     let serverCount: Int
     @State private var confirmingTraktReconnect = false
     @State private var confirmingWetrakrReconnect = false
+    @Environment(\.mdbListService) private var mdbList
     #if os(tvOS)
     @Environment(\.settingsInWorkspace) private var inWorkspace
     @Environment(SettingsSearchRequest.self) private var searchRequest: SettingsSearchRequest?
@@ -90,16 +93,17 @@ struct IntegrationsDetailView: View {
             .onChange(of: wetrakr.phase) { _, _ in
                 confirmingWetrakrReconnect = false
             }
-            .task {
+            .task(id: mdbList != nil) {
                 // Load all statuses up front so the left list's value
                 // summaries are correct before any row is focused.
                 async let t: Void = trakt.refreshStatus()
                 async let s: Void = simkl.refreshStatus()
                 async let w: Void = wetrakr.refreshStatus()
+                async let d: Void? = mdbList?.refreshStatus()
                 async let a: Void = anilist.refreshStatus()
                 async let m: Void = mal.refreshStatus()
                 async let l: Void = lastfm.refreshStatus()
-                _ = await (t, s, w, a, m, l)
+                _ = await (t, s, w, d, a, m, l)
             }
     }
 
@@ -278,6 +282,25 @@ struct IntegrationsDetailView: View {
             }
         }
         #endif
+        if let mdbList {
+            var row = SettingsSplitRow(id: "mdblist", verbatimTitle: "MDBList") {
+                MDBListSettingsContent(service: mdbList, history: mdbListHistory)
+            }
+            #if os(tvOS)
+            if inWorkspace {
+                let phase: TrackerRowPhase = switch mdbList.phase {
+                case .unknown, .savingConnection: .loading
+                case .unavailable: .unavailable
+                case .disconnected: .disconnected
+                case .connecting, .authorizing: .connecting
+                case let .connected(name): .connected(name)
+                case let .error(message), let .syncError(message, _): .error(message)
+                }
+                row = row.page(summary: statusLabel(phase)).groupedContent()
+            }
+            #endif
+            trackers.append(row)
+        }
         if let publicMetaDB {
             var row = SettingsSplitRow(
                 id: "publicmetadb",
@@ -603,6 +626,7 @@ struct DeviceCodeConnectingView: View {
     let expiresAt: Date
     let codeLifetime: TimeInterval
     let onCancel: () -> Void
+    var verificationURLComplete: String? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 32) {
@@ -643,6 +667,7 @@ struct DeviceCodeConnectingView: View {
     }
 
     private var activationURL: String {
+        if let verificationURLComplete { return verificationURLComplete }
         let encoded = userCode.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userCode
         // Simkl uses path-based PIN URLs (e.g. simkl.com/pin/ABC12)
         if verificationURL.contains("simkl.com/pin") {

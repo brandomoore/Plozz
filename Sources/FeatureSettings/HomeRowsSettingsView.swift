@@ -54,7 +54,6 @@ public struct HomeRowsSettingsView: View {
     public let spoilerSettings: SpoilerSettings
     private let searchPage: SettingsSearchPage
     @Environment(HeroSettingsModel.self) private var hero
-    @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(CardStyleSettingsModel.self) private var cards
     @Environment(SettingsSearchRequest.self) private var searchRequest: SettingsSearchRequest?
     @State private var inventory: HomeSectionCatalogModel
@@ -85,8 +84,8 @@ public struct HomeRowsSettingsView: View {
 
     public var body: some View {
         switch searchPage {
-        case .home: menu
         #if os(tvOS)
+        case .home: rowEditor
         case .homeRowStyle:
             if searchRequest?.targetID == "showcase-discovery-row", hero.settings.spotlightEnabled {
                 HomeHeroSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
@@ -99,16 +98,20 @@ public struct HomeRowsSettingsView: View {
             } else {
                 HomeRowStyleSettingsView(libraries: libraries, accounts: accounts)
             }
+        #else
+        case .home:
+            HomeEditorPage(title: Text("Home"), showsHeader: true) {
+                HomePreferencesLinks(
+                    libraries: libraries, accounts: accounts, visibility: visibility,
+                    inventory: inventory, spoilerSettings: spoilerSettings
+                )
+            }
         #endif
         case .hero, .heroContent, .heroRatings, .heroTrailers, .heroDiscovery, .heroLibraries, .heroCollections:
             HomeHeroSettingsView(
                 libraries: libraries, accounts: accounts, visibility: visibility, initialPage: heroPage
             )
-        case .homeRows:
-            HomeSectionsSettingsView(
-                libraries: libraries, accounts: accounts, visibility: visibility,
-                inventory: inventory, spoilerSettings: spoilerSettings
-            )
+        case .homeRows: rowEditor
         case .homeFiltering:
             HomeFilteringSettingsView(visibility: visibility)
         case .homeLabels:
@@ -127,6 +130,13 @@ public struct HomeRowsSettingsView: View {
         }
     }
 
+    private var rowEditor: some View {
+        HomeSectionsSettingsView(
+            libraries: libraries, accounts: accounts, visibility: visibility,
+            inventory: inventory, spoilerSettings: spoilerSettings
+        )
+    }
+
     private var heroPage: HeroSettingsPage? {
         switch searchPage {
         case .heroContent: .titles
@@ -138,9 +148,20 @@ public struct HomeRowsSettingsView: View {
         default: nil
         }
     }
+}
 
-    private var menu: some View {
-        HomeEditorPage(title: Text("Home"), showsHeader: true) {
+private struct HomePreferencesLinks: View {
+    let libraries: [AggregatedLibrary]
+    let accounts: [ResolvedAccount]
+    let visibility: HomeLibraryVisibilityModel
+    let inventory: HomeSectionCatalogModel
+    let spoilerSettings: SpoilerSettings
+    @Environment(HeroSettingsModel.self) private var hero
+    @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
+    @Environment(CardStyleSettingsModel.self) private var cards
+
+    var body: some View {
+        Group {
             HomeEditorLink {
                 HomeHeroSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
                     .environment(hero)
@@ -176,6 +197,7 @@ public struct HomeRowsSettingsView: View {
             }
             .accessibilityIdentifier("home-customize-labels")
             .settingsSearchAnchor("home-labels")
+            #if !os(tvOS)
             HomeEditorLink {
                 HomeSectionsSettingsView(
                     libraries: libraries, accounts: accounts, visibility: visibility,
@@ -189,6 +211,7 @@ public struct HomeRowsSettingsView: View {
             }
             .accessibilityIdentifier("home-sections-settings")
             .settingsSearchAnchor("home-rows")
+            #endif
             HomeEditorLink {
                 HomeFilteringSettingsView(visibility: visibility)
                     .environment(hero)
@@ -246,6 +269,9 @@ struct HomeSectionsSettingsView: View {
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(CardStyleSettingsModel.self) private var cards
     @State private var reorderSession: HomeSectionReorderSession?
+    #if os(iOS)
+    @State private var addingRow = false
+    #endif
     @State private var isLifting = false
     @State private var reloadRevision = 0
     @State private var editError: AppError?
@@ -289,19 +315,25 @@ struct HomeSectionsSettingsView: View {
         }
     }
 
+    private var pageTitle: Text {
+        #if os(tvOS)
+        Text("Customize Home")
+        #else
+        Text("Home rows")
+        #endif
+    }
+
     private var editor: some View {
-        HomeEditorPage(title: Text("Home rows"), showsHeader: true) {
+        HomeEditorPage(title: pageTitle, showsHeader: true) {
             #if os(tvOS)
             reorderButton
             #endif
         } content: {
-            SettingsSectionGroup {
-                editorControls
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("home-section-controls")
-
-            addSectionButton(identifier: "home-section-add")
+            #if !os(tvOS)
+            presetControl
+            #endif
+            addSectionButton
+            rowOrderLink
 
             let catalog = reorderSession?.catalog ?? currentCatalog
             let arrangement = reorderSession?.visibility ?? visibility.visibility
@@ -349,10 +381,27 @@ struct HomeSectionsSettingsView: View {
                             )
                             .environment(cards)
                         } label: {
-                            HomeSectionChoiceLabel(choice: choice, accounts: accounts, visibility: arrangement)
+                            HStack(spacing: SettingsFormMetrics.controlSpacing) {
+                                if arrangement.shufflesRowsDaily && arrangement.isRowPinned(id) {
+                                    Image(systemName: "pin.fill")
+                                        .accessibilityLabel("Pinned")
+                                }
+                                HomeSectionChoiceLabel(choice: choice, accounts: accounts, visibility: arrangement)
+                            }
                         }
                         .accessibilityIdentifier("home-section-\(id.presentationID)")
                         .contextMenu {
+                            if arrangement.shufflesRowsDaily {
+                                if arrangement.isRowPinned(id) {
+                                    Button("Unpin row", systemImage: "pin.slash") {
+                                        visibility.setRowPinned(id, pinned: false)
+                                    }
+                                } else {
+                                    Button("Pin row", systemImage: "pin") {
+                                        visibility.setRowPinned(id, pinned: true)
+                                    }
+                                }
+                            }
                             Button("Reorder", systemImage: "arrow.up.arrow.down") {
                                 beginReordering(at: id)
                             }
@@ -413,6 +462,18 @@ struct HomeSectionsSettingsView: View {
             if editError != nil {
                 InlineErrorMessage(Text("Couldn't update this row. Try again."))
             }
+            #if os(tvOS)
+            Text("Home settings")
+                .settingsSectionHeader()
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, PlozzTheme.Spacing.medium)
+            HomePreferencesLinks(
+                libraries: libraries, accounts: accounts, visibility: visibility,
+                inventory: inventory, spoilerSettings: spoilerSettings
+            )
+            .disabled(isReordering)
+            presetControl
+            #endif
             HomeCatalogStatus(inventory: inventory, accounts: accounts, libraries: libraries) {
                 reloadRevision += 1
             }
@@ -438,14 +499,32 @@ struct HomeSectionsSettingsView: View {
         }
     }
 
-    private var editorControls: some View {
-        HomeRowPresetPicker(visibility: visibility)
-            .id(ObjectIdentifier(visibility))
-            .disabled(isReordering)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            #if os(tvOS)
-            .focusSection()
-            #endif
+    private var presetControl: some View {
+        SettingsSectionGroup {
+            HomeRowPresetPicker(visibility: visibility)
+                .id(ObjectIdentifier(visibility))
+                .disabled(isReordering)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                #if os(tvOS)
+                .focusSection()
+                #endif
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home-section-controls")
+    }
+
+    private var rowOrderLink: some View {
+        let order = visibility.visibility.shufflesRowsDaily ? Text("Shuffle daily") : Text("Manual")
+        return HomeEditorLink {
+            HomeRowOrderView(visibility: visibility, inventory: inventory, libraries: libraries, accounts: accounts)
+        } label: {
+            HomeEditorRowLabel(title: Text("Row order"), value: order)
+        }
+        .disabled(isReordering)
+        .accessibilityLabel(Text("Row order"))
+        .accessibilityValue(order)
+        .accessibilityIdentifier("home-row-order")
+        .settingsSearchAnchor("home-row-order")
     }
 
     private var reorderButton: some View {
@@ -495,25 +574,36 @@ struct HomeSectionsSettingsView: View {
         .disabled(visibility.sectionDiagnostics.isLoading)
     }
 
-    private func addSectionButton(identifier: String) -> some View {
-        SettingsPageLink {
-            addSectionDestination
-        } label: {
-            Label("Add row", systemImage: "plus")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
+    private var addSectionButton: some View {
+        Group {
+            #if os(iOS)
+            Button { addingRow = true } label: { addSectionLabel }
+                .navigationDestination(isPresented: $addingRow) {
+                    addSectionDestination { _ in addingRow = false }
+                }
+            #else
+            SettingsPageLink { addSectionDestination(onAdded: nil) } label: { addSectionLabel }
+            #endif
         }
         .plozzActionButton(role: .secondary)
         .buttonBorderShape(.capsule)
         .disabled(isReordering)
-        .accessibilityIdentifier(identifier)
+        .accessibilityIdentifier("home-section-add")
+        .settingsWorkspaceEntry()
+        .settingsSearchAnchor("home-row-add", fallbackFor: ["home-rows"])
         .padding(.vertical, PlozzTheme.Spacing.medium)
     }
 
-    private var addSectionDestination: some View {
+    private var addSectionLabel: some View {
+        Label("Add row", systemImage: "plus")
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+    }
+
+    private func addSectionDestination(onAdded: ((HomeRowID) -> Void)?) -> some View {
         HomeAddSectionView(
             inventory: inventory, visibility: visibility, libraries: libraries, accounts: accounts,
-            spoilerSettings: spoilerSettings
+            spoilerSettings: spoilerSettings, onAdded: onAdded
         )
         .environment(cards)
     }

@@ -3,6 +3,32 @@ import SwiftUI
 import CoreModels
 import CoreUI
 import FeatureProfiles
+import MDBListService
+
+public extension EnvironmentValues {
+    @Entry var mdbListService: MDBListService? = nil
+}
+
+package extension MDBListService {
+    var usesBrowserSignIn: Bool {
+        #if os(iOS)
+        supportsBrowserAuthorization && Bundle.main.bundleIdentifier == "com.thatcube.Plozz"
+        #else
+        false
+        #endif
+    }
+
+    func availableForPresentation(isAuthorized: Bool, profile: Profile, activeNamespace: String?) -> MDBListService? {
+        guard isAuthorized, !profile.isKids, namespace == activeNamespace,
+              supportsDeviceAuthorization || usesBrowserSignIn else { return nil }
+        return self
+    }
+
+    func homeModelKey(scope: String) -> String {
+        guard let validatedConnectionRevision else { return scope }
+        return "\(scope)#mdblist:\(validatedConnectionRevision)"
+    }
+}
 
 /// Shared providers for Settings sub-views.
 ///
@@ -263,17 +289,7 @@ public final class SettingsNavigationModel {
         isSearching = false
         #endif
         resetPages()
-        #if os(tvOS)
-        select(.screensNavigation)
-        pages.push(.customizeHome)
-        enterDetail()
-        #else
-        reveal(.customizeHome)
-        #endif
-    }
-
-    private func reveal(_ route: SettingsRoute) {
-        select(route)
+        select(.customizeHome)
         enterDetail()
     }
 

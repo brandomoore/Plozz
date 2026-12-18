@@ -2,6 +2,7 @@
 import CoreModels
 import CoreNetworking
 import CoreUI
+import MDBListService
 import SwiftUI
 
 struct CollectionSectionCreationView: View {
@@ -10,13 +11,15 @@ struct CollectionSectionCreationView: View {
     let libraries: [AggregatedLibrary]
     let accounts: [ResolvedAccount]
     var spoilerSettings: SpoilerSettings = .default
-    @State private var section = CollectionSection(sources: [])
+    var source: HomeContentSource?
+    var onAdded: ((HomeRowID) -> Void)?
+    @State private var sectionID = UUID().uuidString
 
     var body: some View {
         CollectionSectionSettingsView(
-                section: section, isNew: true, inventory: inventory,
-                visibility: visibility, libraries: libraries, accounts: accounts,
-                spoilerSettings: spoilerSettings
+            section: CollectionSection(id: sectionID, sources: source.map { [$0] } ?? []),
+            isNew: true, inventory: inventory, visibility: visibility, libraries: libraries,
+            accounts: accounts, spoilerSettings: spoilerSettings, onAdded: onAdded
         )
     }
 }
@@ -29,7 +32,9 @@ struct CollectionSectionSettingsView: View {
     let libraries: [AggregatedLibrary]
     let accounts: [ResolvedAccount]
     let spoilerSettings: SpoilerSettings
+    let onAdded: ((HomeRowID) -> Void)?
     @State private var draft: CollectionSection
+    @State private var previewSource: HomeContentSource.ID?
     @State private var upcomingCategories = UpcomingHomeCategory.all
     @State private var upcomingStyle: CollectionSection.CardStyle?
     @State private var preview: LoadState<[MediaItem]> = .idle
@@ -48,6 +53,7 @@ struct CollectionSectionSettingsView: View {
     #endif
     @Environment(CardStyleSettingsModel.self) private var cards
     @Environment(\.homeContentSnapshot) private var homeSnapshot
+    @Environment(\.mdbListService) private var mdbList
     @Environment(\.locale) private var locale
     @SettingsPageDismiss private var dismiss
 
@@ -76,7 +82,7 @@ struct CollectionSectionSettingsView: View {
         section: CollectionSection, isNew: Bool = false,
         inventory: HomeSectionCatalogModel, visibility: HomeLibraryVisibilityModel,
         libraries: [AggregatedLibrary], accounts: [ResolvedAccount],
-        spoilerSettings: SpoilerSettings = .default
+        spoilerSettings: SpoilerSettings = .default, onAdded: ((HomeRowID) -> Void)? = nil
     ) {
         _draft = State(initialValue: section)
         self.original = section
@@ -86,6 +92,7 @@ struct CollectionSectionSettingsView: View {
         self.libraries = libraries
         self.accounts = accounts
         self.spoilerSettings = spoilerSettings
+        self.onAdded = onAdded
     }
 
     private struct PreviewRequest: Hashable {
@@ -93,6 +100,8 @@ struct CollectionSectionSettingsView: View {
         let credentials: [String]
         let disabledLibraries: Set<String>
         let profile: ObjectIdentifier
+        let connection: String?
+        let allowsDiscovery: Bool
         let retry: Int
         let expandsRecentShelf: Bool
         var query: HomeContentQuery
@@ -100,20 +109,39 @@ struct CollectionSectionSettingsView: View {
         func sharesContent(with other: Self) -> Bool {
             sources == other.sources && credentials == other.credentials
                 && disabledLibraries == other.disabledLibraries && profile == other.profile && retry == other.retry
-                && expandsRecentShelf == other.expandsRecentShelf
+                && expandsRecentShelf == other.expandsRecentShelf && connection == other.connection
+                && allowsDiscovery == other.allowsDiscovery
         }
     }
 
+    private var presented: CollectionSection {
+        var result = draft.presented(accounts: accounts, visibility: visibility.visibility)
+        if draft.rotatesDaily, let previewSource,
+           let source = draft.availableSources(accounts: accounts, visibility: visibility.visibility)
+            .first(where: { $0.id == previewSource }) {
+            result.sources = [source]
+        }
+        return result
+    }
+
+    private var allowsDiscovery: Bool {
+        guard let context = homeSnapshot?.mdbListHome else { return false }
+        return context.isCurrent() && context.allowsDiscovery()
+    }
+
     private var request: PreviewRequest {
-        PreviewRequest(
-            sources: draft.sources,
+        let sources = presented.sources
+        let hasList = sources.contains { $0.mdbList != nil }
+        return PreviewRequest(
+            sources: sources,
             credentials: accounts.flatMap {
                 [$0.account.id, $0.credentialRevision.rawValue.uuidString,
                  $0.provider.session.userID, $0.plexHomeUserID ?? ""]
             },
             disabledLibraries: visibility.visibility.disabledKeys,
-            profile: ObjectIdentifier(visibility), retry: retry,
-            expandsRecentShelf: !draft.query.isDefault && draft.sources.contains { $0.expandsForSavedQuery(in: accounts) },
+            profile: ObjectIdentifier(visibility), connection: hasList ? mdbList?.connectionID : nil,
+            allowsDiscovery: hasList && allowsDiscovery, retry: retry,
+            expandsRecentShelf: !draft.query.isDefault && sources.contains { $0.expandsForSavedQuery(in: accounts) },
             query: draft.query
         )
     }
@@ -123,14 +151,30 @@ struct CollectionSectionSettingsView: View {
             SettingsSectionGroup {
                 Button { choosingSource = true } label: {
                     let choice = HomeRowChoice(collectionSection: draft)
-                    HomeEditorRowLabel(
-                        title: Text("Content"),
-                        subtitle: draft.sources.isEmpty ? nil : choice.homeEditorSource(in: accounts),
-                        subtitleProvider: choice.homeEditorProvider(in: accounts)
-                    )
+                    SettingsDisclosureLabel {
+                        Text("Sources")
+                    } value: {
+                        if draft.sources.count == 1 {
+                            if let provider = choice.homeEditorProvider(in: accounts) {
+                                ProviderBrandMark(provider: provider, size: 22, showsBackground: false)
+                                    .accessibilityHidden(true)
+                            }
+                            sourceDescription(choice)
+                                .multilineTextAlignment(.trailing)
+                        } else if !draft.sources.isEmpty {
+                            Text("\(draft.sources.count) selected")
+                        }
+                    }
                 }
-                .buttonStyle(SettingsFormButtonStyle())
+                .settingsActionRow()
                 .accessibilityIdentifier("collection-section-source")
+                #if os(tvOS)
+                .settingsPageEntryFocus()
+                #endif
+                if draft.sources.count > 1 { sourceDisplay }
+                if allowsDiscovery, draft.sources.contains(where: { $0.mdbList != nil }) {
+                    listVisibility
+                }
                 HomeRowNameField(
                     name: $draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle),
                     identifier: "collection-section-name", autosave: isNew ? nil : { value in
@@ -156,7 +200,8 @@ struct CollectionSectionSettingsView: View {
                         upcomingStyle = style
                         if let style { draft.cardStyle = style }
                     }),
-                    titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true, isShowcase: usesShowcase
+                    titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true,
+                    isShowcase: usesShowcase, showsPreviews: !createsUpcomingRow
                 )
             }
             if createsUpcomingRow {
@@ -201,12 +246,13 @@ struct CollectionSectionSettingsView: View {
         .modifier(HomeEditorSaveAction(
             title: isNew ? Text("Add to Home") : Text("Save changes"),
             isEnabled: canSave,
-            identifier: "collection-section-save", action: save
+            identifier: "collection-section-save", dismissAfterSave: onAdded == nil, action: save
         ))
         #elseif os(tvOS)
         .onChange(of: draft.cardStyle) { _, _ in saveExistingPreferences() }
         .onChange(of: draft.titleLogo) { _, _ in saveExistingPreferences() }
         .onChange(of: draft.sources) { _, _ in saveExistingPreferences() }
+        .onChange(of: draft.rotatesDaily) { _, _ in saveExistingPreferences() }
         .onChange(of: draft.query) { _, _ in saveExistingPreferences() }
         .settingsPageBackConfirmation(isNew && draft != original ? exitConfirmation : nil)
         .alert("Save this row?", isPresented: $exitConfirmation.isPresented) {
@@ -222,6 +268,10 @@ struct CollectionSectionSettingsView: View {
                 libraries: libraries, accounts: accounts, allowsEmpty: isNew
             )
         }
+        .onChange(of: draft.sources) { _, sources in
+            previewSource = nil
+            if sources.count < 2 { draft.rotatesDaily = false }
+        }
         .task(id: request) { [request] in
             if !createsUpcomingRow { await loadPreview(request) }
         }
@@ -229,6 +279,54 @@ struct CollectionSectionSettingsView: View {
         .environment(\.plozzCardCaptionSettings, cards.captions)
         .environment(\.plozzArtworkSettings, cards.artwork)
         .environment(\.plozzLandscapeTitleLogo, draft.titleLogo)
+    }
+
+    private func sourceDescription(_ choice: HomeRowChoice) -> Text? {
+        guard let source = draft.sources.first else { return nil }
+        if source.mdbList != nil { return Text("\(source.title) · MDBList") }
+        if let library = libraries.first(where: { $0.key == source.libraryKey }), source.title != library.library.title {
+            let title = source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)
+            return Text("\(title) · \(library.library.title) · \(library.serverName)")
+        }
+        return choice.homeEditorSource(in: accounts)
+    }
+
+    @ViewBuilder private var sourceDisplay: some View {
+        SettingsMenuRow(title: "Display", value: draft.rotatesDaily ? Text("Rotate daily") : Text("Combined")) {
+            Picker("Display", selection: $draft.rotatesDaily) {
+                Text("Combined").tag(false)
+                Text("Rotate daily").tag(true)
+            }
+        }
+        .accessibilityIdentifier("collection-section-display")
+        .onChange(of: draft.rotatesDaily) { _, _ in previewSource = nil }
+        let eligible = draft.availableSources(accounts: accounts, visibility: visibility.visibility)
+        if draft.rotatesDaily, eligible.count > 1,
+           let index = eligible.firstIndex(where: { $0.id == presented.sources.first?.id }) {
+            Button { previewSource = eligible[(index + 1) % eligible.count].id } label: {
+                HomeEditorRowLabel(
+                    title: Text("Preview next source"), value: Text("\(index + 1) of \(eligible.count)"),
+                    accessory: "arrow.clockwise"
+                )
+            }
+            .settingsActionRow()
+            .accessibilityIdentifier("collection-section-next-source")
+        }
+    }
+
+    private var listVisibility: some View {
+        let all = Binding(get: { draft.sources.contains(where: \.includesUnavailableTitles) }, set: { value in
+            for index in draft.sources.indices where draft.sources[index].mdbList != nil {
+                draft.sources[index].includesUnavailableTitles = value
+            }
+        })
+        return SettingsMenuRow(title: "Show", value: all.wrappedValue ? Text("All titles") : Text("In my libraries")) {
+            Picker("Show", selection: all) {
+                Text("In my libraries").tag(false)
+                Text("All titles").tag(true)
+            }
+        }
+        .accessibilityIdentifier("collection-section-mdblist-visibility")
     }
 
     private var currentCatalog: HomeSectionCatalog {
@@ -263,7 +361,7 @@ struct CollectionSectionSettingsView: View {
     private func saveAndDismiss() {
         do {
             try save()
-            dismiss()
+            if onAdded == nil { dismiss() }
         } catch {
             saveFailed = true
             PlozzLog.app.error("Could not save collection section")
@@ -279,6 +377,7 @@ struct CollectionSectionSettingsView: View {
             saved.cardStyle = draft.cardStyle
             saved.titleLogo = draft.titleLogo
             saved.sources = draft.sources
+            saved.rotatesDaily = draft.rotatesDaily
             saved.query = draft.query
             guard canSaveSources(saved) else { throw AppError.notFound }
             try visibility.saveCollectionSection(saved, catalog: currentCatalog)
@@ -301,10 +400,13 @@ struct CollectionSectionSettingsView: View {
     private func save() throws {
         guard canSaveSources(draft) else { throw AppError.notFound }
         if createsUpcomingRow {
-            try visibility.addUpcomingRow(name: draft.name, categories: upcomingCategories,
-                                         appearance: upcomingAppearance, catalog: currentCatalog)
+            let id = try visibility.addUpcomingRow(
+                name: draft.name, categories: upcomingCategories, appearance: upcomingAppearance, catalog: currentCatalog
+            )
+            onAdded?(id)
         } else {
             try visibility.saveCollectionSection(draft, catalog: currentCatalog)
+            onAdded?(draft.rowID)
         }
     }
 
@@ -330,7 +432,7 @@ struct CollectionSectionSettingsView: View {
             Button("Retry") { retry += 1 }.plozzActionButton(role: .secondary)
         case let .loaded(items):
             HomeRowPreviewView(
-                title: draft.localizedTitle.map(Text.init) ?? Text(verbatim: draft.title),
+                title: presented.localizedTitle.map(Text.init) ?? Text(verbatim: presented.title),
                 items: items, style: presentedCardStyle, spoilers: spoilerSettings,
                 hasMore: previewHasMore, isShowcase: usesShowcase
             )
@@ -356,7 +458,8 @@ struct CollectionSectionSettingsView: View {
             let session = HomeContentPageLoader.Session(
                 accounts: accounts, visibility: settings,
                 recommendationScope: homeSnapshot?.recommendationScope, refreshRecommendations: retry > 0,
-                expandsRecentlyAdded: !requested.query.isDefault, homeSnapshot: { kind in
+                expandsRecentlyAdded: !requested.query.isDefault, mdbListHome: homeSnapshot?.mdbListHome,
+                homeSnapshot: { kind in
                     guard let homeSnapshot else { throw AppError.notFound }
                     return try await homeSnapshot.contentSnapshot(for: kind, visibility: settings)
                 }

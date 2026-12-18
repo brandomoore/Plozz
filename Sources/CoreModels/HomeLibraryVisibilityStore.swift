@@ -94,6 +94,12 @@ public final class HomeLibraryVisibilityModel {
         refreshCachedInBackground: Bool = false,
         onBackgroundUpdate: (@MainActor () -> Void)? = nil
     ) async {
+        // Settings discovery must not roll over a Home already being browsed.
+        if homeLoad != nil {
+            var updated = visibility
+            updated.prepareRowDay(HomeRowDay(now))
+            if updated != visibility { visibility = updated }
+        }
         guard visibility.rowCustomization?.defaults == .matchServer else { return }
         let sources = accounts.sorted { $0.account.id < $1.account.id }
         let scope = ["server-home-v2"] + sources.flatMap {
@@ -303,6 +309,18 @@ public final class HomeLibraryVisibilityModel {
         updated.setHomeRowName(name, for: id)
         guard updated != visibility else { return }
         visibility = updated
+        store.save(visibility)
+    }
+
+    public func setShufflesRowsDaily(_ enabled: Bool) {
+        guard visibility.shufflesRowsDaily != enabled else { return }
+        visibility.shufflesRowsDaily = enabled
+        store.save(visibility)
+    }
+
+    public func setRowPinned(_ id: HomeRowID, pinned: Bool) {
+        guard visibility.isRowPinned(id) != pinned else { return }
+        visibility.setRowPinned(id, pinned: pinned)
         store.save(visibility)
     }
 

@@ -595,8 +595,11 @@ extension HomeRowArrangementHostedTests {
             let target = try XCTUnwrap(self.focusableItem(at: point, in: window))
             try await self.focus(target, in: window)
             XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === target)
+            let focused = try await self.capture(window, name: "Multi-source picker after native focus scroll")
+            let baseline = try XCTUnwrap(focused.first { $0.0.contains("Watchlist") }).1.midY
             #else
             XCTAssertGreaterThan(watchlist.1.height, 0.01)
+            let baseline = watchlist.1.midY
             #endif
             selected.sources = [.init(home: .watchlist)]
             selected.sources.append(.init(home: .continueWatching))
@@ -606,10 +609,12 @@ extension HomeRowArrangementHostedTests {
             ))
             let changed = try await self.capture(window, name: "Multi-source selected feeds")
             XCTAssertTrue(changed.contains { $0.0.localizedCaseInsensitiveContains("Selected") })
-            XCTAssertTrue(changed.contains { $0.0.contains("Weekend picks") })
-            XCTAssertTrue(changed.contains { $0.0.contains("Fixture") })
+            XCTAssertFalse(changed.contains { $0.0.contains("Weekend picks") })
+            let retained = try XCTUnwrap(changed.first { $0.0.contains("Watchlist") })
+            XCTAssertEqual(retained.1.midY, baseline, accuracy: 0.01,
+                           "Selecting sources must not grow the summary and move the choices.")
             #if os(tvOS)
-            XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+            XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === target)
             XCTAssertTrue(changed.contains { $0.0 == "Done" })
             #else
             try self.activateEditorSave(in: window)
@@ -2543,7 +2548,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let text = lines.map(\.0).joined(separator: " ")
                 XCTAssertFalse(text.contains("Choose content for this row"), text)
                 XCTAssertFalse(text.contains("No titles in this row"), text)
-                XCTAssertGreaterThan(try self.y("Content", in: lines), try self.y("Name", in: lines))
+                XCTAssertGreaterThan(try self.y("Sources", in: lines), try self.y("Name", in: lines))
                 XCTAssertGreaterThan(try self.y("Name", in: lines), try self.y("Layout", in: lines))
                 #if os(tvOS)
                 let name = try XCTUnwrap(lines.first { $0.0 == "Name" }).1
@@ -2567,12 +2572,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     let frame = field.convert(field.bounds, to: window)
                     XCTAssertEqual(frame.midY, (1 - name.midY) * window.bounds.height, accuracy: 5,
                                    "The name label and input must share one line.")
-                    let contentToName = try (self.y("Content", in: lines) - self.y("Name", in: lines))
+                    let contentToName = try (self.y("Sources", in: lines) - self.y("Name", in: lines))
                         * window.bounds.height
                     let nameToSort = try (self.y("Name", in: lines) - self.y("Sort", in: lines))
                         * window.bounds.height
                     XCTAssertEqual(contentToName, nameToSort, accuracy: 3,
-                                   "Content, Name, and Sort must have matching single-line row heights.")
+                                   "Sources, Name, and Sort must have matching single-line row heights.")
                 }
                 #endif
                 XCTAssertTrue(visibility.visibility.collectionSections.isEmpty)
@@ -2754,7 +2759,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 XCTAssertTrue(text.contains("Weekend picks"), text)
                 XCTAssertTrue(text.contains(String(localized: style.title)), text)
                 let layoutY = try self.y("Layout", in: lines)
-                XCTAssertGreaterThan(try self.y("Content", in: lines), try self.y("Name", in: lines))
+                XCTAssertGreaterThan(try self.y("Sources", in: lines), try self.y("Name", in: lines))
                 XCTAssertGreaterThan(try self.y("Name", in: lines), layoutY)
                 if style == .landscape {
                     // The Logo row's compact value is routinely dropped by Vision
@@ -3202,8 +3207,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Create or add a Home section")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertFalse(text.contains("Start with a library collection"), text)
-            XCTAssertGreaterThan(try self.y("Custom row", in: lines), try self.y("Available rows", in: lines))
-            XCTAssertGreaterThan(try self.y("Available rows", in: lines), try self.y("Recently Added", in: lines))
+            XCTAssertGreaterThan(try self.y("Custom row", in: lines), try self.y("Existing row", in: lines))
+            XCTAssertFalse(text.contains("Available rows"), text)
+            XCTAssertTrue(text.contains("Recently Added"), text)
             XCTAssertFalse(text.contains("Choose the titles"), text)
             XCTAssertTrue(visibility.visibility.collectionSections.isEmpty)
         }
@@ -3227,6 +3233,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("Custom row"), text)
             XCTAssertFalse(text.contains("Upcoming row"), text)
+            XCTAssertFalse(text.contains("Existing row"), text)
             XCTAssertFalse(text.contains("Available rows"), text)
             XCTAssertTrue(text.contains("Next Up is included in Continue Watching."), text)
         }
@@ -5335,25 +5342,39 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 HomeSectionsSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
             }
             #else
-            HomeSectionsSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
-            .frame(width: 1050)
+            HomeRowsSettingsView(libraries: libraries, accounts: accounts, visibility: visibility)
+                .frame(width: SettingsFormMetrics.pageWidth)
             #endif
         } inspect: { window in
             let controls = try await self.capture(window, name: "Home arranger controls")
             XCTAssertFalse(controls.contains { $0.0.contains("Merge Next Up rows") })
+            XCTAssertGreaterThan(try self.y("Add row", in: controls), try self.y("Row order", in: controls))
+            #if os(tvOS)
+            XCTAssertTrue(controls.contains { $0.0.contains("Customize Home") }, controls.map(\.0).joined(separator: " "))
+            XCTAssertGreaterThan(try self.y("Row order", in: controls), try self.y("Alpha", in: controls))
+            #else
             XCTAssertTrue(controls.contains { $0.0.contains("Home rows") }, controls.map(\.0).joined(separator: " "))
             XCTAssertFalse(controls.contains { $0.0.contains("Hero") })
             try self.scrollToBottom(window)
+            #endif
             let before = try await self.capture(window, name: "Home arranger original order")
             XCTAssertFalse(before.contains { $0.0.contains("Include Next Up") })
             XCTAssertFalse(before.contains { $0.0.contains("Home layout") })
             XCTAssertGreaterThan(try self.y("Alpha", in: before), try self.y("Beta", in: before))
             XCTAssertTrue(before.contains { $0.0.contains("All libraries") })
             visibility.applyRows(.init(enabled: Array(ids.reversed()), disabled: hidden), choices: choices)
+            #if os(iOS)
             try self.scrollToBottom(window)
+            #endif
             let after = try await self.capture(window, name: "Home arranger reversed order")
             XCTAssertGreaterThan(try self.y("Beta", in: after), try self.y("Alpha", in: after))
             XCTAssertEqual(store.load().rowSections(choices: choices).enabled, Array(ids.reversed()))
+            #if os(tvOS)
+            try self.scrollToBottom(window)
+            let settings = try await self.capture(window, name: "Home settings below the current rows")
+            XCTAssertGreaterThan(try self.y("Hero", in: settings), try self.y("Row style", in: settings))
+            XCTAssertGreaterThan(try self.y("Card labels", in: settings), try self.y("Filtering", in: settings))
+            #endif
         }
     }
 
@@ -5415,7 +5436,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         .filter { $0.isLetter || $0.isWhitespace }
                         .split(whereSeparator: \.isWhitespace).filter { $0.count > 1 }
                         .joined(separator: " ").lowercased()
-                    XCTAssertTrue(text.contains("Preset"), text)
+                    XCTAssertTrue(text.localizedCaseInsensitiveContains("preset"), text)
                     XCTAssertTrue(readable.contains(title.lowercased()), text)
                     XCTAssertEqual(visibility.visibility.rowCustomization?.defaults, preset)
                 }

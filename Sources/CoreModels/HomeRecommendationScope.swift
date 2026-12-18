@@ -5,6 +5,7 @@ public final class HomeRecommendationScope: Sendable {
     @TaskLocal public static var current: HomeRecommendationScope?
     @TaskLocal public static var refreshRequested = false
     public let id = UUID()
+    package let mdbListHome: MDBListHomeContext?
     private let state = State()
 
     private final class State: @unchecked Sendable {
@@ -13,7 +14,9 @@ public final class HomeRecommendationScope: Sendable {
         var active = true
     }
 
-    public init() {}
+    public init(mdbListHome: MDBListHomeContext? = nil) {
+        self.mdbListHome = mdbListHome
+    }
 
     public var revision: UUID { state.lock.withLock { state.revision } }
     public var isActive: Bool { state.lock.withLock { state.active } }

@@ -4,6 +4,7 @@ import CoreModels
 import ProviderPlex
 import FeatureWatchlistCore
 import Foundation
+import MDBListService
 
 /// iOS/iPadOS adapter onto the shared ``UniversalWatchlistHost`` runtime — see the
 /// tvOS adapter for why the logic itself lives in `AppRuntime` rather than here.
@@ -34,6 +35,8 @@ extension PlozziOSAppModel: UniversalWatchlistHost {
             traktService.watchlistDestination,
             simklService.watchlistDestination,
             wetrakrService.watchlistDestination,
+            !profiles.activeProfile.isKids && profiles.activeNamespace == mdbListService.namespace
+                ? mdbListService.watchlistDestination : nil,
             anilistService.watchlistDestination,
             malService.watchlistDestination,
         ]

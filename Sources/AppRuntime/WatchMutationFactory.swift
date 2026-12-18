@@ -152,8 +152,8 @@ public enum WatchMutationFactory {
     }
 
     /// Both explicit watch-state actions clear resume everywhere. Only marking
-    /// watched offers a report to eligible trackers; unwatch never deletes history
-    /// from external trackers.
+    /// watched offers a scrobble. The action coordinator separately captures
+    /// explicit edits for trackers whose sync policy supports unwatching.
     public static func playedToggle(item: MediaItem, played: Bool, primaryAccountID: String?, additionalSources: [MediaSourceRef] = [], crossServerSync: Bool = true, capturedAt: Date = Date()) -> WatchMutation? {
         let targets = targets(for: item, primaryAccountID: primaryAccountID, additionalSources: additionalSources, crossServerSync: crossServerSync)
         guard !targets.isEmpty else { return nil }

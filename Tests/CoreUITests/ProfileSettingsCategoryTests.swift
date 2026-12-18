@@ -7,7 +7,11 @@ final class ProfileSettingsCategoryTests: XCTestCase {
         #if os(iOS)
         expected.append(.downloads)
         #endif
-        expected += [.appearance, .screensNavigation, .trackers, .seerr, .language]
+        expected.append(.appearance)
+        #if os(tvOS)
+        expected.append(.customizeHome)
+        #endif
+        expected += [.screensNavigation, .trackers, .seerr, .language]
         XCTAssertEqual(ProfileSettingsCategory.allCases, expected)
         XCTAssertEqual(Set(ProfileSettingsCategory.allCases.map(\.id)).count, expected.count)
     }

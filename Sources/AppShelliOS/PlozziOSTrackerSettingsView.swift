@@ -3,6 +3,7 @@ import AniListService
 import CoreModels
 import CoreUI
 import MALService
+import MDBListService
 import SimklService
 import SwiftUI
 import TraktService
@@ -11,10 +12,13 @@ import FeatureSettings
 
 struct PlozziOSTrackerSettingsView: View {
     let appModel: PlozziOSAppModel
+    @Environment(\.mdbListService) private var mdbList
     @State private var destination: SettingsSearchPage?
 
     private var pages: [SettingsSearchPage] {
-        let pages: [SettingsSearchPage] = [.trakt, .simkl, .wetrakr, .anilist, .myanimelist, .publicMetaDB]
+        var pages: [SettingsSearchPage] = [.trakt, .simkl, .wetrakr, .anilist, .myanimelist]
+        if mdbList != nil { pages.append(.mdbList) }
+        pages.append(.publicMetaDB)
         return pages.filter { $0 != .wetrakr || appModel.wetrakrService.isConfigured }
     }
 
@@ -62,9 +66,12 @@ struct PlozziOSTrackerSettingsView: View {
 struct PlozziOSTrackerAccountPage: View {
     let page: SettingsSearchPage
     let appModel: PlozziOSAppModel
+    @Environment(\.mdbListService) private var mdbList
+    @State private var browser = TrackerBrowserAuthorization()
 
     var body: some View {
         if let account = page.trackerAccount, page != .lastfm,
+           page != .mdbList || mdbList != nil,
            page != .wetrakr || appModel.wetrakrService.isConfigured {
             List {
                 accountSection
@@ -91,6 +98,24 @@ struct PlozziOSTrackerAccountPage: View {
                 account(appModel.simklService, appModel.makeSimklHistoryImport) { SimklSettingsContent(service: appModel.simklService) }
             case .wetrakr:
                 account(appModel.wetrakrService, appModel.makeWetrakrHistoryImport) { WetrakrSettingsContent(service: appModel.wetrakrService) }
+            case .mdbList:
+                if let mdbList {
+                    MDBListSettingsContent(
+                        service: mdbList,
+                        history: MDBListHistoryActions(
+                            makeEnrollment: appModel.makeMDBListHistoryImport,
+                            makeTransfer: appModel.makeMDBListHistoryTransfer
+                        )
+                    ) {
+                        if mdbList.usesBrowserSignIn {
+                            mdbList.connect { url, callback in
+                                try await browser.authorize(url: url, callback: callback)
+                            }
+                        } else {
+                            mdbList.connect()
+                        }
+                    }
+                }
             case .anilist:
                 account(appModel.anilistService, appModel.makeAniListHistoryImport) { AniListSettingsContent(service: appModel.anilistService) }
             case .myanimelist:
@@ -115,6 +140,7 @@ struct PlozziOSTrackerAccountPage: View {
         switch page {
         case .trakt: await appModel.traktService.refreshStatus()
         case .wetrakr: await appModel.wetrakrService.refreshStatus()
+        case .mdbList: await mdbList?.refreshStatus()
         case .simkl:
             if case .connecting = appModel.simklService.phase { return }
             await appModel.simklService.refreshStatus()

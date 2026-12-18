@@ -221,6 +221,8 @@ targets:
         # Config/Secrets.local.xcconfig supplies the registration-specific value.
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         # MyAnimeList client ID for anime tracking (device-code OAuth). Substituted
         # from MAL_CLIENT_ID build setting (gitignored Config/Secrets.local.xcconfig).
         # Empty by default, which disables MAL sync.
@@ -479,6 +481,8 @@ targets:
           - vlc-x-callback
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"
         AniListClientID: "$(ANILIST_CLIENT_ID)"
         AniListClientSecret: "$(ANILIST_CLIENT_SECRET)"

@@ -4,6 +4,32 @@ import XCTest
 @testable import TestSupportPerformance
 
 final class HomeContentPagerTests: XCTestCase {
+    func testListCursorRetainsFirstRankAcrossEmptyAndAliasOnlyPagesWithoutMergingKinds() async throws {
+        let source = HomeContentSource(mdbList: .init(id: 1, title: "List"))
+        let pager = HomeContentPager(sources: [source]) { _, start, _ in
+            switch start {
+            case 0:
+                return .init(items: [], nextOffset: 3)
+            case 3:
+                return .init(items: [
+                    .init(id: "first", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "12", "Imdb": "tt012"])
+                ], nextOffset: 4)
+            case 4:
+                return .init(items: [
+                    .init(id: "duplicate", title: "Alias", kind: .movie, providerIDs: ["imdb": "tt012"])
+                ], nextOffset: 5)
+            case 5:
+                return .init(items: [
+                    .init(id: "second", title: "Series", kind: .series, providerIDs: ["Tmdb": "12"])
+                ], nextOffset: nil)
+            default: throw AppError.invalidResponse
+            }
+        }
+        let result = try await pager.loadAll()
+        XCTAssertEqual(result.items.map(\.id), ["first", "second"])
+        XCTAssertFalse(result.hasMore)
+    }
+
     func testInventoryRefillsWindowBeforeItsSlowTailCompletes() async throws {
         for slowOffset in [200, 600] {
             let fixture = ContentFixture(counts: [1_400], reportsTotals: true, delay: .milliseconds(1))

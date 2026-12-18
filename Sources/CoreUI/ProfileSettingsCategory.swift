@@ -12,6 +12,9 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case downloads
     #endif
     case appearance
+    #if os(tvOS)
+    case customizeHome
+    #endif
     case screensNavigation
     case trackers
     case seerr
@@ -32,6 +35,9 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .downloads: "Downloads"
         #endif
         case .appearance: "Appearance"
+        #if os(tvOS)
+        case .customizeHome: "Customize Home"
+        #endif
         case .screensNavigation: "Screens & Navigation"
         case .trackers: "Trackers"
         case .seerr: nil
@@ -50,6 +56,9 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         case .downloads: "arrow.down.circle"
         #endif
         case .appearance: "paintpalette"
+        #if os(tvOS)
+        case .customizeHome: "house"
+        #endif
         case .screensNavigation: "rectangle.3.group"
         case .trackers: "link"
         case .seerr: "sparkles.tv"

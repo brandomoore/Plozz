@@ -34,7 +34,31 @@ private struct MediaPersonSourceNavigatorKey: EnvironmentKey {
     static let defaultValue: ((MediaPerson, String?) -> Void)? = nil
 }
 
+/// A feature-owned destination shared by the native poster and touch menus.
+public struct MediaTitleAction {
+    let scope: String
+    let title: LocalizedStringResource
+    let symbol: String
+    let perform: @MainActor () -> Void
+
+    public init(
+        scope: String, title: LocalizedStringResource, symbol: String, perform: @escaping @MainActor () -> Void
+    ) {
+        self.scope = scope
+        self.title = title
+        self.symbol = symbol
+        self.perform = perform
+    }
+}
+
+@MainActor
+public protocol MediaTitleActionProviding: AnyObject {
+    func action(for item: MediaItem) -> MediaTitleAction?
+}
+
 public extension EnvironmentValues {
+    @Entry var mediaTitleActions: (any MediaTitleActionProviding)? = nil
+
     /// The app-supplied handler that builds and performs context-menu actions.
     /// `nil` (the default) disables the menu — e.g. in previews and tests.
     var mediaItemActionHandler: (any MediaItemActionHandling)? {
@@ -278,6 +302,7 @@ public struct MediaItemContextMenu: ViewModifier {
     @Environment(\.mediaItemActionHandler) private var handler
     @Environment(\.mediaItemActionContext) private var context
     @Environment(\.mediaItemNavigator) private var navigator
+    @Environment(\.mediaTitleActions) private var titleActions
     /// Navigation must wait for the native context menu's rollback animation.
     /// tvOS keeps a snapshot of the lifted card alive for roughly 300 ms after an
     /// action is chosen; replacing the screen during that window orphans the poster
@@ -296,33 +321,37 @@ public struct MediaItemContextMenu: ViewModifier {
 
     public func body(content: Content) -> some View {
         let actions = availableActions()
-        if !actions.isEmpty {
+        let titleAction = titleActions?.action(for: item)
+        if !actions.isEmpty || titleAction != nil {
             #if os(tvOS)
             if nativeControl {
                 content
                     .environment(\.nativeMediaItemMenu, NativeMediaItemMenu(
                         item: item, actions: actions, context: context,
                         handlerIdentity: handler.map(ObjectIdentifier.init),
-                        navigator: navigator, perform: perform,
+                        navigator: navigator, titleAction: titleAction, perform: perform,
                         onPresentationChanged: onNativePresentationChanged
                     ))
                     .mediaItemMenuNavigation(target: $pendingNavigationTarget)
             } else {
-                swiftUIMenu(content: content, actions: actions)
+                swiftUIMenu(content: content, actions: actions, titleAction: titleAction)
             }
             #else
-            swiftUIMenu(content: content, actions: actions)
+            swiftUIMenu(content: content, actions: actions, titleAction: titleAction)
             #endif
         } else {
             content
         }
     }
 
-    private func swiftUIMenu(content: Content, actions: [MediaItemAction]) -> some View {
+    private func swiftUIMenu(content: Content, actions: [MediaItemAction], titleAction: MediaTitleAction?) -> some View {
         let setApart = actions.filter(\.isSetApartInMenu)
         let main = actions.filter { !$0.isSetApartInMenu }
         return content.contextMenu {
             menuButtons(for: main)
+            if let titleAction {
+                Button(action: titleAction.perform) { Label(titleAction.title, systemImage: titleAction.symbol) }
+            }
             #if os(iOS)
             if let url = item.metadataProvenance.wetrakrWatchlistURL {
                 WetrakrWatchlistLink(url: url)
@@ -381,6 +410,7 @@ struct NativeMediaItemMenu {
     var context: MediaItemActionContext = .none
     var handlerIdentity: ObjectIdentifier?
     var navigator: MediaItemNavigator?
+    var titleAction: MediaTitleAction?
     let perform: (MediaItemAction) -> Void
     var onPresentationChanged: ((Bool) -> Void)? = nil
 }
@@ -436,6 +466,7 @@ final class NativeMediaItemMenuCoordinator: NSObject, UIContextMenuInteractionDe
             || self.configuration?.context.precedingContainerIDs != configuration?.context.precedingContainerIDs
             || self.configuration?.handlerIdentity != configuration?.handlerIdentity
             || self.configuration?.navigator != configuration?.navigator
+            || self.configuration?.titleAction?.scope != configuration?.titleAction?.scope
         let changed = scopeChanged || self.configuration?.actions != configuration?.actions || self.locale != locale
         if scopeChanged {
             presentationRevision += 1
@@ -481,6 +512,15 @@ final class NativeMediaItemMenuCoordinator: NSObject, UIContextMenuInteractionDe
             }
         }
         var children: [UIMenuElement] = configuration.actions.filter { !$0.isSetApartInMenu }.map(makeAction)
+        if let action = configuration.titleAction {
+            children.append(UIAction(
+                title: NativePosterText.localized(action.title).resolve(locale: locale),
+                image: UIImage(systemName: action.symbol)
+            ) { [weak self] _ in
+                guard let self, self.generation == generation else { return }
+                self.configuration?.titleAction?.perform()
+            })
+        }
         let separated = configuration.actions.filter(\.isSetApartInMenu)
         if !separated.isEmpty {
             children.append(UIMenu(options: .displayInline, children: separated.map(makeAction)))

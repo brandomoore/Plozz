@@ -3494,11 +3494,11 @@ final class SettingsInteractionTests: XCTestCase {
         app.buttons["home-section-add"].tap()
         XCTAssertFalse(app.buttons["home-add-upcoming-copy"].exists)
         app.buttons["home-add-collection"].tap()
-        app.buttons["collection-section-source"].tap()
+        XCTAssertTrue(app.navigationBars["Choose a source"].waitForExistence(timeout: 5))
         let upcoming = app.buttons["home-content-choice-upcoming"]
         reveal(upcoming)
         upcoming.tap()
-        app.buttons["home-content-done"].tap()
+        XCTAssertTrue(app.buttons["collection-section-source"].waitForExistence(timeout: 5))
         let otherEpisodes = app.switches["upcoming-include-otherEpisodes"]
         let name = app.textFields["collection-section-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
@@ -3509,8 +3509,7 @@ final class SettingsInteractionTests: XCTestCase {
         name.tap()
         name.typeText("Movie nights")
         app.buttons["collection-section-save"].tap()
-        XCTAssertTrue(app.navigationBars["Add row"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["BackButton"].tap()
+        XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 5))
         let original = app.buttons["home-section-home-upcoming"]
         reveal(original)
         original.tap()
@@ -3691,11 +3690,12 @@ final class SettingsInteractionTests: XCTestCase {
             let add = app.buttons[identifier]
             reveal(add)
             let page = settingsPageFrame(containing: identifier)
-            XCTAssertEqual(add.frame.width, page.width - 48, accuracy: 2,
+            XCTAssertEqual(add.frame.width, page.width - 32, accuracy: 2,
                            "Add row must fill the page's content width.")
             add.tap()
-            XCTAssertEqual(app.buttons["home-add-collection"].label, "From a collection")
-            XCTAssertTrue(app.staticTexts["Available rows"].exists)
+            XCTAssertEqual(app.buttons["home-add-collection"].label, "Custom row")
+            XCTAssertFalse(app.buttons["home-add-home-continueWatching"].exists)
+            app.buttons["home-add-existing"].tap()
             let option = app.buttons["home-add-home-continueWatching"]
             XCTAssertTrue(option.waitForExistence(timeout: 3), app.debugDescription)
             option.tap()
@@ -3747,28 +3747,25 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
         add.tap()
         app.buttons["home-add-collection"].tap()
-        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Choose a source"].waitForExistence(timeout: 5))
         let source = app.buttons["collection-section-source"]
-        let layout = app.buttons["collection-section-card-style"]
+        let layout = app.buttons["collection-section-layout-landscape"]
         let done = app.buttons["home-content-done"]
-        source.tap()
+        XCTAssertFalse(done.exists)
         app.buttons["home-content-collections"].tap()
         let weekend = button("Weekend picks")
         XCTAssertTrue(weekend.waitForExistence(timeout: 5), app.debugDescription)
         weekend.tap()
-        XCTAssertTrue(weekend.isSelected, app.debugDescription)
-        done.tap()
-        XCTAssertTrue(app.buttons["Remove Weekend picks"].waitForExistence(timeout: 3), app.debugDescription)
-        done.tap()
         XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(source.label.contains("Weekend picks"))
+        XCTAssertFalse(app.buttons["collection-section-display"].exists)
+        reveal(layout)
         layout.tap()
-        app.buttons["Landscape"].tap()
+        XCTAssertTrue(layout.isSelected)
         XCTAssertTrue(app.staticTexts["Orbit"].waitForExistence(timeout: 5), app.debugDescription)
         capture("collection-section-created-from-picker")
         let save = app.buttons["collection-section-save"]
         save.tap()
-        XCTAssertTrue(app.navigationBars["Add row"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["BackButton"].tap()
         XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 5))
         reveal(weekend)
         weekend.tap()
@@ -3781,13 +3778,13 @@ final class SettingsInteractionTests: XCTestCase {
         weekend.tap()
         done.tap()
         done.tap()
-        XCTAssertEqual(layout.value as? String, "Landscape")
+        XCTAssertTrue(layout.isSelected)
         save.tap()
         XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 5))
         reveal(favorites)
         favorites.tap()
         XCTAssertTrue(app.navigationBars["Edit row"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(layout.value as? String, "Landscape")
+        XCTAssertTrue(layout.isSelected)
         XCTAssertTrue(app.staticTexts["Orbit"].waitForExistence(timeout: 5))
         capture("collection-section-reopened-after-saving")
     }
@@ -3809,11 +3806,12 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertTrue(app.navigationBars[parent].waitForExistence(timeout: 3), app.debugDescription)
         }
 
-        let row = parent == nil ? categoryButton(title) : button(title)
+        let heading = title == "Customize Home" ? "Home" : title
+        let row = parent == nil ? categoryButton(title) : button(heading)
         reveal(row, settingsMenu: parent == nil)
         row.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 3), app.debugDescription)
-        if verifyTitleLayout { assertInlineTitle(title, centered: title != "Customize Home") }
+        XCTAssertTrue(app.navigationBars[heading].waitForExistence(timeout: 3), app.debugDescription)
+        if verifyTitleLayout { assertInlineTitle(heading, centered: title != "Customize Home") }
     }
 
     private func revealSyncErasureControl(_ element: XCUIElement) {

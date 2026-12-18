@@ -44,6 +44,7 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public var name: String // l10n:content — user-authored section name
     public var sources: [HomeContentSource]
+    public var rotatesDaily: Bool = false
     public var cardStyle: CardStyle
     public var titleLogo: LandscapeTitleLogo
     public var query: HomeContentQuery
@@ -64,17 +65,19 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public init(
         id: String = UUID().uuidString, name: String = "",
         sources: [HomeContentSource], cardStyle: CardStyle = .poster,
-        titleLogo: LandscapeTitleLogo = .default, query: HomeContentQuery = .init()
+        titleLogo: LandscapeTitleLogo = .default, query: HomeContentQuery = .init(),
+        rotatesDaily: Bool = false
     ) {
         self.id = id
         self.name = name
         self.sources = HomeContentSource.normalized(sources)
+        self.rotatesDaily = rotatesDaily
         self.cardStyle = cardStyle
         self.titleLogo = titleLogo
         self.query = query
     }
 
-    private enum CodingKeys: CodingKey { case id, name, source, sources, cardStyle, titleLogo, query }
+    private enum CodingKeys: CodingKey { case id, name, source, sources, rotatesDaily, cardStyle, titleLogo, query }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -85,6 +88,7 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
         } else {
             sources = [.init(collection: try values.decode(HeroCollectionSelection.self, forKey: .source))]
         }
+        rotatesDaily = try values.decodeIfPresent(Bool.self, forKey: .rotatesDaily) ?? false
         cardStyle = try values.decode(CardStyle.self, forKey: .cardStyle)
         titleLogo = try values.decodeIfPresent(LandscapeTitleLogo.self, forKey: .titleLogo) ?? .default
         query = try values.decodeIfPresent(HomeContentQuery.self, forKey: .query) ?? .init()
@@ -95,6 +99,7 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
         try values.encode(id, forKey: .id)
         try values.encode(name, forKey: .name)
         try values.encode(sources, forKey: .sources)
+        if rotatesDaily { try values.encode(true, forKey: .rotatesDaily) }
         try values.encode(cardStyle, forKey: .cardStyle)
         try values.encode(titleLogo, forKey: .titleLogo)
         try values.encode(query, forKey: .query)
@@ -128,6 +133,16 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility
     ) -> [HomeContentSource] {
         sources.filter { $0.isAvailable(accounts: accounts, visibility: visibility) }
+    }
+
+    /// Keep all selected sources in the editor and store. Only the copy handed
+    /// to loading, title resolution and browsing has a single eligible feed.
+    public func presented(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility) -> Self {
+        guard rotatesDaily, sources.count > 1 else { return self }
+        let eligible = availableSources(accounts: accounts, visibility: visibility)
+        var copy = self
+        copy.sources = visibility.presentationDay.selection(from: eligible).map { [$0] } ?? []
+        return copy
     }
 
     public var title: String {

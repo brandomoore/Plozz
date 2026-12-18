@@ -142,6 +142,7 @@ public enum WatchlistPresentationResolver {
         item.watchlistAddedAt = entry.addedAt
         if item.releaseDate == nil { item.releaseDate = entry.presentation?.releaseDate }
         item.metadataProvenance[MetadataField(rawValue: "watchlist.wetrakr")] = nil
+        item.metadataProvenance[MetadataField(rawValue: "watchlist.mdblist")] = nil
         for attribution in entry.attributions {
             item.metadataProvenance[MetadataField(rawValue: "watchlist.\(attribution.source.rawValue)")] = attribution
         }

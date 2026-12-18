@@ -45,6 +45,7 @@ public final class LibraryDiagnosticJournal: Sendable {
             case .library: feed = "library"
             case .recommendation: feed = "recommendation"
             case .server: feed = "server"
+            case .mdbList: feed = "mdblist"
             case let .home(kind): feed = kind.rawValue
             }
             self.start = start

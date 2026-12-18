@@ -2202,6 +2202,17 @@ public extension UniversalWatchlistHost {
         await universalWatchlistRetryScheduler?.reschedule()
     }
 
+    /// Some trackers opt into the registry per connection, rather than keeping
+    /// a permanent destination that follows a mutable credential store.
+    func trackerWatchlistRegistrationChanged() async {
+        universalWatchlistShouldResumeAuthentication = true
+        guard runtimeFeatureFlags.isEnabled(.universalWatchlist), trackersAreScopedToActiveProfile else { return }
+        universalWatchlistProfileID = nil
+        universalWatchlistNativeViewLoaded = false
+        await prepareUniversalWatchlist()
+        announceUniversalWatchlistDidChange()
+    }
+
     func trackerWatchlistConnectionChanged(destination: any WatchlistDestination) async {
         universalWatchlistShouldResumeAuthentication = true
         guard isUniversalWatchlistReconciliationReady,

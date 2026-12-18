@@ -543,7 +543,8 @@ library-scoped Latest feed in server order. A new episode can move an existing
 show to the front without changing its series creation date. The library grid's
 explicit Date Added sort still uses the item's own date.
 
-Screens & Navigation > Home > Filtering offers **Recently Added** under
+**Filtering** in Customize Home on Apple TV or Screens & Navigation > Home
+on iPhone and iPad offers **Recently Added** under
 **Hide watched content**, off by default and saved per profile. The shared presentation policy covers combined,
 per-library, and typed server-authored Recently Added rows on TV and mobile. It leaves
 Continue Watching, Next Up, Watchlist, collections, hero, and Top Shelf unchanged.
@@ -602,8 +603,18 @@ server addresses, credentials, media IDs/titles or response bodies.
 
 ## Row customization
 
-- **Home row customization** — Settings > Screens & Navigation > Customize Home > Rows
-  uses the same arrangement editor on TV, iPhone and iPad. Tap a row to configure
+- **Edit Home on iPhone and iPad** — Open the profile menu on Home and choose
+  **Edit Home**. **Settings** still opens the whole app’s settings. Tap a preview
+  to configure it, hold and drag a row to reorder it, or use the accessibility
+  actions to move it up or down. The minus removes a row or the fixed hero;
+  **Undo** restores the last removal. Reduce Motion disables the row wiggle.
+  **Add row** opens a sheet and returns to the new row. **Home options** links
+  to Row order, Manage rows (including presets), Hero, Card labels and Filtering.
+  A hidden hero can be turned back on there. Editing uses the saved order even
+  when Home shuffles daily. **Done** returns to the same row when it has content.
+- **Home row customization** — Settings > Customize Home on Apple TV and
+  Settings > Screens & Navigation > Home > Rows on iPhone and iPad use the
+  same arrangement editor. Select a row to configure
   it, Edit to reorder or remove it, or Add row to choose a collection or another existing feed.
   Layout/Hero and Card labels have separate destinations. Rows from different
   libraries can be interleaved, reordered or hidden, including the Libraries

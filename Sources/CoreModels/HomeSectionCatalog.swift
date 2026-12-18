@@ -55,6 +55,15 @@ public struct HomeSectionCatalog: Equatable, Sendable {
         visibility.rowSections(choices: editableChoices(in: visibility))
     }
 
+    package func presentedChoices(
+        in visibility: HomeLibraryVisibility, accounts: [ResolvedAccount], on day: HomeRowDay
+    ) -> [HomeRowChoice] {
+        let settings = visibility.forHomePresentation(accounts: accounts, day: day)
+        let choices = editableChoices(in: settings)
+        let byID = Dictionary(choices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return settings.presentedRowOrder(settings.rowSections(choices: choices).enabled).compactMap { byID[$0] }
+    }
+
     public func settingVisible(
         _ visible: Bool, id: HomeRowID, in visibility: HomeLibraryVisibility
     ) throws -> HomeLibraryVisibility {

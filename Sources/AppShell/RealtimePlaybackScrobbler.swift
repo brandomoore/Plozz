@@ -15,13 +15,14 @@ import TraktService
 import SeerService
 import SimklService
 import WetrakrService
+import MDBListService
 import AniListService
 import MALService
 import LastFmService
 
 /// Real-time scrobble fan-out injected into the player. Conforms to
 /// `TraktScrobbling` (the type the player expects) but forwards every
-/// start/pause/stop event to **both** Trakt and Simkl so each shows "Now
+/// start/pause/stop event to the live trackers so each shows "Now
 /// Watching" the instant playback begins. Other trackers (MAL/AniList) have no
 /// real-time now-watching API, so they continue to converge on stop via the
 /// durable watch-state outbox. Best-effort: errors never reach playback.
@@ -29,11 +30,14 @@ struct RealtimePlaybackScrobbler: TraktScrobbling {
     let trakt: any TraktScrobbling
     let simkl: any SimklScrobbling
     let wetrakr: WetrakrScrobbler
+    var mdbList: MDBListScrobbler? = nil
 
     func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {
+        async let mdbListResult: Void? = mdbList?.scrobble(item: item, progress: progress, event: event)
         await trakt.scrobble(item: item, progress: progress, event: event)
         await simkl.scrobble(item: item, progress: progress, event: event)
         await wetrakr.scrobble(item: item, progress: progress, event: event)
+        _ = await mdbListResult
     }
 }
 #endif

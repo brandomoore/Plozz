@@ -12,6 +12,7 @@ import Foundation
 public protocol WatchMutationApplying: Sendable {
     var trackerPlaybackAdmissions: [String: String]? { get }
     func reportTrackerPlayback(_ delivery: TrackerPlaybackDelivery) async throws
+    func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws
     func requireServerScope(_ scope: WatchMutationServerScope) async throws
     /// A newer server play can supersede a queued reset without being a local
     /// outbox entry. Read failures must throw, not authorize the stale write.
@@ -53,6 +54,9 @@ public protocol WatchMutationApplying: Sendable {
 
 public extension WatchMutationApplying {
     var trackerPlaybackAdmissions: [String: String]? { nil }
+    func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws {
+        throw TrackerPlaybackDeliveryError.unsupportedIdentity
+    }
     func reportTrackerPlayback(_ delivery: TrackerPlaybackDelivery) async throws {
         throw TrackerPlaybackDeliveryError.unsupportedIdentity
     }
@@ -271,7 +275,7 @@ public actor WatchStateReconciler {
     // MARK: - Enqueue
 
     @discardableResult
-    public func enqueueTrackerPlayback(_ delivery: TrackerPlaybackDelivery) -> Bool {
+    public func enqueueTrackerPlayback(_ delivery: TrackerPlaybackDelivery, completionIsTerminal: Bool = false) -> Bool {
         do { try delivery.sample.validate() }
         catch {
             FanoutDiagnostics.emit("tracker.playback invalid clock evidence")
@@ -287,7 +291,8 @@ public actor WatchStateReconciler {
         }) {
             let old = state.trackerPlayback[index]
             guard old.serverScope == delivery.serverScope, old.sample.capturedAt < delivery.sample.capturedAt,
-                  !old.sample.isFinal else { return false }
+                  !old.sample.isFinal, !(completionIsTerminal && old.completedAt != nil)
+            else { return false }
             var next = delivery
             next.completedAt = old.completedAt ?? delivery.completedAt
             next.blocked = old.blocked
@@ -325,8 +330,10 @@ public actor WatchStateReconciler {
                     try await applier.reportTrackerPlayback(original)
                 }
                 guard let index = state.trackerPlayback.firstIndex(of: original) else { continue }
-                if original.sample.isFinal {
+                if original.sample.isFinal || original.completedAt != nil {
                     trackerHistoryChanged = true
+                }
+                if original.sample.isFinal {
                     state.trackerPlayback.remove(at: index)
                 }
                 else { state.trackerPlayback[index].delivered = true }
@@ -384,6 +391,7 @@ public actor WatchStateReconciler {
     ) async -> Bool {
         defer { scheduleAutomaticRetry() }
         var mutation = preparingSourceDelivery(mutation)
+        if mutation.authorization != nil || mutation.serverScope == nil { mutation.trackerEdit = nil }
         if let authorization = mutation.authorization {
             do {
                 try await authorization.require()
@@ -458,6 +466,11 @@ public actor WatchStateReconciler {
 
         var superseded: [WatchMutation] = []
         if mutation.authorization == nil {
+            if let edit = mutation.trackerEdit {
+                state.trackerPlayback.removeAll {
+                    $0.serverScope == mutation.serverScope && !$0.delivered && edit.supersedes($0)
+                }
+            }
             // Supersede, but never union guarded targets/tracker work into a
             // manual intent that has independent authority.
             superseded = state.pending.filter {
@@ -470,7 +483,7 @@ public actor WatchStateReconciler {
         recordClock(for: acceptedMutation, key: key)
         for retired in superseded { retireIfUnreferenced(retired) }
         let saved = persist()
-        if !saved, mutation.authorization != nil {
+        if !saved, mutation.authorization != nil || mutation.trackerEdit != nil {
             state = previous
             retireIfUnreferenced(mutation)
             return false
@@ -653,6 +666,7 @@ public actor WatchStateReconciler {
     static func coalesce(existing: WatchMutation, incoming: WatchMutation) -> WatchMutation {
         var merged = incoming
         merged.id = existing.id
+        if incoming.played == nil, incoming.trackerEdit == nil { merged.trackerEdit = existing.trackerEdit }
         merged.rejectedSourceIDs.formUnion(existing.rejectedSourceIDs)
         if let origin = incoming.optimisticTargets.first {
             merged.rejectedSourceIDs.remove(origin.id)
@@ -894,8 +908,11 @@ public actor WatchStateReconciler {
     private func scheduleAutomaticRetry() {
         guard automaticRetryAllowed != nil, !isDraining else { return }
         let currentDate = now()
-        var dates: [Date] = []
+        var dates: [Date] = state.trackerPlayback.compactMap { delivery in
+            delivery.delivered || delivery.blocked ? nil : (delivery.nextAttemptAt ?? currentDate)
+        }
         for mutation in state.pending {
+            if let edit = mutation.trackerEdit { dates.append(edit.retryAt ?? currentDate) }
             for target in mutation.targets where !liveSessions.contains(
                 LiveSession(target: target, serverScope: mutation.serverScope)
             ) {
@@ -1166,6 +1183,30 @@ public actor WatchStateReconciler {
             onServerStateApplied(confirmed)
         }
 
+        if let edit = mutation.trackerEdit, edit.retryAt.map({ $0 <= now() }) ?? true {
+            try await WatchMutationDeliveryAuthorization.check()
+            do {
+                guard mutation.serverScope != nil, mutation.authorization == nil else {
+                    throw TrackerPlaybackDeliveryError.connectionChanged
+                }
+                try await applier.applyTrackerHistoryEdit(edit)
+                mutation.trackerEdit = nil
+                trackerHistoryChanged = true
+            } catch TrackerPlaybackDeliveryError.connectionChanged {
+                mutation.trackerEdit = nil
+            } catch TrackerPlaybackDeliveryError.remoteConflict {
+                FanoutDiagnostics.emit("tracker.edit superseded by newer playback")
+                mutation.trackerEdit = nil
+            } catch {
+                try await WatchMutationDeliveryAuthorization.check()
+                var delay: TimeInterval = 60
+                if case .rateLimited(let retryAfter) = error as? AppError, let retryAfter, retryAfter.isFinite {
+                    delay = max(delay, retryAfter)
+                }
+                mutation.trackerEdit?.retryAt = now().addingTimeInterval(delay)
+                FanoutDiagnostics.emit("tracker.edit failed; still pending")
+            }
+        }
         if mutation.traktPending || mutation.traktProgress != nil || mutation.simklPending || mutation.wetrakrPending
             || mutation.anilistPending || mutation.malPending {
             Self.filterTrackerDestinations(&mutation, current: applier.trackerPlaybackAdmissions)

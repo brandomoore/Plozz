@@ -11,7 +11,131 @@ private actor DiscoveryPolicyProbe {
     func restrict() { allowed = false }
 }
 
+private struct HomeListReader: MDBListReading {
+    let items: [MDBListTitle]
+    var didRead: @MainActor @Sendable () -> Void = {}
+
+    func listItems(id: Int, offset: Int, limit: Int) async throws -> MDBListPage {
+        await didRead()
+        let page = Array(items.dropFirst(offset).prefix(limit))
+        let end = offset + page.count
+        return .init(items: page, nextOffset: end < items.count ? end : nil)
+    }
+}
+
+@MainActor
+private final class HomeListAccess {
+    var authorized = true
+    var allowsDiscovery = true
+}
+
 final class HeroDiscoveryRuntimeTests: XCTestCase {
+    @MainActor
+    func testListPagesMergeOnlyLiveAuthorizedCopiesWithoutChangingCatalogOrder() async throws {
+        let jellyfin = fixture("j", records: [
+            owned("one").taggingLibrary("movies"), owned("hidden", tmdbID: "8").taggingLibrary("private")
+        ])
+        let plex = fixture("p", kind: .plex, records: [
+            owned("two"), owned("series", kind: .series), owned("wrong", tmdbID: "777")
+        ])
+        let access = HomeListAccess()
+        let reader = HomeListReader(items: [
+            .init(title: "Hidden", tmdbID: 8, isMovie: true),
+            .init(title: "Show", tmdbID: 42, isMovie: false),
+            .init(title: "Movie", tmdbID: 42, isMovie: true),
+            .init(title: "Wrong ID", tmdbID: 9, isMovie: true),
+            .init(title: "No identity", isMovie: true)
+        ])
+        let context = MDBListHomeRuntime.make(
+            reader: reader, identitySources: { item in
+                switch item.providerID(.tmdb) {
+                case "8": [.init(accountID: "j", itemID: "hidden", libraryID: "private")]
+                case "42" where item.kind == .series: [.init(accountID: "p", itemID: "series")]
+                case "42": [.init(accountID: "j", itemID: "one", libraryID: "movies"),
+                            .init(accountID: "p", itemID: "two"), .init(accountID: "inactive", itemID: "other")]
+                default: [.init(accountID: "p", itemID: "wrong")]
+                }
+            }, isCurrent: { access.authorized }, allowsDiscovery: { access.allowsDiscovery }
+        )
+        let session = HomeContentPageLoader.Session(
+            accounts: [jellyfin.account, plex.account], visibility: .init(disabledKeys: ["j:private"]),
+            cachesPages: true, mdbListHome: context
+        ) { _ in throw AppError.notFound }
+        var source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
+        let available = try await session.load(source, start: 0, limit: 20)
+        XCTAssertEqual(available.items.map(\.kind), [.series, .movie])
+        XCTAssertEqual(Set(available.items.last?.sources.map(\.accountID) ?? []), ["j", "p"])
+        source.includesUnavailableTitles = true
+        let all = try await session.load(source, start: 0, limit: 20)
+        XCTAssertEqual(all.items.map { $0.providerID(.tmdb) }, ["8", "42", "42", "9"])
+        XCTAssertEqual(all.items.map(TitleClassifier.isNotOwnedForBadge), [true, false, false, true])
+        let hidden = try XCTUnwrap(all.items.first)
+        XCTAssertNil(hidden.sourceAccountID)
+        XCTAssertTrue(TitleClassifier.isDiscoveryRouting(hidden, identitySources: [.init(accountID: "j", itemID: "hidden")]))
+        let lookups = await jellyfin.provider.lookupIDs
+        XCTAssertFalse(lookups.contains("hidden"))
+        access.allowsDiscovery = false
+        let restricted = try await session.load(source, start: 0, limit: 20)
+        XCTAssertEqual(restricted.items, available.items)
+    }
+
+    @MainActor
+    func testListPreviewHomeAndSeeAllUseSamePagesAndRetireWithViewer() async throws {
+        let account = fixture(records: []).account
+        let access = HomeListAccess()
+        var titles = (1...47).map { (id: Int) in MDBListTitle(title: "Movie \(id)", tmdbID: id, isMovie: true) }
+        titles.insert(titles[0], at: 20)
+        let context = MDBListHomeRuntime.make(
+            reader: HomeListReader(items: titles), identitySources: { _ in [] },
+            isCurrent: { access.authorized }, allowsDiscovery: { access.allowsDiscovery }
+        )
+        var source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
+        source.includesUnavailableTitles = true
+        let section = CollectionSection(sources: [source])
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: [section.rowID], shown: [section.rowID]),
+            collectionSections: [section]
+        )
+        let model = HomeViewModel(accounts: [account], mdbListHome: context, currentVisibility: { visibility })
+        let session = HomeContentPageLoader.Session(
+            accounts: [account], visibility: visibility, recommendationScope: model.recommendationScope
+        ) { _ in throw AppError.notFound }
+        let preview = HomeContentPager(sources: [source]) { try await session.load($0, start: $1, limit: $2) }
+        let first = try await preview.loadNext(limit: 20)
+        await model.load()
+        let content = try XCTUnwrap(model.state.value)
+        let row = try XCTUnwrap(content.collectionRows.first)
+        XCTAssertEqual(row.items, first.items)
+        XCTAssertEqual(row.items.count, 20)
+        XCTAssertTrue(row.hasMore)
+        let browser = model.browseRow(.init(choice: .init(collectionSection: section), source: .library(row.row)))
+        await browser.load()
+        XCTAssertEqual(browser.items.map(\.title), (1...47).map { "Movie \($0)" })
+        XCTAssertFalse(browser.hasMore)
+        access.authorized = false
+        XCTAssertTrue(browser.items.isEmpty)
+        let retired = model.presentationRows(rows: [], content: content, visibility: visibility)
+        XCTAssertFalse(retired.contains { $0.id == section.rowID && $0.showsHomeMedia })
+    }
+
+    @MainActor
+    func testListReadDiscardedBeforeResolvingWhenConnectionChanges() async throws {
+        let account = fixture(records: []).account
+        let access = HomeListAccess()
+        let reader = HomeListReader(items: [.init(title: "Late", tmdbID: 1, isMovie: true)]) {
+            access.authorized = false
+        }
+        let context = MDBListHomeRuntime.make(
+            reader: reader, identitySources: { _ in XCTFail("Obsolete list reached the library"); return [] },
+            isCurrent: { access.authorized }, allowsDiscovery: { true }
+        )
+        let session = HomeContentPageLoader.Session(accounts: [account], visibility: .default, mdbListHome: context) { _ in [] }
+        do {
+            _ = try await session.load(.init(mdbList: .init(id: 10, title: "List")), start: 0, limit: 20)
+            XCTFail("Retired connection returned a page")
+        } catch is CancellationError {}
+    }
+
     func testUnavailableLocalCopyCannotEraseConfirmedSeerrAvailabilityDuringRecuration() async throws {
         for disabled in [false, true] {
             for status in [MediaAvailabilityStatus.available, .partiallyAvailable] {

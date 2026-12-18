@@ -2,6 +2,61 @@ import XCTest
 @testable import CoreModels
 
 final class HomeRowCustomizationTests: XCTestCase {
+    @MainActor
+    func testShufflePreservesPinnedSlotsAndManualOrderUntilNextHomeLoad() async throws {
+        let suite = "HomeShuffle.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults)
+        let catalog = HomeSectionCatalog(libraries: [])
+        let order: [HomeRowID] = [.global(.watchlist), .libraries, .global(.continueWatching), .liveTV]
+        let layout = HomeRowCustomization(defaults: .custom, order: order, hidden: [.global(.upcoming)], shown: Set(order))
+        store.save(HomeLibraryVisibility(rowCustomization: layout))
+        let model = HomeLibraryVisibilityModel(store: store)
+        XCTAssertFalse(model.visibility.shufflesRowsDaily)
+        model.setRowPinned(.libraries, pinned: true)
+        model.setRowPinned(.liveTV, pinned: true)
+        model.setShufflesRowsDaily(true)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        await model.prepareServerDefaults(accounts: [], now: now, homeLoad: .init())
+        let today = model.visibility.presentedRowOrder(order)
+        XCTAssertEqual(today[1], .libraries)
+        XCTAssertEqual(today[3], .liveTV)
+        XCTAssertEqual(Set(today), Set(order))
+        let preview = catalog.presentedChoices(
+            in: model.visibility, accounts: [], on: model.visibility.presentationDay.tomorrow
+        ).map(\.id)
+        XCTAssertNotEqual(preview, today)
+        await model.prepareServerDefaults(accounts: [], now: tomorrow)
+        XCTAssertEqual(model.visibility.presentedRowOrder(order), today)
+        await model.prepareServerDefaults(accounts: [], now: tomorrow, homeLoad: .init())
+        XCTAssertEqual(model.visibility.presentedRowOrder(order), preview)
+        XCTAssertEqual(preview[1], .libraries)
+        XCTAssertEqual(preview[3], .liveTV)
+        XCTAssertEqual(catalog.sections(in: model.visibility).enabled, order)
+        XCTAssertEqual(store.load(), model.visibility.intent)
+        model.setShufflesRowsDaily(false)
+        XCTAssertEqual(model.visibility.presentedRowOrder(order), order)
+        XCTAssertEqual(store.load().rowCustomization, layout)
+        XCTAssertTrue(store.load().isRowPinned(.libraries))
+        model.setRowPinned(.libraries, pinned: false)
+        XCTAssertFalse(store.load().isRowPinned(.libraries))
+    }
+
+    func testLocalDayAdvancesAtMidnightAcrossBothClockChanges() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for (start, end) in [
+            ("2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"),
+            ("2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z")
+        ] {
+            let before = try XCTUnwrap(ISO8601DateFormatter().date(from: start))
+            let after = try XCTUnwrap(ISO8601DateFormatter().date(from: end))
+            XCTAssertEqual(HomeRowDay(before, timeZone: zone).tomorrow, HomeRowDay(after, timeZone: zone))
+            XCTAssertEqual(HomeRowDay(before, timeZone: zone), HomeRowDay(after.addingTimeInterval(-1), timeZone: zone))
+        }
+    }
+
     func testUpcomingDefaultsOnWithoutReplacingSavedOrderOrExplicitHide() {
         let order: [HomeRowID] = [.global(.watchlist), .global(.continueWatching)]
         for preset: HomeRowCustomization.Defaults in [.combined, .provider, .legacy, .custom, .matchServer] {
@@ -515,6 +570,8 @@ final class HomeRowCustomizationTests: XCTestCase {
         }
         let model = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: source, namespace: "one"))
         model.setContinueWatchingAction(.play)
+        model.setShufflesRowsDaily(true)
+        model.setRowPinned(.global(.continueWatching), pinned: true)
         let choices = HomeRowChoice.shared
         model.applyRows(
             .init(enabled: [.libraries, .global(.continueWatching)],
@@ -526,6 +583,8 @@ final class HomeRowCustomizationTests: XCTestCase {
         let restored = HomeLibraryVisibilityStore(defaults: target, namespace: "one").load()
         XCTAssertEqual(restored, model.visibility)
         XCTAssertEqual(restored.continueWatchingAction, .play)
+        XCTAssertTrue(restored.shufflesRowsDaily)
+        XCTAssertTrue(restored.isRowPinned(.global(.continueWatching)))
         XCTAssertEqual(HomeLibraryVisibilityStore(defaults: target, namespace: "two").load(), .default)
         XCTAssertEqual(
             ProfileSettingsTransfer.capture(namespace: "one", defaults: target), entries

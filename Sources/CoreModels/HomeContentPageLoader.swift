@@ -27,12 +27,14 @@ public struct HomeRowLayoutSample: Sendable {
 @MainActor
 public protocol HomeContentSnapshotProviding: Sendable {
     var recommendationScope: HomeRecommendationScope? { get }
+    var mdbListHome: MDBListHomeContext? { get }
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem]
     func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample?
 }
 
 public extension HomeContentSnapshotProviding {
     var recommendationScope: HomeRecommendationScope? { nil }
+    var mdbListHome: MDBListHomeContext? { recommendationScope?.mdbListHome }
     func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? { nil }
 }
 
@@ -48,6 +50,7 @@ public enum HomeContentPageLoader {
         private let visibility: HomeLibraryVisibility
         private let homeSnapshot: HomeSnapshot
         private let recommendationScope: HomeRecommendationScope?
+        private let mdbListHome: MDBListHomeContext?
         private let refreshRecommendations: Bool
         private let expandsRecentlyAdded: Bool
         private let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
@@ -76,6 +79,7 @@ public enum HomeContentPageLoader {
             refreshRecommendations: Bool = false,
             expandsRecentlyAdded: Bool = false,
             identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
+            mdbListHome: MDBListHomeContext? = nil,
             homeSnapshot: @escaping HomeSnapshot
         ) {
             self.accounts = accounts
@@ -85,6 +89,7 @@ public enum HomeContentPageLoader {
             self.visibility = visibility
             self.homeSnapshot = homeSnapshot
             self.recommendationScope = recommendationScope
+            self.mdbListHome = mdbListHome ?? recommendationScope?.mdbListHome
             self.refreshRecommendations = refreshRecommendations
             self.cachesPages = cachesPages
             self.expandsRecentlyAdded = expandsRecentlyAdded
@@ -153,10 +158,13 @@ public enum HomeContentPageLoader {
             }
             let page = try await HomeContentPageLoader.load(
                 source, start: start, limit: limit, accounts: accounts, visibility: visibility,
-                recommendation: recommendations[source.id], trackerFeeds: trackerFeeds, homeSnapshot: { try await self.snapshot($0) }
+                recommendation: recommendations[source.id], trackerFeeds: trackerFeeds, mdbListHome: mdbListHome,
+                homeSnapshot: { try await self.snapshot($0) }
             )
             try Task.checkCancellation()
-            if cachesPages { pages[key] = page }
+            // List membership is cached by the service. Ownership and the
+            // per-row availability filter must not leak between rows.
+            if cachesPages && !source.isMDBList { pages[key] = page }
             return page
         }
 
@@ -262,6 +270,7 @@ public enum HomeContentPageLoader {
         _ source: HomeContentSource, start: Int, limit: Int,
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility,
         recommendation: LibrarySection? = nil, trackerFeeds: [String: TrackerHistoryFeed] = [:],
+        mdbListHome: MDBListHomeContext? = nil,
         homeSnapshot: HomeSnapshot
     ) async throws -> HomeRowPage {
         try Task.checkCancellation()
@@ -269,6 +278,15 @@ public enum HomeContentPageLoader {
             throw AppError.invalidResponse
         }
         guard source.isAvailable(accounts: accounts, visibility: visibility) else { throw AppError.notFound }
+        if let list = source.mdbList {
+            guard let context = mdbListHome ?? HomeRecommendationScope.current?.mdbListHome else {
+                throw AppError.unauthorized
+            }
+            return try await context.page(
+                list, start: start, limit: limit, includesUnavailableTitles: source.includesUnavailableTitles,
+                accounts: accounts, visibility: visibility
+            )
+        }
         if let home = source.home {
             if home == .continueWatching, accounts.contains(where: { $0.provider.trackerWatchHistory?.enabled == true }) {
                 var candidates: [MediaItem] = []
@@ -340,7 +358,7 @@ public enum HomeContentPageLoader {
                 accountID: account.account.id, startIndex: start, limit: limit, trackerExclusions: excluded,
                 traversal: trackerFeeds[account.account.id] ?? TrackerHistoryFeed(provider: provider, accountID: account.account.id)
             )
-        case .home:
+        case .home, .mdbList:
             throw AppError.invalidResponse
         }
         return try await admit(page, source: source, start: start, account: account, visibility: visibility)

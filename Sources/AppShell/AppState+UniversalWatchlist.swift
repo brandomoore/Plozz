@@ -3,6 +3,15 @@ import CoreModels
 import ProviderPlex
 import FeatureWatchlistCore
 import Foundation
+import MDBListService
+import Observation
+
+@MainActor
+@Observable
+final class TrackerViewerScope {
+    var namespace: String??
+    var identityGeneration: Int?
+}
 
 /// tvOS adapter onto the shared ``UniversalWatchlistHost`` runtime. Everything the
 /// watchlist actually *does* — alias resolution, fan-out, native import, identity
@@ -37,6 +46,8 @@ extension AppState: UniversalWatchlistHost {
             traktService.watchlistDestination,
             simklService.watchlistDestination,
             wetrakrService.watchlistDestination,
+            !profiles.activeProfile.isKids && profiles.activeNamespace == mdbListService.namespace
+                ? mdbListService.watchlistDestination : nil,
             anilistService.watchlistDestination,
             malService.watchlistDestination,
         ]

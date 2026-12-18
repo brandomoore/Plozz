@@ -23,20 +23,22 @@ import TopShelfKit
 /// entirely.
 struct HomeTabRuntime {
     /// Holds the Home view model across tab re-hosting, rebuilt only when
-    /// ``scopeKey`` changes.
+    /// ``modelKey`` changes.
     let homeViewModel: LazyViewState<HomeViewModel>
     /// Identity of the account/profile scope the view model belongs to.
     let scopeKey: String
+    let modelKey: String
+    let makeMDBListHome: @MainActor () -> MDBListHomeContext?
     let allowsHomeAccess: @MainActor (String) -> Bool
     let topShelf: TopShelfPublication
     var trackerWatchHistory: TrackerWatchHistory? = nil
     /// Home's Continue Watching row as shown, for the player (#388).
     @MainActor var continueWatchingRow: [MediaItem] {
-        homeViewModel.existingValue(forKey: scopeKey)?.state.value?.continueWatching ?? []
+        homeViewModel.existingValue(forKey: modelKey)?.state.value?.continueWatching ?? []
     }
 
     @MainActor var continueWatchingForDetail: [MediaItem] {
-        homeViewModel.existingValue(forKey: scopeKey)?.continueWatchingForDetail ?? []
+        homeViewModel.existingValue(forKey: modelKey)?.continueWatchingForDetail ?? []
     }
     /// A Top Shelf deep link awaiting routing. Carried by reference so no view
     /// in the tab tree becomes a subscriber of it.
@@ -58,6 +60,8 @@ struct HomeTabRuntime {
     static func resolveHomeViewModel(
         box: LazyViewState<HomeViewModel>,
         scopeKey: String,
+        modelKey: String,
+        makeMDBListHome: @MainActor () -> MDBListHomeContext?,
         accounts: [ResolvedAccount],
         profileNamespace: String?,
         trackerWatchHistory: TrackerWatchHistory? = nil,
@@ -73,11 +77,12 @@ struct HomeTabRuntime {
         startupWorkGate: StartupBackgroundWorkGate,
         locale: Locale
     ) -> HomeViewModel {
-        box.value(forKey: scopeKey, onDiscard: { $0.invalidate() }) {
+        box.value(forKey: modelKey, onDiscard: { $0.invalidate() }) {
             HomeViewModel(
                 accounts: accounts,
                 profileNamespace: profileNamespace,
                 trackerWatchHistory: trackerWatchHistory,
+                mdbListHome: makeMDBListHome(),
                 layoutStore: homeLayoutStore,
                 contentStore: homeContentStore,
                 identitySources: identitySources,
@@ -90,12 +95,12 @@ struct HomeTabRuntime {
                         homeLoad: homeLoad,
                         refreshCachedInBackground: true,
                         onBackgroundUpdate: {
-                            guard let existing = box?.existingValue(forKey: scopeKey) else { return }
+                            guard let existing = box?.existingValue(forKey: modelKey) else { return }
                             Task { await existing.load(showLoadingState: false) }
                         }
                     )
                 },
-                isLoadingAllowed: { allowsHomeAccess(scopeKey) },
+                isLoadingAllowed: { allowsHomeAccess(modelKey) },
                 sectionDiagnostics: homeVisibility.sectionDiagnostics,
                 pendingWatchMutations: pendingWatchMutations,
                 recentlyAppliedRecency: appliedWatchRecency,
@@ -162,6 +167,8 @@ struct HomeTabRuntime {
         let viewModel = resolveHomeViewModel(
             box: homeViewModelBox,
             scopeKey: appState.currentHomeScopeKey,
+            modelKey: appState.currentHomeModelKey,
+            makeMDBListHome: appState.makeMDBListHome,
             accounts: appState.accountsProviders.homeAccounts,
             profileNamespace: namespace,
             trackerWatchHistory: appState.accountsProviders.trackerWatchHistory,

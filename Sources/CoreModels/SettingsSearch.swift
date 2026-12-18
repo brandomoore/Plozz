@@ -60,6 +60,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case liveTVGuide, liveTVVisibility, profileAppearance, profileSettings, accountLibraries, seerr
     case releaseNotes, publicMetaDB
     case trakt, simkl, wetrakr, anilist, myanimelist, lastfm
+    case mdbList = "mdblist"
 
     public var trackerAccount: (rowID: String, name: String)? {
         switch self {
@@ -67,6 +68,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .trakt: ("trakt", "Trakt")
         case .simkl: ("simkl", "Simkl")
         case .wetrakr: ("wetrakr", "WeTrakr")
+        case .mdbList: ("mdblist", "MDBList")
         case .anilist: ("anilist", "AniList")
         case .myanimelist: ("mal", "MyAnimeList")
         case .lastfm: ("lastfm", "Last.fm")
@@ -75,13 +77,27 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     }
 
     public var path: [SettingsSearchLabel] {
-        if self == .seerr { return [.verbatim("Seerr")] }
-        if let trackerAccount { return SettingsSearchPage.trackers.path + [.verbatim(trackerAccount.name)] }
-        return localizedPath.map(SettingsSearchLabel.localized)
+        #if os(tvOS)
+        path(on: .television)
+        #else
+        path(on: .mobile)
+        #endif
     }
 
-    private var localizedPath: [LocalizedStringResource] {
-        switch self {
+    fileprivate func path(on platform: SettingsSearchEntry.Platform) -> [SettingsSearchLabel] {
+        if self == .seerr { return [.verbatim("Seerr")] }
+        if let trackerAccount { return SettingsSearchPage.trackers.path + [.verbatim(trackerAccount.name)] }
+        return localizedPath(on: platform).map(SettingsSearchLabel.localized)
+    }
+
+    private func localizedPath(on platform: SettingsSearchEntry.Platform) -> [LocalizedStringResource] {
+        var home: [LocalizedStringResource] {
+            platform == .television ? ["Customize Home"] : ["Screens & Navigation", "Home"]
+        }
+        var rows: [LocalizedStringResource] {
+            platform == .television ? home : home + ["Rows"]
+        }
+        return switch self {
         case .playback: ["Playback"]
         case .playerTabs: ["Playback", "Player", "Player tabs"]
         case .subtitles: ["Subtitles"]
@@ -93,19 +109,19 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .allScreens: ["Screens & Navigation", "All screens"]
         case .navigation: ["Screens & Navigation", "App navigation"]
         case .searchScreen: ["Screens & Navigation", "Search"]
-        case .home: ["Screens & Navigation", "Home"]
-        case .hero: ["Screens & Navigation", "Home", "Hero"]
-        case .heroContent: ["Screens & Navigation", "Home", "Hero", "Hero content sources"]
-        case .heroRatings: ["Screens & Navigation", "Home", "Hero", "Ratings"]
+        case .home: home
+        case .hero: home + ["Hero"]
+        case .heroContent: home + ["Hero", "Hero content sources"]
+        case .heroRatings: home + ["Hero", "Ratings"]
         case .heroTrailers: ["Trailers & theme music"]
-        case .heroDiscovery: ["Screens & Navigation", "Home", "Hero", "Discovery providers"]
-        case .heroLibraries: ["Screens & Navigation", "Home", "Hero", "Random libraries"]
-        case .heroCollections: ["Screens & Navigation", "Home", "Hero", "Collections"]
-        case .homeRows: ["Screens & Navigation", "Home", "Rows"]
-        case .homeRowStyle: ["Screens & Navigation", "Home", "Row style"]
-        case .homeFiltering: ["Screens & Navigation", "Home", "Filtering"]
-        case .homeLabels: ["Screens & Navigation", "Home", "Card labels"]
-        case .continueWatching: ["Screens & Navigation", "Home", "Rows", "Continue Watching"]
+        case .heroDiscovery: home + ["Hero", "Discovery providers"]
+        case .heroLibraries: home + ["Hero", "Random libraries"]
+        case .heroCollections: home + ["Hero", "Collections"]
+        case .homeRows: rows
+        case .homeRowStyle: home + ["Row style"]
+        case .homeFiltering: home + ["Filtering"]
+        case .homeLabels: home + ["Card labels"]
+        case .continueWatching: rows + ["Continue Watching"]
         case .libraries: ["Screens & Navigation", "Libraries"]
         case .cardLabels: ["Appearance", "Cards", "Customize labels"]
         case .externalPlayer: ["Playback", "External player"]
@@ -129,7 +145,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .profileAppearance: ["Profiles", "Appearance"]
         case .profileSettings: ["Profiles", "Manage profile"]
         case .accountLibraries: ["Sources"]
-        case .seerr, .publicMetaDB, .trakt, .simkl, .wetrakr, .anilist, .myanimelist, .lastfm: []
+        case .seerr, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: []
         case .detail: ["Screens & Navigation", "Movie & show details"]
         case .liveTV: ["Live TV"]
         case .language: ["Language"]
@@ -156,7 +172,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .sync: "icloud"
         case .metadata, .metadataDiagnostics: "sparkles.rectangle.stack"
         case .diagnostics: "ladybug"
-        case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .anilist, .myanimelist, .lastfm: "link"
+        case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: "link"
         case .seerr: "sparkles.tv"
         case .releaseNotes: "doc.text"
         }
@@ -164,7 +180,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
 
     public var requiresAdultProfile: Bool {
         switch self {
-        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen: true
+        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen, .mdbList: true
         default: false
         }
     }
@@ -262,7 +278,8 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
             if page == .theme { return [.localized("Appearance")] }
             if page == .musicPlayer { return [.localized("Appearance"), .localized("Music player")] }
         }
-        return destinationPage(on: platform).path + (subtitlePage == .appearance ? [] : [.localized(subtitlePage.title)])
+        return destinationPage(on: platform).path(on: platform)
+            + (subtitlePage == .appearance ? [] : [.localized(subtitlePage.title)])
             + (skipKind.map { [.localized($0.settingsTitle)] } ?? [])
             + (qualityNetwork.map { [.localized($0.title)] } ?? [])
     }
@@ -688,7 +705,12 @@ public enum SettingsSearchCatalog {
               keywords: "showcase discover recommendations suggestions", platform: .television,
               requiresAdultProfile: true),
         .init("home-rows", page: .home, title: "Rows",
-              keywords: "home shelves hubs sections rearrange order hide show customization"),
+              keywords: "home shelves hubs sections rearrange order hide show customization",
+              preferredQueries: ["customize home"]),
+        .init("home-row-add", page: .homeRows, title: "Add row",
+              keywords: "home shelves hubs sections collections create restore hidden rows"),
+        .init("home-row-order", page: .homeRows, title: "Row order",
+              keywords: "home shuffle daily random manual order pin unpin rows"),
         .init("home-labels", page: .home, title: "Card labels",
               keywords: "home cards captions titles names posters thumbnails"),
         .init("home-filtering", page: .home, title: "Filtering",
@@ -697,7 +719,7 @@ public enum SettingsSearchCatalog {
               keywords: "hide watched recently added home rows"),
         .init("hero-hide-watched", page: .homeFiltering, title: "Hero & discovery",
               keywords: "hide watched completed finished hero discovery"),
-        .init("home-row-preset", page: .homeRows, title: "Preset",
+        .init("home-row-preset", page: .homeRows, title: "Row preset",
               keywords: "home rows shelves hubs sections reset standard customize"),
         .init("home-row-arrangement", page: .homeRows, title: "Home rows",
               keywords: "add remove reorder rearrange move hide show home shelves hubs sections collections"),

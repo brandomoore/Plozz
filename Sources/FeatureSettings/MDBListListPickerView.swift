@@ -1,0 +1,185 @@
+#if canImport(SwiftUI)
+import CoreModels
+import CoreUI
+import MDBListService
+import SwiftUI
+
+public struct MDBListPickerView: View {
+    private let service: MDBListService
+    private let allowsDiscovery: Bool
+    private let onSelect: (MDBListReference) -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.mdbListService) private var activeService
+    @State private var originalConnection: String?
+
+    public init(
+        service: MDBListService, allowsDiscovery: Bool = false,
+        onSelect: @escaping (MDBListReference) -> Void
+    ) {
+        self.service = service
+        self.allowsDiscovery = allowsDiscovery
+        self.onSelect = onSelect
+        _originalConnection = State(initialValue: service.connectionID)
+    }
+
+    public var body: some View {
+        GroupedSettingsPage(title: "MDBList", backIdentifier: "mdblist.picker.back") {
+            if activeService === service, let connection = originalConnection, connection == service.connectionID {
+                MDBListPickerContent(
+                    service: service, connection: connection, allowsDiscovery: allowsDiscovery, onSelect: onSelect
+                )
+                    .id(connection)
+            } else {
+                Text("Connect MDBList in Settings and reopen the list picker.")
+            }
+        }
+        .tint(palette.primaryText)
+    }
+}
+
+private struct MDBListPickerContent: View {
+    let service: MDBListService
+    let connection: String
+    let allowsDiscovery: Bool
+    let onSelect: (MDBListReference) -> Void
+    @State private var owned: [MDBListCatalogEntry]?
+    @State private var liked: [MDBListCatalogEntry]?
+    @State private var nextOffset: Int?
+    @State private var link = ""
+    @State private var filter = ""
+    @State private var ownRead = MDBListCatalogOperation()
+    @State private var likedRead = MDBListCatalogOperation()
+    @State private var lookup = MDBListCatalogOperation()
+    @State private var search = MDBListCatalogOperation()
+    @State private var query = ""
+    @State private var results: [MDBListCatalogEntry]?
+    @State private var nextSearchOffset: Int?
+
+    var body: some View {
+        SettingsSectionGroup("Public list") {
+            TextField("MDBList URL", text: $link)
+                .settingsSignInFields()
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                #endif
+            Button("Use link") {
+                let input = link
+                lookup.run(service, connection: connection) { client in
+                    try await client.publicList(link: input)
+                } apply: { result in
+                    guard link == input else { return }
+                    link = ""
+                    onSelect(result)
+                }
+            }
+            .settingsActionRow()
+            .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lookup.running)
+            MDBListCatalogStatus(operation: lookup)
+        }
+        .onAppear {
+            if owned == nil { readOwned() }
+            if liked == nil { readLiked(offset: 0) }
+        }
+        .onDisappear {
+            lookup.cancel()
+            ownRead.cancel()
+            likedRead.cancel()
+            search.cancel()
+        }
+        if allowsDiscovery {
+            SettingsSectionGroup("Search public lists") {
+                TextField("List name", text: $query)
+                    .settingsSignInFields()
+                    .onChange(of: query) { _, _ in resetSearch() }
+                Button("Search") { searchPublicLists(offset: 0) }
+                    .settingsActionRow()
+                    .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || search.running)
+                rows(results, fromSearch: true)
+                MDBListCatalogStatus(operation: search)
+                if let nextSearchOffset {
+                    Button("Load more") { searchPublicLists(offset: nextSearchOffset) }
+                        .settingsActionRow()
+                        .disabled(search.running)
+                }
+            }
+            .onDisappear { resetSearch() }
+        }
+        SettingsSectionGroup {
+            TextField("Filter lists", text: $filter).settingsSignInFields()
+        }
+        SettingsSectionGroup("My Lists") {
+            rows(owned)
+            MDBListCatalogStatus(operation: ownRead)
+            if ownRead.failure != nil {
+                Button("Retry") { readOwned() }.settingsActionRow()
+            }
+        }
+        SettingsSectionGroup("Liked Lists") {
+            rows(liked)
+            MDBListCatalogStatus(operation: likedRead)
+            if nextOffset != nil || likedRead.failure != nil {
+                Button(likedRead.failure == nil ? "Load more" : "Retry") { readLiked(offset: nextOffset ?? 0) }
+                    .settingsActionRow()
+                    .disabled(likedRead.running)
+            }
+        }
+    }
+
+    @ViewBuilder private func rows(_ lists: [MDBListCatalogEntry]?, fromSearch: Bool = false) -> some View {
+        if let lists {
+            let matches = lists.filter { fromSearch || filter.isEmpty || $0.name.localizedStandardContains(filter) }
+            if matches.isEmpty { Text(!fromSearch && filter.isEmpty ? "No lists" : "No matching lists") }
+            ForEach(matches) { entry in
+                Button {
+                    guard service.connectionID == connection, service.permitsTracking(),
+                          !fromSearch || allowsDiscovery else { return }
+                    onSelect(entry.reference)
+                } label: {
+                    SettingsDisclosureLabel {
+                        Text(verbatim: entry.name)
+                    } value: {
+                        if entry.isPrivate == true { Image(systemName: "lock").accessibilityLabel("Private") }
+                        if let owner = entry.owner { Text(verbatim: owner) }
+                    }
+                }
+                .settingsActionRow()
+                .disabled(lookup.running)
+            }
+        }
+    }
+
+    private func resetSearch() {
+        search.cancel()
+        results = nil
+        nextSearchOffset = nil
+    }
+
+    private func searchPublicLists(offset: Int) {
+        guard allowsDiscovery else { return }
+        let input = query
+        search.run(service, connection: connection) { client in
+            try await client.searchPublicLists(query: input, offset: offset, allowsDiscovery: allowsDiscovery)
+        } apply: { page in
+            guard query == input, allowsDiscovery else { return }
+            let previous = offset == 0 ? [] : results ?? []
+            var seen = Set(previous.map(\.id))
+            results = previous + page.lists.filter { seen.insert($0.id).inserted }
+            nextSearchOffset = page.nextOffset
+        }
+    }
+
+    private func readOwned() {
+        ownRead.run(service, connection: connection) { try await $0.ownedLists() } apply: { owned = $0 }
+    }
+
+    private func readLiked(offset: Int) {
+        likedRead.run(service, connection: connection) { try await $0.likedLists(offset: offset) } apply: { page in
+            var seen = Set((liked ?? []).map(\.id))
+            liked = (liked ?? []) + page.lists.filter { seen.insert($0.id).inserted }
+            nextOffset = page.nextOffset
+        }
+    }
+}
+#endif

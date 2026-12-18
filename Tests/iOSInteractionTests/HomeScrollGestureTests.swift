@@ -3,6 +3,59 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
+    func testEditHomeOpensRowAndAddSheetsAndRestoresTheRemovedRow() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        func tap(_ identifier: String) {
+            let button = app.buttons[identifier].firstMatch
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+            button.tap()
+        }
+        tap("home-profile-menu")
+        XCTAssertTrue(app.buttons["home-profile-settings"].waitForExistence(timeout: 5))
+        tap("home-profile-edit")
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["home-edit-hero"].exists, "A disabled hero must not reserve an editor slot.")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-"))
+        let first = rows.firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let id = first.identifier
+        tap(id)
+        tap("home-edit-close")
+        tap(id.replacingOccurrences(of: "home-edit-", with: "home-remove-"))
+        XCTAssertTrue(app.buttons[id].waitForNonExistence(timeout: 5))
+        tap("home-edit-undo")
+        XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        tap("home-edit-options")
+        XCTAssertTrue(app.buttons["home-options-order"].waitForExistence(timeout: 5))
+        tap("home-options-hero")
+        let enabled = app.switches["hero-enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.tap()
+        app.navigationBars["Hero"].buttons.firstMatch.tap()
+        tap("home-edit-close")
+        if !app.buttons["home-remove-hero"].isHittable { app.swipeDown() }
+        tap("home-remove-hero")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForNonExistence(timeout: 5))
+        tap("home-edit-undo")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForExistence(timeout: 5))
+        tap("home-edit-add")
+        tap("home-add-collection")
+        tap("home-content-choice-watchlist")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["collection-section-display"].exists)
+        tap("collection-section-save")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForNonExistence(timeout: 5))
+        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
+        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Watchlist"))
+        tap("home-edit-done")
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
+    }
+
     func testDenseHomeScrollAndDeceleration() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

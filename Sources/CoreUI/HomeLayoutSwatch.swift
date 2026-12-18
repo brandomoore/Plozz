@@ -18,6 +18,48 @@ private enum HomeLayoutPreviewColors {
     static let tileBottom = Color(white: 0.24)
 }
 
+public struct HomeRowLayoutSwatch: View {
+    let style: CollectionSection.CardStyle
+
+    public init(style: CollectionSection.CardStyle) {
+        self.style = style
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let gap = width * 0.035
+            let count: CGFloat = style == .poster ? 3 : style == .landscape ? 2 : 1
+            let tile = (width - gap * (count + 1)) / (count + 0.25)
+            VStack(alignment: .leading, spacing: gap) {
+                Capsule().fill(HomeLayoutPreviewColors.text).frame(width: width * 0.38, height: gap)
+                HStack(spacing: gap) {
+                    ForEach(0...Int(count), id: \.self) { index in
+                        RoundedRectangle(cornerRadius: gap)
+                            .fill(LinearGradient(
+                                colors: [HomeLayoutPreviewColors.artTop, HomeLayoutPreviewColors.artBottom],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ))
+                            .opacity(index == 0 ? 1 : 0.65)
+                            .frame(width: tile, height: tile * (style == .poster ? 1.5 : 9 / 16))
+                            .overlay(alignment: .bottomLeading) {
+                                if style == .featured {
+                                    Capsule().fill(HomeLayoutPreviewColors.wordmark)
+                                        .frame(width: tile * 0.45, height: gap).padding(gap * 1.5)
+                                }
+                            }
+                    }
+                }
+            }
+            .padding(.leading, gap)
+            .frame(height: proxy.size.height)
+        }
+        .background(HomeLayoutPreviewColors.page)
+        .clipShape(RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.content))
+        .accessibilityHidden(true)
+    }
+}
+
 /// A drawing of Home in one ``HeroStyle``, laid out in the TV's own 1920 × 1080
 /// points and scaled to fit. Navigation chrome is omitted so the illustrations
 /// describe the Home layout independently of the profile's navigation style.

@@ -340,10 +340,19 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         liveTV: HomeLiveTVSnapshot = .empty, presentation: LibraryPresentationSettings = .default,
         showsEmptySectionMessages: Bool = true, now: Date = Date()
     ) -> [HomePresentationRow] {
-        HomePresentationRow.resolve(
+        var content = content
+        // A retained screen can still hold the last snapshot while its Home
+        // owner is being replaced. Never replay a retired catalog grant.
+        if content.collectionRows.contains(where: { $0.definition.sources.contains(where: \.isMDBList) }) {
+            let context = mdbListHome
+            content.collectionRows.removeAll { row in
+                (!row.items.isEmpty || !row.sourceItems.isEmpty) && !row.canReuseListContent(in: context)
+            }
+        }
+        return HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
             upcoming: homeReleases(for: content, visibility: visibility, now: now), presentation: presentation,
-            showsEmptySectionMessages: showsEmptySectionMessages,
+            showsEmptySectionMessages: showsEmptySectionMessages, accounts: accounts,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )
     }
@@ -573,6 +582,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// retained model must still receive completion and server-confirmation events.
     @ObservationIgnored private nonisolated(unsafe) var watchMutationObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var watchlistProviderObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var mdbListObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var collectionRefreshTask: Task<Void, Never>?
     @ObservationIgnored var collectionRefreshQueue = HomeCollectionRefreshQueue()
     @ObservationIgnored private var collectionRefreshWorkerGeneration: UInt64 = 0
@@ -633,6 +643,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         accounts: [ResolvedAccount],
         profileNamespace: String? = nil,
         trackerWatchHistory: TrackerWatchHistory? = nil,
+        mdbListHome: MDBListHomeContext? = nil,
         aggregator: HomeAggregator = HomeAggregator(),
         layoutStore: HomeLayoutStoring = HomeLayoutStore(),
         contentStore: HomeContentStoring = NoOpHomeContentStore(),
@@ -657,6 +668,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         onInitialLiveLoadSettled: @escaping @MainActor () -> Void = {}
     ) {
         self.accounts = accounts
+        recommendationContext = HomeRecommendationScope(mdbListHome: mdbListHome)
         let history = trackerWatchHistory ?? accounts.lazy.compactMap { $0.provider.trackerWatchHistory }.first
         self.trackerWatchHistory = history
         self.historyRevision = history?.revision
@@ -706,6 +718,22 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 guard let change = note.object as? WatchlistProviderChange else { return }
                 self?.recommendationContext.refresh()
                 self?.scheduleCollectionRefresh(after: change)
+            }
+        }
+        if let mdbListHome {
+            mdbListObserver = NotificationCenter.default.addObserver(
+                forName: .mdbListCatalogDidChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isInvalidated, mdbListHome.isCurrent(),
+                          HomeCollectionRow.plannedDefinitions(
+                              accounts: self.accounts, visibility: self.currentVisibility()
+                          ).contains(where: {
+                              $0.sources.contains(where: \.isMDBList)
+                          }) else { return }
+                    self.setNeedsRefresh()
+                    if self.canLoadContent { self.scheduleHistoryReload() }
+                }
             }
         }
         observeHistoryAuthority()
@@ -848,6 +876,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         historyRemovalTask?.cancel()
         if let watchMutationObserver { NotificationCenter.default.removeObserver(watchMutationObserver) }
         if let watchlistProviderObserver { NotificationCenter.default.removeObserver(watchlistProviderObserver) }
+        if let mdbListObserver { NotificationCenter.default.removeObserver(mdbListObserver) }
         collectionRefreshTask?.cancel()
         aggregationTask?.cancel()
         unmergedTask?.cancel()
@@ -953,11 +982,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 // reloading there would reshuffle the row under the viewer for
                 // nothing.
                 let age = lastLoadedAt.map { Date().timeIntervalSince($0) }
-                let isStale = forceRefresh || needsContentRefresh || (age ?? .infinity) >= policy.refreshAfter
+                let refreshRequested = forceRefresh || needsContentRefresh || visibility.needsRowDayRefresh
+                let isStale = refreshRequested || (age ?? .infinity) >= policy.refreshAfter
                 ContinueWatchingDiagnostics.emit(ContinueWatchingDiagnostics.refreshLine(
                     trigger: trigger,
                     willReload: isStale,
-                    reason: forceRefresh || needsContentRefresh ? "requested" : isStale
+                    reason: refreshRequested ? "requested" : isStale
                         ? "stale age=\(age.map { String(format: "%.0fs", $0) } ?? "never") > \(Int(policy.refreshAfter))s"
                         : "fresh age=\(age.map { String(format: "%.0fs", $0) } ?? "never")"
                 ))
@@ -2044,6 +2074,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard !(trackerOnly && row.definition.sources.contains(where: \.isHistoryFeed)),
                   row.items.isEmpty, row.isLoading || row.failure != nil,
                   let cached = previous.first(where: { $0.definition == row.definition }) else { return row }
+            if row.definition.sources.contains(where: \.isMDBList) {
+                guard row.failure?.deniesLibraryAccess != true, row.failure != .notFound,
+                      cached.canReuseListContent(in: mdbListHome)
+                else { return row }
+            }
             var row = row
             row.items = cached.items
             row.hasMore = cached.hasMore
@@ -2469,7 +2504,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         return scoped
     }
 
-    @ObservationIgnored private let recommendationContext = HomeRecommendationScope()
+    @ObservationIgnored private let recommendationContext: HomeRecommendationScope
 
     public var recommendationScope: HomeRecommendationScope? {
         guard !isInvalidated, isSnapshotAccessAllowed() else { return nil }
@@ -2852,13 +2887,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     func scheduleCollectionRefresh(after change: WatchlistProviderChange) {
         guard change.profileNamespace == profileNamespace else { return }
         let visibility = currentVisibility()
-        let sections = visibility.collectionSections.filter {
+        let sections = HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: visibility).filter {
             $0.collectionSources.contains {
                 $0.accountID == change.accountID && $0.serverUserID == change.serverUserID
                     && $0.libraryKey.map(visibility.isEnabled) != false
                     && accounts.contains(where: $0.matches)
             }
-                && visibility.isHomeRowVisible(HomeRowChoice(collectionSection: $0))
         }
         guard !sections.isEmpty else { return }
         collectionRefreshQueue.enqueue(sections, now: .now)
@@ -2883,10 +2917,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private func collectionRefreshWork(for request: HomeCollectionRefreshQueue.Request) -> CollectionRefreshWork? {
         guard collectionRefreshQueue.contains(request) else { return nil }
         let visibility = currentVisibility()
+        let sections = HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: visibility)
         guard !isLoading, state.value != nil,
-              visibility.collectionSections.contains(where: {
+              sections.contains(where: {
                   $0.collectionSources.contains(where: { $0.id == request.source.id })
-                      && visibility.isHomeRowVisible(HomeRowChoice(collectionSection: $0))
               }),
               request.source.libraryKey.map(visibility.isEnabled) != false,
               let account = accounts.first(where: request.source.matches) else {
@@ -2895,9 +2929,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         return CollectionRefreshWork(
             account: account, visibility: visibility, loadGeneration: loadGeneration,
-            completeMembership: visibility.collectionSections.contains {
+            completeMembership: sections.contains {
                 !$0.query.isDefault && $0.collectionSources.contains { $0.id == request.source.id }
-                    && visibility.isHomeRowVisible(HomeRowChoice(collectionSection: $0))
             }
         )
     }

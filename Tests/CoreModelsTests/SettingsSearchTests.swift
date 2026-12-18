@@ -96,6 +96,23 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
+    func testMDBListSearchRoutesToSpecificTrackerControlsAndExcludesKids() throws {
+        let locale = Locale(identifier: "en_US")
+        for platform: SettingsSearchEntry.Platform in [.phone, .tablet, .television] {
+            let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
+            for (query, target) in [
+                ("MDBList", "mdblist-account"), ("MDBList watchlist", "mdblist-watchlist"),
+                ("MDBList track playback", "tracker-enabled-mdblist"), ("MDBList manage lists", "mdblist-lists")
+            ] {
+                let match = try XCTUnwrap(search.results(for: query).first, query)
+                XCTAssertEqual(match.anchorID, target, query)
+                XCTAssertEqual(match.destinationPage(on: platform).trackerAccount?.rowID, "mdblist")
+                XCTAssertEqual(match.destinationPath(on: platform).map { $0.resolved(locale: locale) }, ["Trackers", "MDBList"])
+            }
+            XCTAssertFalse(SettingsSearchCatalog.entries(on: platform, isKids: true).contains { $0.page == .mdbList })
+        }
+    }
+
     func testHeroFindsItsOwnPageBeforeTheDetailBackground() {
         for platform: SettingsSearchEntry.Platform in [.phone, .tablet, .television] {
             let index = SettingsSearchIndex(
@@ -184,6 +201,24 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearchCatalog.entry(id: "hero-ratings")?.page, .heroRatings)
         XCTAssertEqual(SettingsSearchCatalog.entry(id: "hero-enabled")?.page, .hero)
         XCTAssertEqual(SettingsSearchCatalog.entry(id: "home-row-style")?.page, .home)
+    }
+
+    func testHomeSearchFollowsThePlatformHierarchyAndFindsRowActions() throws {
+        let locale = Locale(identifier: "en_US")
+        for platform: SettingsSearchEntry.Platform in [.phone, .tablet, .television] {
+            let home = platform == .television ? ["Customize Home"] : ["Screens & Navigation", "Home"]
+            let rows = platform == .television ? home : home + ["Rows"]
+            let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
+            for (query, id, path) in [
+                ("Customize Home", "home-rows", home), ("Add row", "home-row-add", rows),
+                ("Row order", "home-row-order", rows), ("Shuffle daily", "home-row-order", rows),
+                ("Row preset", "home-row-preset", rows), ("Hero", "hero-enabled", home + ["Hero"])
+            ] {
+                let result = try XCTUnwrap(search.results(for: query).first)
+                XCTAssertEqual(result.id, id, query)
+                XCTAssertEqual(result.destinationPath(on: platform).map { $0.resolved(locale: locale) }, path, query)
+            }
+        }
     }
 
     func testModelBackedFamiliesAreExhaustive() {

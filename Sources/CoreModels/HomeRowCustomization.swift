@@ -1,5 +1,45 @@
 import Foundation
 
+/// A local calendar day, not a rolling 24-hour window. A Home load captures
+/// one value for its row order, custom feeds, previews and subsequent pages.
+package struct HomeRowDay: Equatable, Sendable {
+    private var ordinal: Int
+
+    package init(_ date: Date = .now, timeZone: TimeZone = .current) {
+        // Apply the offset at this instant, not at the start of the day or era.
+        let wallClock = date.timeIntervalSince1970 + Double(timeZone.secondsFromGMT(for: date))
+        ordinal = Int(floor(wallClock / 86_400))
+    }
+
+    package var tomorrow: Self {
+        var next = self
+        next.ordinal += 1
+        return next
+    }
+
+    func selection<T>(from choices: [T]) -> T? {
+        guard !choices.isEmpty else { return nil }
+        let index = ordinal % choices.count
+        return choices[index < 0 ? index + choices.count : index]
+    }
+
+    func shuffled(_ ids: [HomeRowID]) -> [HomeRowID] {
+        guard ids.count > 1 else { return ids }
+        // Rotate the lead to guarantee a change even with just two rows.
+        // Rank the rest by stable IDs so arriving feeds don't reshuffle every pair.
+        let first = selection(from: ids.sorted { $0.presentationID < $1.presentationID })
+        return ids.map { id in
+            let rank = "\(ordinal):\(id.presentationID)".utf8.reduce(UInt64(14_695_981_039_346_656_037)) {
+                ($0 ^ UInt64($1)) &* 1_099_511_628_211
+            }
+            return (id: id, rank: rank)
+        }.sorted {
+            if $0.id == first || $1.id == first { return $0.id == first && $1.id != first }
+            return $0.rank < $1.rank
+        }.map(\.id)
+    }
+}
+
 public struct HomeRowAppearance: Codable, Equatable, Sendable {
     public var style: CollectionSection.CardStyle?
     public var titleLogo: LandscapeTitleLogo

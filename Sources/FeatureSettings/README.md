@@ -1,6 +1,6 @@
 # FeatureSettings
 
-**Tracker v1 exposure:** Connecting a tracker starts its supported tracking activity.
+**Tracker v1 exposure:** Except for MDBList, connecting a tracker starts its supported tracking activity.
 The first switch is named for the service (for example, **Use Trakt**). Turning it off
 pauses tracking without disconnecting. **Watch history** groups 2-way sync, its libraries
 and the last result. An **Experimental** badge appears beside **2-way sync** before and after
@@ -17,9 +17,21 @@ tracker activity into matching titles on selected media shares in Plozz. Enablin
 imports existing watches and supported paused positions without a second confirmation.
 For Plex, Emby, Silo, and Jellyfin libraries, Plozz can report playback to the tracker,
 but 2-way sync does not import watch history back into those libraries.
-One-time imports and exports, PublicMetaDB watchlists, history management, ratings, contributions,
+Outside MDBList, one-time imports and exports, PublicMetaDB watchlists, history management, ratings, contributions,
 discovery, external-ID tools, and the Last.fm listening-history browser are not v1 destinations.
 The implementation notes for those tools below describe deferred code, not shipping entry points.
+
+**Trackers → MDBList** appears only for an authorized adult profile with a usable
+app registration. Apple TV shows a QR code and manual code. iPhone and iPad use
+an ephemeral web session with PKCE when the app has its registered HTTPS callback,
+otherwise a registered device-code client. The account page explains MDBList's
+read/write access before authorization. Connecting alone enables neither playback
+reporting nor bidirectional watchlist sync. **Manage lists** works without either
+switch. **Track playback** enables reporting; avoid duplicate reporting from a
+server plugin. Ongoing sync for eligible media shares is a separate choice.
+Comparison and export require review before writing and are hidden when using
+only trackers for watch history. Settings search opens the matching control or
+the connection prerequisite, never an authorization request.
 
 PublicMetaDB catalog labels load verified title names, retaining the exact TMDB
 ID and child coordinates as a fallback when lookup is unavailable. **Open title
@@ -1022,15 +1034,17 @@ watch history and planning-list behavior are documented in
 ## Responsibility
 
 - **Screen customization hierarchy** follows task boundaries. Screens & Navigation presents
-  App navigation and All screens before Home, Libraries, Movie & show details,
+  App navigation and All screens before Home (mobile only), Libraries, Movie & show details,
   and Music player (TV only). Shared and screen-specific destinations are separated
   without an extra category heading. Navigation labels name destinations;
   explanatory copy uses "screen" for destinations and "view" for grid/list presentation.
   The App navigation entry and destination share that title on TV and mobile.
-  Home opens Layout/Hero, Card labels, Rows, or Filtering through matching
-  full-height navigation rows, without redundant subtitles. TV shows the current
-  layout as a secondary value. Home rows owns Preset, one Add row action, the
-  row list, and Edit/Done. Mobile uses a native toolbar editing action; TV places
+  On TV, **Settings → Customize Home** opens a single column. **Add row** gets
+  entry focus, followed by **Row order** and the current rows. **Home settings**
+  groups Hero, Row style, Card labels, Filtering, and the row preset below them.
+  On mobile, Home keeps separate Hero, Card labels, Rows, and Filtering links.
+  Rows opens the shared editor, including **Row order**. Mobile uses a native
+  toolbar editing action; TV places
   the native action inline with the scrolling page title and Back control.
   Editing remains available for one row so it can be removed; movement does not.
   Presets and reordering never change page appearance. Showcase's fixed Discovery
@@ -1153,34 +1167,39 @@ watch history and planning-list behavior are documented in
   In the editor, Add row, and reorder rows, the mark sits beside the
   library/server name on the second line rather than before the section title;
   generic row glyphs appear only during reordering.
-  An inline Preset selector sits below the title, with up/down chevrons beside
-  its current value to expose the native menu; mobile uses a secondary heading
+  The preset selector uses up/down chevrons beside its current value to expose
+  the native menu; mobile uses a secondary heading
   with a trailing native menu capsule and a divider, not another section card.
   It scrolls with the content and stacks at large text sizes when needed.
-  One full-width Add row action appears below Preset and above the editable rows.
-  A centered plus-and-label, native capsule style, and vertical spacing distinguish
-  the action from the editable rows. Edit/Done switches to native movement controls
-  with no Hidden drop zone. Hero and Row style remain separate Home settings.
+  In Settings, **Add row** sits above the editable rows. On iPhone and iPad,
+  **Edit Home** also offers a bottom action that opens the same choices in a sheet.
+  The sheet expands when entering a picker and closes after adding the row.
+  Hero and Row style remain separate Home settings.
   Mobile uses the shared page inset without extra gutters.
   **Upcoming** includes movies, series premieres, season premieres, and other
   episodes by default. Each Upcoming row has its own **Include** choices.
-  In **Add row → Custom row → Content**, selecting only **Upcoming** creates a
+  In **Add row → Custom row**, selecting only **Upcoming** creates a
   release row with its own name, layout, and filters. Its preview uses the Home release
   rail at Home's mobile width, without a second Settings inset. Adding other sources
   uses the normal mixed-content editor instead. Hiding or reordering an Upcoming
   row doesn't affect another copy or the full calendar.
-  Add row separates **Custom row** from **Available rows** not already
-  shown. Empty results omit the empty heading; discovery failures show source
-  errors and Retry instead of claiming no rows are available. A custom row's
-  **Content** picker can combine collections, video playlists, video libraries,
-  recommendation feeds, Watchlist, Continue Watching, and Recently Added.
+  **Existing row** previews rows not already shown and opens a searchable list.
+  It is omitted when there are none. Discovery failures show source errors and
+  Retry. **Custom row** opens a source picker first. One choice opens the editor
+  immediately, with its name as the default. **Sources** reopens the picker to
+  combine collections, video playlists, video libraries, recommendation feeds,
+  Watchlist, Continue Watching, Recently Added, and [MDBList](../MDBListService)
+  lists for a connected profile. Multiple sources can instead **Rotate daily**;
+  previewing another source never changes the rotation or the stored order.
+  **Row order** shuffles rows daily, independently of source rotation. Pinned
+  rows retain their positions, and switching shuffle off restores manual order.
   Selection order determines the interleave; duplicate titles retain their
   existing cross-source identity and playback references. Unavailable saved
   sources remain visible and removable. An existing row cannot lose its last
   source; a new empty draft cannot be saved.
   The picker uses standard grouped Settings choice rows. A separate compact
-  Selected summary includes nested sources and their library/server context,
-  with explicit remove buttons instead of duplicate checkmarks. Collection and
+  **Selected** count opens a review of nested sources and their library/server
+  context, with explicit remove buttons. Collection and
   playlist drill-ins do not repeat that summary. Done returns one level without
   saving a new row: mobile retains the editor's toolbar save, TV existing rows
   autosave, and TV new rows still require Add to Home.
@@ -1188,13 +1207,14 @@ watch history and planning-list behavior are documented in
   remote, asks whether to Add to Home, Discard, or Keep Editing. Add to Home
   remains unavailable without valid content, and a failed save keeps the editor
   open with its error. Untouched or fully reverted drafts leave without prompting;
-  navigating into Content does not count as leaving the editor.
+  navigating into Sources does not count as leaving the editor.
   Container selections project the original sources binding through a writable
   key path, so checkmarks update immediately in retained TV destinations without
   a separate selection cache.
   The editor separates Content from Layout (see [Home terminology](../../CONTEXT.md)).
-  Content, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group.
-  Mobile Sort, Filter, Layout and Logo menus match the other editor rows' 44-point minimum
+  Sources, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group.
+  Custom layouts use the same preview cards as Appearance. Built-in rows retain
+  the **Default** layout option. Mobile menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout
   for landscape rows. Apple TV Showcase offers Posters and Landscape. It previews
@@ -1368,7 +1388,7 @@ watch history and planning-list behavior are documented in
   Network-share aliases are a separate feature.
 - `ProfileSettingsCategory` in CoreUI owns the cross-platform profile category
   order, names, icons, and summaries: Playback, Subtitles, Trailers & theme music, Live TV, Libraries,
-  Appearance, Screens & Navigation, Trackers, Language. Compact mobile windows
+  Appearance, Customize Home (TV only), Screens & Navigation, Trackers, Language. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
   starts with inline theme previews and controls, followed by Music player on beta
@@ -1517,9 +1537,8 @@ watch history and planning-list behavior are documented in
   directional movement, without resizing or sliding across the screen.
   Back from a category restores its selected row and retained scroll position;
   Back from a child returns one page. Playback initially owns focus, not a second pane.
-  Home's Edit shortcut opens Home directly but remembers Screens & Navigation
-  as its root category, so returning leaves a real enabled row to focus rather
-  than gating every category behind a subpage-only route.
+  Home's customization shortcut opens the same Customize Home category. Back
+  restores that category in Settings, even if the shortcut replaced a search.
   The remembered category only restores navigation: native focus owns the row's
   highlight and selected accessibility trait. Moving to profile actions, credits,
   or any other root control must not leave an inactive category highlighted.
@@ -1541,7 +1560,7 @@ watch history and planning-list behavior are documented in
   A setting's label and current value form one control, not a detached value pill.
   Appearance contains Theme (including gradient backgrounds and Liquid Glass),
   Cards (with Display Size last), Artwork and Circadian Mode.
-  Screens & Navigation contains App navigation, All screens, Home, Libraries,
+  Screens & Navigation contains App navigation, All screens, Libraries,
   Movie & show details and Music player. Moving these controls does not change their profile-scoped stores.
   Playback groups
   audio, autoplay/Up Next, marker skipping, seeking and display fades.
@@ -1576,7 +1595,7 @@ watch history and planning-list behavior are documented in
   These are configured source names, not discovered sections such as Movies or
   Music, so they remain visible before discovery or while a server is offline.
   Profile categories start with Playback, Subtitles, Trailers & theme music,
-  Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
+  Live TV and Libraries, then Appearance, Customize Home, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
   Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and
@@ -1703,8 +1722,8 @@ watch history and planning-list behavior are documented in
   observation stays in that small row, not the Settings workspace. Other Settings
   categories no longer carry a global scan card; mobile and browsing banners
   retain their existing behavior.
-- `IntegrationsDetailView` — "Trackers" page: connect/disconnect for Trakt,
-  Simkl, AniList & MyAnimeList (delegates to each tracker service) plus the
+- `IntegrationsDetailView` — "Trackers" page: account controls for the
+  configured tracker services, including MDBList, plus the
   Watch Status across-servers sync toggle.
 - `PreferenceDetailViews` — subtitle behaviour / spoiler / diagnostics /
   Home-customization preferences. Subtitle *behaviour* (mode, language,

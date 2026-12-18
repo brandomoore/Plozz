@@ -266,7 +266,13 @@ final class ProfilePickerInteractionTests: XCTestCase {
         decline.tap()
         let settings = app.buttons["Settings for Alex"].firstMatch
         XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        let opensHomeMenu = settings.identifier == "home-profile-menu"
         settings.tap()
+        if opensHomeMenu {
+            let wholeApp = app.buttons["home-profile-settings"]
+            XCTAssertTrue(wholeApp.waitForExistence(timeout: 5))
+            wholeApp.tap()
+        }
         let settingsMenu = app.scrollViews.containing(.staticText, identifier: "settings-expanded-title").firstMatch
         let profiles = settingsMenu.buttons["Profiles"].firstMatch
         for _ in 0..<6 {
