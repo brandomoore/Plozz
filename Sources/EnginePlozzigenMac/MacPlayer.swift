@@ -5,9 +5,11 @@ import AppKit
 import AVKit
 import Combine
 import CoreModels
+import struct CoreModels.MusicTrack
 import CoreNetworking
 import EngineTransport
 import MediaTransportCore
+import MediaPlayer
 import SharedRendering
 import SwiftUI
 import UniformTypeIdentifiers
@@ -237,6 +239,60 @@ package final class MacPlayer {
         return false
     }
     package var musicPaused: Bool { isMusic && state == .paused }
+
+    package func enableSystemPlayback(acceptsCommands: @escaping @MainActor () -> Bool) {
+        // Mac uses the engine's own surface, not AVPlayerViewController. Keep exactly
+        // one system publisher across the native, software and audio-only routes.
+        engine.ownsAudioNowPlaying = true
+        engine.ownsVideoNowPlayingSession = true
+        engine.ownsVideoNowPlayingCommands = true
+        engine.ownsSoftwareNowPlaying = true
+        engine.remoteSkipInterval = forward.seconds
+        engine.nowPlayingCommandInterceptor = { [weak self] command in
+            guard let self, !stopped, acceptsCommands() else { return true }
+            switch command {
+            case .skip(let seconds):
+                if seconds < 0 { skipBackward() } else { skipForward() }
+            case .changePosition(let time):
+                seek(time)
+            default:
+                return false
+            }
+            return true
+        }
+    }
+
+    package func setSystemTrackCommands(next: (@MainActor @Sendable () -> Void)?,
+                                        previous: (@MainActor @Sendable () -> Void)?) {
+        guard !stopped else { return }
+        engine.setNowPlayingTrackCommands(next: next, previous: previous)
+    }
+
+    private var systemMediaType: MPNowPlayingInfoMediaType {
+        if isMusic { return .audio }
+        if case .url(let url) = input, url.isFileURL,
+           UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true { return .audio }
+        return .video
+    }
+
+    package func setSystemMedia(track: MusicTrack?, artwork: CGImage? = nil) {
+        guard !stopped else { return }
+        let video = panelContent?.info
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track?.title ?? video?.title ?? title,
+            MPNowPlayingInfoPropertyMediaType: systemMediaType.rawValue
+        ]
+        if let artist = track?.artistName ?? video?.subtitle { info[MPMediaItemPropertyArtist] = artist }
+        if let album = track?.albumTitle { info[MPMediaItemPropertyAlbumTitle] = album }
+        if let artwork {
+            let size = CGSize(width: artwork.width, height: artwork.height)
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: size) { @Sendable _ in
+                NSImage(cgImage: artwork, size: size)
+            }
+        }
+        engine.setNowPlayingInfo(info)
+    }
+
     package func activeLyricLine(in lyrics: Lyrics) -> AnyPublisher<Int?, Never> {
         guard lyrics.isSynced else { return Just(nil).eraseToAnyPublisher() }
         return seekPosition.combineLatest(engine.clock.$currentTime)
@@ -676,6 +732,11 @@ package final class MacPlayer {
         transportReader = nil
         reader?.closeAllReaders()
         engine.stop()
+        if engine.ownsAudioNowPlaying {
+            engine.setNowPlayingTrackCommands(next: nil, previous: nil)
+            engine.nowPlayingCommandInterceptor = nil
+            engine.setNowPlayingInfo([:])
+        }
         scopedFiles.forEach { $0.stopAccessingSecurityScopedResource() }
         scopedFiles.removeAll()
         if let provider, let request {

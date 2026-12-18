@@ -330,6 +330,12 @@ The top-left X returns to browsing without stopping music.
 The cover travels between the dock and Now Playing using the iPad player's
 spring and fades. Reduce Motion makes both transitions immediate.
 
+Music, videos, local files and Live TV also use macOS **Now Playing** for
+system media controls. macOS decides where these appear. The card follows
+the current title, playback position and artwork when available. Music
+offers Previous and Next according to the queue and Repeat. Live TV has no
+seek controls. Closing playback clears the card.
+
 **Lyrics** (Option-Command-L) follows the current line using the same timing
 as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,
 then click to seek. Plain lyrics scroll manually. The Mac

@@ -942,7 +942,9 @@ the existing packet ceiling. The optional frame ASS patch is rebased to this pin
 It adds upstream AAC/PCE handling, PCM decoder coverage, subtitle-seek corrections
 and bounded packet-cache waits. Our authored intervals, custom-title MEL
 inspection and cancellation, and native selection-reader fixes remain intact.
-Plozz keeps Now Playing ownership; the new engine-owned publishers stay off.
+On iOS and tvOS Plozz keeps Now Playing ownership; the engine-owned publishers
+stay off. The [native Mac client](../Sources/AppShellMac/README.md) uses
+the engine's shared macOS publisher for its custom playback surfaces.
 Only the `DolbyVisionFelCurves` optional component is compiled. The fork explicitly
 defines it for Xcode, which does not forward the transitive SwiftPM trait define;
 integration tests assert the linked capability, not just manifest intent.

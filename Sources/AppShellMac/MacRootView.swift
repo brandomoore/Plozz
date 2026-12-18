@@ -724,7 +724,10 @@ public final class MacSession {
     var queueOccurrences: [Int] { musicOrder.occurrences }
     var queueShuffled: Bool { musicOrder.isShuffled }
     var queueIndex: Int { musicCursor.index }
-    var repeatQueue = false
+    var repeatQueue = false {
+        didSet { if repeatQueue != oldValue { refreshMusicCommands() } }
+    }
+    let publishesSystemPlayback: Bool
     @ObservationIgnored private var volume: Double = 1
     private let playlistDirectory: URL?
     private let liveTVStorage: (any SecureStoring)?
@@ -737,10 +740,14 @@ public final class MacSession {
     var busy = false
 
     private let homeCacheDirectory: URL?
-    public convenience init() { self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory()) }
+    public convenience init() {
+        self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true)
+    }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
-         playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil) {
+         playlistDirectory: URL? = nil, liveTVStorage: (any SecureStoring)? = nil, homeCacheDirectory: URL? = nil,
+         publishesSystemPlayback: Bool = false) {
+        self.publishesSystemPlayback = publishesSystemPlayback
         self.homeCacheDirectory = homeCacheDirectory
         self.defaults = defaults
         self.liveTVStorage = liveTVStorage
@@ -1562,6 +1569,7 @@ public final class MacSession {
         let start = position == .next ? queueIndex + 1 : queue.count
         musicOrder.insert(tracks, after: queueIndex, playNext: position == .next)
         musicSections[scope.section.id, default: []].formUnion(queueOccurrences[start..<(start + tracks.count)])
+        refreshMusicCommands()
     }
 
     enum MusicQueueEdit {
@@ -1592,6 +1600,20 @@ public final class MacSession {
         case .shuffle:
             musicCursor.index = musicOrder.toggleShuffle(keeping: queueIndex)
         }
+        refreshMusicCommands()
+    }
+
+    private func refreshMusicCommands() {
+        guard publishesSystemPlayback, let player, player.isMusic, musicLibrariesAvailable else { return }
+        @MainActor func action(_ offset: Int) -> (@MainActor @Sendable () -> Void)? {
+            guard repeatQueue || queue.indices.contains(queueIndex + offset) else { return nil }
+            return { [weak self, weak player] in
+                guard let self, let player, self.player === player, self.musicLibrariesAvailable,
+                      self.repeatQueue || self.queue.indices.contains(self.queueIndex + offset) else { return }
+                self.advance(by: offset)
+            }
+        }
+        player.setSystemTrackCommands(next: action(1), previous: action(-1))
     }
 
     private func retainQueuedSections() {
@@ -1659,7 +1681,18 @@ public final class MacSession {
             musicCursor.suspended = nil
         }
         player.volume = volume
+        if publishesSystemPlayback {
+            let requiresOwner = owner != nil
+            player.enableSystemPlayback { [weak self, weak player, weak owner] in
+                guard let self, let player, self.player === player, !self.busy, self.unlockRequest == nil else { return false }
+                if player.isMusic && !self.musicLibrariesAvailable { return false }
+                guard let owner else { return !requiresOwner }
+                return self.library?.source(owner.account.id) === owner && owner.authorized && self.profileID == owner.profileID
+            }
+            player.setSystemMedia(track: player.isMusic && musicLibrariesAvailable ? queue[queueIndex] : nil)
+        }
         self.player = player
+        refreshMusicCommands()
     }
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil,
@@ -1883,6 +1916,12 @@ public struct MacRootView: View {
         }
         .environment(session)
         .environment(\.musicDockGeometry, musicDock)
+        .background {
+            if session.publishesSystemPlayback, let player = session.player {
+                MacSystemMediaUpdates(session: session, player: player)
+                    .id(ObjectIdentifier(player))
+            }
+        }
         .macMediaPreferences(session.viewer)
         .focusedSceneValue(\.macSession, session)
         .task(id: session.player == nil) {

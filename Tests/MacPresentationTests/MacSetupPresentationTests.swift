@@ -3,11 +3,13 @@ import AVFoundation
 import Combine
 import CoreImage
 import CoreModels
+import struct CoreModels.MusicTrack
 @testable import EnginePlozzigenMac
 import FeatureAuthCore
 import FeatureDiscoveryCore
 import FeatureLiveTVCore
 import MediaDownloads
+import MediaPlayer
 import ProviderIPTV
 import ProviderPlex
 import ProviderSilo
@@ -1237,7 +1239,8 @@ final class MacSetupPresentationTests: XCTestCase {
             return .json(#"{"Items":[],"TotalRecordCount":0}"#)
         }
         addTeardownBlock { await server.stop() }
-        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore(),
+                                 publishesSystemPlayback: true)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         let source = MediaServer(id: "music", name: "Records", baseURL: try await server.start(), provider: .jellyfin)
         session.choosingServer = true
@@ -1283,6 +1286,23 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Music didn't start") { (session.player?.engine.currentTime ?? 0) > 0.2 }
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)
+        let center = MPNowPlayingInfoCenter.default()
+        let commands = MPRemoteCommandCenter.shared()
+        try await waitFor("Missing macOS music card or artwork") {
+            center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == tracks[0].title &&
+                center.nowPlayingInfo?[MPMediaItemPropertyArtwork] is MPMediaItemArtwork && center.playbackState == .playing
+        }
+        XCTAssertEqual(center.nowPlayingInfo?[MPMediaItemPropertyArtist] as? String, "Echo Grove")
+        XCTAssertEqual(center.nowPlayingInfo?[MPMediaItemPropertyAlbumTitle] as? String, "Western Coast")
+        XCTAssertTrue(commands.nextTrackCommand.isEnabled)
+        XCTAssertFalse(commands.previousTrackCommand.isEnabled)
+        XCTAssertTrue(commands.changePlaybackPositionCommand.isEnabled)
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyMediaType] as? UInt, MPNowPlayingInfoMediaType.audio.rawValue)
+        let systemCommand = try XCTUnwrap(player.engine.nowPlayingCommandInterceptor)
+        session.repeatQueue = true
+        XCTAssertTrue(commands.previousTrackCommand.isEnabled)
+        session.repeatQueue = false
+        XCTAssertFalse(commands.previousTrackCommand.isEnabled)
         let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let bar = mini.convert(mini.bounds, to: nil)
         func captureTravel(_ name: String) async throws {
@@ -1346,6 +1366,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await captureArtwork("NowPlaying-Queue")
         try key(" ", code: 49)
         try await waitFor("Space didn't pause") { player.state == .paused }
+        try await waitFor("macOS didn't report paused") { center.playbackState == .paused }
         try await captureArtwork("NowPlaying-Paused", scale: 0.73)
         try key(" ", code: 49)
         try await waitFor("Space didn't resume") { player.state == .playing }
@@ -1412,6 +1433,13 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let next = try XCTUnwrap(session.player)
         XCTAssertEqual(next.engine.volume, 0)
+        XCTAssertTrue(systemCommand(.changePosition(to: 16)))
+        XCTAssertNil(next.pendingPosition)
+        XCTAssertLessThan(next.engine.currentTime, 5)
+        try await waitFor("System card didn't advance with the queue") {
+            center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == tracks[1].title &&
+                commands.previousTrackCommand.isEnabled
+        }
         let updated = await server.requests
         XCTAssertTrue(updated.contains { $0.target.hasPrefix("/Audio/2/Lyrics") })
         window.setContentSize(CGSize(width: 760, height: 480))
@@ -1445,6 +1473,8 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let waiting = try await sampleCover("Dock-WaitingForArt")
         XCTAssertGreaterThan(waiting.blueComponent - waiting.greenComponent, 0.35)
+        XCTAssertEqual(center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String, tracks[2].title)
+        XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyArtwork])
         artwork.continuation.finish()
         try await waitFor("New cover didn't load") {
             guard let url = tracks[2].artworkURL else { return false }
@@ -1457,8 +1487,29 @@ final class MacSetupPresentationTests: XCTestCase {
         let loaded = try await sampleCover("Dock-After")
         XCTAssertGreaterThan(loaded.greenComponent - loaded.blueComponent, 0.2)
         XCTAssertEqual(session.player?.engine.volume, 0)
+        try await waitFor("Delayed artwork didn't reach macOS") {
+            center.nowPlayingInfo?[MPMediaItemPropertyArtwork] is MPMediaItemArtwork
+        }
+        let current = try XCTUnwrap(session.player)
+        let seek = try XCTUnwrap(current.engine.nowPlayingCommandInterceptor)
+        XCTAssertTrue(seek(.changePosition(to: 9)))
+        try await waitFor("System seek didn't update elapsed time") {
+            guard let time = center.nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double else { return false }
+            return current.pendingPosition == nil && abs(current.engine.currentTime - 9) < 1 && abs(time - 9) < 1
+        }
         session.closePlayer()
         XCTAssertNil(session.musicPanel)
+        try await waitFor("System card survived closing music") { center.nowPlayingInfo == nil }
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        session.open(file)
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        try await waitFor("Local playback didn't publish the filename without its path") {
+            center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "glow-hd" && center.playbackState == .playing
+        }
+        XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyArtwork])
+        XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyArtist])
+        session.closePlayer()
+        try await waitFor("System card survived closing the file") { center.nowPlayingInfo == nil }
     }
 
     func testMountedSongsAcceptRapidSelectionsWhileFirstLookupIsHeld() async throws {
@@ -1664,7 +1715,8 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         addTeardownBlock { await listener.stop() }
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore(),
+                                 publishesSystemPlayback: true)
         session.restore { store }
         let source = MediaServer(id: "music", name: "Concerts", baseURL: try await listener.start(), provider: .jellyfin)
         session.choosingServer = true
@@ -1715,6 +1767,13 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let playingVideo = try XCTUnwrap(session.player)
         XCTAssertEqual(playingVideo.engine.volume, 0)
+        let center = MPNowPlayingInfoCenter.default()
+        try await waitFor("Movie didn't take over system playback") {
+            center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == video.title &&
+                center.nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration] != nil
+        }
+        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyMediaType] as? UInt, MPNowPlayingInfoMediaType.video.rawValue)
+        XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyAlbumTitle])
         XCTAssertEqual(music.engine.state, .idle)
         XCTAssertNil(session.musicReturn)
         XCTAssertEqual(session.queueOccurrences, edited)
@@ -1759,6 +1818,12 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let channel = try XCTUnwrap(session.player)
         XCTAssertEqual(channel.engine.volume, 0)
+        try await waitFor("Live TV didn't replace the song on the system card") {
+            center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "Nature" &&
+                center.nowPlayingInfo?[MPNowPlayingInfoPropertyIsLiveStream] as? Bool == true
+        }
+        XCTAssertNil(center.nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration])
+        XCTAssertFalse(MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled)
         XCTAssertEqual(resumed.engine.state, .idle)
         session.closePlayer()
         let afterLive = try XCTUnwrap(session.musicReturn)

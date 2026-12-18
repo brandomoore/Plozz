@@ -268,7 +268,7 @@ let package = Package(
         // Audio shaping stays off; the host selects profile-scoped SDR upscaling.
         // Resume preroll backfill no longer opens a false native-scrub landing watch.
         // 7.66.0 includes AAC/PCE, subtitle-seek and packet-wait fixes.
-        // FEL curve folding is available for beta on-demand playback; engine-owned Now Playing stays off.
+        // FEL curve folding is available for beta on-demand playback; only Mac uses engine-owned Now Playing.
         // Native media-selection IPC uses bounded off-main readers during media-service stalls.
         // Selective P7 conversion requires positive MEL/FEL evidence; unknown P7 keeps HDR10.
         // Buffered direct-rendering PCM supports audio-only sync correction without seeking.
