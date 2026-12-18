@@ -103,6 +103,7 @@ private struct RatingSourceChoices: View {
             if !available.isEmpty {
                 SettingsSectionGroup("Preview") {
                     RatingSelectionPreview(settings: settings, category: category, providers: available, names: sample.names)
+                        .padding(.vertical, 8)
                 }
             }
             if checking && !discovery.accounts.isEmpty {
@@ -117,10 +118,15 @@ private struct RatingSourceChoices: View {
                 }
             }
             if !unseen.isEmpty {
-                SettingsSectionGroup(sample.servers[category] == nil ? "Other sources" : "Not found in recent titles") {
+                let checked = !sample.incomplete && sample.servers[category] != nil
+                SettingsSectionGroup(checked ? "Not provided by your servers" : "Other sources") {
                     rows(unseen)
                 } footer: {
-                    Text("Selected ratings appear when available.")
+                    if checked {
+                        Text("Based on a sample of recent titles. Selected ratings appear when available.")
+                    } else {
+                        Text("Selected ratings appear when available.")
+                    }
                 }
             }
         }
