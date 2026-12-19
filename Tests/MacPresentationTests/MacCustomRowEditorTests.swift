@@ -57,7 +57,7 @@ final class MacCustomRowEditorTests: XCTestCase {
         XCTAssertEqual(library.home.visibility.collectionSections.count, 1)
     }
 
-    func testDraggingRowsPreservesPinnedSlotsAndDoesNotCrossEditorsOrProfiles() throws {
+    func testDragModelPreservesPinnedSlotsAndDoesNotCrossEditorsOrProfiles() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -86,6 +86,123 @@ final class MacCustomRowEditorTests: XCTestCase {
         let other = MacViewer(profileID: "other", defaults: defaults).home.visibility
         XCTAssertFalse(other.shufflesRowsDaily)
         XCTAssertFalse(other.isRowPinned(last))
+    }
+
+    func testMountedRowArrowsAndPinSurviveSwitchingProfiles() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try makeSession(defaults: defaults)
+        defer { session.library?.deactivate() }
+        let original = session.profileID
+        let home = try XCTUnwrap(session.library?.home)
+        let recent = HomeRowID.global(.recentlyAdded)
+        let resume = HomeRowID.global(.continueWatching)
+        let choices = HomeRowChoice.shared.filter { [recent, resume].contains($0.id) }
+        home.applyRows(.init(enabled: [recent, resume], disabled: []), choices: choices)
+        home.setHomeRowName("Fresh", for: recent)
+        home.setHomeRowName("Resume", for: resume)
+        let window = offscreenWindow(size: .init(width: 430, height: 380))
+        defer { window.close() }
+        func mount(_ home: HomeLibraryVisibilityModel) -> NSView {
+            let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: choices)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            window.contentView = host
+            window.orderFront(nil)
+            return host
+        }
+        let host = mount(home)
+        let first = try await renderedPoint("Fresh", in: host)
+        try click(window, at: .init(x: host.bounds.width - 44, y: first.y))
+        try await waitFor("Move Down did not change the order") {
+            home.visibility.rowSections(choices: choices).enabled == [resume, recent]
+        }
+        let shuffle = try await renderedPoint("Shuffle rows", in: host)
+        try click(window, at: shuffle)
+        try await waitFor("Shuffle did not turn on") { home.visibility.shufflesRowsDaily }
+        let moved = try await renderedPoint("Fresh", in: host, capture: "Moved row before pinning")
+        XCTAssertLessThan(moved.y, first.y)
+        try click(window, at: .init(x: host.bounds.width - 194, y: moved.y))
+        try await waitFor("Pin did not update the moved row") { home.visibility.isRowPinned(recent) }
+        session.addProfile(named: "Other")
+        XCTAssertNotEqual(session.profileID, original)
+        let other = try XCTUnwrap(session.library?.home)
+        _ = try await renderedPoint("Shuffle rows", in: mount(other))
+        XCTAssertFalse(other.visibility.shufflesRowsDaily || other.visibility.isRowPinned(recent))
+        XCTAssertNil(other.visibility.homeRowName(for: recent))
+        session.select(profile: original)
+        let restored = try XCTUnwrap(session.library?.home)
+        XCTAssertFalse(restored === home)
+        let reopened = mount(restored)
+        let position = try await renderedPoint("Fresh", in: reopened)
+        let previous = try await renderedPoint("Resume", in: reopened)
+        XCTAssertLessThan(position.y, previous.y)
+        XCTAssertTrue(restored.visibility.shufflesRowsDaily && restored.visibility.isRowPinned(recent))
+        try click(window, at: .init(x: reopened.bounds.width - 194, y: position.y))
+        try await waitFor("Unpin did not update the restored row") { !restored.visibility.isRowPinned(recent) }
+    }
+
+    func testMountedNextSourceChangesTheCardWithoutReplacingTodaysFeedOnSave() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try makeSession(defaults: defaults)
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        var row = CollectionSection(name: "Weekend", sources: [.init(home: .recentlyAdded), .init(home: .continueWatching)])
+        try library.home.saveCollectionSection(row, catalog: library.homeCatalog)
+        library.home.setShufflesRowsDaily(true)
+        library.home.prepareRowDay(now: Date(timeIntervalSince1970: 1_800_000_000))
+        library.recent = [MediaItem(id: "sun", title: "Sunrise", kind: .movie).taggingSource(library.account.id)]
+        library.continuing = [MediaItem(id: "moon", title: "Moonlight", kind: .movie).taggingSource(library.account.id)]
+        row.rotatesDaily = true
+        let recentFirst = library.presentedRow(row).sources.first?.home == .recentlyAdded
+        let today = recentFirst ? "Sunrise" : "Moonlight"
+        let next = recentFirst ? "Moonlight" : "Sunrise"
+        for reopen in [false, true] {
+            let stored = try XCTUnwrap(MacViewer(profileID: library.profileID, defaults: defaults)
+                .home.visibility.collectionSections.first)
+            XCTAssertEqual(stored.sources, row.sources)
+            XCTAssertEqual(stored.rotatesDaily, reopen)
+            let window = offscreenWindow(size: .init(width: 760, height: 480))
+            window.contentView = NSHostingView(rootView: Host(library: library, section: stored)
+                .environment(session).macAppearance(session.appearance)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            window.orderFront(nil)
+            defer { window.close() }
+            try await waitFor("No editor presented") { window.attachedSheet?.contentView != nil }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let content = try XCTUnwrap(sheet.contentView)
+            let scroll = try XCTUnwrap(verticalScroll(in: content))
+            func revealLastControl() throws {
+                content.layoutSubtreeIfNeeded()
+                let document = try XCTUnwrap(scroll.documentView)
+                let bottom = document.isFlipped ? document.bounds.maxY - 1 : document.bounds.minY
+                document.scrollToVisible(.init(x: 0, y: bottom, width: 1, height: 1))
+            }
+            try revealLastControl()
+            if !reopen {
+                let picker = try await renderedPoint("Combined", in: content)
+                try await choose("Rotate daily") { try click(sheet, at: picker) }
+            }
+            _ = try await renderedPoint("Rotate daily", in: content)
+            try revealLastControl()
+            _ = try await renderedPoint(today, in: content, capture: reopen ? "Reopened daily source" : "Today's source")
+            let advance = try await renderedPoint("Preview next source", in: content)
+            try click(sheet, at: advance)
+            _ = try await renderedPoint(next, in: content, capture: "Next source preview")
+            XCTAssertEqual(library.home.visibility.collectionSections, [stored])
+            let action = try await renderedPoint(reopen ? "Cancel" : "Save", in: content)
+            try click(sheet, at: action)
+            try await waitFor("Editor did not close") { window.attachedSheet == nil }
+        }
+        XCTAssertTrue(MacViewer(profileID: "other", defaults: defaults).home.visibility.collectionSections.isEmpty)
+    }
+
+    private func verticalScroll(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView, scroll.bounds.height > 100, let document = scroll.documentView,
+           document.bounds.height > scroll.bounds.height { return scroll }
+        return view.subviews.lazy.compactMap { self.verticalScroll(in: $0) }.first
     }
 
     func testRotationKeepsAllSourcesInTheEditorAndUsesOnlyTodaysFeedOnHome() throws {

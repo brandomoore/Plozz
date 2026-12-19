@@ -18,6 +18,7 @@ import ProviderSilo
 import ProviderSubsonic
 import SharedRendering
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 @testable import PlozzMac
@@ -53,6 +54,40 @@ func click(_ window: NSWindow, at point: CGPoint) throws {
 
 @MainActor
 extension XCTestCase {
+    func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil) async throws -> CGPoint {
+        var labels: [String] = []
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            await Task.yield()
+            let bitmap = try renderedShelf(host)
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+            let rows = request.results ?? []
+            labels = rows.compactMap { $0.topCandidates(1).first?.string }
+            let exact = rows.last { $0.topCandidates(1).first?.string == label }
+            if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
+                if let name { try captureControl(bitmap, name: name) }
+                let box = row.boundingBox
+                let point = CGPoint(x: box.midX * host.bounds.width,
+                                    y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
+                return host.convert(point, to: nil)
+            }
+            // Let the sheet's main-actor work progress between full-window OCR passes.
+            try await Task.sleep(for: .milliseconds(30))
+        } while ContinuousClock.now < deadline
+        XCTFail("Missing rendered control \(label): \(labels)")
+        throw AppError.notFound
+    }
+
+    func captureControl(_ bitmap: NSBitmapImageRep, name: String) throws {
+        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// Keep the window ordered so SwiftUI runs its normal appearance and layout
     /// lifecycle, but don't take focus or show the fixture on any display.
     func offscreenWindow(size: CGSize) -> NSPanel {

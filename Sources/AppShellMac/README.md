@@ -773,6 +773,11 @@ account, credentials, server user and library.
 
 ## Testing
 
+`MacCustomRowEditorTests` sends mouse clicks to the mounted row arrows, shuffle
+switch, pin controls and source preview. It checks the rendered title after a
+preview and after saving and reopening. The drag model test covers ordering and
+editor identity, not a system drag-and-drop session.
+
 `MacTrackerTests` drives the MDBList review sheets with an in-memory tracker
 and a loopback Jellyfin server. It checks confirmation and readback in both
 directions, including cancellation and switching viewers before approval.

@@ -216,34 +216,6 @@ final class MacTrackerTests: XCTestCase {
         try click(window, at: point)
     }
 
-    private func renderedPoint(_ label: String, in host: NSView, capture name: String? = nil) async throws -> CGPoint {
-        var labels: [String] = []
-        let deadline = ContinuousClock.now + .seconds(4)
-        repeat {
-            await Task.yield()
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let request = VNRecognizeTextRequest()
-            request.usesLanguageCorrection = false
-            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
-            let rows = request.results ?? []
-            labels = rows.compactMap { $0.topCandidates(1).first?.string }
-            let exact = rows.last { $0.topCandidates(1).first?.string == label }
-            if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
-                if let name { try capture(bitmap, name: name) }
-                let box = row.boundingBox
-                let point = CGPoint(x: box.midX * host.bounds.width,
-                                    y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
-                return host.convert(point, to: nil)
-            }
-            // Let the sheet's main-actor work progress between full-window OCR passes.
-            try await Task.sleep(for: .milliseconds(30))
-        } while ContinuousClock.now < deadline
-        XCTFail("Missing rendered control \(label): \(labels)")
-        throw AppError.notFound
-    }
-
     private func waitForSheet(_ window: NSWindow, open: Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while (window.attachedSheet?.contentView != nil) != open {
@@ -253,14 +225,6 @@ final class MacTrackerTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-    }
-
-    private func capture(_ bitmap: NSBitmapImageRep, name: String) throws {
-        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
-                                      uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 
     private func verifyApprovalCode(in host: NSView, expected: String, name: String) async throws {
@@ -275,7 +239,7 @@ final class MacTrackerTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
             if let payload = scan.results?.first?.payloadStringValue {
                 XCTAssertEqual(payload, expected)
-                try capture(bitmap, name: name)
+                try captureControl(bitmap, name: name)
                 return
             }
         } while ContinuousClock.now < deadline
@@ -337,7 +301,7 @@ final class MacTrackerTests: XCTestCase {
             panel.contentView = host
             panel.orderBack(nil)
             let frame = try renderedShelf(host)
-            try capture(frame, name: "Tracker-logos-\(scheme)")
+            try captureControl(frame, name: "Tracker-logos-\(scheme)")
             // Allow for the display profile round trip while checking the original icon colors.
             let rgb = try XCTUnwrap(frame.converting(to: .sRGB, renderingIntent: .default))
             let scale = rgb.pixelsWide / 480
