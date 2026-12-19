@@ -224,16 +224,18 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             if option != "Off" {
                 let alert = app.alerts.firstMatch
                 XCTAssertTrue(alert.waitForExistence(timeout: 5))
-                let title = option == lossless ? "Try lossless audio passthrough?" : "Enable experimental passthrough?"
+                let title = option == lossless ? "Enable lossless audio passthrough?" : "Enable experimental passthrough?"
                 XCTAssertEqual(alert.label, title)
+                let warning = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch
                 if option == lossless {
+                    XCTAssertEqual(warning.label, "This is experimental. You may hear loud static or no sound, so test playback at a low volume")
                     let prompt = XCTAttachment(screenshot: app.screenshot())
                     prompt.name = "Lossless passthrough confirmation"
                     prompt.lifetime = .keepAlways
                     add(prompt)
+                } else {
+                    XCTAssertTrue(warning.label.contains("Start playback at low volume."))
                 }
-                let warning = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch
-                XCTAssertTrue(warning.label.contains("Start playback at low volume."))
                 let decision = alert.buttons.matching(NSPredicate(format: "label == %@", accept ? "Enable" : "Cancel")).firstMatch
                 if !decision.hasFocus { XCUIRemote.shared.press(accept ? .right : .left) }
                 XCTAssertTrue(waitUntil { decision.hasFocus })

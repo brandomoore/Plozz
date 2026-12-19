@@ -35,7 +35,7 @@ struct HDMIAudioPassthroughControl: View {
     @FocusState private var menuFocused: Bool
 
     private var confirmationTitle: LocalizedStringResource {
-        pending == .includeLossless ? "Try lossless audio passthrough?" : "Enable experimental passthrough?"
+        pending == .includeLossless ? "Enable lossless audio passthrough?" : "Enable experimental passthrough?"
     }
 
     var body: some View {
@@ -59,7 +59,7 @@ struct HDMIAudioPassthroughControl: View {
             Button("Enable") { mode = choice }
         } message: { choice in
             if choice == .includeLossless {
-                Text("Connect Apple TV directly to a compatible receiver. You may hear loud static or no sound. Start playback at low volume.")
+                Text("This is experimental. You may hear loud static or no sound, so test playback at a low volume")
             } else {
                 Text("An incompatible TV or receiver may produce loud static or no sound. Start playback at low volume.")
             }
