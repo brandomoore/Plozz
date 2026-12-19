@@ -60,7 +60,7 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     private let kind: Kind
     private var overflowOrigin: PlayerOverflowOrigin?
     private var circadianSettings: NightShiftSettings?
-    private var volumeBoost: PlayerVolumeBoost?
+    private var volumeBoost: VolumeBoostMenuState?
     private var needsSpatialChoice = false
     private let accessibilityIdentifier: String
     private let makeMenu: @MainActor (UIButton) -> UIMenu?
@@ -97,11 +97,11 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         return copy
     }
 
-    func refreshingOptions(circadian: NightShiftSettings?, audio: PlayerAudioEffects?) -> Self {
+    func refreshingOptions(circadian: NightShiftSettings?, audio: PlayerControlsModel?) -> Self {
         var copy = self
         copy.circadianSettings = circadian
-        copy.volumeBoost = audio?.volumeBoost
-        copy.needsSpatialChoice = audio?.spatialBoostPrompt != nil
+        copy.volumeBoost = audio.flatMap { VolumeBoostMenuState($0) }
+        copy.needsSpatialChoice = audio?.audioEffects.spatialBoostPrompt != nil
         return copy
     }
 
@@ -194,9 +194,9 @@ final class PlayerOptionsMenuControl: UIButton {
     private var snapshot: UIMenu?
     var presentedMenu: UIMenu? { overflowAnchor?.presentedMenu ?? snapshot }
     private var circadianSettings: NightShiftSettings?
-    private var volumeBoost: PlayerVolumeBoost?
+    private var volumeBoost: VolumeBoostMenuState?
 
-    func updateOptions(circadian: NightShiftSettings?, volumeBoost: PlayerVolumeBoost?) {
+    func updateOptions(circadian: NightShiftSettings?, volumeBoost: VolumeBoostMenuState?) {
         guard circadian != circadianSettings || volumeBoost != self.volumeBoost else { return }
         circadianSettings = circadian
         self.volumeBoost = volumeBoost

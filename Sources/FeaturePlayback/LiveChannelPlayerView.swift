@@ -1896,6 +1896,7 @@ private final class LiveChannelPlayerPlaybackState {
 @MainActor
 @Observable
 private final class LiveChannelPlayerTrackState {
+    private(set) var capabilities: PlayerEngineCapabilities?
     private(set) var audioTracks: [MediaTrack] = []
     private(set) var subtitleTracks: [MediaTrack] = []
     private(set) var selectedAudioID: Int?
@@ -1954,6 +1955,8 @@ private final class LiveChannelPlayerTrackState {
     ///   subtitle selection sent now will be honoured.
     func refresh(engine: any LiveChannelEngine, isReady: Bool = true) {
         refreshStyle(engine: engine)
+        // A renderer can change boost eligibility without changing the track list or applied level.
+        capabilities = engine.capabilities
         let audio = engine.audioTracks
         let captions = engine.subtitleTracks
         if audio != audioTracks { audioTracks = audio }
@@ -2000,6 +2003,7 @@ private final class LiveChannelPlayerTrackState {
 
     func resetProgramme() {
         appliedStyle = nil
+        capabilities = nil
         audioTracks = []
         subtitleTracks = []
         selectedAudioForSource = nil
@@ -2107,6 +2111,7 @@ final class LiveChannelPlayerModel {
     /// From this attempt's tune to its first frame on screen, for Playback Info.
     @ObservationIgnored private(set) var tuneToFirstFrameSeconds: TimeInterval?
     var audioTracks: [MediaTrack] { trackState.audioTracks }
+    var trackCapabilities: PlayerEngineCapabilities { trackState.capabilities ?? engine.capabilities }
     let audioEffects = PlayerAudioEffects()
     var volumeBoost: PlayerVolumeBoost { audioEffects.volumeBoost }
     var subtitleTracks: [MediaTrack] { trackState.subtitleTracks }

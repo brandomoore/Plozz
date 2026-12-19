@@ -758,6 +758,8 @@ its snapshot. In landscape, late changes to More do not dismiss an open
 Audio or Subtitles menu while its control remains available.
 Volume Boost stays open for repeated changes and follows the level the
 player actually applies, even if playback resumes after the menu opens.
+When the selected track or spatial audio requirement changes, the open menu
+refreshes its actions even if the applied percentage stays the same.
 The menu gives way to the spatial audio prompt when consent is required.
 `PlayerMenuPresentation` releases editor requests only after native
 menu dismissal completes. Context changes invalidate pending requests and old
