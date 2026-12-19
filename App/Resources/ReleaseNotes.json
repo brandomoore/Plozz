@@ -2,6 +2,40 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/079.3",
+      "version": "2026.12.19",
+      "marketingVersion": "2026.12.16",
+      "build": "79.3",
+      "releasedAt": "2026-12-19",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Paste a public MDBList link to add a Home row without signing in to MDBList. Not available in child profiles.",
+            {"text": "Each profile can now choose its own app language in Settings → Personalization.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Home checks for MDBList updates every 12 hours. Sign-in stays active when you leave Settings.",
+            "Improved startup and resume for high-bitrate MKV streams.",
+            {"text": "Settings now groups Watching, Personalization and Connections. Language is under Personalization.", "platforms": ["tvOS"]},
+            {"text": "Edit a pinned library from its profile menu. Edit is now in the Profiles toolbar.", "platforms": ["iOS"]},
+            {"text": "On iPhone Duo, the profile icon stays in place across tabs and Requests appears below Downloads.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "MDBList sign-in could fail after approval. You can now approve with a code in your browser.", "platforms": ["iOS"]},
+            {"text": "Tapping the profile icon twice could open Edit Home by mistake, and the icon could overlap the editing controls.", "platforms": ["iOS"]},
+            {"text": "Volume Boost could ignore taps when the audio track or format changed while the menu was open.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/079.2",
       "version": "2026.12.19",
       "marketingVersion": "2026.12.16",
