@@ -220,6 +220,17 @@ iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
 Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
 
+Mac tracker rows and account headers use the services' own icons without
+system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
+[Simkl](https://simkl.com/apple-touch-icon.png),
+[WeTrakr](https://wetrakr.com/icons/icon-192.png),
+[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
+[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
+[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
+and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
+Simkl's transparent letter sits over white in both appearances. These marks
+belong to their respective owners and identify compatible services.
+
 **Use only trackers for watch history** replaces server watch history, not
 the library or the Watchlist. Only matched playable titles can resume.
 **2-way sync** is optional and can import history only to selected media

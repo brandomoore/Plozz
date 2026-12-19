@@ -25,10 +25,6 @@ struct MacTrackerSettings: View {
                         }
                         .padding(.vertical, 32)
                         .frame(maxWidth: .infinity)
-                        .background {
-                            RadialGradient(colors: [selected.trackerTint.opacity(0.15), .clear],
-                                           center: .init(x: 0.5, y: 0.28), startRadius: 0, endRadius: 200)
-                        }
                     } else {
                         HStack(spacing: 16) {
                             TrackerMark(page: selected, size: 64)

@@ -211,6 +211,46 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertNil(fixture.musicTokens.load())
     }
 
+    func testTrackerListPreservesBrandColorsInBothAppearances() throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let panel = offscreenWindow(size: .init(width: 480, height: 650))
+        defer { panel.close() }
+        for scheme in [ColorScheme.light, .dark] {
+            let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(nil))
+                .formStyle(.grouped).tint(.orange).environment(\.colorScheme, scheme)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            host.sizingOptions = []
+            panel.contentView = host
+            panel.orderBack(nil)
+            let frame = try renderedShelf(host)
+            try capture(frame, name: "Tracker-logos-\(scheme)")
+            // Allow for the display profile round trip while checking the original icon colors.
+            let rgb = try XCTUnwrap(frame.converting(to: .sRGB, renderingIntent: .default))
+            let scale = rgb.pixelsWide / 480
+            var missing: [String: (Int, Int, Int)] = [
+                "Trakt": (100, 56, 208), "WeTrakr": (86, 78, 243), "AniList": (0, 170, 255),
+                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35)
+            ]
+            for y in stride(from: 0, to: rgb.pixelsHigh, by: 2 * scale) {
+                for x in stride(from: 24 * scale, to: 70 * scale, by: 3 * scale) {
+                    let pixel = try XCTUnwrap(rgb.colorAt(x: x, y: y))
+                    let r = Int(pixel.redComponent * 255)
+                    let g = Int(pixel.greenComponent * 255)
+                    let b = Int(pixel.blueComponent * 255)
+                    for (name, color) in missing where max(abs(r - color.0), abs(g - color.1), abs(b - color.2)) <= 8 {
+                        missing[name] = nil
+                    }
+                }
+                if missing.isEmpty { break }
+            }
+            XCTAssertTrue(missing.isEmpty, "Missing original colors in \(scheme): \(missing.keys)")
+        }
+    }
+
     func testMountedSettingsUseSharedCatalogAndPersistPauseWithoutDisconnecting() async throws {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }

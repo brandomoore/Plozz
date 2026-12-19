@@ -25,28 +25,21 @@ extension SettingsSearchPage {
         default: nil
         }
     }
-
-    #if os(macOS)
-    package var trackerTint: Color {
-        switch self {
-        case .trakt, .lastfm: .red
-        case .simkl: .blue
-        case .anilist: .cyan
-        case .myanimelist: .indigo
-        case .wetrakr: .primary
-        default: .teal
-        }
-    }
-    #endif
 }
 
 #if os(macOS)
-/// Transparent marks from docs/assets/integrations (see provenance.json).
-/// A service without bundled artwork uses a symbol, not an invented logo.
 package struct TrackerMark: View {
     let page: SettingsSearchPage
     let size: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    private static let marks: [SettingsSearchPage: NSImage] = {
+        var images: [SettingsSearchPage: NSImage] = [:]
+        for page in SettingsSearchPage.trackerPages(weTrakr: true, music: true) {
+            if let url = Bundle.module.url(forResource: "Tracker-\(page.rawValue)", withExtension: "png") {
+                images[page] = NSImage(byReferencing: url)
+            }
+        }
+        return images
+    }()
 
     package init(page: SettingsSearchPage, size: CGFloat) {
         self.page = page
@@ -54,23 +47,23 @@ package struct TrackerMark: View {
     }
 
     package var body: some View {
-        let name = "Tracker-\(page.rawValue)"
-        let tint = page.trackerTint
-        Circle()
-            .fill(tint.opacity(scheme == .dark ? 0.19 : 0.11))
-            .overlay {
-                if let mark = Bundle.module.image(forResource: name) {
-                    Image(nsImage: mark)
-                        .renderingMode(.template).resizable().scaledToFit()
-                        .padding(size * (page == .trakt || page == .simkl ? 0.21 : 0.15))
-                } else {
-                    Image(systemName: page == .publicMetaDB ? "cylinder.fill" : "link")
-                        .resizable().scaledToFit().padding(size * 0.23)
-                }
+        Group {
+            if let mark = Self.marks[page] {
+                Image(nsImage: mark)
+                    .renderingMode(.original)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .background {
+                        // Simkl's touch icon cuts the S out of its dark tile.
+                        if page == .simkl { Color.white.padding(size * 0.1) }
+                    }
+            } else {
+                Image(systemName: "link").resizable().scaledToFit().padding(size * 0.23)
             }
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 #endif
