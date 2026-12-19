@@ -763,6 +763,14 @@ final class MacHomeBrowseTests: XCTestCase {
     }
 
     func testMountedMultiviewKeepsAudibleRendererAndDrainsReplacedAndLateTuners() async throws {
+        try await checkMountedMultiview(composited: false)
+    }
+
+    func testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit() async throws {
+        try await checkMountedMultiview(composited: true)
+    }
+
+    private func checkMountedMultiview(composited: Bool) async throws {
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
         let gate = AsyncStream.makeStream(of: Void.self)
         let held = expectation(description: "Last tuner opening")
@@ -820,6 +828,10 @@ final class MacHomeBrowseTests: XCTestCase {
         host.sizingOptions = []
         let window = offscreenWindow(size: .init(width: 960, height: 540))
         window.contentView = host
+        if composited {
+            window.center()
+            window.alphaValue = 1
+        }
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await wait { catalog.model.recentChannelIDs.first == harbor.channelID }
@@ -843,7 +855,9 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertEqual(original.accountID, second.account.id)
         XCTAssertEqual(other.engine.volume, 0)
         XCTAssertTrue(session.player === primary)
-        try capture(host, "Multiview - two sources")
+        if composited {
+            try await checkPictures(window, "Side by side", [(0, 270, 480), (480, 270, 480)])
+        }
         try click(window, at: .init(x: 720, y: 270))
         try await wait { session.player === other }
         XCTAssertEqual(coordinator.audiblePaneID, pane.id)
@@ -852,9 +866,13 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertEqual(primary.engine.volume, 0)
         coordinator.promote(pane.id)
         coordinator.layout = .mainAndStack
-        try capture(host, "Multiview - main picture")
+        if composited {
+            try await checkPictures(window, "Main picture", [(0, 270, 675), (691, 270, 269)])
+        }
         coordinator.layout = .corner
-        try capture(host, "Multiview - corner")
+        if composited {
+            try await checkPictures(window, "Corner", [(0, 270, 960), (637, 438, 307)])
+        }
         XCTAssertTrue(live.players[original.id] === other)
         coordinator.layout = .sideBySide
         live.choose(grove, replacing: nil)
@@ -865,7 +883,14 @@ final class MacHomeBrowseTests: XCTestCase {
         let saved = try XCTUnwrap(coordinator.favoriteSnapshot())
         XCTAssertEqual(saved.channelIDs, [meadow.channelID, harbor.channelID, grove.channelID, river.channelID])
         XCTAssertTrue(catalog.model.saveMultiviewFavorite(saved))
-        try capture(host, "Multiview - four channels")
+        if composited {
+            let grid = [(0, 135, 480), (480, 135, 480), (0, 405, 480), (480, 405, 480)]
+            try await checkPictures(window, "Four pictures", grid)
+            coordinator.expand(pane.id)
+            try await checkPictures(window, "Expanded", [(0, 270, 960)])
+            coordinator.collapse()
+            try await checkPictures(window, "Restored grid", grid)
+        }
         for extra in coordinator.panes.suffix(2) { coordinator.remove(extra.id) }
         await coordinator.pendingCleanup().value
         try await wait { live.players.count == 2 }
@@ -891,6 +916,7 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertFalse(coordinator.isEnabled)
         let position = survivor.engine.currentTime
         try await wait { survivor.engine.currentTime > position }
+        if composited { try await checkPictures(window, "Surviving channel", [(0, 270, 960)]) }
         let before = await server.requests.map(\.target)
         XCTAssertEqual(before.filter { $0.contains("PlaybackInfo") }.count, 6)
         XCTAssertFalse(before.contains { $0.hasPrefix("/Videos/789/") })
@@ -915,6 +941,40 @@ final class MacHomeBrowseTests: XCTestCase {
         let after = await server.requests.map(\.target)
         XCTAssertEqual(after.filter { $0.contains("PlaybackInfo") }.count, 6)
         XCTAssertEqual(after.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("second-456") }.count, 1)
+    }
+
+    private func checkPictures(_ window: NSWindow, _ name: String, _ pictures: [(Int, Int, Int)],
+                               line: UInt = #line) async throws {
+        // The 160 × 90 fixture has a moving stripe over its color bars. Sample a strip
+        // below the timecode, so one obscured pixel can't hide a playing picture.
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let image = try await compositedFixture(window)
+            let scale = CGFloat(image.pixelsWide) / 960
+            let visible = pictures.map { left, y, width in
+                func bar(_ x: Int, matches: (NSColor) -> Bool) -> Bool {
+                    let column = Int(CGFloat(left + width * x / 160) * scale)
+                    let samples = stride(from: 0, through: 27, by: 3).filter { dy in
+                        let row = Int(CGFloat(y + width * dy / 160) * scale)
+                        guard let color = image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { return false }
+                        return matches(color)
+                    }
+                    return samples.count >= 3
+                }
+                return bar(13) { $0.redComponent - $0.greenComponent > 0.4 }
+                    && bar(40) { $0.greenComponent - $0.blueComponent > 0.4 }
+                    && bar(146) { min($0.greenComponent, $0.blueComponent) - $0.redComponent > 0.3 }
+            }
+            let complete = visible.allSatisfy { $0 }
+            if complete || ContinuousClock.now >= deadline {
+                try attach(image, "Multiview - \(name)")
+                guard complete else {
+                    XCTFail("\(name) visible pictures: \(visible)", line: line)
+                    throw AppError.invalidResponse
+                }
+                return
+            }
+        }
     }
 
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
@@ -1001,7 +1061,10 @@ final class MacHomeBrowseTests: XCTestCase {
     }
 
     private func capture(_ host: NSView, _ name: String) throws {
-        let image = try renderedShelf(host)
+        try attach(renderedShelf(host), name)
+    }
+
+    private func attach(_ image: NSBitmapImageRep, _ name: String) throws {
         let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
                                       uniformTypeIdentifier: "public.png")
         attachment.name = name

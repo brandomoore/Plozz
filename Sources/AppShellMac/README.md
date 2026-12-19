@@ -764,6 +764,12 @@ Home and Detail use composited fixture captures because AppKit's cached
 bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
+`MacHomeBrowseTests/testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit`
+checks the video bars in every pane, including after expanding, restoring
+the grid and returning to one channel. It needs an active display.
+The hosted media-link and setup tests deliver synthetic URLs through AppKit
+to the SwiftUI main scene. They check the widget's actual playback account,
+PIN admission and pairing consent, not which installed app macOS opens by default.
 `MacHeroBadgeTests` clicks each family guidance row after retry and verifies
 the selected section's text. `MacSeriesTests` checks the rendered Watched
 badges and plays from the saved position when a server rejects one episode
@@ -794,7 +800,14 @@ test process. Both mount the full player offscreen and log the auto-hide delay;
 only the control bypasses `MacPlayer.seek` and its controls reveal. Mobile uses
 the engine adapter, not the touch transport's 200 ms coalescing window.
 
-Each cycle seeks to 11, 3, 24 and 7 seconds. `PLAYBACK_COMPARE` reports `frame`
+Each HD cycle seeks to 11, 3, 24 and 7 seconds. Compare only runs with matching
+`fixture`, `decoder` and `route` on every cycle. A software presentation path
+can still use a hardware decoder. For a separate libavcodec control, run
+`testMutedSoftwarePlaybackAndBidirectionalSeeks` on both targets. It uses
+the eight-second 160×90 MPEG-2 fixture and seeks to 4, 1, 6 and 2 seconds.
+Both comparisons turn off upscaling. Never pool the two workloads.
+
+`PLAYBACK_COMPARE` reports `frame`
 at the first ready decoded picture, `seek` at a decoded picture within half a
 second of the target, and `advancing` from the command through another quarter
 second of decoded video. `returned` measures the seek call, and `frameWait`

@@ -149,6 +149,93 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertNil(session.failure)
     }
 
+    func testMainSceneReceivesAppKitOpenURLsAndRechecksTheViewer() async throws {
+        let session = try await makeSession()
+        let url = try link("direct", in: session, file: "hd")
+        PlozzMacApp.hostedWindow.session = session
+        defer {
+            session.cancelPreparation()
+            session.closePlayer()
+            PlozzMacApp.hostedWindow.session = nil
+        }
+        try await wait("The SwiftUI main scene did not mount") { session.playbackWindow?.toolbar?.isVisible == true }
+        let delegate = try XCTUnwrap(NSApp.delegate)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await wait("The AppKit URL did not reach the main scene") {
+            session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
+        }
+        let player = try XCTUnwrap(session.player)
+        guard case .authenticatedHTTP(let initial) = player.request?.playbackSource else {
+            return XCTFail("Expected linked video")
+        }
+        XCTAssertEqual(initial.itemID, "direct")
+        XCTAssertEqual(initial.mediaSourceID, "hd")
+        XCTAssertEqual(player.engine.volume, 0)
+        session.closePlayer()
+        await player.stop()?.value
+        try await session.setProfilePIN("4567")
+        session.lockCurrentProfile()
+        session.select(profile: session.profileID)
+        let unlock = try XCTUnwrap(session.unlockRequest)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await wait("The locked viewer did not receive the request") { session.mediaLinks.active }
+        XCTAssertNil(session.mediaLinks.request)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+        try await session.unlock(unlock, pin: "4567")
+        try await wait("Unlock did not resume the pending AppKit request") {
+            session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
+        }
+        let resumed = try XCTUnwrap(session.player)
+        XCTAssertFalse(player === resumed)
+        guard case .authenticatedHTTP(let request) = resumed.request?.playbackSource else {
+            return XCTFail("Expected queued playback")
+        }
+        XCTAssertEqual(request.accountID, initial.accountID)
+        XCTAssertEqual(request.itemID, initial.itemID)
+        XCTAssertEqual(request.mediaSourceID, initial.mediaSourceID)
+        XCTAssertEqual(resumed.engine.volume, 0)
+        XCTAssertFalse(session.mediaLinks.active)
+    }
+
+    func testMainSceneResumesPublishedWidgetViaAppKit() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeWidgetStore(directory: directory)
+        let session = try await makeSession(widgets: store)
+        let root = try XCTUnwrap(session.library)
+        root.home.setGlobalRowEnabled(true, for: .continueWatching)
+        root.home.setContinueWatchingAction(.play)
+        root.playback.settings.askBeforeResuming = false
+        PlozzMacApp.hostedWindow.session = session
+        defer {
+            session.cancelPreparation()
+            session.closePlayer()
+            PlozzMacApp.hostedWindow.session = nil
+        }
+        try await wait("The main scene did not publish Continue Watching") {
+            store.loadCurrent()?.watching.first?.title == "Orbit"
+        }
+        let snapshot = try XCTUnwrap(store.loadCurrent())
+        let card = try XCTUnwrap(snapshot.watching.first)
+        let url = try XCTUnwrap(HomeWidgetStore.link(scope: snapshot.scope, cardID: card.id))
+        let delegate = try XCTUnwrap(NSApp.delegate)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await wait("The widget URL did not start the scoped video") {
+            session.player?.engine.hasFirstFrameReadyForDisplay == true && session.player?.state == .playing
+        }
+        let player = try XCTUnwrap(session.player)
+        guard case .video(let video) = player.request, case .authenticatedHTTP(let locator) = video.playbackSource else {
+            return XCTFail("Expected widget playback")
+        }
+        XCTAssertEqual(locator.itemID, "resume")
+        XCTAssertEqual(locator.accountID, root.account.id)
+        XCTAssertEqual(locator.credentialRevision, root.account.credentialRevision)
+        XCTAssertEqual(video.startPosition, 10, accuracy: 0.5)
+        XCTAssertEqual(player.engine.volume, 0)
+        XCTAssertFalse(session.mediaLinks.active)
+    }
+
     func testResumeRechecksItsSessionAndLibraryScopeThroughNegotiation() async throws {
         let session = try await makeSession()
         let other = try await makeSession()

@@ -6,6 +6,7 @@ import FeatureSyncSetup
 import SwiftUI
 import XCTest
 @testable import AppShellMac
+@testable import PlozzMac
 
 @MainActor
 final class MacCloudSyncTests: XCTestCase {
@@ -81,6 +82,30 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertNil(router.active)
         second.confirm(.send(target))
         XCTAssertEqual(second.model.phase, .idle)
+    }
+
+    func testAppKitPairingURLPresentsReviewWithoutStartingTransfer() async throws {
+        let session = try makeSession()
+        let router = session.setupInvitations
+        let invite = SyncSetupSourceInvite()
+        let url = try XCTUnwrap(URL(string: SyncPairingInvite.legacyScheme
+            + "receive=\(invite.requestID.uuidString)&expires=\(invite.expiresAtEpoch)"))
+        PlozzMacApp.hostedWindow.session = session
+        defer { router.cancel(); PlozzMacApp.hostedWindow.session = nil }
+        try await waitForSetup { session.playbackWindow != nil }
+        let delegate = try XCTUnwrap(NSApp.delegate)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await waitForSetup { session.playbackWindow?.attachedSheet != nil && router.active != nil }
+        let pairing = try XCTUnwrap(router.active)
+        guard case .review(.receive(let received)) = pairing.mode else { return XCTFail("Expected setup review") }
+        XCTAssertEqual(received, invite)
+        XCTAssertEqual(pairing.model.phase, .idle)
+        XCTAssertFalse(session.mediaLinks.active)
+        router.cancel()
+        try await waitForSetup { session.playbackWindow?.attachedSheet == nil }
+        XCTAssertTrue(pairing.cancelled)
+        XCTAssertTrue(session.accounts.isEmpty)
+        XCTAssertFalse(session.cloud.enabled)
     }
 
     func testSetupInvitationRejectsStaleDeferredViewerKidsOfflineAndUnrelatedLinks() throws {
