@@ -142,10 +142,10 @@ private struct ProfileMenu: UIViewRepresentable {
     enum Page: String {
         case home, library
 
-        func editTitle(locale: Locale) -> String {
+        var editTitle: LocalizedStringResource {
             switch self {
-            case .home: String(localized: "Edit Home", locale: locale)
-            case .library: String(localized: "Edit library", locale: locale)
+            case .home: "Edit Home"
+            case .library: "Edit library"
             }
         }
     }
@@ -166,12 +166,17 @@ private struct ProfileMenu: UIViewRepresentable {
         let locale = context.environment.locale
         guard previousPage != page || control.locale != locale else { return }
         control.locale = locale
-        let edit = UIAction(title: page.editTitle(locale: locale),
+        func localized(_ resource: LocalizedStringResource) -> String {
+            var resource = resource
+            resource.locale = locale
+            return String(localized: resource) // l10n:content - UIKit menu titles rebuild when the environment locale changes.
+        }
+        let edit = UIAction(title: localized(page.editTitle),
                             image: UIImage(systemName: "pencil")) { [weak control] _ in
             control?.readyActions?.edit()
         }
         edit.accessibilityIdentifier = "\(page.rawValue)-profile-edit"
-        let settings = UIAction(title: String(localized: "Settings", locale: locale),
+        let settings = UIAction(title: localized("Settings"),
                                 image: UIImage(systemName: "gearshape")) { [weak control] _ in
             control?.readyActions?.settings()
         }
