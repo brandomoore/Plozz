@@ -1444,7 +1444,14 @@ final class SettingsInteractionTests: XCTestCase {
         let code = app.staticTexts["connection-code"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         XCTAssertEqual(code.label, "DEMO-CODE")
-        app.buttons["Open MDBList"].tap()
+        let open = app.buttons["Open MDBList"]
+        let address = app.staticTexts["mdblist.com/oauth/device/"]
+        XCTAssertTrue(address.exists)
+        XCTAssertLessThan(open.frame.maxY, address.frame.minY)
+        XCTAssertLessThan(address.frame.maxY, code.frame.minY)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        capture("MDBList approval")
+        open.tap()
         let back = app.buttons["Return to Plozz"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()

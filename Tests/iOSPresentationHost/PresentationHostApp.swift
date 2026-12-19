@@ -84,10 +84,13 @@ private struct MDBListApprovalFixture: View {
             if inBrowser {
                 Button("Return to Plozz") { inBrowser = false }
             } else {
-                List { MDBListSettingsContent(service: service) }
+                SettingsPageList { MDBListSettingsContent(service: service) }
+                    .navigationTitle("MDBList")
                     .task { await service.refreshStatus() }
             }
         }
+        .environment(\.themePalette, .dark)
+        .preferredColorScheme(.dark)
         .environment(\.mdbListService, service)
         .environment(\.openURL, OpenURLAction { url in
             guard url.absoluteString == "https://mdblist.com/oauth/device/?user_code=DEMO-CODE" else { return .discarded }

@@ -23,8 +23,9 @@ The implementation notes for those tools below describe deferred code, not shipp
 
 **Trackers → MDBList** appears only for an authorized adult profile with a usable
 device-code registration. Apple TV shows a QR code and manual code. iPhone and
-iPad show the code and **Open MDBList** opens the prefilled approval page in
-the default browser. An approval survives closing and reopening the page.
+iPad use the same approval layout as Plex: **Open MDBList** opens the prefilled
+page in the default browser, and `mdblist.com/oauth/device/`, the code and its
+countdown remain visible for manual entry. An approval survives closing and reopening the page.
 Like PublicMetaDB, the disconnected account shows only its Connect action.
 Access is explained during authorization,
 including alongside the device code. Connecting starts playback reporting but

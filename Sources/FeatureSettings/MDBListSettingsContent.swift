@@ -173,8 +173,6 @@ private struct MDBListTransferDestination<Content: View>: View {
 private struct MDBListAccountSettings: View {
     let service: MDBListService
     let namespace: String?
-    @Environment(\.openURL) private var openURL
-    @State private var browserOpenFailed = false
     @State private var confirmingReconnect = false
     @State private var confirmingDisconnect = false
     @State private var operation: Operation?
@@ -202,23 +200,25 @@ private struct MDBListAccountSettings: View {
                     onCancel: { service.cancelConnect() },
                     verificationURLComplete: service.verificationURLComplete?.absoluteString ?? url
                 )
-                #else
-                ConnectionCodeView(code)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity)
-                if let destination = service.verificationURLComplete {
-                    Button {
-                        openApproval(destination)
-                    } label: {
-                        Label("Open MDBList", systemImage: "safari")
+                #elseif os(iOS)
+                let destination = service.verificationURLComplete
+                VStack(spacing: 28) {
+                    MobileAccountLinkInstructions(
+                        buttonTitle: "Open MDBList", authorizationURL: destination,
+                        manualAddress: "mdblist.com/oauth/device/",
+                        browserFailure: "Couldn’t open the browser. Enter the code at mdblist.com/oauth/device/.",
+                        code: ServerConnectionCode(code: code, expiresAt: expiresAt, lifetime: service.codeLifetime)
+                    ) {
+                        service.namespace == namespace && service.permitsTracking()
+                            && service.verificationURLComplete == destination && expiresAt > Date()
                     }
-                    .settingsActionRow()
                 }
-                if browserOpenFailed {
-                    Text("Couldn’t open the browser. Enter the code at mdblist.com/oauth/device/.")
-                } else {
-                    Text("Waiting for approval…")
-                }
+                .id(expiresAt)
+                .labelStyle(.titleAndIcon)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+                .settingsIllustratedRow()
                 cancelButton
                 #endif
             case let .connected(username):
@@ -266,21 +266,8 @@ private struct MDBListAccountSettings: View {
         .onChange(of: service.phase) { _, _ in
             confirmingReconnect = false
             confirmingDisconnect = false
-            browserOpenFailed = false
         }
     }
-
-    #if os(iOS)
-    private func openApproval(_ destination: URL) {
-        guard service.namespace == namespace, service.permitsTracking(),
-              service.verificationURLComplete == destination, case .connecting = service.phase else { return }
-        browserOpenFailed = false
-        openURL(destination) { accepted in
-            guard service.verificationURLComplete == destination else { return }
-            browserOpenFailed = !accepted
-        }
-    }
-    #endif
 
     private var connectButton: some View {
         Button("Connect MDBList") { service.connect() }
