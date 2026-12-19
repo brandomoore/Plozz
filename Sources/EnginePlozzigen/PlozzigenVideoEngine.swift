@@ -130,7 +130,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     public var streamingOutputVideoCodec: DirectPlayVideoCodec? {
         guard engine.isSessionReady else { return nil }
-        switch engine.sourceVideoCodecName?.lowercased() {
+        return Self.videoCodec(engine.sourceVideoCodecName)
+    }
+
+    private nonisolated static func videoCodec(_ name: String?) -> DirectPlayVideoCodec? {
+        switch name?.lowercased() {
         case "h264", "avc", "avc1": return .h264
         case "hevc", "h265", "hvc1", "hev1": return .hevc
         case "av1", "av01": return .av1
@@ -1004,8 +1008,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     }
                     guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
                 }
-                // A long opening GOP can take longer to seal than the startup watchdog allows.
-                options.progressiveSegmentDelivery = Self.usesProgressiveSegments(for: request, url: url)
+                Self.configureRemoteMatroska(&options, for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
                     HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-av1")
@@ -1425,14 +1428,28 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             && request.discPlayback != .openMenu
     }
 
-    nonisolated static func usesProgressiveSegments(for request: PlaybackRequest, url: URL) -> Bool {
+    nonisolated static func configureRemoteMatroska(
+        _ options: inout LoadOptions, for request: PlaybackRequest, url: URL
+    ) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               request.deliveryMode == .directPlay || request.deliveryMode == .plozzigen,
               !request.isManifestStream, !request.isTranscoding, !request.suppressOrdinaryWatchReporting,
               request.discPlayback == .playVideo, request.externalAudioURL == nil,
               let metadata = request.localRemuxSource?.sourceMetadata ?? request.sourceMetadata,
-              ["matroska", "mkv"].contains(metadata.container?.lowercased() ?? "") else { return false }
-        return ["hevc", "h265", "hvc1", "hev1"].contains(metadata.video?.codec?.lowercased() ?? "")
+              ["matroska", "mkv"].contains(metadata.container?.lowercased() ?? ""),
+              let video = metadata.video, let codec = videoCodec(video.codec) else { return }
+        // Long HEVC keyframe intervals can outlast the startup watchdog even with shorter cuts.
+        options.progressiveSegmentDelivery = codec == .hevc
+        guard codec == .h264 || codec == .hevc, !options.isLive, !options.sequentialOrigin,
+              request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline,
+              !request.item.isTrailer, !request.item.isYouTubeTrailer else { return }
+        // Aether bounds only a resumed open, not subsequent range requests.
+        options.boundsResumedHeadFetch = true
+        // At 16 Mbps a four-second cut is already 8 MB. Only Automatic scales
+        // its segment count to preserve the buffer duration when cuts shrink.
+        if options.forwardBufferSegments == nil, let bitrate = video.bitrate, bitrate >= 16_000_000 {
+            options.vodSegmentDuration = 1
+        }
     }
 
     func onDemandLoadOptions(

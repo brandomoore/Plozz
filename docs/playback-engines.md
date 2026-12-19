@@ -1304,7 +1304,19 @@ code, including MEL metadata conversion. Open-source licensing and Apple API ava
 are not a substitute for reviewing the actual shipped implementation and applicable
 third-party rights.
 
-## Remote HEVC Matroska startup
+## Remote Matroska startup
+
+For original HTTP(S) H.264 and HEVC Matroska movies and episodes, Plozzigen
+asks Aether to limit the initial header request on resume to 4 MiB instead of
+32 MiB. A header that needs more data can trigger another request. This does
+not cap later range reads or require the player to fill its buffer before starting.
+
+With **Video buffer** set to **Automatic** and a declared video bitrate of at
+least 16 Mbps, the native remux targets one-second segments instead of four.
+The source keyframes determine the actual cuts. Aether scales the automatic
+window to retain roughly 40 seconds; shorter segments cost more temporary
+files and local requests. Explicit buffer presets keep their original cuts
+and counts. The software decoder does not use the native segment plan.
 
 When playing an original HTTP(S) file identified as HEVC in Matroska,
 Plozzigen lets AVPlayer read fragments of each local HLS segment as they are
