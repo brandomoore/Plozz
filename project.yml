@@ -189,6 +189,7 @@ targets:
       - path: Tests/FeatureWatchlistCoreTests/WatchlistReconcilerTests.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
+      - path: Tests/AuthPresentationSupport/ServerClientIdentityTests.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
       - path: Tests/PerformancePresentationSupport/LivePlaybackConfiguration.swift
       - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift

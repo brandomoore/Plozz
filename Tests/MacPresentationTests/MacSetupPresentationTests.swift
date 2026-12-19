@@ -314,8 +314,10 @@ final class MacSetupPresentationTests: XCTestCase {
                 return .json("""
                 {"device_code":"fixture","user_code":"ABCD-EFGH","match_code":"calm river",
                  "verification_uri":"/activate","verification_uri_complete":"/activate?code=ABCD-EFGH",
-                 "expires_in":600,"interval":30}
+                 "expires_in":600,"interval":1}
                 """)
+            case "/api/v2/auth/device/poll":
+                return .json(#"{"status":"pending","poll_after":30,"temporary":false}"#)
             default: return .init(status: 404)
             }
         }
@@ -346,8 +348,21 @@ final class MacSetupPresentationTests: XCTestCase {
         _ = try await renderedPoint("Link your Silo account", in: host)
         XCTAssertEqual(model.phase, .idle)
         XCTAssertEqual(model.manualURLText, address.absoluteString)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await !listener.requests.contains(where: { $0.target == "/api/v2/auth/device/poll" }),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         let pairing = await listener.requests
-        XCTAssertEqual(pairing.filter { $0.target == "/api/v2/auth/device/start" }.count, 1)
+        let starts = pairing.filter { $0.target == "/api/v2/auth/device/start" }
+        XCTAssertEqual(starts.count, 1)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(starts.first?.body)) as? [String: Any])
+        XCTAssertEqual(body["device_name"] as? String, "Plozz for Mac")
+        XCTAssertEqual(body["device_platform"] as? String, "macOS")
+        let poll = try XCTUnwrap(pairing.first { $0.target == "/api/v2/auth/device/poll" })
+        XCTAssertEqual(poll.headers["x-silo-device-name"], "Plozz for Mac")
+        XCTAssertEqual(poll.headers["x-silo-device-platform"], "macOS")
+        XCTAssertEqual(poll.headers["x-silo-device-id"], "test")
         let back = try await renderedPoint("Back", in: host)
         try click(window, at: back)
         _ = try await renderedPoint("Scan Again", in: host)

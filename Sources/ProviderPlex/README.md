@@ -25,7 +25,8 @@ It participates alongside the other
   addresses. Mixed, VPN, and unknown paths keep LAN-first ordering.
 - `PlexDeviceProfile` — the client identity sent to Plex.tv and media servers.
   Defaults report the runtime device family, friendly device name, OS version,
-  and app bundle version on both platforms. The per-install client identifier
+  and app bundle version. Both native Mac and the iPad app running on Mac
+  report Mac and macOS, not a CPU architecture. The per-install client identifier
   stays stable; playback capabilities remain separate from this identity.
 - `PlexDTOs` — Plex JSON shapes, mapped into `CoreModels` at the seam.
 

@@ -700,8 +700,8 @@ final class MacSettingsPolishTests: XCTestCase {
 
         let auth = SiloAuthentication(baseURL: try XCTUnwrap(URL(string: "https://silo.example.test")),
                                       http: OnboardingPreviewHTTP(approved: true))
-        let challenge = try await auth.beginPairing(platform: "macOS")
-        let poll = try await auth.poll(challenge)
+        let challenge = try await auth.beginPairing()
+        let poll = try await auth.poll(challenge, deviceID: "test")
         let tokens = try XCTUnwrap(poll.tokens)
         let profiles = try await auth.profiles(token: tokens.access_token)
         let login = try await auth.makeSession(tokens: tokens, profile: XCTUnwrap(profiles.first { !$0.has_pin }),

@@ -623,6 +623,7 @@ Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
 The drawer keeps the same height and margins across tabs. The Info image
 fills the content height, with playback actions aligned to its bottom edge.
+Continue Watching fills that same height with artwork and any enabled labels.
 Only the hovered, pressed or selected label is highlighted. A menu replaces
 the tabs when their labels don't fit.
 With no other tabs, Info is a heading. Only the shelf contents crossfade.

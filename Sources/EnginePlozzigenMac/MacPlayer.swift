@@ -1451,30 +1451,49 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
     }
 }
 
+package struct MacPlayerArtworkBounds: PreferenceKey {
+    package static let defaultValue: Anchor<CGRect>? = nil
+    package static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct MacPlayerRollover: ViewModifier {
     var pressed = false
     var artwork = false
-    var artworkAspect: CGFloat = 16 / 9
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func body(content: Content) -> some View {
         let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
-        content
-            .overlay(alignment: .top) {
-                if artwork {
+        Group {
+            if artwork {
+                content.overlayPreferenceValue(MacPlayerArtworkBounds.self) { bounds in
                     let shape = CardGeometry.card
-                    shape.fill(.primary.opacity(intensity))
+                    let highlight = shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
-                        .aspectRatio(artworkAspect, contentMode: .fit)
                         .allowsHitTesting(false)
-                } else {
+                    if let bounds {
+                        GeometryReader { proxy in
+                            let frame = proxy[bounds]
+                            highlight.frame(width: frame.width, height: frame.height)
+                                .position(x: frame.midX, y: frame.midY)
+                        }
+                        .allowsHitTesting(false)
+                    } else {
+                        highlight.aspectRatio(16 / 9, contentMode: .fit)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                }
+            } else {
+                content.overlay {
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
     }
 }
 
@@ -1512,13 +1531,11 @@ package struct MacVideoButtonStyle: ButtonStyle {
     }
 
     private let face: Face
-    private let artworkAspect: CGFloat
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
-    package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9) {
+    package init(_ face: Face = .icon) {
         self.face = face
-        self.artworkAspect = artworkAspect
     }
 
     package func makeBody(configuration: Configuration) -> some View {
@@ -1543,8 +1560,7 @@ package struct MacVideoButtonStyle: ButtonStyle {
             let size = face == .icon ? MacVideoLayout.button : nil
             configuration.label
                 .frame(width: size, height: size)
-                .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
-                                            artworkAspect: artworkAspect))
+                .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork))
         }
     }
 }
