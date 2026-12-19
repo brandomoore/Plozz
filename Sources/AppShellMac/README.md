@@ -862,6 +862,11 @@ Only synthetic catalog data crosses processes through the shared
 each host recreates the account in memory. This does not test Keychain or a
 forced system termination. Without the UUID the selectors skip.
 
+`MacSetupPresentationTests/testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline`
+checks subtitle retrieval for the selected file when another version appears
+first. With the server stopped, it switches between two saved languages and
+checks the rendered lines and gaps across paused seeks.
+
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
 on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
 hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.

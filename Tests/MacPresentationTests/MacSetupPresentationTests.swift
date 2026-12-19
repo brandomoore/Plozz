@@ -5047,6 +5047,8 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
@@ -5058,7 +5060,25 @@ final class MacSetupPresentationTests: XCTestCase {
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         let endpoint = MacPlaybackTests.OriginalFixture()
         await endpoint.reconnect()
-        let listener = try LoopbackHTTPServer { await endpoint.response($0, media: media) }
+        let listener = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/Users/fixture/Items/alternate" {
+                return .json("""
+                {"Id":"alternate","Name":"The final ascent","Type":"Episode","RunTimeTicks":350000000,
+                 "MediaSources":[{"Id":"other","MediaStreams":[
+                    {"Index":3,"Type":"Subtitle","Codec":"subrip","Language":"deu","IsExternal":true}]},
+                  {"Id":"source","MediaStreams":[
+                    {"Index":4,"Type":"Subtitle","Codec":"subrip","Language":"eng","IsExternal":true},
+                    {"Index":5,"Type":"Subtitle","Codec":"subrip","Language":"fra","IsExternal":true}]}]}
+                """)
+            }
+            if path.hasPrefix("/Videos/alternate/source/Subtitles/") {
+                let label = path.contains("/4/") ? "English" : "French"
+                let cues = "1\n00:00:00,000 --> 00:00:05,000\n\(label) early\n\n2\n00:00:10,000 --> 00:00:20,000\n\(label) late\n\n"
+                return .init(headers: ["Content-Type": "application/x-subrip"], body: Data(cues.utf8))
+            }
+            return await endpoint.response(request, media: media)
+        }
         addTeardownBlock { await listener.stop() }
         let session = MacSession(defaults: defaults, initialVolume: 0)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
@@ -5068,6 +5088,7 @@ final class MacSetupPresentationTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         let viewer = try XCTUnwrap(session.viewer)
         viewer.spoilers.settings.isEnabled = true
+        viewer.subtitleBehavior.settings.subtitleMode = .off
         let downloads = try MacDownloads(library: library, profileID: session.profileID,
                                          store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
                                          storageOverride: MacPlaybackTests.TemporaryStorage(root: directory))
@@ -5080,8 +5101,10 @@ final class MacSetupPresentationTests: XCTestCase {
         await downloads.save(episode, version: version)
         XCTAssertNil(downloads.failure)
         try await waitFor("Episode transfer did not finish") { downloads.records.first?.status.isActive == false }
+        try await waitFor("Episode subtitle transfer did not finish") { downloads.records.first?.subtitleStatus != nil }
         let record = try XCTUnwrap(downloads.records.first)
         XCTAssertEqual(record.status, .completed)
+        XCTAssertEqual(record.subtitleStatus, .saved)
         XCTAssertEqual(record.snapshot.sourceItemID, "alternate")
         XCTAssertEqual(record.snapshot.isPlayed, false)
         XCTAssertEqual(record.managedHTTPSource?.mediaSourceID, "source")
@@ -5098,7 +5121,10 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNil(MacDownloadLabel(partial, spoilers: session.spoilers).detail)
         let paths = await listener.requests.map(\.target)
         XCTAssertTrue(paths.contains { $0.hasPrefix("/Videos/alternate/stream.mp4") })
+        XCTAssertEqual(paths.filter { $0.contains("/Subtitles/") }.count, 2)
+        XCTAssertFalse(paths.contains { $0.contains("/other/Subtitles/") })
         await listener.stop()
+        OfflineMode.shared.setEnabled(true)
         for scheme in [ColorScheme.light, .dark] {
             let width = scheme == .light ? 760 : 1240
             try await render("Downloads-\(scheme == .light ? "light" : "dark")-\(width)",
@@ -5124,6 +5150,7 @@ final class MacSetupPresentationTests: XCTestCase {
             try await self.waitFor("Offline episode did not advance") {
                 player.engine.hasFirstFrameReadyForDisplay && player.engine.currentTime > 1
             }
+            try await self.verifyDownloadedCaptions(player, beside: XCTUnwrap(request.streamURL))
         }) { MacPlayerView(player: player, close: session.closePlayer) }
         session.closePlayer()
         await player.stop()?.value
@@ -5150,6 +5177,43 @@ final class MacSetupPresentationTests: XCTestCase {
         let watched = MacDownloadLabel(try XCTUnwrap(downloads.records.first), spoilers: session.spoilers)
         XCTAssertTrue(watched.detail?.contains(episode.title) == true)
         await downloads.remove(record)
+    }
+
+    private func verifyDownloadedCaptions(_ player: MacPlayer, beside media: URL) async throws {
+        player.toggle()
+        try await waitFor("Could not pause downloaded episode") { player.state == .paused }
+        let host = try XCTUnwrap(bitmapWindow.contentView)
+        XCTAssertEqual(player.sidecars.count, 2)
+        for (language, label) in [("en", "English"), ("fr", "French")] {
+            let track = try XCTUnwrap(player.sidecars.first { LanguageMatch.matches($0.language, language) })
+            guard case .localFile(let file) = track.deliverySource else { return XCTFail("Expected a saved caption file") }
+            XCTAssertEqual(file.deletingLastPathComponent(), media.deletingLastPathComponent())
+            player.selectMenuTrack(.init(track: track, title: track.displayTitle), secondary: false)
+            try await waitFor("Could not decode saved \(label) captions") {
+                player.engine.subtitleCues.first?.text == "\(label) early"
+            }
+            for (position, line) in [(12.0, "late"), (7.0, ""), (2.0, "early")] {
+                let seek = try XCTUnwrap(player.seek(position))
+                await seek.value
+                try await waitFor("Offline seek did not settle") {
+                    player.state == .paused && player.pendingPosition == nil && abs(player.engine.currentTime - position) < 0.5
+                }
+                if line.isEmpty {
+                    let bitmap = try renderedShelf(host)
+                    let recognition = VNRecognizeTextRequest()
+                    try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([recognition])
+                    let text = try XCTUnwrap(recognition.results).compactMap { $0.topCandidates(1).first?.string }
+                    XCTAssertFalse(text.contains { $0.contains("early") || $0.contains("late") }, "Stale caption in the gap: \(text)")
+                } else {
+                    _ = try await renderedPoint("\(label) \(line)", in: host)
+                }
+            }
+        }
+        player.selectSubtitleOff(secondary: false)
+        try await waitFor("Saved captions did not turn off") {
+            player.engine.activeSubtitleTrackIndex == nil && player.engine.subtitleCues.isEmpty
+        }
+        XCTAssertEqual(player.engine.volume, 0)
     }
 
     func testProtectedSeriesArtRejectsResizedEpisodeAliasesButKeepsPlexParentArt() throws {
