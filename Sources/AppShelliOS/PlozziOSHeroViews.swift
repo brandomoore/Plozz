@@ -87,7 +87,7 @@ struct PlozziOSDetailArtworkRevisit: Equatable {
 }
 
 enum PlozziOSHeroMetrics {
-    static let detailContentTopInset: CGFloat = 24
+    static let detailContentTopInset = LandscapeDetailHero.contentTopInset
 
     /// Whether this hero fills its stage by **mirroring** its own bottom edge
     /// into the space the picture doesn't reach, rather than by cropping the
@@ -125,14 +125,15 @@ enum PlozziOSHeroMetrics {
                 accessibilityExtra: accessibilityExtra
             )
         }
-        let base: CGFloat = surfaceRole == .detail ? 760 : 680
-        let detailExtra = surfaceRole == .detail ? detailContentTopInset : 0
-        let preferred = base + accessibilityExtra + detailExtra
+        if surfaceRole == .detail {
+            return LandscapeDetailHero.height(in: usesVerticalToolbar ? containerHeight : nil,
+                                              accessibilityExtra: accessibilityExtra)
+        }
+        let preferred = 680 + accessibilityExtra
         if usesVerticalToolbar, let containerHeight, containerHeight.isFinite, containerHeight > 0 {
             if surfaceRole == .home {
                 return min(preferred, max(1, containerHeight - HeroStageMetrics.minimumPeek))
             }
-            if surfaceRole == .detail { return min(preferred, containerHeight) }
         }
         return preferred
     }

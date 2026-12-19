@@ -2594,7 +2594,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard ContinuousClock.now < deadline else { return XCTFail("Detail never requested extras") }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                let detail = try await rendered("Detail", x: Int(size.width) - 50, y: 70) { color in
+                // Wait for the opening zoom to reach the trailing edge, not just the center of the artwork.
+                let detail = try await rendered("Detail", x: Int(size.width) - 3, y: 70) { color in
                     color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
                 }
                 try assertHeroBlendsIntoPage(detail, size: size, detail: true)
@@ -5590,7 +5591,8 @@ final class MacSetupPresentationTests: XCTestCase {
 
     private func assertHeroBlendsIntoPage(_ bitmap: NSBitmapImageRep, size: CGSize, detail: Bool = false) throws {
         let scale = CGFloat(bitmap.pixelsWide) / size.width
-        let edge = detail ? min(440, size.height * 0.6) : DesktopHomeHero.height(in: size.height)
+        let edge = detail ? MacHero.detailHeight(width: size.width - 205, viewport: size.height)
+            : DesktopHomeHero.height(in: size.height)
         // Sample the artwork away from both text and the centered paging buttons.
         for inset in [24, 76, 120] {
             func rgb(_ y: CGFloat) throws -> [CGFloat] {

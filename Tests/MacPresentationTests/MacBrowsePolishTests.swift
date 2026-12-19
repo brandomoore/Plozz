@@ -491,7 +491,8 @@ final class MacBrowsePolishTests: XCTestCase {
                 && requests.contains { $0.target.contains("SpecialFeatures") }
         }
         try capture("Detail")
-        try click(window, at: fromTop(136, 269))
+        let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+        try click(window, at: fromTop(127, heroHeight - 38))
         try await waitFor("Watched action did not commit") { root.revision != revision }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {

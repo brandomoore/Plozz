@@ -68,6 +68,12 @@ actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
+Title pages open with a short zoom and fade, skipped with Reduce Motion.
+The backdrop stays aligned to the top and grows with the window, leaving
+the next section visible. Detail uses the same compact picture and sound
+badges as iPad. Narrow columns wrap the formats and ratings instead of
+requiring horizontal scrolling. Hover over a format for its full name.
+
 **Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
 age guidance and rating sources for movies, shows and anime. The featured area has its own
 controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.

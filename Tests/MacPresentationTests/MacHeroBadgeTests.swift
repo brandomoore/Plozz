@@ -9,6 +9,102 @@ import XCTest
 
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
+    func testDetailHeroKeepsTopOfLandscapeArtworkAndCompactFormatsAcrossWindowSizes() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")), provider: .plex)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".tiff")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let sky = LinearGradient(colors: [.indigo, .purple, .orange], startPoint: .top, endPoint: .bottom)
+            .overlay(alignment: .top) { Color.cyan.frame(height: 36) }
+            .frame(width: 1600, height: 900)
+        try XCTUnwrap(ImageRenderer(content: sky).nsImage?.tiffRepresentation).write(to: url)
+        _ = try await library.artwork.image(url: url, maxPixels: 2560, library: library)
+        var movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie,
+                              overview: "A lighthouse keeper follows a forgotten route across the bay.",
+                              productionYear: 2025, officialRating: "PG-13", genres: ["Adventure", "Drama"],
+                              runtime: 5_400, backdropURL: url)
+        movie.mediaInfo = .init(video: .init(width: 3840, videoRangeType: "DOVIWithHDR10"),
+                                audio: .init(codec: "eac3", channels: 6))
+        movie.ratings = [.init(source: .imdb, value: 8.2, scale: .outOfTen),
+                         .init(source: .rottenTomatoesAudience, value: 84, scale: .percent),
+                         .init(source: .rottenTomatoes, value: 91, scale: .percent),
+                         .init(source: .tmdb, value: 7.7, scale: .outOfTen)]
+        let formats = MacHeroCopy.formats(for: movie, version: nil)
+        let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats, detail: true)
+        let bounds = NSHostingView(rootView: chips.fixedSize()).fittingSize
+        XCTAssertEqual(bounds.height, 18, accuracy: 1)
+        XCTAssertLessThan(bounds.width, 220)
+        let enlarged = MacHeroBadges(ratings: movie.ratings, familyGuidanceAge: nil, formats: formats,
+                                     textSize: .init(rawValue: 5), detail: true)
+        let wrapped = NSHostingView(rootView: enlarged.frame(width: 360).fixedSize(horizontal: false, vertical: true))
+        XCTAssertGreaterThan(wrapped.fittingSize.height, 2 * bounds.height, "Keep scores and formats on separate lines")
+        for size in [CGSize(width: 540, height: 480), .init(width: 1240, height: 800), .init(width: 1440, height: 600)] {
+            library.viewer.detailPage.settings.textSize = size.width == 540 ? .init(rawValue: 5) : .default
+            let window = offscreenWindow(size: size)
+            defer { window.close() }
+            var height: CGFloat = 0
+            let host = NSHostingView(rootView: ScrollView {
+                MacHero(item: movie, detail: true, detailWidth: size.width)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                Color.clear.frame(height: 240)
+            }
+            .background { MacPageBackground() }
+            .macAppearance(library.viewer.appearance)
+            .environment(session).environment(\._accessibilityReduceTransparency, true))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while height == 0, ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+            XCTAssertGreaterThanOrEqual(height, size.height * 0.78)
+            XCTAssertLessThan(height, size.height)
+            let bitmap = try renderedShelf(host)
+            let pixel = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 6)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.greenComponent - pixel.redComponent, 0.2, "Lost the top of the image at \(size)")
+            let shot = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = "Detail-hero-\(Int(size.width))"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
+    @MainActor
+    func testDetailEntranceAnimatesOnlyWhenMotionIsAllowed() async throws {
+        for reduced in [false, true] {
+            let window = offscreenWindow(size: .init(width: 300, height: 180))
+            defer { window.close() }
+            let host = NSHostingView(rootView: Color.white.modifier(MacDetailEntrance()).background(.black)
+                .environment(\._accessibilityReduceMotion, reduced))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            var intermediate = false
+            let deadline = ContinuousClock.now + .seconds(3)
+            while true {
+                let frame = try renderedShelf(host)
+                let pixel = try XCTUnwrap(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                if pixel.brightnessComponent > 0.99 { break }
+                if pixel.brightnessComponent > 0.72 { intermediate = true }
+                guard ContinuousClock.now < deadline else { return XCTFail("Detail did not finish opening") }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            XCTAssertEqual(intermediate, !reduced)
+        }
+    }
+
+    @MainActor
     func testCommonSenseBadgeUsesTheOriginalMarkAndContrastingCheck() throws {
         for palette in [ThemePalette.light, .dark, .pureBlack] {
             let renderer = ImageRenderer(content: MacHeroBadges(ratings: [], familyGuidanceAge: 12, formats: [])

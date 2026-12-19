@@ -327,6 +327,8 @@ struct MacBrowser: View {
                         } else {
                             MacSourceDetail(root: library, owner: owner, item: item)
                                 .environment(\.macPlaylistOrigin, route.playlistOrigin)
+                                .modifier(MacDetailEntrance())
+                                .background { MacPageBackground() }
                         }
                     } else {
                         ContentUnavailableView("Server unavailable", systemImage: "externaldrive.badge.xmark")
@@ -337,8 +339,12 @@ struct MacBrowser: View {
                         .background { MacPageBackground() }
                 }
                 .navigationDestination(for: MacDiscoverRoute.self) { route in
-                    MacDiscoverDestination(library: library, route: route)
-                        .background { MacPageBackground() }
+                    let page = MacDiscoverDestination(library: library, route: route)
+                    Group {
+                        if case .title = route.content { page.modifier(MacDetailEntrance()) }
+                        else { page }
+                    }
+                    .background { MacPageBackground() }
                 }
                 .navigationDestination(for: HomeRowBrowseModel.self) { model in
                     MacTagGrid(library: library, model: model)
@@ -1567,6 +1573,7 @@ private struct MacHeroPull: ViewModifier {
 struct MacHero: View {
     let item: MediaItem
     let detail: Bool
+    var detailWidth: CGFloat = .infinity
     var libraryTarget: MediaItem?
     var version: MediaVersion?
     var quality: StreamingQuality?
@@ -1579,6 +1586,13 @@ struct MacHero: View {
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
+
+    static func detailHeight(width: CGFloat, viewport: CGFloat) -> CGFloat {
+        // Keep some of the next section in view. A tall, narrow window shouldn't
+        // zoom a landscape backdrop to fill the entire height of the window.
+        let available = max(1, viewport - DesktopHomeHero.minimumPeek)
+        return min(LandscapeDetailHero.height(in: available), max(440, width * 9 / 16))
+    }
 
     var body: some View {
         let spoilers = session.spoilers
@@ -1598,7 +1612,7 @@ struct MacHero: View {
         )
         Color.clear
             .containerRelativeFrame(.vertical) { height, _ in
-                detail ? min(440, max(270, height * 0.6)) : DesktopHomeHero.height(in: height)
+                detail ? Self.detailHeight(width: detailWidth, viewport: height) : DesktopHomeHero.height(in: height)
             }
             .overlay {
                 MacPreferredArtwork(item: item, area: detail ? .details : .home,
@@ -1611,11 +1625,7 @@ struct MacHero: View {
                             if let slide {
                                 MacSlidingBackdrop(slide: slide, outgoing: image) { finishSlide?(slide) }.id(slide.id)
                             } else if let image {
-                                if detail {
-                                    Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
-                                } else {
-                                    DesktopHomeHero.artwork(image)
-                                }
+                                DesktopHomeHero.artwork(image)
                             }
                             if showingTrailer { MacTrailerLayer(player: trailer.player) }
                             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
@@ -1782,8 +1792,8 @@ struct MacHeroMetadata: View {
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
                           formats: detail ? MacHeroCopy.formats(for: item, version: version) : [],
-                          textSize: textSize)
-                .font(.system(size: bodySize * textSize.scale * 0.87, weight: .semibold))
+                          textSize: textSize, detail: detail)
+                .font(.system(size: bodySize * textSize.scale * 0.87, weight: detail ? .medium : .semibold))
         }
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
@@ -3172,6 +3182,24 @@ private struct MacWatchlist: View {
     }
 }
 
+/// macOS doesn't offer the mobile artwork zoom. Animate the destination once,
+/// outside the source picker and any asynchronously replaced detail content.
+struct MacDetailEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    func body(content: Content) -> some View {
+        let settled = reduceMotion || entered
+        content
+            .scaleEffect(settled ? 1 : 0.97, anchor: .top)
+            .opacity(settled ? 1 : 0.65)
+            .onAppear {
+                guard !entered else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { entered = true }
+            }
+    }
+}
+
 struct MacSourceDetail: View {
     let root: MacLibrary
     let owner: MacLibrary
@@ -3188,7 +3216,6 @@ struct MacSourceDetail: View {
         let target = selected.map { item.selectingSource($0, explicit: true) } ?? item
         MacDetail(library: library, item: target)
             .id(target.stablePresentationID)
-            .background { MacPageBackground() }
             .toolbar {
                 if copies.count > 1, let preferred {
                     Picker("Server", selection: Binding(get: { selection ?? preferred.id }, set: { selection = $0 })) {
@@ -3446,6 +3473,13 @@ struct MacDetail: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
+            page(width: proxy.size.width)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private func page(width: CGFloat) -> some View {
         let selectedVersion = versions.first { $0.id == versionID }
         let selectedQuality = Binding(get: { quality ?? library.streamingOptions(for: heroItem).quality },
                                       set: { quality = $0 })
@@ -3460,9 +3494,9 @@ struct MacDetail: View {
                 loadingVersions: $loadingVersions, update: update
             )
         }
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacHero(item: heroItem, detail: true, version: selectedVersion, quality: quality, detailActions: actions,
+                MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
                         ambientEnabled: resolved != nil)
                     .contextMenu {
                         if let resolved {
@@ -3510,7 +3544,6 @@ struct MacDetail: View {
                 else if resolved == nil { ProgressView().frame(maxWidth: .infinity) }
             }.padding(.bottom, 28)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .task(id: session.library?.revision) {
             failure = nil
             do {
