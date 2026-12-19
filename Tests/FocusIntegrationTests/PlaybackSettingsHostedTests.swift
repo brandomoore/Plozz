@@ -582,7 +582,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(400))
         let text = try visibleText(in: window, attachment: "Playback-audio-output-group")
-        for label in ["Prefer lossless audio", "regular HDMI ARC", "compressed audio",
+        for label in ["Prefer lossless audio", "regular HDMI ARC", "Only applies when audio needs conversion",
                       "HDMI audio passthrough", "Experimental", "HDMI only", "Turn off Continuous Audio Connection",
                       "Apple TV Settings", "Video and Audio", "Audio Format"] {
             XCTAssertTrue(text.contains(label), text)

@@ -28,6 +28,34 @@ private extension VerticalAlignment {
     static let rowTitleIcon = VerticalAlignment(RowTitleIcon.self)
 }
 
+package struct ExperimentalSettingsLabel: View {
+    let title: Text
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var horizontalInset: CGFloat = 10
+    @ScaledMetric(relativeTo: .caption) private var verticalInset: CGFloat = 4
+
+    package init(title: Text) { self.title = title }
+
+    package var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: 8) { title; badge }
+            }
+            VStack(alignment: .leading, spacing: 4) { title; badge }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var badge: some View {
+        Text("Experimental")
+            .font(.caption.weight(.medium))
+            .settingsRowSecondary()
+            .padding(.horizontal, horizontalInset)
+            .padding(.vertical, verticalInset)
+            .background(.quaternary, in: Capsule())
+    }
+}
+
 /// The shared body of a Settings list row: a leading icon, a primary `title`,
 /// an optional SECOND line beneath the title, and a trailing accessory.
 ///
@@ -47,6 +75,7 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
     private let assetIcon: String?
     private let customIcon: AnyView?
     private let title: Text
+    private var isExperimental = false
     private let secondary: Secondary
     private let trailing: Trailing
     private let contentInsets: EdgeInsets?
@@ -77,6 +106,7 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
         icon: String?,
         assetIcon: String? = nil,
         title: Text,
+        isExperimental: Bool = false,
         @ViewBuilder secondary: () -> Secondary = { EmptyView() },
         @ViewBuilder trailing: () -> Trailing = { EmptyView() }
     ) {
@@ -85,6 +115,7 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
         self.customIcon = nil
         self.contentInsets = nil
         self.title = title
+        self.isExperimental = isExperimental
         self.secondary = secondary()
         self.trailing = trailing()
     }
@@ -145,8 +176,15 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
                         .alignmentGuide(.rowTitleIcon) { $0[VerticalAlignment.center] }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    title.font(titleFont)
-                        .alignmentGuide(.rowTitleIcon) { $0[VerticalAlignment.center] }
+                    Group {
+                        if isExperimental {
+                            ExperimentalSettingsLabel(title: title)
+                        } else {
+                            title
+                        }
+                    }
+                    .font(titleFont)
+                    .alignmentGuide(.rowTitleIcon) { $0[VerticalAlignment.center] }
                     secondary
                 }
             }

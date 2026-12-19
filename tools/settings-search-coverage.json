@@ -350,7 +350,7 @@
       "kind": "input",
       "reason": "The Apple TV Playback row owns the search anchor. The picker and confirmation actions edit one receiver preference.",
       "controls": {
-        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|SettingsMenuRow|\"HDMI audio passthrough (Experimental)\"": 1,
+        "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|SettingsMenuRow|\"HDMI audio passthrough\"": 1,
         "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Picker|\"HDMI audio passthrough\"": 1,
         "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Button|\"Cancel\"": 1,
         "Sources/FeatureSettings/LosslessAudioControl.swift|HDMIAudioPassthroughControl|body|Button|\"Enable\"": 1

@@ -9,6 +9,9 @@ struct SettingsMenuRow<Options: View>: View {
     let value: Text
     var subtitle: LocalizedStringResource? = nil
     var icon: String? = nil
+    #if os(tvOS)
+    var isExperimental = false
+    #endif
     @ViewBuilder var options: () -> Options
 
     var body: some View {
@@ -19,12 +22,12 @@ struct SettingsMenuRow<Options: View>: View {
             SettingsSectionLabel(
                 title: Text(title), icon: icon, assetIcon: nil,
                 value: value, subtitle: subtitle.map(Text.init),
-                accessorySymbol: "chevron.up.chevron.down"
+                accessorySymbol: "chevron.up.chevron.down", isExperimental: isExperimental
             )
         }
         .menuStyle(.button)
         .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-        .accessibilityLabel(Text(title))
+        .accessibilityLabel(isExperimental ? Text(title) + Text(verbatim: ", ") + Text("Experimental") : Text(title))
         .accessibilityValue(value)
         #else
         SettingsControlMenu(title, value: value, icon: icon, subtitle: subtitle) {

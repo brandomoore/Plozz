@@ -54,36 +54,10 @@ struct TrackerHistorySyncNavigationRow: View {
         SettingsPageLink {
             TrackerHistorySyncSettingsView(session: session, sync: sync)
         } label: {
-            SettingsDisclosureLabel { ExperimentalTrackerLabel(title: Text("2-way sync")) }
+            SettingsDisclosureLabel { ExperimentalSettingsLabel(title: Text("2-way sync")) }
         }
         .settingsActionRow()
         .accessibilityIdentifier("tracker-history.ongoing-sync")
-    }
-}
-
-struct ExperimentalTrackerLabel: View {
-    let title: Text
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption) private var horizontalInset: CGFloat = 10
-    @ScaledMetric(relativeTo: .caption) private var verticalInset: CGFloat = 4
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                HStack(spacing: 8) { title; badge }
-            }
-            VStack(alignment: .leading, spacing: 4) { title; badge }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var badge: some View {
-        Text("Experimental")
-            .font(.caption.weight(.medium))
-            .settingsRowSecondary()
-            .padding(.horizontal, horizontalInset)
-            .padding(.vertical, verticalInset)
-            .background(.quaternary, in: Capsule())
     }
 }
 
@@ -175,7 +149,7 @@ private struct TrackerTwoWaySyncRows: View {
 
     @ViewBuilder private var controls: some View {
         Toggle(isOn: Binding(get: { sync.isEnabled }, set: setEnabled)) {
-            ExperimentalTrackerLabel(title: Text("2-way sync"))
+            ExperimentalSettingsLabel(title: Text("2-way sync"))
         }
             .accessibilityIdentifier("tracker-history.sync-enabled")
             .disabled(!sync.isEnabled && sync.isBusy)

@@ -199,9 +199,10 @@ struct SettingsSectionLabel: View {
     let subtitle: Text?
     var subtitleContent: AnyView?
     var accessorySymbol = "chevron.forward"
+    var isExperimental = false
 
     var body: some View {
-        SettingsRowLabel(icon: icon, assetIcon: assetIcon, title: title, secondary: {
+        SettingsRowLabel(icon: icon, assetIcon: assetIcon, title: title, isExperimental: isExperimental, secondary: {
             Group {
                 if let subtitleContent {
                     subtitleContent

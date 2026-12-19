@@ -725,14 +725,14 @@ Select does. Mobile retains its native pickers. These remain independent,
 device-local preferences with Automatic as the default.
 
 Playback's **Prefer lossless audio** toggle uses one short helper:
-**Turn off for surround sound over regular HDMI ARC, which requires compressed audio.**
+**Only applies when audio needs conversion. Turn off for surround sound over regular HDMI ARC.**
 It defaults on for new and upgrading devices and is shared by Plozz
 profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
-On Apple TV, **HDMI audio passthrough (Experimental)** is a separate device-local
-choice in Playback → Audio. It defaults to **Off**. The picker lists formats
-for each option. Enabling passthrough or adding TrueHD and DTS-HD requires confirmation; cancelling
+On Apple TV, **HDMI audio passthrough** uses the same Experimental badge as
+tracker sync. This device-local choice defaults to **Off**. The picker lists formats
+for each option. Enabling passthrough or choosing **Standard + lossless** requires confirmation; cancelling
 keeps the previous choice. The setting applies to the next on-demand playback.
 It never changes the decoded fallback or syncs to another receiver.
 The menu stays editable on all outputs. Passthrough requires HDMI as the only audio output.

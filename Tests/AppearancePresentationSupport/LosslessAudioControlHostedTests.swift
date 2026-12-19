@@ -69,7 +69,7 @@ final class LosslessAudioControlHostedTests: XCTestCase {
                 .joined(separator: " ")
             XCTAssertTrue(text.contains("Prefer lossless audio"), text)
             XCTAssertTrue(text.contains("Turn off for surround sound over regular HDMI ARC"), text)
-            XCTAssertTrue(text.contains("which requires compressed audio"), text)
+            XCTAssertTrue(text.contains("Only applies when audio needs conversion"), text)
             XCTAssertFalse(text.contains("…"), text)
             XCTAssertTrue(LosslessAudioSettingsStore(defaults: defaults).load())
             #if os(iOS)

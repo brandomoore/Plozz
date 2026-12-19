@@ -19,7 +19,7 @@ public struct TrackerOnlyWatchHistoryControl: View {
     public var body: some View {
         SettingsDescribedControl {
             Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
-                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
+                ExperimentalSettingsLabel(title: Text("Use only trackers for watch history"))
             }
             .accessibilityIdentifier("tracker-only-watch-history")
             .settingsSearchAnchor("tracker-only-watch-history")

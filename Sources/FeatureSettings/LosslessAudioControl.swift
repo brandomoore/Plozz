@@ -23,7 +23,7 @@ public struct LosslessAudioControl: View {
             }
             .accessibilityIdentifier("lossless-surround-toggle")
         } description: {
-            Text("Turn off for surround sound over regular HDMI ARC, which requires compressed audio.")
+            Text("Only applies when audio needs conversion. Turn off for surround sound over regular HDMI ARC.")
         }
     }
 }
@@ -34,9 +34,13 @@ struct HDMIAudioPassthroughControl: View {
     @State private var pending: HDMIAudioPassthrough?
     @FocusState private var menuFocused: Bool
 
+    private var confirmationTitle: LocalizedStringResource {
+        pending == .includeLossless ? "Try lossless audio passthrough?" : "Enable experimental passthrough?"
+    }
+
     var body: some View {
         SettingsDescribedControl {
-            SettingsMenuRow(title: "HDMI audio passthrough (Experimental)", value: Text(mode.title)) {
+            SettingsMenuRow(title: "HDMI audio passthrough", value: Text(mode.title), isExperimental: true) {
                 Picker("HDMI audio passthrough", selection: selection) {
                     ForEach(HDMIAudioPassthrough.allCases, id: \.self) { option in
                         Text(option.menuTitle).tag(option)
@@ -48,16 +52,16 @@ struct HDMIAudioPassthroughControl: View {
         } description: {
             Text("HDMI only. Turn off Continuous Audio Connection in Apple TV Settings → Video and Audio → Audio Format.")
         }
-        .alert("Enable experimental passthrough?", isPresented: Binding(
+        .alert(Text(confirmationTitle), isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { choice in
             Button("Cancel", role: .cancel) {}
             Button("Enable") { mode = choice }
         } message: { choice in
             if choice == .includeLossless {
-                Text("Lower the volume first. Incompatible equipment may produce loud static or no sound. Connect Apple TV directly to a compatible receiver for TrueHD and DTS-HD.")
+                Text("Connect Apple TV directly to a compatible receiver. You may hear loud static or no sound. Start playback at low volume.")
             } else {
-                Text("Lower the volume first. An incompatible TV or receiver may produce loud static or no sound.")
+                Text("An incompatible TV or receiver may produce loud static or no sound. Start playback at low volume.")
             }
         }
         .onChange(of: pending) { _, choice in

@@ -198,14 +198,16 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         app.launchArguments = ["--read-ahead-settings-fixture", "--playback-settings-workspace", "--passthrough-settings-fixture"]
         app.launch()
         defer { app.terminate() }
-        let row = app.buttons.matching(NSPredicate(format: "label == %@", "HDMI audio passthrough (Experimental)")).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "HDMI audio passthrough")).firstMatch
         XCTAssertTrue(waitUntil { self.hasFocus(row) })
+        XCTAssertTrue(row.label.contains("Experimental"))
         XCTAssertTrue(row.isEnabled, "The saved preference must be editable without an HDMI receiver.")
         XCTAssertEqual(row.value as? String, "Off")
         let standard = "Standard (AC-3, E-AC-3, DTS core)"
+        let lossless = "Standard + lossless (TrueHD, DTS-HD)"
         for (option, accept, expected) in [
             (standard, false, "Off"), (standard, true, "Standard"),
-            ("Standard + TrueHD & DTS-HD", true, "Standard + lossless"), ("Off", false, "Off")
+            (lossless, true, "Standard + lossless"), ("Off", false, "Off")
         ] {
             XCUIRemote.shared.press(.select)
             let choice = app.cells.containing(.any, identifier: option).firstMatch
@@ -222,13 +224,28 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
             if option != "Off" {
                 let alert = app.alerts.firstMatch
                 XCTAssertTrue(alert.waitForExistence(timeout: 5))
-                XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch.exists)
+                let title = option == lossless ? "Try lossless audio passthrough?" : "Enable experimental passthrough?"
+                XCTAssertEqual(alert.label, title)
+                if option == lossless {
+                    let prompt = XCTAttachment(screenshot: app.screenshot())
+                    prompt.name = "Lossless passthrough confirmation"
+                    prompt.lifetime = .keepAlways
+                    add(prompt)
+                }
+                let warning = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "loud static")).firstMatch
+                XCTAssertTrue(warning.label.contains("Start playback at low volume."))
                 let decision = alert.buttons.matching(NSPredicate(format: "label == %@", accept ? "Enable" : "Cancel")).firstMatch
                 if !decision.hasFocus { XCUIRemote.shared.press(accept ? .right : .left) }
                 XCTAssertTrue(waitUntil { decision.hasFocus })
                 XCUIRemote.shared.press(.select)
             }
             XCTAssertTrue(waitUntil { self.hasFocus(row) && row.value as? String == expected })
+            if option == lossless {
+                let selected = XCTAttachment(screenshot: app.screenshot())
+                selected.name = "HDMI lossless selected"
+                selected.lifetime = .keepAlways
+                add(selected)
+            }
         }
     }
 

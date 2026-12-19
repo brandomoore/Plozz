@@ -225,7 +225,7 @@ final class NativeSettingsToggleTests: XCTestCase {
                             SettingsDescribedControl {
                                 Toggle("Prefer lossless audio", isOn: .constant(true))
                             } description: {
-                                Text("Turn off for surround sound over regular HDMI ARC, which requires compressed audio.")
+                                Text("Only applies when audio needs conversion. Turn off for surround sound over regular HDMI ARC.")
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.description = $0 }
                             }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.described = $0 }

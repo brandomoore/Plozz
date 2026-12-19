@@ -1577,7 +1577,7 @@ retention assertions; they do not establish physical-device frame pacing.
 ## Experimental HDMI audio passthrough
 
 Apple TV only, off by default. In Settings → Playback → Audio, **Standard**
-requests AC-3, E-AC-3 and DTS core. **Standard + TrueHD & DTS-HD** additionally
+requests AC-3, E-AC-3 and DTS core. **Standard + lossless** additionally
 requests DTS-HD and TrueHD. Connect Apple TV directly to a compatible receiver
 for these formats. Turn off Continuous Audio Connection in Apple TV's Video
 and Audio → Audio Format settings. Lower the receiver volume first: incompatible
