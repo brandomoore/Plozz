@@ -201,10 +201,22 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
     }
 
     func testMainSceneResumesPublishedWidgetViaAppKit() async throws {
+        try await checkWidgetHandoff(withStartupNotes: false)
+    }
+
+    func testWidgetPreemptsUnreadStartupNotesAndRejectsRetiredViewerLinks() async throws {
+        try await checkWidgetHandoff(withStartupNotes: true)
+    }
+
+    private func checkWidgetHandoff(withStartupNotes: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = HomeWidgetStore(directory: directory)
         let session = try await makeSession(widgets: store)
+        let defaults = session.cloud.defaults
+        let notesStore = ReleaseNotesStore(defaults: defaults)
+        if withStartupNotes { notesStore.saveLastSeenReleaseID("release/001") }
+        session.releaseNotes = try startupNotes(defaults)
         let root = try XCTUnwrap(session.library)
         root.home.setGlobalRowEnabled(true, for: .continueWatching)
         root.home.setContinueWatchingAction(.play)
@@ -222,9 +234,83 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let url = try XCTUnwrap(ShelfProvider(shelf: .watching).entry(
             snapshot: snapshot, now: .now, family: .systemMedium
         ).items.first?.link)
+        let window = try XCTUnwrap(session.playbackWindow)
+        func verifyUnreadSheet() async throws {
+            try await waitForSheet(window, open: true)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            _ = try await renderedPoint("Desktop controls", in: XCTUnwrap(sheet.contentView))
+            XCTAssertTrue(session.releaseNotes.hasPendingStartupNotes)
+            XCTAssertEqual(notesStore.loadLastSeenReleaseID(), "release/001")
+        }
+        if withStartupNotes { try await verifyUnreadSheet() }
         let delegate = try XCTUnwrap(NSApp.delegate)
         XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
-        _ = try await resumedWidgetPlayer(in: session, account: root.account)
+        let player = try await resumedWidgetPlayer(in: session, account: root.account)
+        guard withStartupNotes else { return }
+        try await waitForSheet(window, open: false)
+        XCTAssertTrue(session.player === player)
+        XCTAssertTrue(session.releaseNotes.hasPendingStartupNotes)
+        XCTAssertEqual(notesStore.loadLastSeenReleaseID(), "release/001")
+        session.closePlayer()
+        await player.stop()?.value
+        try await verifyUnreadSheet()
+
+        func rejectStaleTap() async throws {
+            // Observe receipt synchronously so the check cannot pass before AppKit delivers a URL.
+            session.receiveURL(url)
+            XCTAssertNotNil(session.mediaLinks.widgetRequest(in: session))
+            try await wait("The stale widget link stayed pending") { !session.mediaLinks.active }
+            XCTAssertNil(session.player)
+            XCTAssertFalse(session.busy)
+            XCTAssertNil(session.resumeChoice.prompt)
+            XCTAssertNil(session.versionChoice.prompt)
+            XCTAssertNil(session.failure)
+            try await verifyUnreadSheet()
+        }
+
+        root.playback.settings.askBeforeResuming = true
+        let notes = try XCTUnwrap(window.attachedSheet)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await wait("The widget did not reach the resume decision") {
+            session.mediaLinks.resume != nil && window.attachedSheet !== notes && window.attachedSheet?.contentView != nil
+        }
+        let decision = try XCTUnwrap(window.attachedSheet)
+        let resume = try await renderedPoint("Resume", in: XCTUnwrap(decision.contentView))
+        XCTAssertEqual(notesStore.loadLastSeenReleaseID(), "release/001")
+        try await session.setProfilePIN("4567")
+        XCTAssertNil(store.loadCurrent())
+        try click(decision, at: resume)
+        try await wait("The revoked resume decision did not close") {
+            session.mediaLinks.resume == nil && window.attachedSheet !== decision
+        }
+        XCTAssertFalse(session.busy)
+        XCTAssertNil(session.player)
+        try await verifyUnreadSheet()
+        try await rejectStaleTap()
+
+        session.addProfile(named: "Other", sourceIDs: [root.account.id])
+        let other = try XCTUnwrap(session.viewer)
+        XCTAssertNotEqual(other.profileID, root.viewer.profileID)
+        try session.moveSetup(other, to: .lockOffer)
+        try session.moveSetup(other, to: nil)
+        let next = try XCTUnwrap(session.library)
+        next.home.setGlobalRowEnabled(true, for: .continueWatching)
+        next.home.setContinueWatchingAction(.play)
+        next.playback.settings.askBeforeResuming = false
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        XCTAssertNotEqual(scope, snapshot.scope)
+        try await wait("The second viewer did not publish the same title") {
+            guard let current = store.loadCurrent(), current.scope == scope else { return false }
+            return current.watching.first?.title == "Orbit"
+        }
+        XCTAssertEqual(store.loadCurrent()?.watching.first?.id, snapshot.watching.first?.id)
+        try await verifyUnreadSheet()
+        try await rejectStaleTap()
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let done = try await renderedPoint("Done", in: XCTUnwrap(sheet.contentView))
+        try click(sheet, at: done)
+        try await waitForSheet(window, open: false)
+        XCTAssertEqual(notesStore.loadLastSeenReleaseID(), "release/003")
     }
 
     private func resumedWidgetPlayer(in session: MacSession, account: Account) async throws -> MacPlayer {

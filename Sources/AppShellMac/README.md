@@ -811,6 +811,10 @@ players must advance before switching control and closing the server tuner.
 The hosted media-link and setup tests deliver synthetic URLs through AppKit
 to the SwiftUI main scene. They check the widget's actual playback account,
 PIN admission and pairing consent, not which installed app macOS opens by default.
+`testWidgetPreemptsUnreadStartupNotesAndRejectsRetiredViewerLinks` starts muted
+playback over synthetic startup notes and checks that the unread sheet returns
+after playback. It also checks a pending resume decision after PIN protection
+and an old link when another viewer has the same Continue Watching card.
 `testSignedWidgetSnapshotQueuesBeforeRestoreAndRevokesOnPIN` requires a signed
 Mac test host. It resolves the app and embedded widget's signed App Groups,
 publishes into a unique test directory there and reads it with the widget

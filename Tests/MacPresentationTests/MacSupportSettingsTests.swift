@@ -135,8 +135,11 @@ final class MacSupportSettingsTests: XCTestCase {
         scroll.reflectScrolledClipView(clip)
         try await verify("SIL Open Font License", name: "Attributions-Last")
     }
+}
 
-    private func notes(_ defaults: UserDefaults, current: String = "release/003") throws -> ReleaseNotesModel {
+@MainActor
+extension XCTestCase {
+    func startupNotes(_ defaults: UserDefaults, current: String = "release/003") throws -> ReleaseNotesModel {
         let catalog = try ReleaseNotesCatalog(releases: [
             .init(id: "release/004", version: "1.3.0", build: 4, releasedAt: "2026-01-04",
                   sections: [.init(category: .new, items: [.init(text: "Future desktop", platforms: [.macOS])])]),
@@ -152,10 +155,12 @@ final class MacSupportSettingsTests: XCTestCase {
         ])
         return ReleaseNotesModel(catalog: catalog, currentReleaseID: current, store: ReleaseNotesStore(defaults: defaults))
     }
+}
 
+extension MacSupportSettingsTests {
     private func startupSession(_ defaults: UserDefaults) throws -> MacSession {
         let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
-        session.releaseNotes = try notes(defaults)
+        session.releaseNotes = try startupNotes(defaults)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         if session.cloud.needsChoice { session.cloud.setEnabled(false) }
         return session
@@ -213,7 +218,7 @@ final class MacSupportSettingsTests: XCTestCase {
         try click(resumed, at: done)
         try await waitForSheet(window, open: false)
         XCTAssertEqual(store.loadLastSeenReleaseID(), "release/003")
-        let reopened = try notes(defaults)
+        let reopened = try startupNotes(defaults)
         reopened.prepareForStartup()
         XCTAssertFalse(reopened.hasPendingStartupNotes)
         XCTAssertTrue(reopened.showsOnStartup)
@@ -266,7 +271,7 @@ final class MacSupportSettingsTests: XCTestCase {
         try await waitForSheet(window, open: false)
         XCTAssertFalse(store.loadShowsOnStartup())
         XCTAssertEqual(store.loadLastSeenReleaseID(), "release/003")
-        let update = try notes(defaults, current: "release/004")
+        let update = try startupNotes(defaults, current: "release/004")
         update.prepareForStartup()
         XCTAssertFalse(update.hasPendingStartupNotes)
         XCTAssertEqual(store.loadLastSeenReleaseID(), "release/004")
@@ -290,7 +295,7 @@ final class MacSupportSettingsTests: XCTestCase {
         let toggle = try await renderedPoint("Show release notes on startup", in: settings)
         try click(window, at: toggle)
         XCTAssertTrue(store.loadShowsOnStartup())
-        let reopened = try notes(defaults, current: "release/004")
+        let reopened = try startupNotes(defaults, current: "release/004")
         reopened.prepareForStartup()
         XCTAssertFalse(reopened.hasPendingStartupNotes)
     }
@@ -301,12 +306,12 @@ final class MacSupportSettingsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ReleaseNotesStore(defaults: defaults)
         for release in ["release/001", "release/002"] {
-            let model = try notes(defaults, current: release)
+            let model = try startupNotes(defaults, current: release)
             model.prepareForStartup()
             XCTAssertFalse(model.hasPendingStartupNotes)
             XCTAssertEqual(store.loadLastSeenReleaseID(), release)
         }
-        let preview = try notes(defaults, current: "")
+        let preview = try startupNotes(defaults, current: "")
         preview.prepareForStartup()
         XCTAssertFalse(preview.hasPendingStartupNotes)
         XCTAssertEqual(store.loadLastSeenReleaseID(), "release/002")
