@@ -2705,6 +2705,30 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
+    #if os(iOS)
+    func testLongListNameStartsBelowSourcesOnTheSameLeadingEdge() async throws {
+        let suite = "ListSourceLabel.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let source = HomeContentSource(mdbList: .init(id: 14, title: "Top Watched Movies of The Week / >60"))
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            NavigationStack {
+                CollectionSectionCreationView(
+                    inventory: HomeSectionCatalogModel(), visibility: visibility,
+                    libraries: [], accounts: [], source: source
+                )
+            }
+        } inspect: { window in
+            let lines = try await self.capture(window, name: "Long MDBList source", scale: 2)
+            let label = try XCTUnwrap(lines.first { $0.0 == "Sources" }).1
+            let subtitle = try XCTUnwrap(lines.first { $0.0.contains("Top Watched") }).1
+            XCTAssertGreaterThan(label.minY, subtitle.maxY)
+            XCTAssertEqual(label.minX * 390, subtitle.minX * 390, accuracy: 3)
+        }
+    }
+    #endif
+
     func testCollectionEditorPreviewsActualTitlesBelowSettingsMenus() async throws {
         #if os(tvOS)
         let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())

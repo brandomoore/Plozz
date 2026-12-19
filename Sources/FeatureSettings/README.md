@@ -1222,7 +1222,10 @@ watch history and planning-list behavior are documented in
   a separate selection cache.
   The editor separates Content from Layout (see [Home terminology](../../CONTEXT.md)).
   Sources, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group.
-  Custom layouts use the same preview cards as Appearance. Built-in rows retain
+  A single source uses a leading-aligned subtitle below **Sources**. Multiple
+  sources keep the selection count. Custom layouts use the same preview cards
+  as Appearance, each showing one item from the current preview at its Home
+  proportions. A local illustration fills in for unavailable art. Built-in rows retain
   the **Default** layout option. Mobile menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout

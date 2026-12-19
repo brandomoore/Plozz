@@ -7,6 +7,8 @@ struct HomeRowLayoutPicker: View {
     @Binding var selection: CollectionSection.CardStyle?
     let displayed: CollectionSection.CardStyle?
     let isShowcase: Bool
+    let item: MediaItem?
+    let spoilers: SpoilerSettings
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -21,11 +23,11 @@ struct HomeRowLayoutPicker: View {
                 ForEach(options, id: \.self) { style in
                     PreviewCard(
                         title: style.title, isSelected: style == displayed, accent: palette.accent,
-                        compact: true, swatchAspectRatio: 16 / 9, titleLineLimit: nil,
+                        compact: true, swatchHeight: previewHeight, titleLineLimit: nil,
                         titleSizeGroup: options.map(\.title), cornerRadius: PlozzTheme.Metrics.Radius.panel,
                         contentInset: 8, action: { if style != displayed { selection = style } }
                     ) {
-                        HomeRowLayoutSwatch(style: style)
+                        HomeRowLayoutSwatch(style: style, item: item, spoilers: spoilers)
                     }
                     .accessibilityLabel(Text(style.title))
                     .accessibilityAddTraits(style == displayed ? .isSelected : [])
@@ -34,6 +36,14 @@ struct HomeRowLayoutPicker: View {
             }
         }
         .settingsIllustratedRow()
+    }
+
+    private var previewHeight: CGFloat {
+        #if os(tvOS)
+        160
+        #else
+        96
+        #endif
     }
 }
 #endif

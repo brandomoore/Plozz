@@ -2,7 +2,9 @@
 import CoreModels
 import CoreUI
 import FeatureHomeCore
+import FeatureSettings
 import SwiftUI
+import UIKit
 
 enum HomeEditCardLayout {
     static let contentInset = PlozzTheme.Spacing.medium
@@ -54,7 +56,6 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     let moving: Bool
     var pinned = false
     var rotating = false
-    var arriving = false
     var emptyMessage: Text?
     let edit: () -> Void
     let remove: () -> Void
@@ -67,7 +68,7 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
 
     var body: some View {
         let side = PlozziOSPageHeaderLayout.actionDiameter
-        let animates = moving && !arriving && !reduceMotion && scenePhase == .active
+        let animates = moving && !reduceMotion && scenePhase == .active
         preview(heading)
             .homePreviewPresentation(isShowcase: false)
             .allowsHitTesting(false)
@@ -102,7 +103,6 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
                 .padding([.leading, .top], -HomeEditCardLayout.top)
             }
             .modifier(HomeEditJiggle(active: animates, identifier: identifier))
-            .opacity(arriving && !reduceMotion ? 0 : 1)
             .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
             .padding(.top, HomeEditCardLayout.top)
             .padding(.bottom, HomeEditCardLayout.bottom)
@@ -132,38 +132,80 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     }
 }
 
-/// The incoming card travels above the editor while its preview loads in the final slot.
-struct HomeRowLanding: View {
-    let frame: CGRect
-    let onLanded: () -> Void
-    @Environment(\.themePalette) private var palette
-    @State private var settled = false
+/// A sheet and its presenter have separate SwiftUI trees. Carry just the visible
+/// preview above the dismissing sheet, in the window that owns the source.
+@MainActor
+final class HomeRowLanding {
+    let origins = HomeRowAddOrigins()
+    private weak var window: UIWindow?
+    private var snapshot: UIView?
+    private(set) var sample: HomeRowLayoutSample?
 
-    var body: some View {
-        let width = max(0, frame.width - 2 * PlozziOSPageHeaderLayout.horizontalInset)
-        let height = max(0, frame.height - HomeEditCardLayout.gap)
-        VStack(alignment: .leading, spacing: 7) {
-            Capsule().frame(width: width * 0.32, height: 8)
-            Capsule().frame(width: width * 0.44, height: 6)
+    func capture(source: HomeRowID?) {
+        cancel()
+        guard let marker = origins[source], let window = marker.window else { return }
+        var frame = marker.convert(marker.bounds, to: window)
+        for case let scroll as UIScrollView in sequence(first: marker as UIView, next: \.superview) {
+            frame = frame.intersection(scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: window))
         }
-        .foregroundStyle(palette.primaryText.opacity(0.16))
-        .padding(.leading, HomeEditCardLayout.contentInset)
-        .frame(width: width, height: height, alignment: .leading)
-        .homeEditCardSurface()
-        .shadow(color: .black.opacity(settled ? 0 : 0.22), radius: 18, y: 8)
-        .scaleEffect(settled ? 1 : 1.16)
-        .position(x: frame.midX, y: frame.minY + HomeEditCardLayout.top + height / 2)
-        .offset(y: settled ? 0 : max(180, height))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .transition(.opacity)
-        .onAppear {
-            withAnimation(.spring(duration: 0.48, bounce: 0.1), completionCriteria: .logicallyComplete) {
-                settled = true
-            } completion: {
-                withAnimation(.easeOut(duration: 0.15)) { onLanded() }
+        guard !frame.isEmpty, window.bounds.contains(frame),
+              let snapshot = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero)
+        else { return }
+        snapshot.frame = frame
+        snapshot.isUserInteractionEnabled = false
+        snapshot.accessibilityElementsHidden = true
+        snapshot.layer.cornerCurve = .continuous
+        snapshot.layer.cornerRadius = MobileSettingsMetrics.groupCornerRadius
+        snapshot.clipsToBounds = true
+        self.window = window
+        self.snapshot = snapshot
+        sample = marker.sample
+        window.addSubview(snapshot)
+        marker.lift?()
+    }
+
+    func land(destination: @escaping @MainActor () -> CGRect, impact: @escaping @MainActor () -> Void) {
+        let frame = destination()
+        guard let snapshot, let window, window.bounds.intersects(frame) else {
+            cancel()
+            impact()
+            return
+        }
+        let origin = snapshot.center
+        UIView.animate(withDuration: 0.12, delay: 0, options: .curveEaseIn) {
+            snapshot.transform = CGAffineTransform(scaleX: 1.06, y: 1.06)
+            snapshot.center = CGPoint(x: origin.x + (frame.midX - origin.x) * 0.3,
+                                      y: origin.y + (frame.midY - origin.y) * 0.3)
+        } completion: { [weak self] _ in
+            guard let self, self.snapshot === snapshot else { return }
+            // The lazy stack can replace estimated heights during the lift.
+            self.settle(snapshot, in: destination(), impact: impact)
+        }
+    }
+
+    private func settle(_ snapshot: UIView, in frame: CGRect, impact: @escaping @MainActor () -> Void) {
+        let inset = PlozziOSPageHeaderLayout.horizontalInset + (sample == nil ? 0 : HomeEditCardLayout.contentInset)
+        let scale = max(1, frame.width - 2 * inset) / snapshot.bounds.width
+        UIView.animate(withDuration: 0.23, delay: 0, options: .curveEaseOut) {
+            snapshot.center = CGPoint(x: frame.midX, y: frame.minY + HomeEditCardLayout.top
+                + (frame.height - HomeEditCardLayout.gap) / 2)
+            snapshot.transform = CGAffineTransform(scaleX: scale, y: scale)
+        } completion: { [weak self] _ in
+            guard let self, self.snapshot === snapshot else { return }
+            impact()
+            UIView.animate(withDuration: 0.1) {
+                snapshot.alpha = 0
+            } completion: { [weak self] _ in
+                if self?.snapshot === snapshot { self?.cancel() }
             }
         }
+    }
+
+    func cancel() {
+        snapshot?.removeFromSuperview()
+        snapshot = nil
+        window = nil
+        sample = nil
     }
 }
 
@@ -193,6 +235,7 @@ struct PlozziOSHomeHeroPreview: View {
 struct PlozziOSHomeRowPreview: View {
     let title: Text
     let presentation: HomePresentationRow?
+    var landingSample: HomeRowLayoutSample?
     let emptyMessage: Text?
     let appModel: PlozziOSAppModel
     let viewModel: HomeViewModel
@@ -212,6 +255,11 @@ struct PlozziOSHomeRowPreview: View {
                 preview(presentation)
                     .padding(.leading, -inset)
                     .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
+            } else if let landingSample {
+                HomeRowPreviewView(
+                    title: title, items: landingSample.items, style: landingSample.nativeStyle, spoilers: spoilers
+                )
+                .padding(.leading, -PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing))
             } else {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
                     title.font(PlozziOSMediaRailLayout.headingFont)

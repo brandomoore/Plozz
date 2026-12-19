@@ -20,43 +20,62 @@ private enum HomeLayoutPreviewColors {
 
 public struct HomeRowLayoutSwatch: View {
     let style: CollectionSection.CardStyle
+    let item: MediaItem?
+    let spoilers: SpoilerSettings
+    @Environment(\.plozzMetrics) private var metrics
 
-    public init(style: CollectionSection.CardStyle) {
+    public init(style: CollectionSection.CardStyle, item: MediaItem? = nil, spoilers: SpoilerSettings = .default) {
         self.style = style
+        self.item = item
+        self.spoilers = spoilers
+    }
+
+    private var cardSize: CGSize {
+        switch style {
+        case .poster: metrics.artworkSize(for: .poster)
+        case .landscape: metrics.artworkSize(for: .landscape)
+        case .featured:
+            #if os(tvOS)
+            FeaturedCardLayout.size(viewportWidth: 1920, television: true)
+            #else
+            FeaturedCardLayout.size(viewportWidth: 390, television: false)
+            #endif
+        }
     }
 
     public var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            let gap = width * 0.035
-            let count: CGFloat = style == .poster ? 3 : style == .landscape ? 2 : 1
-            let tile = (width - gap * (count + 1)) / (count + 0.25)
-            VStack(alignment: .leading, spacing: gap) {
-                Capsule().fill(HomeLayoutPreviewColors.text).frame(width: width * 0.38, height: gap)
-                HStack(spacing: gap) {
-                    ForEach(0...Int(count), id: \.self) { index in
-                        RoundedRectangle(cornerRadius: gap)
-                            .fill(LinearGradient(
-                                colors: [HomeLayoutPreviewColors.artTop, HomeLayoutPreviewColors.artBottom],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            ))
-                            .opacity(index == 0 ? 1 : 0.65)
-                            .frame(width: tile, height: tile * (style == .poster ? 1.5 : 9 / 16))
-                            .overlay(alignment: .bottomLeading) {
-                                if style == .featured {
-                                    Capsule().fill(HomeLayoutPreviewColors.wordmark)
-                                        .frame(width: tile * 0.45, height: gap).padding(gap * 1.5)
-                                }
-                            }
+            let size = cardSize
+            let scale = min(proxy.size.width / size.width, proxy.size.height / size.height)
+            artwork(size: size)
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: size.width * 0.08, style: .continuous))
+                .scaleEffect(scale)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .environment(\.plozzArtworkArea, .homeRows)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func artwork(size: CGSize) -> some View {
+        let card: PosterCardView.Style = style == .poster ? .poster : .landscape
+        if let item, style == .featured,
+           !item.artworkReferences(for: .homeHero).isEmpty || !item.artworkReferences(for: .poster).isEmpty {
+            FeaturedCardArtwork.layoutSample(item: item, size: size, spoilers: spoilers)
+        } else if let item, style != .featured,
+                  !CardArtworkPolicy.standard.references(for: item, style: card).isEmpty {
+            PosterCardView(item: item, style: card, spoilerSettings: spoilers, enablesAsyncArtworkFallback: false) {}
+                .artworkOnly(cornerRadius: 0, playbackTextSize: 0, playbackInset: 0, showsPlaybackIndicators: false)
+        } else {
+            HomePreviewArtwork()
+                .overlay(alignment: .bottomLeading) {
+                    if style == .featured {
+                        HeroLogoPreviewWordmark(size: .default, layout: .regular, availableWidth: size.width)
+                            .padding(size.width * 0.065)
                     }
                 }
-            }
-            .padding(.leading, gap)
-            .frame(height: proxy.size.height)
         }
-        .background(HomeLayoutPreviewColors.page)
-        .clipShape(RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.content))
-        .accessibilityHidden(true)
     }
 }
 

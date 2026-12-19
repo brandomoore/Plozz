@@ -4,6 +4,73 @@ import CoreNetworking
 import CoreUI
 import SwiftUI
 
+#if os(iOS)
+@MainActor
+package final class HomeRowAddOrigins {
+    private let markers = NSMapTable<NSString, HomeRowAddOrigin>.strongToWeakObjects()
+
+    package init() {}
+
+    package subscript(id: HomeRowID?) -> HomeRowAddOrigin? {
+        get { markers.object(forKey: (id?.presentationID ?? "preview") as NSString) }
+        set { markers.setObject(newValue, forKey: (id?.presentationID ?? "preview") as NSString) }
+    }
+}
+
+package final class HomeRowAddOrigin: UIView {
+    package fileprivate(set) var sample: HomeRowLayoutSample?
+    package fileprivate(set) var lift: (() -> Void)?
+}
+
+extension EnvironmentValues {
+    @Entry package var homeRowAddOrigins: HomeRowAddOrigins?
+}
+
+private struct HomeRowAddMarker: UIViewRepresentable {
+    let id: HomeRowID?
+    let sample: HomeRowLayoutSample?
+    let origins: HomeRowAddOrigins
+    let lift: () -> Void
+
+    func makeUIView(context: Context) -> HomeRowAddOrigin {
+        let view = HomeRowAddOrigin()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: HomeRowAddOrigin, context: Context) {
+        view.sample = sample
+        view.lift = lift
+        origins[id] = view
+    }
+}
+
+private struct HomeRowAddSource: ViewModifier {
+    let id: HomeRowID?
+    let sample: HomeRowLayoutSample?
+    @Environment(\.homeRowAddOrigins) private var origins
+    @State private var lifted = false
+
+    func body(content: Content) -> some View {
+        content.opacity(lifted ? 0 : 1).background {
+            if let origins {
+                HomeRowAddMarker(id: id, sample: sample, origins: origins) { lifted = true }
+            }
+        }
+    }
+}
+#endif
+
+extension View {
+    @ViewBuilder func homeRowAddSource(_ id: HomeRowID? = nil, sample: HomeRowLayoutSample? = nil) -> some View {
+        #if os(iOS)
+        modifier(HomeRowAddSource(id: id, sample: sample))
+        #else
+        self
+        #endif
+    }
+}
+
 extension HomeSectionCatalog {
     func rowsToAdd(in settings: HomeLibraryVisibility) -> [HomeRowChoice] {
         let disabled = Set(sections(in: settings).disabled)
@@ -182,6 +249,7 @@ struct HomeExistingRowsView: View {
                             )
                         }
                         .settingsActionRow()
+                        .homeRowAddSource(choice.id)
                         .accessibilityIdentifier("home-add-\(choice.id.presentationID)")
                     }
                 }

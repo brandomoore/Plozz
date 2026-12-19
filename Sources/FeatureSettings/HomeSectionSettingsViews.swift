@@ -157,6 +157,10 @@ struct HomeEditorRowLabel: View {
                             .settingsRowSecondary()
                             .accessibilityHidden(true)
                     }
+                    if subtitle != nil, let value {
+                        Spacer(minLength: 0)
+                        value.settingsRowSecondary()
+                    }
                 }
                 if let subtitle {
                     HStack(spacing: 6) {
@@ -172,7 +176,7 @@ struct HomeEditorRowLabel: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let value {
+            if subtitle == nil, let value {
                 value.settingsRowSecondary()
             }
             if let accessory {
@@ -291,12 +295,17 @@ struct HomeRowLayoutFields: View {
     let showsLogo: Bool
     let isShowcase: Bool
     var showsPreviews = false
+    var previewItem: MediaItem?
+    var spoilers: SpoilerSettings = .default
 
     private var displayed: CollectionSection.CardStyle? { isShowcase ? style?.showcaseStyle : style }
 
     var body: some View {
         if showsPreviews {
-            HomeRowLayoutPicker(selection: $style, displayed: displayed, isShowcase: isShowcase)
+            HomeRowLayoutPicker(
+                selection: $style, displayed: displayed, isShowcase: isShowcase,
+                item: previewItem, spoilers: spoilers
+            )
         } else {
             SettingsMenuRow(title: "Layout", value: displayed.map { Text($0.title) } ?? Text("Default")) {
                 Picker("Layout", selection: Binding(get: { displayed }, set: { if $0 != displayed { style = $0 } })) {

@@ -118,6 +118,29 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
     }
 
+    func testPopulatedCustomRowLandsOnItsEditableHomeCard() {
+        let (app, tap) = openEditor()
+        tap("home-edit-add")
+        tap("home-add-collection")
+        let search = app.textFields["Search sources"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("server-00 premieres\n")
+        tap("home-content-choice-server")
+        for style in ["poster", "landscape", "featured"] {
+            let option = app.buttons["collection-section-layout-\(style)"]
+            XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            checkPaintedPosters(option, name: "Custom row \(style) sample")
+        }
+        tap("collection-section-save")
+        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
+        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        XCTAssertTrue(added.label.contains("premieres"), added.label)
+        checkPaintedPosters(added, name: "Custom row after landing")
+        added.tap()
+        XCTAssertTrue(app.navigationBars["Edit row"].waitForExistence(timeout: 5))
+    }
+
     func testEditHomeDragMovesTheCardWithoutOpeningItsSettings() {
         let (app, tap) = openEditor(holdRefresh: true)
         let watching = app.buttons["home-edit-home-continueWatching"]
@@ -500,8 +523,8 @@ final class HomeScrollGestureTests: XCTestCase {
     }
 
     /// Validate the shipping poster images, not merely the existence of image views (or a loading skeleton).
-    private func checkPaintedPosters(_ app: XCUIApplication, name: String) {
-        let shot = app.screenshot()
+    private func checkPaintedPosters(_ element: XCUIElement, name: String) {
+        let shot = element.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
         attachment.lifetime = .keepAlways

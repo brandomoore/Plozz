@@ -150,19 +150,16 @@ struct CollectionSectionSettingsView: View {
         HomeEditorPage(title: isNew ? Text("Create row") : Text("Edit row"), showsHeader: true) {
             SettingsSectionGroup {
                 Button { choosingSource = true } label: {
-                    let choice = HomeRowChoice(collectionSection: draft)
-                    SettingsDisclosureLabel {
-                        Text("Sources")
-                    } value: {
-                        if draft.sources.count == 1 {
-                            if let provider = choice.homeEditorProvider(in: accounts) {
-                                ProviderBrandMark(provider: provider, size: 22, showsBackground: false)
-                                    .accessibilityHidden(true)
-                            }
-                            sourceDescription(choice)
-                                .multilineTextAlignment(.trailing)
-                        } else if !draft.sources.isEmpty {
-                            Text("\(draft.sources.count) selected")
+                    if draft.sources.count == 1 {
+                        let choice = HomeRowChoice(collectionSection: draft)
+                        HomeEditorRowLabel(
+                            title: Text("Sources"), subtitle: sourceDescription(choice),
+                            value: draft.sources.first?.mdbList == nil ? nil : Text(verbatim: "MDBList"),
+                            subtitleProvider: choice.homeEditorProvider(in: accounts)
+                        )
+                    } else {
+                        SettingsDisclosureLabel { Text("Sources") } value: {
+                            if !draft.sources.isEmpty { Text("\(draft.sources.count) selected") }
                         }
                     }
                 }
@@ -201,7 +198,8 @@ struct CollectionSectionSettingsView: View {
                         if let style { draft.cardStyle = style }
                     }),
                     titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true,
-                    isShowcase: usesShowcase, showsPreviews: !createsUpcomingRow
+                    isShowcase: usesShowcase, showsPreviews: !createsUpcomingRow,
+                    previewItem: currentPreview.value?.first, spoilers: spoilerSettings
                 )
             }
             if createsUpcomingRow {
@@ -211,6 +209,7 @@ struct CollectionSectionSettingsView: View {
                     sample: homeSnapshot?.layoutSample(for: .global(.upcoming), visibility: visibility.visibility),
                     included: upcomingCategories, appearance: upcomingAppearance, spoilers: spoilerSettings, isShowcase: usesShowcase
                 )
+                .homeRowAddSource()
             } else if !draft.sources.isEmpty {
                 previewContent
                 .padding(.top, 8)
@@ -283,7 +282,7 @@ struct CollectionSectionSettingsView: View {
 
     private func sourceDescription(_ choice: HomeRowChoice) -> Text? {
         guard let source = draft.sources.first else { return nil }
-        if source.mdbList != nil { return Text("\(source.title) · MDBList") }
+        if source.mdbList != nil { return Text(verbatim: source.title) }
         if let library = libraries.first(where: { $0.key == source.libraryKey }), source.title != library.library.title {
             let title = source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)
             return Text("\(title) · \(library.library.title) · \(library.serverName)")
@@ -415,14 +414,17 @@ struct CollectionSectionSettingsView: View {
             && !section.availableSources(accounts: accounts, visibility: visibility.visibility).isEmpty
     }
 
+    private var currentPreview: LoadState<[MediaItem]> {
+        draft.sources.isEmpty ? .empty : loadedRequest == request ? preview : .loading
+    }
+
     @ViewBuilder
     private var previewContent: some View {
-        let current = draft.sources.isEmpty ? .empty : loadedRequest == request ? preview : .loading
         if let previewFailure, loadedRequest == request {
             InlineErrorMessage(Text(previewFailure.userMessage))
             Button("Retry") { retry += 1 }.plozzActionButton(role: .secondary)
         }
-        switch current {
+        switch currentPreview {
         case .idle, .loading:
             ProgressView("Loading…")
         case .empty:
@@ -436,6 +438,7 @@ struct CollectionSectionSettingsView: View {
                 items: items, style: presentedCardStyle, spoilers: spoilerSettings,
                 hasMore: previewHasMore, isShowcase: usesShowcase
             )
+            .homeRowAddSource(sample: .init(items: Array(items.prefix(8)), nativeStyle: presentedCardStyle))
             #if !os(tvOS)
             .padding(.horizontal, -24)
             #endif

@@ -81,6 +81,7 @@ struct PlozziOSHomeEditor: View {
 
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var inventory = HomeSectionCatalogModel()
     @State private var viewport = PlozziOSHomeEditViewport()
     @State private var sheet: Sheet?
@@ -88,6 +89,8 @@ struct PlozziOSHomeEditor: View {
     @State private var addedRow: HomeRowID?
     @State private var landingRow: HomeRowID?
     @State private var landingFrame: CGRect = .zero
+    @State private var landing = HomeRowLanding()
+    @State private var impactRow: HomeRowID?
     @State private var revealRow: HomeRowID?
     @State private var didPosition = false
 
@@ -186,7 +189,9 @@ struct PlozziOSHomeEditor: View {
             }
         }
         .tint(palette.primaryText)
-        .plozzSheet(item: $sheet) { destination in
+        .plozzSheet(item: $sheet, onDismiss: {
+            if landingRow != nil && visibleLanding == nil { cancelLanding() }
+        }) { destination in
             NavigationStack {
                 page(destination, rows: rows, libraries: libraries, accounts: accounts)
                     .navigationBarTitleDisplayMode(.inline)
@@ -204,6 +209,7 @@ struct PlozziOSHomeEditor: View {
             .environment(hero)
             .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
             .environment(\.homeRowEditAction, nil)
+            .environment(\.homeRowAddOrigins, reduceMotion ? nil : landing.origins)
             .homeEditorSnapshot(viewModel)
             .tint(palette.primaryText)
         }
@@ -216,23 +222,16 @@ struct PlozziOSHomeEditor: View {
                 // The lazy stack replaces estimated heights as distant rows mount.
                 if let target, target == addedRow { scroll.scrollTo(target, anchor: .center) }
             })
-                .overlay {
-                    if let landingRow = visibleLanding {
-                        GeometryReader { viewport in
-                            let origin = viewport.frame(in: .global).origin
-                            HomeRowLanding(frame: landingFrame.offsetBy(dx: -origin.x, dy: -origin.y)) {
-                                guard self.landingRow == landingRow else { return }
-                                self.landingRow = nil
-                            }
-                            .id(landingRow)
-                        }
-                        .allowsHitTesting(false)
-                    }
+                .onChange(of: visibleLanding) { _, id in
+                    guard let id else { return }
+                    landing.land(destination: { landingFrame }) { impact(id) }
                 }
                 .onChange(of: addedRow) { _, id in
-                    if id == nil { landingRow = nil }
+                    if id == nil { cancelLanding() }
                 }
-                .onChange(of: reduceMotion) { _, _ in landingRow = nil }
+                .onChange(of: reduceMotion) { _, _ in cancelLanding() }
+                .onChange(of: scenePhase) { _, phase in if phase != .active { cancelLanding() } }
+                .onDisappear(perform: cancelLanding)
                 .onAppear {
                     guard !didPosition else { return }
                     didPosition = true
@@ -255,8 +254,34 @@ struct PlozziOSHomeEditor: View {
         }
     }
 
+    private func cancelLanding() {
+        landing.cancel()
+        landingRow = nil
+        impactRow = nil
+    }
+
+    private func impact(_ id: HomeRowID) {
+        guard visibleLanding == id else { return }
+        withAnimation(.spring(duration: 0.18, bounce: 0.12)) {
+            impactRow = id
+        } completion: {
+            guard landingRow == id else { return }
+            withAnimation(.spring(duration: 0.34, bounce: 0.25)) {
+                impactRow = nil
+                landingRow = nil
+            }
+        }
+    }
+
     private func editor(_ arrangement: PlozziOSHomeEditRows, onContentHeightChange: @escaping () -> Void) -> some View {
         let rows = arrangement.rows
+        let neighbors = landingRow.flatMap { id -> [HomeRowID: CGFloat]? in
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+            var offsets: [HomeRowID: CGFloat] = [:]
+            if index > 0 { offsets[rows[index - 1].id] = -1 }
+            if index + 1 < rows.count { offsets[rows[index + 1].id] = 1 }
+            return offsets
+        }
         let byID = Dictionary(presentations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return HomeEditReorderScroll(
             rows: rows, viewport: viewport, canLift: sheet == nil && visibleLanding == nil,
@@ -296,18 +321,19 @@ struct PlozziOSHomeEditor: View {
                 ?? presentation?.choice.displayName ?? choice.displayName
             let pinned = visibility.visibility.shufflesRowsDaily && visibility.visibility.isRowPinned(choice.id)
             let rotating = choice.collectionSection?.rotatesDaily == true
-            let arriving = landingRow == choice.id
+            let arriving = landingRow == choice.id && !reduceMotion
+            let waiting = arriving && impactRow == nil
             PlozziOSHomeEditCard(
-                title: title, identifier: choice.id.presentationID, moving: !lifted && sheet == nil && rows.count > 1,
-                pinned: pinned, rotating: rotating, arriving: visibleLanding == choice.id, emptyMessage: emptyMessage
+                title: title, identifier: choice.id.presentationID, moving: !lifted && !arriving && sheet == nil && rows.count > 1,
+                pinned: pinned, rotating: rotating, emptyMessage: emptyMessage
             ) {
                 sheet = .row(choice.id)
             } remove: {
                 apply(.hide, to: choice.id, in: arrangement)
             } preview: { heading in
                 PlozziOSHomeRowPreview(
-                    title: heading, presentation: presentation, emptyMessage: emptyMessage,
-                    appModel: appModel, viewModel: viewModel
+                    title: heading, presentation: presentation, landingSample: arriving ? landing.sample : nil,
+                    emptyMessage: emptyMessage, appModel: appModel, viewModel: viewModel
                 )
             } actions: {
                 if choice.id != rows.first?.id {
@@ -332,6 +358,10 @@ struct PlozziOSHomeEditor: View {
             .onScrollVisibilityChange(threshold: 0.25) { visible in
                 if visible, revealRow == choice.id { revealRow = nil }
             }
+            .opacity(waiting ? 0 : 1)
+            .scaleEffect(waiting && landing.sample == nil ? 1.12 : 1)
+            .offset(y: (neighbors?[choice.id] ?? 0) * (impactRow == nil ? -10 : 10))
+            .zIndex(arriving ? 1 : 0)
         }
     }
 
@@ -355,6 +385,8 @@ struct PlozziOSHomeEditor: View {
                 kind, inventory: inventory, visibility: visibility, libraries: libraries,
                 accounts: accounts, spoilerSettings: spoilers
             ) { id in
+                cancelLanding()
+                if !reduceMotion { landing.capture(source: kind == .existing ? id : nil) }
                 landingFrame = .zero
                 landingRow = reduceMotion ? nil : id
                 addedRow = id
