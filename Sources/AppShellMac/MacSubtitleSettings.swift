@@ -7,8 +7,8 @@ import SwiftUI
 struct MacPlayerSubtitleProvider: MacSubtitleEditorProvider {
     let appearance: ThemeSettingsModel?
 
-    func editor(model: SubtitleStyleModel, live: Bool, bitmap: Bool) -> AnyView {
-        AnyView(MacPlayerSubtitleEditor(model: model, live: live, bitmap: bitmap)
+    func editor(model: SubtitleStyleModel, live: Bool, bitmap: Bool, dismiss: @escaping () -> Void) -> AnyView {
+        AnyView(MacPlayerSubtitleEditor(model: model, live: live, bitmap: bitmap, dismiss: dismiss)
             .macAppearance(appearance))
     }
 }
@@ -17,21 +17,21 @@ private struct MacPlayerSubtitleEditor: View {
     let model: SubtitleStyleModel
     let live: Bool
     let bitmap: Bool
-    @Environment(\.dismiss) private var dismiss
+    let dismiss: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Customize subtitle style").font(.headline)
+                Text("Customize subtitle style").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done", action: dismiss).keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20).padding(.top, 16)
             MacSubtitleSettings(model: model, supportsLiveTV: live, live: live, inPlayer: true, bitmap: bitmap)
                 .formStyle(.grouped)
         }
-        .frame(width: 510, height: bitmap ? 270 : 470)
-        .onExitCommand { dismiss() }
+        .modifier(MacPlayerGlass(RoundedRectangle(cornerRadius: 22)))
+        .onExitCommand(perform: dismiss)
         .accessibilityIdentifier("player-subtitle-editor")
     }
 }
@@ -77,9 +77,11 @@ struct MacSubtitleSettings: View {
                 .padding(.bottom, 12)
             }
             if !bitmap {
-                MacSubtitlePreview(style: style.wrappedValue, section: page)
-                    .padding(.horizontal, 20)
-                Picker("Subtitle appearance", selection: Binding(get: { page }, set: { section = $0 })) {
+                if !inPlayer {
+                    MacSubtitlePreview(style: style.wrappedValue, section: page)
+                        .padding(.horizontal, 20)
+                }
+                let picker = Picker("Subtitle appearance", selection: Binding(get: { page }, set: { section = $0 })) {
                     Text("Text").tag(SettingsSearchSubtitlePage.appearance)
                     Text("Outline").tag(SettingsSearchSubtitlePage.outline)
                     Text("Background").tag(SettingsSearchSubtitlePage.background)
@@ -88,8 +90,12 @@ struct MacSubtitleSettings: View {
                     }
                     Text("Formatting").tag(SettingsSearchSubtitlePage.formatting)
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .padding(.horizontal, 20).padding(.top, 12)
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.segmented).labelsHidden()
+                    picker.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    picker.pickerStyle(.menu).labelsHidden()
+                }
+                .padding(.horizontal, 20).padding(.top, inPlayer ? 0 : 12)
             }
             Form {
                 if !editingLive, let viewer {
@@ -123,6 +129,7 @@ struct MacSubtitleSettings: View {
             .id(page)
             .toggleStyle(MacSettingsSwitchStyle())
             .scrollContentBackground(.hidden)
+            .modifier(SubtitleInspectorScroll(inPlayer: inPlayer))
             .disabled(inherits)
             if !bitmap {
                 Button("Reset to App Default") { confirmingReset = true }
@@ -138,6 +145,7 @@ struct MacSubtitleSettings: View {
         }
         .padding(.top, 16)
         .tint(palette.accent)
+        .preference(key: MacSubtitlePreviewPage.self, value: inPlayer && !bitmap ? page : nil)
     }
 
     @ViewBuilder private func textControls(_ style: Binding<SubtitleStyle>) -> some View {
@@ -303,24 +311,58 @@ struct MacSubtitleSettings: View {
     }
 }
 
+private struct SubtitleInspectorScroll: ViewModifier {
+    let inPlayer: Bool
+    @State private var viewport = Viewport()
+
+    private struct Viewport: Equatable {
+        var height: CGFloat?
+        var moreAbove = false
+        var moreBelow = false
+    }
+
+    func body(content: Content) -> some View {
+        if inPlayer {
+            content
+                .scrollIndicators(.visible, axes: .vertical)
+                .scrollIndicatorsFlash(onAppear: true)
+                .onScrollGeometryChange(for: Viewport.self) { geometry in
+                    let height = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                    return Viewport(height: height > 0 ? height : nil,
+                                    moreAbove: geometry.visibleRect.minY > 1,
+                                    moreBelow: geometry.visibleRect.maxY < geometry.contentSize.height - 1)
+                } action: { _, value in viewport = value }
+                .frame(maxHeight: viewport.height)
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [viewport.moreAbove ? .clear : .black, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 16)
+                        Color.black
+                        LinearGradient(colors: [.black, viewport.moreBelow ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if viewport.moreBelow {
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                            .accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 private struct MacSubtitlePreview: View {
     let style: SubtitleStyle
     let section: SettingsSearchSubtitlePage
-    @Environment(\.locale) private var locale
 
     var body: some View {
         GeometryReader { canvas in
-            let sample = String(localized: "Subtitle preview", locale: locale)
-            let formatted = section == .formatting
-            let line = SubtitleText(runs: [.init(sample, color: formatted ? .yellow : nil)],
-                                    isItalic: formatted, isBold: formatted,
-                                    layout: formatted ? .init(alignment: .topCenter) : nil)
-            let second = SubtitleText(String(localized: "Second language", locale: locale))
             let factor = max(1, style.fontScale / (section == .dual ? 1.25 : 2))
-            MacCaptionStack(style: style, size: 18, dual: section == .dual,
-                            primary: [.init(id: 0, start: 0, end: 1, body: .text(line))],
-                            secondary: [.init(id: 1, start: 0, end: 1, body: .text(second))],
-                            videoSize: CGSize(width: 5, height: 1))
+            MacCaptionStack(style: style, size: 18, dual: false, primary: [], secondary: [],
+                            videoSize: CGSize(width: 5, height: 1), samplePage: section)
                 .frame(width: canvas.size.width * factor, height: canvas.size.height * factor)
                 .scaleEffect(1 / factor, anchor: .topLeading)
         }

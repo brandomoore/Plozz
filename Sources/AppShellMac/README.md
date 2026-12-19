@@ -180,9 +180,11 @@ when the next episode has no matching forced track. Changing secondary
 subtitles does not replace the primary choice.
 
 **Subtitles > Customize subtitle style** edits the active profile while the
-video continues playing or stays paused. Settings > Subtitles uses the same
-editor and preview. **Font** lists the built-in choices and **System Fonts**
-lists installed families. Selecting a built-in font replaces the installed
+video continues playing or stays paused. The trailing inspector hides the
+transport and shows edits on the video itself. When paused between lines
+or when subtitles are off, a sample appears on the picture. Settings > Subtitles
+keeps a separate preview with the same controls. **Font** lists the built-in
+choices and **System Fonts** lists installed families. Selecting a built-in font replaces the installed
 font choice for that profile. Live TV edits create or update a separate appearance.
 Image subtitles retain their original artwork and offer positioning only.
 Burned-in and system-rendered captions cannot be restyled by the overlay.

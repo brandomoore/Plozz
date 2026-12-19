@@ -482,11 +482,11 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let timeline = slider.convert(slider.bounds, to: nil)
         let captionsButton = CGPoint(x: host.bounds.midX + 250, y: timeline.midY)
-        func primaryWidth() throws -> Int {
+        func primaryWidth(center: CGFloat) throws -> Int {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let region = CGRect(x: host.bounds.midX - 220, y: host.isFlipped ? host.bounds.height - 210 : 65,
-                                width: 440, height: 145)
+            let region = CGRect(x: center - 180, y: host.isFlipped ? host.bounds.height - 230 : 0,
+                                width: 360, height: 230)
             let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: region))
             host.cacheDisplay(in: region, to: image)
             var left = image.pixelsWide, right = 0
@@ -499,27 +499,27 @@ final class MacSetupPresentationTests: XCTestCase {
                     right = max(right, x)
                 }
             }
-            return right - left
+            return max(0, right - left)
         }
-        let originalWidth = try primaryWidth()
+        let originalWidth = try primaryWidth(center: host.bounds.midX)
         XCTAssertGreaterThan(originalWidth, 0)
-        let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
-        func editor() -> NSWindow? {
-            NSApp.windows.first {
-                guard $0.isVisible, !existing.contains(ObjectIdentifier($0)), let content = $0.contentView else { return false }
-                return firstView(NSSegmentedControl.self, in: content)?.segmentCount == 5
-            }
+        try await waitFor("The subtitle inspector did not open inside the player") {
+            player.editingSubtitleStyle && firstView(NSScrollView.self, in: host)?.documentView != nil
         }
-        try await waitFor("The style editor did not open above the caption control") {
-            player.subtitlePresentation == .style && editor()?.alphaValue == 1
-        }
-        let popover = try XCTUnwrap(editor())
-        let content = try XCTUnwrap(popover.contentView)
-        XCTAssertGreaterThan(popover.frame.midY, window.convertPoint(toScreen: captionsButton).y)
-        let tabs = try XCTUnwrap(firstView(NSSegmentedControl.self, in: content))
+        try attach(await compositedFixture(window), name: "SubtitleEditor-wide")
+        let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+        let viewport = scroll.convert(scroll.bounds, to: nil)
+        XCTAssertGreaterThan(viewport.minX, host.bounds.midX)
+        XCTAssertGreaterThan(viewport.height, 420)
+        XCTAssertLessThanOrEqual(viewport.maxX, host.bounds.maxX)
+        let previewCenter = viewport.minX / 2
+        XCTAssertEqual(try primaryWidth(center: previewCenter), originalWidth, accuracy: 6)
+        let tabs = try XCTUnwrap(firstView(NSSegmentedControl.self, in: host))
+        XCTAssertEqual(tabs.segmentCount, 5)
+        // The native SwiftUI size slider sits below Font and Weight.
         let tabFrame = tabs.convert(tabs.bounds, to: nil)
-        try queueClick(popover, at: CGPoint(x: tabFrame.midX + 16, y: tabFrame.midY - 122))
+        try queueClick(window, at: CGPoint(x: tabFrame.midX + 16, y: tabFrame.midY - 122))
         try await waitFor("The text size slider did not update the paused player") {
             player.captionStyle.fontScale > 1 && player.captionStyle.fontScale == model.style.fontScale
         }
@@ -530,29 +530,49 @@ final class MacSetupPresentationTests: XCTestCase {
             tabs.selectedSegment = index
             XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target))
             await Task.yield()
-            content.layoutSubtreeIfNeeded()
-            popover.displayIfNeeded()
-            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-            content.cacheDisplay(in: content.bounds, to: bitmap)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
             try attach(bitmap, name: "SubtitleEditor-\(index)")
         }
-        XCTAssertGreaterThan(try primaryWidth(), originalWidth * 12 / 10)
+        XCTAssertGreaterThan(try primaryWidth(center: previewCenter), originalWidth * 12 / 10)
         XCTAssertEqual(player.state, .paused)
         XCTAssertEqual(model.resolvedLiveTVStyle.textColor, .white)
-        // The player can keep keyboard focus while the popover is open.
         let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
         NSApp.sendEvent(escape)
-        try await waitFor("Escape did not end subtitle editing") { player.subtitlePresentation == nil }
-        try await waitFor("The popover stayed visible") { !popover.isVisible }
+        try await waitFor("Escape did not restore the transport") {
+            player.subtitlePresentation == nil && firstView(NSSegmentedControl.self, in: host) == nil
+                && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
+        }
         XCTAssertTrue(session.player === player && player.controls)
         try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
-        try await waitFor("The editor could not reopen") { editor()?.alphaValue == 1 }
-        let reopened = try XCTUnwrap(editor())
-        let bounds = try XCTUnwrap(reopened.contentView).bounds
-        try queueClick(reopened, at: .init(x: bounds.width - 60, y: bounds.height - 40))
-        try await waitFor("Done did not close the editor") { player.subtitlePresentation == nil && !reopened.isVisible }
+        window.setContentSize(.init(width: 760, height: 480))
+        try await waitFor("The compact inspector did not expose scrollable controls") {
+            guard let form = firstView(NSScrollView.self, in: host), let document = form.documentView else { return false }
+            return host.bounds.width == 760 && document.bounds.height > form.contentSize.height
+        }
+        let form = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+        let document = try XCTUnwrap(form.documentView)
+        XCTAssertGreaterThan(form.bounds.height, 280)
+        XCTAssertGreaterThan(form.convert(form.bounds, to: nil).minX, host.bounds.midX)
+        XCTAssertTrue(form.hasVerticalScroller)
+        try attach(await compositedFixture(window), name: "SubtitleEditor-compact")
+        let endY = document.isFlipped ? document.bounds.maxY - form.contentSize.height : document.bounds.minY
+        form.contentView.scroll(to: CGPoint(x: 0, y: endY))
+        form.reflectScrolledClipView(form.contentView)
+        try await waitFor("The last subtitle controls are unreachable") {
+            abs(form.documentVisibleRect.minY - endY) < 2
+        }
+        try attach(await compositedFixture(window), name: "SubtitleEditor-scrolled")
+        try queueClick(window, at: .init(x: host.bounds.maxX - 64, y: host.bounds.maxY - 44))
+        try await waitFor("Done did not close the editor") { player.subtitlePresentation == nil && form.window == nil }
+        window.setContentSize(.init(width: 1240, height: 800))
+        try await waitFor("The timeline did not return") {
+            host.bounds.width == 1240 && firstView(NSSlider.self, in: host)?.accessibilityIdentifier() == "playback-position"
+        }
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
         try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
@@ -561,6 +581,18 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         try await choose("Off") { try queueClick(window, at: captionsButton) }
         try await waitFor("Primary Off did not clear the selection") { player.engine.activeSubtitleTrackIndex == nil }
+        try await waitFor("The old caption was not cleared") { player.engine.subtitleCues.isEmpty }
+        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await waitFor("The sample was not rendered on the paused picture with subtitles off") {
+            player.editingSubtitleStyle && ((try? primaryWidth(center: previewCenter)) ?? 0) > originalWidth
+        }
+        XCTAssertNil(player.engine.activeSubtitleTrackIndex)
+        try queueClick(window, at: .init(x: previewCenter, y: host.bounds.midY))
+        try await waitFor("Clicking the picture did not dismiss the inspector") { !player.editingSubtitleStyle }
+        try await waitFor("The preview caption stayed on the picture after dismissal") {
+            (try? primaryWidth(center: previewCenter)) == 0
+        }
+        XCTAssertEqual(player.state, .paused)
         XCTAssertEqual(player.engine.volume, 0)
         XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).subtitles.style.secondary?.placement, .below)
         XCTAssertNil(MacViewer(profileID: "another", defaults: defaults).subtitles.style.secondary)
