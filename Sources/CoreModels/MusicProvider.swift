@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Optional music capability (additive, non-breaking)
 //
@@ -106,6 +107,28 @@ public protocol MusicProvider: Sendable {
 
     /// Absolute URL for a music node's artwork, or `nil` if unavailable.
     func musicImageURL(id: String, maxWidth: Int?) -> URL?
+}
+
+package extension MusicProvider {
+    /// A failed section must not turn an otherwise empty history into a confirmed empty refresh.
+    func musicHistory<Item>(in libraries: [String], fetch: (String) async throws -> [Item]) async throws -> [Item] {
+        var items: [Item] = []
+        var failure: AppError?
+        for library in libraries {
+            try Task.checkCancellation()
+            do {
+                items += try await fetch(library)
+            } catch let error as AppError where !error.interruptsAccountReads && !error.deniesLibraryAccess {
+                failure = failure ?? error
+            }
+        }
+        if let failure {
+            if items.isEmpty { throw failure }
+            Logger(subsystem: "com.plozz.app", category: "discovery")
+                .error("Music history unavailable for part of the library selection")
+        }
+        return items
+    }
 }
 
 // MARK: - Optional capability defaults

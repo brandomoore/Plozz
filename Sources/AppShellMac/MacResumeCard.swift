@@ -49,11 +49,12 @@ struct MacContinueWatchingDraft {
 }
 
 struct MacResumeSource: Hashable {
-    let artwork: [URL]
+    let artwork: [ArtworkReference]
     let blurred: Bool
-    let logos: [URL]
+    let logos: [ArtworkReference]
 
-    init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings) {
+    init(item: MediaItem, style: ContinueWatchingArtworkStyle, spoilers: SpoilerSettings, settings: ArtworkSettings,
+         area: ArtworkArea = .continueWatching) {
         let portrait = style == .portraitPosters
         let references: [ArtworkReference]
         if item.kind == .episode {
@@ -62,24 +63,17 @@ struct MacResumeSource: Hashable {
         } else if portrait {
             references = item.artworkReferences(for: .poster)
         } else {
-            let wide = settings.artworkReferences(for: item, placement: .landscapeCard, in: .continueWatching)
+            let wide = settings.artworkReferences(for: item, placement: .landscapeCard, in: area)
             let backdrop = item.artworkReferences(for: .detailBackdrop, preferringLibrarySelection: true)
-            let preferBackdrop = style == .logoAndArtwork && settings.prefersTextlessArtwork(in: .continueWatching)
+            let preferBackdrop = style == .logoAndArtwork && settings.prefersTextlessArtwork(in: area)
             references = (preferBackdrop ? backdrop + wide : wide + backdrop)
                 + item.artworkReferences(for: .homeHero) + item.artworkReferences(for: .poster)
         }
-        func urls(_ references: [ArtworkReference]) -> [URL] {
-            var seen = Set<URL>()
-            return references.compactMap {
-                guard case let .remote(url) = $0, seen.insert(url).inserted else { return nil }
-                return url
-            }
-        }
         let protected = spoilers.shouldHideThumbnail(for: item)
         blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
-        artwork = protected && !blurred ? item.protectedSeriesURLs(portrait: portrait) : urls(references)
+        artwork = protected && !blurred ? item.protectedSeriesArtworkReferences(prefersPortrait: portrait) : references.uniqueArtwork
         logos = style == .logoAndArtwork && !spoilers.shouldHideText(for: item)
-            ? urls(item.artworkReferences(for: .logo)) : []
+            ? item.artworkReferences(for: .logo) : []
     }
 }
 
@@ -89,13 +83,15 @@ struct MacResumeCardFace: View {
     let details: ContinueWatchingPlaybackDetails
     let showsCaption: Bool
     var reservesSubtitle = false
+    var hidePlayback = false
+    var area: ArtworkArea = .continueWatching
     @Environment(MacSession.self) private var session
     @Environment(\.locale) private var locale
 
     var body: some View {
         let spoilers = session.spoilers
         let source = MacResumeSource(item: item, style: style, spoilers: spoilers,
-                                     settings: session.viewer?.cards.artwork ?? .default)
+                                     settings: session.viewer?.cards.artwork ?? .default, area: area)
         let series = item.kind == .episode ? item.parentTitle.flatMap { $0.isEmpty ? nil : $0 } : nil
         let title = series ?? spoilers.title(for: item)
         let hidden = style == .thumbnail && spoilers.shouldHideThumbnail(for: item)
@@ -104,14 +100,17 @@ struct MacResumeCardFace: View {
                 .aspectRatio(style.macCardAspect, contentMode: .fit)
                 .fixedSize(horizontal: false, vertical: true)
                 .overlay {
-                    MacArtwork(candidates: source.artwork, blurred: source.blurred) { image, url, unavailable in
-                        let carriesTitle = !unavailable && url.map { item.titleBearingArtwork.contains(.remote($0)) } == true
+                    MacPreferredArtwork(item: item, area: area, placements: placements,
+                                        local: source.artwork) { candidates in
+                      MacArtwork(candidates: candidates, blurred: source.blurred) { image, reference, unavailable in
+                        let carriesTitle = !unavailable && reference.map { item.titleBearingArtwork.contains($0) } == true
                         MacArtwork(candidates: carriesTitle ? [] : source.logos) { logo, _, missing in
                             MacResumeArtwork(style: style, details: details, item: item, showsCaption: showsCaption,
                                              image: image, logo: logo, title: title, logoPending: logo == nil && !missing,
-                                             carriesTitle: carriesTitle, hidePlayback: hidden,
+                                             carriesTitle: carriesTitle, hidePlayback: hidePlayback || hidden,
                                              missingArtwork: unavailable, download: download)
                         }
+                      }
                     }
                     .id(source)
                     .transition(.identity)
@@ -132,6 +131,14 @@ struct MacResumeCardFace: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(.rect)
+    }
+
+    private var placements: [ArtworkPlacement] {
+        switch style {
+        case .logoAndArtwork: [.detailBackdrop]
+        case .portraitPosters: [item.kind == .episode ? .seriesPoster : .poster]
+        case .thumbnail: [item.kind == .episode ? .episodeThumbnail : .landscapeCard]
+        }
     }
 
     private var download: MediaDownloadBadgeState? {
@@ -160,24 +167,17 @@ struct MacResumeArtwork: View {
     let showsCaption: Bool
     let image: CGImage?
     let logo: CGImage?
-    let title: String
+    let title: String // l10n:content — media title for artwork fallback
     var logoPending = false
     var carriesTitle = false
     var hidePlayback = false
     var missingArtwork = false
     var download: MediaDownloadBadgeState?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.plozzShowsProgressBars) private var progressBars
-    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 13
+    @Environment(\.macReduceTransparency) private var reduceTransparency
 
     private var portraitBand: Bool { style == .portraitPosters && details == .detailed && !hidePlayback }
 
     var body: some View {
-        let extended = style.showsSeriesArtwork
-        let progress = progressBars ? item.resumeProgressFraction : nil
-        let qualifier = showsCaption ? nil : item.seasonEpisodeLabel
-        let detailed = details == .detailed && (item.cardRuntimeText != nil || progress != nil
-                                               || (extended && qualifier != nil))
         ZStack {
             MacPosterReveal(image: image, unavailable: missingArtwork) { bitmap in
                 if let bitmap {
@@ -192,18 +192,43 @@ struct MacResumeArtwork: View {
                     default:
                         Color.clear.overlay { ArtworkFillImage(picture) }.clipped()
                     }
-                } else if missingArtwork {
-                    Rectangle().fill(Color.gray.opacity(0.35).gradient)
+                } else if missingArtwork && showsCaption && style != .logoAndArtwork {
+                    MediaArtworkPlaceholder(symbol: .init(for: item), cornerRadius: CardGeometry.radius)
                 } else {
-                    Color.clear
+                    MediaArtworkSkeleton()
                 }
             }
             if (style == .logoAndArtwork && !carriesTitle) || (missingArtwork && !showsCaption) {
                 MacResumeWordmark(logo: logo, title: title, pending: logoPending, backdropPixels: image)
-            } else if image == nil {
-                Image(systemName: "film").font(.title).foregroundStyle(.secondary)
             }
-            if !hidePlayback, detailed || progress != nil || download != nil {
+            if !hidePlayback {
+                MacResumeIndicators(style: style, details: details, item: item, showsCaption: showsCaption, download: download)
+            }
+        }
+        .fittingPortraitPlaybackReflection(portraitBand)
+        .clipShape(CardGeometry.card)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct MacResumeIndicators: View {
+    let style: ContinueWatchingArtworkStyle
+    let details: ContinueWatchingPlaybackDetails
+    let item: MediaItem
+    let showsCaption: Bool
+    var download: MediaDownloadBadgeState?
+    @Environment(\.plozzShowsProgressBars) private var progressBars
+    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 13
+
+    var body: some View {
+        let extended = style.showsSeriesArtwork
+        let portraitBand = style == .portraitPosters && details == .detailed
+        let progress = progressBars ? item.resumeProgressFraction : nil
+        let qualifier = showsCaption ? nil : item.seasonEpisodeLabel
+        let detailed = details == .detailed && (item.cardRuntimeText != nil || progress != nil
+                                               || (extended && qualifier != nil))
+        if detailed || progress != nil || download != nil {
+            ZStack {
                 MediaArtworkChromeScrim(top: false, bottom: true,
                     bottomStart: extended && detailed ? ContinueWatchingCardShape.scrimStart : 0.52,
                     bottomDepth: extended && detailed ? ContinueWatchingCardShape.scrimDepth : 0.78)
@@ -235,9 +260,6 @@ struct MacResumeArtwork: View {
                 }
             }
         }
-        .fittingPortraitPlaybackReflection(portraitBand)
-        .clipShape(CardGeometry.card)
-        .environment(\.colorScheme, .dark)
     }
 }
 

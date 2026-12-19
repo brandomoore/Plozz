@@ -21,6 +21,17 @@ public struct HomeServerRow: Equatable, Sendable {
     public var hasMore: Bool
     public var browseID: String?
 
+    /// Keep the last usable page, not the old refresh status. The caller owns viewer scope.
+    package func retainingContent(from cached: Self?, trackerOnly: Bool) -> Self {
+        guard !(trackerOnly && definition.section.kind.isWatchHistory), isLoading || failure != nil,
+              failure?.deniesLibraryAccess != true, let cached, cached.definition == definition else { return self }
+        var result = self
+        result.items = cached.items
+        result.hasMore = cached.hasMore
+        result.browseID = cached.browseID
+        return result
+    }
+
     public init(
         definition: HomeServerRowDefinition, items: [MediaItem] = [],
         isLoading: Bool = false, failure: AppError? = nil, hasMore: Bool = false, browseID: String? = nil

@@ -69,8 +69,8 @@ final class MusicPlayerAdapter {
         var duration: TimeInterval { controller.duration }
         var repeatMode: AudioPlaybackController.RepeatMode { controller.repeatMode }
         var isShuffled: Bool { controller.isShuffled }
-        var hasNext: Bool { controller.index + 1 < controller.queue.count || controller.repeatMode == .all }
-        var hasPrevious: Bool { controller.index > 0 || controller.currentTime > 3 }
+        var hasNext: Bool { controller.step(.next) != nil }
+        var hasPrevious: Bool { controller.step(.previous) != nil }
         var transportGeneration: Int { controller.transportGeneration }
         var transportDirection: MusicSkipDirection { controller.lastTransportWasBackward ? .backward : .forward }
     }
@@ -80,10 +80,13 @@ final class MusicPlayerAdapter {
     var history: [Track] { controller.queue.prefix(controller.index).map(track) }
     var upNext: [Track] { controller.upNext.map(track) }
     var queueRevision: Int { controller.queueRevision }
-    var peekNextTrack: Track? {
-        upNext.first ?? (controller.repeatMode == .all ? controller.queue.first.map(track) : nil)
+    func preview(_ command: MusicTransportCommand) -> Track? {
+        switch controller.step(command) {
+        case .play(let index): track(controller.queue[index])
+        case .restart: currentTrack
+        case .reshuffle, .finish, nil: nil
+        }
     }
-    var peekPreviousTrack: Track? { history.last }
 
     func track(_ source: CoreModels.MusicTrack) -> Track {
         var value = Track(source: source)
@@ -372,7 +375,7 @@ public struct MusicPlayerOverlay: View {
                     VStack {
                         if session.controller.playbackFailed {
                             HStack {
-                                Text("Couldn't play this track.")
+                                Text(MusicCopy.playbackFailed)
                                 Button("Retry") { session.controller.retryPlayback() }
                             }
                             .padding()

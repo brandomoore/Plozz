@@ -31,6 +31,16 @@ public enum HomeHeroMotion {
     }
 }
 
+package enum LandscapeDetailHero {
+    package static let contentTopInset: CGFloat = 24
+
+    package static func height(in viewport: CGFloat?, accessibilityExtra: CGFloat = 0) -> CGFloat {
+        let preferred = 760 + contentTopInset + accessibilityExtra
+        guard let viewport, viewport.isFinite, viewport > 0 else { return preferred }
+        return min(preferred, viewport)
+    }
+}
+
 /// Home on both native Mac and Designed for iPad leaves the next row in sight.
 public enum DesktopHomeHero {
     public static let minimumPeek: CGFloat = 96

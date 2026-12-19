@@ -108,10 +108,11 @@ final class MacPlayerShelvesTests: XCTestCase {
             let id = index == 0 ? "actor" : "actor\(index)"
             return #"{"Id":"\#(id)","Type":"Actor","Name":"\#(person.0)","Role":"\#(person.1)","PrimaryImageTag":"art"}"#
         }
-        let title = #"{"Id":"orbit","Name":"Orbit","Type":"Movie","People":[\#(cast.joined(separator: ","))]}"#
+        let title = #"{"Id":"orbit","Name":"Orbit","Type":"Movie","BackdropImageTags":["missing"],"ImageTags":{"Primary":"fallback"},"People":[\#(cast.joined(separator: ","))]}"#
         let credit = #"{"Id":"coast","Name":"The Coast","Type":"Movie","BackdropImageTags":["orange"]}"#
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if path.contains("/orbit/Images/Backdrop") { return .init(status: 404) }
             if path.contains("/Images/") {
                 if let id = path.split(separator: "/").first(where: { $0.hasPrefix("actor") }) {
                     let index = Int(id.dropFirst(5)) ?? 0
@@ -159,6 +160,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         player.update(.paused)
         let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: panel.info)
             .frame(width: 706, height: 255, alignment: .top).background(.black)
+            .environment(session)
             .environment(\._accessibilityReduceTransparency, true)
             .environment(\.colorScheme, .dark).transaction { $0.disablesAnimations = true })
         host.sizingOptions = []
@@ -197,8 +199,16 @@ final class MacPlayerShelvesTests: XCTestCase {
         }
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 95, y: 225))
+        try await waitFor("Title drawer did not fall back from the missing backdrop to the movie poster") {
+            guard let color = pixel(.init(x: 100, y: 119)) else { return false }
+            return color.redComponent - color.blueComponent > 0.5
+        }
+        let artRequests = await server.requests
+        XCTAssertTrue(artRequests.contains { $0.target.contains("/orbit/Images/Backdrop") })
+        XCTAssertTrue(artRequests.contains { $0.target.contains("/orbit/Images/Primary") })
+        try await selectPlayerTab("cast", in: host)
         try await waitFor("Cast did not render the portrait", showsFace)
+        XCTAssertFalse(player.drawerTabsFocused, "A pointer click must not leave keyboard focus on the tab")
         try await waitFor("The visible cast did not finish loading") {
             guard let frame = try? renderedShelf(host) else { return false }
             let scale = frame.pixelsWide / 706
@@ -419,7 +429,7 @@ final class MacPlayerShelvesTests: XCTestCase {
         }
         try await wait("No first history tab") { panel.shelf(.continueWatching) != nil }
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 119, y: 225))
+        try await selectPlayerTab("continueWatching", in: host)
         try await wait("Early history was not visible") { tone(44) < -0.5 }
         let first = start.duration(to: .now)
         try capture("Early")

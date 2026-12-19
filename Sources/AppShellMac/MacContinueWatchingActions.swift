@@ -1,12 +1,14 @@
 #if os(macOS)
 import AppKit
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 struct MacContinueWatchingActions: View {
     let item: MediaItem
     let openDetails: () -> Void
     @Environment(MacSession.self) private var session
+    @Environment(\.locale) private var locale
 
     var body: some View {
         if let root = session.library,
@@ -43,16 +45,19 @@ struct MacContinueWatchingActions: View {
                 }
                 .accessibilityIdentifier("continue-watching-watchlist")
             }
-            ForEach(target.actions) { action in
-                if action.isSetApartInMenu { Divider() }
-                Button {
-                    perform(.action(action), on: target)
-                } label: {
-                    actionLabel(action)
-                }
-                .accessibilityIdentifier(action.id)
+            let actions = target.actions
+            ForEach(actions.filter { !$0.isSetApartInMenu }) { actionButton($0, on: target) }
+            MacProviderActions(item: item)
+            ForEach(actions.filter(\.isSetApartInMenu)) { action in
+                Divider()
+                actionButton(action, on: target)
             }
         }
+    }
+
+    private func actionButton(_ action: MediaItemAction, on target: MacContinueWatchingTarget) -> some View {
+        Button { perform(.action(action), on: target) } label: { actionLabel(action) }
+            .accessibilityIdentifier(action.id)
     }
 
     private func actionLabel(_ action: MediaItemAction) -> some View {
@@ -68,11 +73,11 @@ struct MacContinueWatchingActions: View {
                     let alert = NSAlert()
                     alert.messageText = session.spoilers.title(for: subject)
                     if action == .removeFromContinueWatching {
-                        alert.informativeText = String(localized: "Jellyfin will clear any saved playback position.")
+                        alert.informativeText = LocalizedStringResource("Jellyfin will clear any saved playback position.").macString(locale: locale)
                     }
-                    let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+                    let cancel = alert.addButton(withTitle: LocalizedStringResource("Cancel").macString(locale: locale))
                     cancel.keyEquivalent = "\u{1b}"
-                    alert.addButton(withTitle: String(localized: action.title))
+                    alert.addButton(withTitle: action.title.macString(locale: locale))
                     return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
                 }
             } catch {
@@ -131,9 +136,12 @@ struct MacContinueWatchingTarget {
         guard playable else { return [] }
         return MediaItemActionCatalog.actions(
             for: item, supportsWatchState: owner.provider is any WatchStateProviding,
-            supportsWatchlist: owner.canToggleFavorite(item), context: .init(isWatchHistoryRow: true)
+            supportsWatchlist: owner.canToggleFavorite(item), isWatchlisted: owner.universal?.universalWatchlistMembership(item),
+            context: .init(isWatchHistoryRow: true)
         ).filter { action in
-            switch action {
+            guard !owner.playback.trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+            else { return false }
+            return switch action {
             case .markWatched, .markUnwatched, .addToWatchlist, .removeFromWatchlist: true
             case .removeFromContinueWatching:
                 owner.provider is any ContinueWatchingRemovable && (item.kind != .episode || owner.supportsEpisodeDismissal)
@@ -177,7 +185,12 @@ struct MacContinueWatchingTarget {
                         guard await confirm(action, item) else { return }
                         try validate()
                     }
-                    try await remover.removeFromContinueWatching(itemID: item.id)
+                    if let trackers = owner.trackers {
+                        try await trackers.dismissFromHistory(item)
+                    } else {
+                        guard !owner.playback.trackerWatchHistory.enabled else { throw AppError.accessRestricted }
+                        try await remover.removeFromContinueWatching(itemID: item.id)
+                    }
                     try validate()
                     owner.revision = UUID()
                 case .addToWatchlist, .removeFromWatchlist:

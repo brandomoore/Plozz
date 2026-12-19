@@ -1090,6 +1090,8 @@ public final class ItemDetailViewModel {
                 activeItemID = resolved.item.id
                 activeSourceAccountID = resolved.item.sourceAccountID
                 initialSources = resolved.sources
+                rejectedSourceIDs.formUnion(resolved.item.rejectedSourceIDs)
+                sources.removeAll { rejectedSourceIDs.contains($0.id) }
                 self.openingResolver = nil
                 openingItem = resolved.item
                 publish(Detail(

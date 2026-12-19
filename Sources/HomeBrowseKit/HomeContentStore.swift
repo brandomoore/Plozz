@@ -114,6 +114,12 @@ public actor HomeContentPrewarmer {
         store.loadHeroExposureHistory()
     }
 
+    package func recordExposure(_ item: MediaItem, in store: HomeContentStore) {
+        var history = store.loadHeroExposureHistory()
+        history.record(item)
+        store.saveHeroExposureHistory(history)
+    }
+
     public func prepare(makeStore: @Sendable () -> any HomeContentStoring) {
         guard !Task.isCancelled else { return }
         let store = makeStore()

@@ -20,8 +20,7 @@ struct MacVideoPlaylistMembers: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if current { MacBrowseHeading(title: Text(verbatim: playlist.title), count: total) }
                 if current, let total {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 135, maximum: 210), spacing: 16,
-                                                  alignment: .topLeading)], alignment: .leading, spacing: 20) {
+                    MacMediaGrid {
                         // Two appearances of one video are different playback destinations.
                         ForEach(items.indices, id: \.self) { index in
                             let item = items[index]
@@ -31,14 +30,17 @@ struct MacVideoPlaylistMembers: View {
                                         index: index, totalCount: total, item: item
                                       ))
                         }
-                    }.padding(.horizontal, 28)
+                    }
                 }
                 if !current {
                     ContentUnavailableView("Playlist unavailable", systemImage: "list.and.film")
                 } else if let failure {
                     MacBrowseFailure(message: failure) { self.failure = nil }
                 } else if total == nil || items.count < (total ?? 0) {
-                    ProgressView().frame(maxWidth: .infinity).task(id: items.count) { await loadMore() }
+                    Group {
+                        if items.isEmpty { MacPosterGridLoading() }
+                        else { ProgressView().frame(maxWidth: .infinity) }
+                    }.task(id: items.count) { await loadMore() }
                 } else if items.isEmpty {
                     ContentUnavailableView("No videos", systemImage: "film")
                 }

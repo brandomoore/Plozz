@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import CoreModels
 import MetadataKit
+import SharedRendering
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -9,9 +10,8 @@ import AppKit
 #endif
 
 public enum FeaturedCardLayout {
-    static let scrimStops: [(location: CGFloat, opacity: Double)] = [(0.35, 0), (0.65, 0.42), (1, 0.88)]
-
     static func scrimOpacity(at position: CGFloat) -> Double {
+        let scrimStops = FeaturedArtwork.scrimStops
         for (start, end) in zip(scrimStops, scrimStops.dropFirst()) where position <= end.location {
             let progress = min(1, max(0, (position - start.location) / (end.location - start.location)))
             return start.opacity + Double(progress) * (end.opacity - start.opacity)
@@ -50,7 +50,7 @@ public enum FeaturedCardLayout {
         let inset = leadingInset ?? (desktop ? DesktopMediaRailLayout.pageInset : (television ? PlozzTheme.Metrics.screenPadding : 20))
         let available = max(1, viewportWidth - inset)
         let spacing: CGFloat = television ? 32 : (releaseCards ? 12 : 16)
-        let target: CGFloat = releaseCards ? (television ? 380 : (desktop ? 250 : 160)) : (television ? 540 : 360)
+        let target: CGFloat = releaseCards ? (television ? 380 : (desktop ? FeaturedArtwork.releaseDesktopWidth : 160)) : (television ? 540 : 360)
         let preferred = MediaRailLayout.wholeCards(
             available: available, preferredSlot: target * textWidthScale, spacing: spacing
         )
@@ -58,7 +58,7 @@ public enum FeaturedCardLayout {
             preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth
         )
         let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing)
-        let heightRatio: CGFloat = releaseCards ? 0.75 : (television ? 1.25 : 1.125)
+        let heightRatio: CGFloat = releaseCards ? FeaturedArtwork.releaseHeightRatio : (television ? 1.25 : 1.125)
         guard television else { return (CGSize(width: width, height: width * heightRatio), spacing) }
         // Native clips need integral bounds. Absorb their rounding in the
         // gutters instead of rounding away some of the quarter-card reveal.
@@ -165,7 +165,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
         let isRelease = release != nil
         return FallbackAsyncImage(
             references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.seriesArtworkReferences() : item.artworkReferences(for: .homeHero)
+                ? item.protectedSeriesArtworkReferences() : item.artworkReferences(for: .homeHero)
                     + (isRelease ? item.artworkReferences(for: .poster) : []),
             variant: .posterCard,
             previewVariant: .posterPreview,
@@ -234,21 +234,13 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 .allowsHitTesting(false)
             Group {
                 if let release {
-                    HStack(alignment: .lastTextBaseline, spacing: size.width * 0.04) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
-                                             releasePictureHeight: releasePictureHeight)
-                            Text(release.cardCue)
-                                .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .bottomLeading)
+                    ReleaseCardCaption(width: size.width, cue: release.cardCue,
+                                       fontSize: metrics.resumeChipFontSize, inset: metrics.resumeChipInset) {
+                        FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
+                                         releasePictureHeight: releasePictureHeight)
+                    } stamp: {
                         ReleaseDateStamp(date: release.date)
                     }
-                    .padding(.horizontal, metrics.resumeChipInset)
-                    // Place the visible baseline, not the date font's empty descender area, at the inset.
-                    .alignmentGuide(.bottom) { $0[.lastTextBaseline] + metrics.resumeChipInset }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
@@ -267,7 +259,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     private func picture(_ image: Image) -> FeaturedCardPicture {
-        FeaturedCardPicture(image: image, releaseAspect: releasePictureHeight.map { size.width / $0 })
+        FeaturedCardPicture(image: image, releaseAspect: release == nil ? nil : FeaturedArtwork.releaseAspect(in: size))
     }
 
     private struct FeaturedCardPicture: View {
@@ -277,10 +269,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
         var body: some View {
             if let releaseAspect {
-                // Mirror the visible crop, including when the only source is a tall poster.
-                ExtendedArtworkFill(picture: Color.clear.overlay { ArtworkFillImage(image) }.clipped(),
-                                    artworkAspectRatio: releaseAspect, sideCrop: 0)
-                    .softensReflectionFoot(!reduceTransparency)
+                FeaturedArtwork.releasePicture(image, aspect: releaseAspect, reduceTransparency: reduceTransparency)
             } else {
                 ArtworkFillImage(image)
             }
@@ -289,10 +278,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private func scrim(outset: CGFloat) -> some View {
         let height = size.height + 2 * outset
-        // Extend the edge colors without moving the fade inside the artwork.
-        return LinearGradient(stops: FeaturedCardLayout.scrimStops.map {
-            .init(color: .black.opacity($0.opacity), location: ($0.location * size.height + outset) / height)
-        }, startPoint: .top, endPoint: .bottom)
+        return FeaturedArtwork.scrim(height: size.height, outset: outset)
             .opacity(release == nil ? 1 : ContinueWatchingCardShape.scrimDepth)
             .frame(width: size.width + 2 * outset, height: height)
             .frame(width: size.width, height: size.height)

@@ -33,14 +33,12 @@ run-tests.sh, fastlane or CI builds.
 
 STALE MARKING AND PLATFORM COVERAGE
 -----------------------------------
-A tvOS build cannot see AppShelliOS's iOS-only strings, and vice versa. Letting
-`xcstringstool sync` mark strings stale from a single-platform build would prune
-the other platform's copy. This script therefore builds BOTH platforms by default
-and only allows stale marking when it has the full union. `--platform` narrows the
-build for speed, and in that case stale marking is forced off.
+Each shell has exclusive strings. Only a complete iOS, macOS and tvOS build
+can mark strings stale. `--platform` narrows the build for speed and forces
+stale marking off.
 
 USAGE
-  tools/l10n-sync.py                # build both platforms, sync the catalog
+  tools/l10n-sync.py                # build all three platforms, sync the catalog
   tools/l10n-sync.py --check        # fail if the catalog is out of date (CI)
   tools/l10n-sync.py --platform tvos    # faster partial run; never prunes
   tools/l10n-sync.py --no-build     # reuse the last extraction build
@@ -63,7 +61,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from l10n_freshness import (
-    ExtractionReceipt, FreshnessError, checkout_environment, extraction_files, extraction_lock,
+    PLATFORMS, ExtractionReceipt, FreshnessError, checkout_environment, extraction_files, extraction_lock,
 )
 
 REPO = Path(__file__).resolve().parent.parent
@@ -90,15 +88,6 @@ PACKAGE_CACHE = Path(os.environ.get(
 # The architecture the extraction build pins (see build_for_extraction). The
 # collector must read the SAME arch or it will mix in a stale snapshot.
 ARCH = platform.machine()
-
-PLATFORMS = {
-    # Simulator destinations on purpose: extraction only needs the code to
-    # COMPILE, and a device destination drags in provisioning. A per-branch app id
-    # cannot auto-provision iCloud/Push/Associated Domains, so a device build here
-    # would fail on signing long before it emitted a single string.
-    "tvos": ("Plozz", "generic/platform=tvOS Simulator"),
-    "ios": ("PlozziOS", "generic/platform=iOS Simulator"),
-}
 
 # `.stringsdata` we must never feed into the APP catalog.
 #
@@ -149,7 +138,8 @@ def build_for_extraction(
 
     inputs = receipt.inputs() if receipt else None
     for key in platform_keys:
-        scheme, destination = PLATFORMS[key]
+        target = PLATFORMS[key]
+        scheme, destination = target.scheme, target.destination
         print(f"▸ Extraction build: {scheme} ({destination})")
         cmd = [
             "xcodebuild",
@@ -190,10 +180,10 @@ def build_for_extraction(
     return inputs
 
 
-def collect_stringsdata(arch: str) -> list[Path]:
+def collect_stringsdata(arch: str, platform_keys: list[str]) -> list[Path]:
     """Every `.stringsdata` that represents app copy we own.
 
-    Three filters, each for a failure actually observed:
+    Scope to the requested SDKs, then filter the compiler output:
 
     * **Architecture.** DerivedData accumulates a directory per architecture and
       never prunes them. An earlier run that built a different arch leaves a full
@@ -211,29 +201,41 @@ def collect_stringsdata(arch: str) -> list[Path]:
     if not DERIVED.exists():
         sys.exit("✗ No extraction build found. Run without --no-build first.")
 
+    # The same DerivedData holds all SDKs. A partial run must not import an
+    # older platform's copy, and a successful build with an empty shell must
+    # not let a full sync mark that platform's strings stale.
+    configurations = {}
+    for key in platform_keys:
+        target = PLATFORMS[key]
+        configuration = "Debug" if target.sdk == "macosx" else f"Debug-{target.sdk}"
+        configurations[configuration] = target.shell
+    missing = set(configurations.values())
     kept: list[Path] = []
     for path in extraction_files(DERIVED, arch):
+        shell = next((configurations[part] for part in path.relative_to(DERIVED).parts if part in configurations), None)
+        if shell is None:
+            continue
         if any(marker in path.name for marker in EXCLUDED_FILE_MARKERS):
             continue
         try:
             payload = json.loads(path.read_text())
-        except (json.JSONDecodeError, OSError):
-            # A file we cannot parse is one we cannot vouch for. Skipping is safer
-            # than guessing, and the duplicate-key check below would not see its
-            # keys anyway.
-            continue
+        except (json.JSONDecodeError, OSError) as error:
+            raise FreshnessError(f"Unreadable extraction output: {path.name}") from error
         source = payload.get("source", "")
         if not source or any(m in source for m in EXCLUDED_SOURCE_MARKERS):
             continue
-        # Anything outside the repo is a dependency (SwiftPM checkouts live in
-        # DerivedData), and its copy is not ours to translate.
-        if not source.startswith(str(REPO)):
+        # Widgets share the app catalog. Dependency checkouts under .build do not.
+        if not source.startswith(str(REPO) + "/") or source.startswith(str(REPO / ".build") + "/"):
             continue
         if not Path(source).exists():
             continue
         if not any(payload.get("tables", {}).values()):
             continue
+        if source.startswith(str(REPO / "Sources" / shell) + "/") and payload["tables"].get("Localizable"):
+            missing.discard(shell)
         kept.append(path)
+    if missing:
+        raise FreshnessError(f"Missing localized shell output: {', '.join(sorted(missing))}")
     return sorted(kept)
 
 
@@ -320,11 +322,12 @@ ANY_PLACEHOLDER = re.compile(r"%(?:(\d+)\$)?(?:(?:ll)?d|@|f|#@[A-Za-z0-9_]+@)")
 
 
 # Permission prompts are not in the app catalog: the system reads them from a
-# per-target InfoPlist table. Each app target therefore owns one, and the English
-# in it has to stay identical to the Info.plist it mirrors.
+# per-target InfoPlist table. Mac shares the iOS local-network prompt, not
+# its camera or motion permissions. Translate that prompt only once.
 INFOPLIST_PAIRS = [
     (Path("App/Resources/InfoPlist.xcstrings"), Path("App/Resources/Info.plist")),
     (Path("App/PlozziOS/InfoPlist.xcstrings"), Path("App/PlozziOS/Info.plist")),
+    (Path("App/PlozziOS/InfoPlist.xcstrings"), Path("App/PlozzMac/Info.plist")),
 ]
 
 # Keys the system shows to a user, as opposed to configuration.
@@ -345,6 +348,8 @@ def infoplist_problems() -> list[str]:
             problems.append(f"{catalog_path} or {plist_path} is missing")
             continue
         catalog = json.loads(catalog_file.read_text()).get("strings", {})
+        if plist_path == Path("App/PlozzMac/Info.plist"):
+            catalog = {key: entry for key, entry in catalog.items() if key == "NSLocalNetworkUsageDescription"}
         with plist_file.open("rb") as handle:
             plist = plistlib.load(handle)
 
@@ -358,12 +363,12 @@ def infoplist_problems() -> list[str]:
             english = entry.get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
             if english != value:
                 problems.append(
-                    f"{catalog_path.name}: {key} says {english!r} but {plist_path.name} says {value!r}"
+                    f"{catalog_path}: {key} says {english!r} but {plist_path} says {value!r}"
                 )
 
         for key in catalog:
             if key not in plist:
-                problems.append(f"{catalog_path.name}: {key} is not in {plist_path.name}")
+                problems.append(f"{catalog_path}: {key} is not in {plist_path}")
     return problems
 
 
@@ -399,7 +404,7 @@ def language_release_problems(
 ) -> list[str]:
     """Make the release gate equal the languages the OS actually sees.
 
-    `releaseReady` controls only Plozz's picker. iOS/tvOS and App Store inspect
+    `releaseReady` controls only Plozz's picker. Apple platforms and App Store inspect
     bundled `.lproj` directories directly, so a partial language in the catalog
     ships even when the picker hides it. The only safe invariant is exact parity:
     every non-English catalog language is complete, permission-localized, and in
@@ -436,7 +441,7 @@ def language_release_problems(
                 f"first: {missing[:5]}"
             )
 
-    for catalog_path, _ in INFOPLIST_PAIRS:
+    for catalog_path in sorted({path for path, _ in INFOPLIST_PAIRS}):
         document = (
             info_documents[catalog_path]
             if info_documents is not None
@@ -566,7 +571,8 @@ def plural_problems(strings: dict) -> list[str]:
         "%lld", "%lld%%", "%lld of %lld", "Items: %lld", ":%lld", "%lld sec",
         "%lld Mbps", "Custom • %lldp", "Maximum Resolution: %lldp",
         "Custom • %lldp • %@ Mbps",
-        "Episode %lld", "Track %lld", "Chapter %lld", "Version %lld", "Downloading %lld%%", "Downloading %lld percent",
+        "Episode %lld", "Track %lld", "Chapter %lld", "Version %lld", "Version %lld · %@",
+        "%lld–%lld of %lld", "Downloading %lld%%", "Downloading %lld percent",
         "Season %lld · Episode %lld", "S%lld · E%lld", "Season %lld premiere",
         "Left %lld%%", "Right %lld%%", "%lld queued", "%lld unavailable",
         "+ %lld more", "· +%lld more",
@@ -677,7 +683,7 @@ def main() -> int:
     # Validation reads only the committed catalog, so it needs no toolchain and
     # no extraction. That is what makes it usable on a fresh CI runner, where
     # there is no DerivedData to reuse and a full --check would mean building
-    # both platforms again purely to prove freshness.
+    # all platforms again purely to prove freshness.
     if args.coverage:
         report_coverage()
         return 0
@@ -705,7 +711,7 @@ def main() -> int:
 def extract_and_sync(args: argparse.Namespace) -> int:
     platform_keys = [args.platform] if args.platform else sorted(PLATFORMS)
     # Stale marking deletes catalog entries the build did not see, so it is only
-    # safe when THIS run demonstrably produced the full tvOS + iOS union.
+    # safe when THIS run demonstrably produced the complete platform union.
     # Deriving it from the argument list alone was a bug: `--platform tvos`
     # followed by a plain `--no-build` would reuse tvOS-only output and happily
     # prune every iOS-only string.
@@ -719,14 +725,14 @@ def extract_and_sync(args: argparse.Namespace) -> int:
     if args.clean and DERIVED.exists():
         shutil.rmtree(DERIVED)
     if reused:
-        print("▸ Reusing verified ios+tvos extraction: inputs, toolchain, packages and output match.")
+        print(f"▸ Reusing verified {'+'.join(platform_keys)} extraction: inputs, toolchain, packages and output match.")
     elif not args.no_build:
         inputs = build_for_extraction(platform_keys, args.quiet, receipt)
 
-    files = collect_stringsdata(ARCH)
+    files = collect_stringsdata(ARCH, platform_keys)
     if args.no_build and args.platform is None:
         print("▸ --no-build: reusing cached extraction, so stale marking is skipped "
-              "(cannot prove both platforms are represented)")
+              "(cannot prove all platforms are current)")
     if not files:
         sys.exit("✗ No .stringsdata found. Extraction did not run — check "
                  "defaultLocalization in Package.swift and SWIFT_EMIT_LOC_STRINGS.")

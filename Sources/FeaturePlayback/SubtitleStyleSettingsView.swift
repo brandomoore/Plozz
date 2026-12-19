@@ -25,7 +25,7 @@ public struct SubtitleStyleSettingsView: View {
     ) {
         _style = style
         self.isLiveTV = isLiveTV
-        self.initialPage = isLiveTV && initialPage == .dual ? .appearance : initialPage
+        self.initialPage = initialPage.availablePage(isLiveTV: isLiveTV)
         #if os(tvOS)
         _screen = State(initialValue: Self.screen(for: self.initialPage))
         #endif

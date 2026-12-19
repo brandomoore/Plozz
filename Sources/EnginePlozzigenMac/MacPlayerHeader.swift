@@ -17,14 +17,14 @@ package protocol MacPlayerPanelContent: AnyObject {
 }
 
 package struct MacPlayerInfo {
-    package let title: String
-    package let subtitle: String?
+    package let title: String // l10n:content — playing title
+    package let subtitle: String? // l10n:content — episode or song metadata
     let name: String
     let facts: String?
     let overview: String?
     let artwork: AnyView?
 
-    package init(title: String, subtitle: String? = nil, name: String? = nil, facts: String? = nil,
+    package init(title: String, subtitle: String? = nil, name: String? = nil, facts: String? = nil, // l10n:content — media metadata
                  overview: String? = nil, artwork: AnyView? = nil) {
         self.title = title
         self.subtitle = subtitle
@@ -43,10 +43,10 @@ private struct PlayerHeaderLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let back = subviews[0], title = subviews[1], sound = subviews[2]
+        let close = subviews[0], title = subviews[1], sound = subviews[2]
         let song = subviews.count > 3 ? subviews[3] : nil
         let left = bounds.minX + (fullScreen ? 10 : 80)
-        let start = left + back.sizeThatFits(.unspecified).width + 8
+        let start = left + close.sizeThatFits(.unspecified).width + 8
         let end = bounds.maxX - 10
         let ideal = ceil(title.sizeThatFits(.unspecified).width)
         // Cap very long song metadata so it can't squeeze the title out of the window.
@@ -58,7 +58,7 @@ private struct PlayerHeaderLayout: Layout {
         let width = max(0, min(ideal + songSpace, right - start))
         // Center against the picture until an edge control would overlap the group.
         let x = max(start, min(bounds.midX - width / 2, right - width))
-        back.place(at: .init(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        close.place(at: .init(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         title.place(at: .init(x: x, y: bounds.midY), anchor: .leading,
                     proposal: .init(width: max(0, width - songSpace), height: 42))
         sound.place(at: .init(x: end, y: bounds.midY), anchor: .trailing, proposal: .init(soundSize))
@@ -80,12 +80,12 @@ struct MacPlayerHeader: View {
         VStack(spacing: 8) {
             PlayerHeaderLayout(fullScreen: fullScreen) {
                 Button(action: close) {
-                    Image(systemName: "chevron.left").font(.headline)
+                    Image(systemName: "xmark").font(.headline)
                         .frame(width: 36, height: 36).contentShape(Circle())
                 }
                 .buttonStyle(MacVideoButtonStyle(.pill))
                 .modifier(MacPlayerGlass())
-                .accessibilityLabel("Close Player").help("Close Player")
+                .accessibilityLabel("Close player").help("Close player")
                 .onHover(perform: hover)
 
                 PlayerPill(title: info.title, subtitle: info.subtitle, art: info.artwork, square: false,
@@ -103,7 +103,7 @@ struct MacPlayerHeader: View {
                 }
                 .onHover(perform: hover)
 
-                if let song = player.songs.match {
+                if let song = player.songs.match, player.showsVideoControls {
                     PlayerPill(title: song.title, subtitle: song.artist, art: AnyView(PlayerAlbumCover(url: song.artworkURL)),
                                square: true, selected: player.panel == .song) {
                         player.panel = player.panel == .song ? nil : .song
@@ -156,8 +156,8 @@ private struct SongAnchor: PreferenceKey {
 }
 
 private struct PlayerPill: View {
-    let title: String
-    let subtitle: String?
+    let title: String // l10n:content — media title
+    let subtitle: String? // l10n:content — episode or song metadata
     let art: AnyView?
     let square: Bool
     let selected: Bool

@@ -15,6 +15,7 @@ public final class BorrowedTrailerPlayer: UIViewController {
 
     public init(
         player: AVPlayer, surface: UIView, title: String, // l10n:content - provider-supplied media title
+        showsControls: Bool,
         playbackSettings: PlaybackSettingsModel? = nil, circadian: NightShiftSettingsModel? = nil,
         palette: ThemePalette = .dark,
         onDismiss: @escaping () -> Void
@@ -31,7 +32,7 @@ public final class BorrowedTrailerPlayer: UIViewController {
         model.infoCard.headline = title
         model.duration = engine.duration
         model.currentSeconds = engine.currentTime
-        model.controlsVisible = true
+        model.controlsVisible = showsControls
         model.engineCapabilities = engine.capabilities
         model.videoZoom.restoreForPlayback(
             nil, defaultPreference: settings.videoZoom[.television],
@@ -52,6 +53,7 @@ public final class BorrowedTrailerPlayer: UIViewController {
         input = PlayerInputViewController(engine: engine, model: model, actions: actions)
         super.init(nibName: nil, bundle: nil)
         input.autoHideMode = settings.controlsAutoHide
+        input.initialControlsTrigger = .interaction
         input.attachVideoSurface()
         input.attachControls(themePalette: ThemePaletteBox(
             makeControls: { model, actions, exit in

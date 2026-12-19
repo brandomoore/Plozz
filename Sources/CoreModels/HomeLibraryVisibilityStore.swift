@@ -66,6 +66,14 @@ public final class HomeLibraryVisibilityModel {
     public private(set) var serverMatchFailures: [String: AppError] = [:]
     public private(set) var rowDefaultsRevision = UUID()
 
+    public var rowPreset: HomeRowCustomization.Defaults {
+        switch visibility.rowCustomization?.defaults {
+        case .matchServer: .matchServer
+        case .combined: .combined
+        default: .custom
+        }
+    }
+
     private let store: HomeLibraryVisibilityStoring
     @ObservationIgnored private var cachedServerDefaults: CachedHomeRowDefaults?
     @ObservationIgnored private var lastServerCheck: Date?
@@ -91,10 +99,11 @@ public final class HomeLibraryVisibilityModel {
         accounts: [ResolvedAccount],
         now: Date = Date(),
         homeLoad: HomeLoadLibraryInventory? = nil,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
         refreshCachedInBackground: Bool = false,
         onBackgroundUpdate: (@MainActor () -> Void)? = nil
     ) async {
-        guard visibility.rowCustomization?.defaults == .matchServer else { return }
+        guard rowPreset == .matchServer, !Task.isCancelled, isCurrent() else { return }
         let sources = accounts.sorted { $0.account.id < $1.account.id }
         let scope = ["server-home-v2"] + sources.flatMap {
             [$0.account.id, $0.account.server.provider.rawValue,
@@ -149,7 +158,8 @@ public final class HomeLibraryVisibilityModel {
         }
         let requestID = serverRequestID
         let finish = { @MainActor [weak self] (results: [String: Result<ServerHomeLayout?, AppError>]) -> Bool in
-            self?.finishServerDefaultsRequest(
+            guard isCurrent() else { return false }
+            return self?.finishServerDefaultsRequest(
                 results: results,
                 representatives: representatives,
                 scope: scope,

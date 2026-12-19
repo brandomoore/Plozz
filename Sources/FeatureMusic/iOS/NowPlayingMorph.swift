@@ -1904,8 +1904,7 @@ struct NowPlayingMorphContainer: View {
                                  glyphSize: 22,
                                  tint: mode != .off ? .primary : .secondary,
                                  haptics: false,
-                                 label: mode == .one ? "Repeat one"
-                                      : (mode == .all ? "Repeat all" : "Repeat off")) {
+                                 label: mode.title) {
                     playback.cycleRepeatMode()
                 }
                 .frame(width: Self.transportColumns[4])
@@ -2578,8 +2577,7 @@ private struct IslandContent: View {
                 // carried by the accent and read out by the label.
                 islandExtra(AppIcon.repeatTracks,
                             active: mode != .off,
-                            label: mode == .one ? "Repeat one"
-                                 : (mode == .all ? "Repeat all" : "Repeat off")) {
+                            label: mode.title) {
                     playback.cycleRepeatMode()
                 }
             }
@@ -2620,9 +2618,7 @@ private struct IslandContent: View {
     /// lines unchanged). No target (nothing to skip to) ⇒ no lock, so the
     /// rubber-band feedback is preserved.
     private func updateLineLocks(goNext: Bool) {
-        let target: Track? = goNext
-            ? playback.peekNextTrack
-            : (playback.snapshot.elapsed > 3 ? playback.currentTrack : playback.peekPreviousTrack)
+        let target = playback.preview(goNext ? .next : .previous)
         guard let target else { lockTitle = false; lockArtist = false; return }
         let cur = playback.currentTrack
         lockTitle = (target.title) == (cur?.title ?? "")
@@ -2658,15 +2654,12 @@ private struct IslandContent: View {
                     lockTitle = false; lockArtist = false
                     return
                 }
-                let canGo = w < 0
-                    ? playback.snapshot.hasNext
-                    : (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                let canGo = w < 0 ? playback.snapshot.hasNext : playback.snapshot.hasPrevious
                 dragX = canGo ? w : w * 0.3
                 updateLineLocks(goNext: w < 0)
                 var qual = 0
                 if w <= -Self.commitDist, playback.snapshot.hasNext { qual = 1 }
-                else if w >= Self.commitDist,
-                        playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3 { qual = -1 }
+                else if w >= Self.commitDist, playback.snapshot.hasPrevious { qual = -1 }
                 if qual != 0, qual != armedDir { commitTick &+= 1 }
                 armedDir = qual
             }
@@ -2680,7 +2673,7 @@ private struct IslandContent: View {
                 if abs(w) > abs(h) {
                     let goNext = (w < -Self.commitDist || pw < -140) && playback.snapshot.hasNext
                     let goPrev = (w > Self.commitDist || pw > 140)
-                        && (playback.snapshot.hasPrevious || playback.snapshot.elapsed > 3)
+                        && playback.snapshot.hasPrevious
                     if goNext || goPrev {
                         commitTick &+= 1
                         changeTrack(goNext: goNext, from: dragX)

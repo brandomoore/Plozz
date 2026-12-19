@@ -7,9 +7,9 @@ import FeatureHomeCore
 import SwiftUI
 
 public struct HeroTrailerPlayerFactory {
-    public var make: @MainActor (AVPlayer, UIView, String, @escaping () -> Void) -> UIViewController
+    public var make: @MainActor (AVPlayer, UIView, String, Bool, @escaping () -> Void) -> UIViewController
 
-    public init(make: @escaping @MainActor (AVPlayer, UIView, String, @escaping () -> Void) -> UIViewController) {
+    public init(make: @escaping @MainActor (AVPlayer, UIView, String, Bool, @escaping () -> Void) -> UIViewController) {
         self.make = make
     }
 }
@@ -27,17 +27,20 @@ extension EnvironmentValues {
 
 struct TrailerFullscreenRequest: Identifiable {
     let id: UUID
+    let showsControls: Bool
 
     @MainActor
     init?(
         controller: HeroTrailerController,
         itemID: String,
         role: HeroTrailerSurfaceRole,
-        navigationStyle: NavigationStyle?
+        navigationStyle: NavigationStyle?,
+        showsControls: Bool
     ) {
         guard role != .home || navigationStyle == .rail,
               let id = controller.beginFullScreen(itemID: itemID, from: role) else { return nil }
         self.id = id
+        self.showsControls = showsControls
     }
 }
 
@@ -122,29 +125,29 @@ private struct TrailerFullscreenModifier: ViewModifier {
         content
             .onMoveCommand { direction in
                 onMove()
-                if direction == .up { _ = openTrailer() }
+                if direction == .up { _ = openTrailer(showingControls: true) }
             }
             .background {
                 // Nested Home hosts can swallow SwiftUI move commands. Observe
                 // only the native focus region without consuming navigation.
-                TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer() })
+                TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
             }
             .background {
                 TrailerFullscreenPresentation(controller: controller, request: $request, title: title)
             }
             .onChange(of: buttonRequest) { _, _ in
-                if !openTrailer() { onUnavailable() }
+                if !openTrailer(showingControls: false) { onUnavailable() }
             }
             .onChange(of: controller.isFullScreen) { _, isFullScreen in
                 if !isFullScreen { request = nil }
             }
     }
 
-    private func openTrailer() -> Bool {
+    private func openTrailer(showingControls: Bool) -> Bool {
         guard enabled, request == nil, factory != nil else { return false }
         request = TrailerFullscreenRequest(
             controller: controller, itemID: itemID, role: role,
-            navigationStyle: navigationStyle
+            navigationStyle: navigationStyle, showsControls: showingControls
         )
         if request != nil { onPresent() }
         return request != nil
@@ -226,7 +229,7 @@ struct TrailerFullscreenPresentation: UIViewControllerRepresentable {
             }
             guard let request, let factory, anchor.view.window != nil,
                   let surface = controller.fullScreenSurface(id: request.id) else { return }
-            let player = factory.make(controller.player, surface, title) { [weak self] in
+            let player = factory.make(controller.player, surface, title, request.showsControls) { [weak self] in
                 self?.clearRequest()
             }
             // Keep the SwiftUI owner mounted so binding changes and profile

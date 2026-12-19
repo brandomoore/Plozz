@@ -21,7 +21,12 @@ func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
 @MainActor
 func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
-    let content = try await SCShareableContent.currentProcess
+    let content: SCShareableContent
+    do { content = try await SCShareableContent.currentProcess }
+    catch {
+        XCTFail("Cannot enumerate fixture windows: \((error as NSError).domain) \((error as NSError).code)")
+        throw error
+    }
     let target = try XCTUnwrap(content.windows.first {
         $0.windowID == CGWindowID(window.windowNumber) && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
     })
@@ -32,8 +37,43 @@ func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     configuration.showsCursor = false
     configuration.ignoreShadowsSingleWindow = true
     configuration.includeChildWindows = false
-    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    let image: CGImage
+    do { image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) }
+    catch {
+        XCTFail("Cannot capture the fixture window: \((error as NSError).domain) \((error as NSError).code)")
+        throw error
+    }
     return NSBitmapImageRep(cgImage: image)
+}
+
+@MainActor
+private func playerTabFrame(_ id: String, in host: NSView) async throws -> CGRect {
+    func frame(in view: NSView) -> CGRect? {
+        guard !view.isHidden else { return nil }
+        if view.identifier?.rawValue == "player-tab-\(id)" {
+            return view.convert(view.bounds, to: nil)
+        }
+        for child in view.subviews {
+            if let match = frame(in: child) { return match }
+        }
+        return nil
+    }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while true {
+        host.layoutSubtreeIfNeeded()
+        if let rect = frame(in: host), !rect.isEmpty { return rect }
+        guard ContinuousClock.now < deadline else {
+            XCTFail("Missing player tab: \(id)")
+            throw AppError.invalidResponse
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+@MainActor
+func selectPlayerTab(_ id: String, in host: NSView) async throws {
+    let rect = try await playerTabFrame(id, in: host)
+    try click(XCTUnwrap(host.window), at: .init(x: rect.midX, y: rect.midY))
 }
 
 @MainActor
@@ -48,9 +88,22 @@ final class MacPlayerChromeTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
-        let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
-        player.volume = 0
-        defer { player.stop() }
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/Users/u/Items/1") {
+                return .json(#"{"Id":"1","Name":"Orbit","Type":"Audio","Container":"wav"}"#)
+            }
+            return .init(status: 204)
+        }
+        addTeardownBlock { await server.stop() }
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Music", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        session.playTracks([.init(id: "1", title: "Orbit"), .init(id: "2", title: "Coast")], startingAt: 0)
+        try await waitFor("Music player didn't load") { session.player?.isMusic == true }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
 
         let layouts: [(width: CGFloat, pitch: CGFloat, diameters: [CGFloat])] = [
             (488, 87, [48, 48, 48, 48, 48]),
@@ -58,7 +111,7 @@ final class MacPlayerChromeTests: XCTestCase {
             (146, 32.5, [24, 31, 40, 31, 24])
         ]
         for (width, pitch, diameters) in layouts {
-            session.repeatQueue = true
+            session.repeatMode = .all
             let dock = width == 146
             if dock { player.update(.playing) }
             let host = NSHostingView(rootView: MacMusicTransport(player: player, inlineModes: true, expandedWidth: dock ? nil : width)
@@ -78,8 +131,8 @@ final class MacPlayerChromeTests: XCTestCase {
             for (index, center) in centers.enumerated() {
                 let point = CGPoint(x: center + 16, y: 32)
                 let radius = diameters[index] / 2
-                func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                func mouse(_ type: NSEvent.EventType, at location: CGPoint) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                         context: nil, eventNumber: 1, clickCount: type == .mouseMoved ? 0 : 1,
                         pressure: type == .leftMouseDown ? 1 : 0))
@@ -89,19 +142,22 @@ final class MacPlayerChromeTests: XCTestCase {
                     guard let red = color?.usingColorSpace(.sRGB)?.redComponent else { return false }
                     return dock ? red < 0.37 : red > 0.08
                 }
-                window.sendEvent(try mouse(.mouseMoved))
+                window.sendEvent(try mouse(.mouseMoved, at: point))
                 let edge = radius - 2
                 let hover = try renderedShelf(host)
                 XCTAssertFalse(highlighted(hover, 0, edge))
-                // The fixture has no queue, so Shuffle is disabled.
-                guard index != 0 else { continue }
-                let up = try mouse(.leftMouseUp)
-                window.sendEvent(try mouse(.leftMouseDown))
-                defer { window.sendEvent(up) }
+                // Cancel other presses so that Next doesn't replace the fixture's player.
+                let drag = try mouse(.leftMouseDragged, at: .zero)
+                let up = try mouse(.leftMouseUp, at: index == 4 ? point : .zero)
+                window.sendEvent(try mouse(.leftMouseDown, at: point))
+                defer {
+                    if index != 4 { window.sendEvent(drag) }
+                    window.sendEvent(up)
+                }
                 let image = try capture(host, name: "NowPlaying-Pressed-\(Int(width))-\(index)")
                 XCTAssertTrue(highlighted(image, edge, 0) && highlighted(image, -edge, 0) && highlighted(image, 0, edge))
                 XCTAssertFalse(highlighted(image, edge, edge) || highlighted(image, 0, radius + 1) || highlighted(image, radius + 1, 0))
-                guard dock, index != 4 else { continue }
+                guard dock, (1...3).contains(index) else { continue }
                 func glyphBounds(_ bitmap: NSBitmapImageRep) -> CGSize {
                     var bounds = CGRect.null
                     for x in Int((point.x - radius) * scale)..<Int((point.x + radius) * scale) {
@@ -118,7 +174,7 @@ final class MacPlayerChromeTests: XCTestCase {
                 XCTAssertEqual(glyph.width, index == 2 ? 11 : 18.5, accuracy: 0.5)
                 XCTAssertEqual(glyph.height, index == 2 ? 15.5 : 11, accuracy: 0.5)
             }
-            try await waitFor("Repeat didn't activate on release") { !session.repeatQueue }
+            try await waitFor("Repeat didn't activate on release") { session.repeatMode == .one }
         }
     }
 
@@ -273,6 +329,91 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(hidden.last, false)
     }
 
+    func testZeroDelaySkipsStartupTransportButRevealsItOnTheFirstSeek() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.0, forKey: PlaybackControlsDelay.storageKey)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Orbit")
+        player.volume = 0
+        player.deviceDefaults = defaults
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Video never advanced") {
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(self.timeline(in: host), "Zero delay must not flash the transport while loading")
+            return player.state == .playing && player.engine.currentTime > 0
+        }
+        let operation = try XCTUnwrap(player.seek(11))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(timeline(in: host), "Layout must not compete with preparation of the native seek")
+        await operation.value
+        try await waitFor("The first seek did not reveal the timeline") {
+            host.layoutSubtreeIfNeeded()
+            guard let slider = self.timeline(in: host) else { return false }
+            return player.showsVideoControls && abs(slider.doubleValue - 11) < 0.5
+                && abs(player.engine.currentTime - 11) < 0.5 && !player.engine.isSeeking
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
+    func testZeroDelayRespectsAlwaysVisibleControlsAndPausedPlayback() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.0, forKey: PlaybackControlsDelay.storageKey)
+        for mode in [PlaybackControlsAutoHide.whilePlaying, .never] {
+            var settings = PlaybackSettings.default
+            settings.controlsAutoHide = mode
+            let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit", settings: settings)
+            player.volume = 0
+            player.deviceDefaults = defaults
+            defer { player.stop() }
+            player.update(.loading)
+            XCTAssertEqual(player.showsVideoControls, mode == .never)
+            player.update(.paused)
+            XCTAssertTrue(player.showsVideoControls)
+        }
+    }
+
+    func testAutoHiddenSeekStartsBeforeLayoutAndRestoresTheTimelineAtTheLatestTarget() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(0.05, forKey: PlaybackControlsDelay.storageKey)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let player = try MacPlayer(url: url, title: "Orbit")
+        player.volume = 0
+        player.deviceDefaults = defaults
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await waitFor("Video did not reach auto-hide") {
+            host.layoutSubtreeIfNeeded()
+            return player.state == .playing && player.engine.currentTime > 0 && !player.controls && self.timeline(in: host) == nil
+        }
+        let operation = try XCTUnwrap(player.seek(11))
+        if #available(macOS 26, *) {
+            XCTAssertTrue(player.engine.isSeeking, "The decoder should already have the first target before the next layout pass")
+        }
+        XCTAssertTrue(player.controls)
+        _ = player.seek(7)
+        await operation.value
+        try await waitFor("The restored timeline did not follow the coalesced seek") {
+            host.layoutSubtreeIfNeeded()
+            guard let slider = self.timeline(in: host) else { return false }
+            return player.pendingPosition == nil && !player.engine.isSeeking && player.state == .playing &&
+                abs(slider.doubleValue - 7) < 0.5 && abs(player.engine.currentTime - 7) < 0.5
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+    }
+
     func testDrawerCrossfadesBetweenShelvesWithoutMovingTheTabs() async throws {
         let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
         player.volume = 0
@@ -280,7 +421,8 @@ final class MacPlayerChromeTests: XCTestCase {
         let content = ColorShelves()
         player.panelContent = content
         let host = NSHostingView(rootView: MacTitleDrawer(player: player, info: content.info)
-            .frame(width: 660, height: 255, alignment: .top).background(.black).environment(\.colorScheme, .dark))
+            .frame(width: 660, height: 255, alignment: .top).background(.black)
+            .environment(\.colorScheme, .dark).environment(\.appearsActive, true))
         host.sizingOptions = []
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 660, height: 255), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -298,12 +440,41 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         _ = color()
         await Task.yield()
-        try click(window, at: .init(x: 95, y: 225))
+        let frame = try await playerTabFrame("cast", in: host)
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+            window.sendEvent(event)
+        }
+        let cast = try XCTUnwrap(areas(host).first { $0.identifier?.rawValue == "player-tab-cast" })
+        func fill() throws -> CGFloat {
+            let image = try renderedShelf(host)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let pixel = image.colorAt(x: Int((frame.minX + 6) * scale), y: Int((host.bounds.height - frame.midY) * scale))
+            return try XCTUnwrap(pixel?.usingColorSpace(.sRGB)).brightnessComponent
+        }
+        let rest = try fill()
+        cast.changed?(true)
+        try await waitFor("Hover didn't highlight Cast") { (try? fill()) ?? 0 > rest + 0.09 }
+        try mouse(.leftMouseDown, at: .init(x: frame.midX, y: frame.midY))
+        try await waitFor("Press didn't deepen the local fill") { (try? fill()) ?? 0 > rest + 0.17 }
+        let held = try await playerTabFrame("cast", in: host)
+        XCTAssertEqual(held, frame)
+        cast.changed?(false)
+        try mouse(.leftMouseDragged, at: .zero)
+        try mouse(.leftMouseUp, at: .zero)
+        try await waitFor("Cancelled press left the highlight behind") { (try? fill()) ?? 1 < rest + 0.02 }
+        XCTAssertLessThan(try XCTUnwrap(color()).redComponent, 0.3)
+        try await selectPlayerTab("cast", in: host)
         try await waitFor("Cast tab did not open") {
             guard let pixel = color() else { return false }
             return pixel.redComponent - pixel.blueComponent > 0.7
         }
-        try click(window, at: .init(x: 162, y: 225))
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Tabs-Cast")
+        }
+        try await selectPlayerTab("episodes", in: host)
         var intermediate = false
         try await waitFor("Episodes did not replace Cast") {
             guard let pixel = color() else { return false }
@@ -312,6 +483,11 @@ final class MacPlayerChromeTests: XCTestCase {
         }
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             XCTAssertTrue(intermediate, "Switching shelves jumped to the destination")
+        }
+        let after = try await playerTabFrame("cast", in: host)
+        XCTAssertEqual(after, frame)
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Tabs-Episodes")
         }
     }
 
@@ -486,8 +662,23 @@ final class MacPlayerChromeTests: XCTestCase {
                              appleMusicURL: address.appending(path: "matched-track"))
         player.songs.model.state = .found(song)
         try await snapshot("Info")
-        try tap(395, 88)
+        try await selectPlayerTab("continueWatching", in: host)
         try await snapshot("ContinueWatching")
+        for _ in 0..<12 where !player.drawerTabsFocused {
+            window.selectNextKeyView(nil)
+            await Task.yield()
+        }
+        try await waitFor("Player tabs didn't receive focus") { player.drawerTabsFocused }
+        let position = player.engine.currentTime
+        for (key, code) in [("\u{f702}", UInt16(123)), ("\u{f703}", UInt16(124)), (" ", UInt16(49))] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            NSApp.sendEvent(event)
+        }
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertNil(player.pendingPosition)
+        XCTAssertEqual(player.engine.currentTime, position, accuracy: 0.1)
         try tap(500, 29)
         try await waitFor("Music did not replace the title drawer") { player.panel == .song }
         try await snapshot("Music")
@@ -506,7 +697,7 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Expired song left an orphaned drawer") { player.panel == nil }
         try tap(380, 29)
         try await waitFor("Title did not reopen") { player.panel == .title }
-        try tap(130, 88)
+        try await selectPlayerTab("chapters", in: host)
         try await snapshot("Chapters")
         try tap(330, 150)
         try await waitFor("Second chapter did not seek while paused") {
@@ -519,9 +710,9 @@ final class MacPlayerChromeTests: XCTestCase {
         viewer.spoilers.settings.isEnabled = false
         try tap(380, 29)
         try await waitFor("Title did not reopen after seeking") { player.panel == .title }
-        try tap(185, 88)
+        try await selectPlayerTab("cast", in: host)
         try await snapshot("Cast")
-        try tap(265, 88)
+        try await selectPlayerTab("episodes", in: host)
         try await snapshot("Episodes")
         try tap(330, 150)
         try await waitFor("Episode card did not hand off to the selected video") {
@@ -745,7 +936,7 @@ final class MacPlayerChromeTests: XCTestCase {
         player.panel = .title
         try await waitFor("Player controls didn't appear") { self.timeline(in: content) != nil }
         content.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 122, y: content.bounds.height - 88))
+        try await selectPlayerTab("playlist", in: content)
         try await waitFor("Playlist cards didn't load") { playlist.items[1]?.id == "b" }
         let slider = try XCTUnwrap(timeline(in: content))
         XCTAssertTrue(window.makeFirstResponder(slider))
@@ -927,13 +1118,17 @@ final class MacPlayerChromeTests: XCTestCase {
                     XCTAssertTrue(self.timeline(in: host) === slider, "Scrubbing must not replace the tracking slider")
                     player.scrubbing = false
                 }
-                host.rootView = Frame(player: player, visible: false, scheme: scheme)
+                var pictureClicks = 0
+                host.rootView = Frame(player: player, visible: false, scheme: scheme) { pictureClicks += 1 }
                 try await waitFor("Hidden controls still expose a timeline") {
                     host.layoutSubtreeIfNeeded()
                     return self.timeline(in: host) == nil
                 }
                 let clean = try capture(host, name: "\(name)-hidden")
                 try assertPictureUnobstructed(shown, clean: clean, size: size, name: name)
+                try click(window, at: CGPoint(x: host.bounds.midX - 250, y: track.midY))
+                try await waitFor("Hidden transport intercepted a picture click at \(name)") { pictureClicks == 1 }
+                XCTAssertEqual(player.engine.state, .paused)
             }
         }
         XCTAssertEqual(player.engine.volume, 0)
@@ -943,15 +1138,21 @@ final class MacPlayerChromeTests: XCTestCase {
         let player: MacPlayer
         let visible: Bool
         let scheme: ColorScheme
+        var pictureClick: () -> Void = {}
 
         var body: some View {
-            LinearGradient(colors: [Color(red: 0.21, green: 0.52, blue: 0.93), .white,
-                                    Color(red: 1, green: 0.68, blue: 0.31)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay { MacVideoChrome(player: player, visible: visible, close: {}) }
-                .ignoresSafeArea()
-                .environment(\.colorScheme, scheme)
-                .transaction { $0.disablesAnimations = true }
+            Button(action: pictureClick) {
+                LinearGradient(colors: [Color(red: 0.21, green: 0.52, blue: 0.93), .white,
+                                        Color(red: 1, green: 0.68, blue: 0.31)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .overlay { MacVideoChrome(player: player, visible: visible, close: {}) }
+            .ignoresSafeArea()
+            .environment(\.colorScheme, scheme)
+            .transaction { $0.disablesAnimations = true }
         }
     }
 
@@ -1000,9 +1201,12 @@ final class MacPlayerChromeTests: XCTestCase {
         defer { window.close() }
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        try click(window, at: .init(x: 40, y: 160))
+        try await selectPlayerTab("info", in: host)
         await Task.yield()
         let frame = try capture(host, name: "Drawer-CleanInfo")
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            try await captureCompositedPlayer(window, name: "Drawer-ReducedTransparency")
+        }
         let scale = frame.pixelsWide / 660
         func pixel(_ x: Int, _ y: Int) throws -> NSColor {
             try XCTUnwrap(frame.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
@@ -1018,6 +1222,14 @@ final class MacPlayerChromeTests: XCTestCase {
         for x in 14...66 {
             let color = try pixel(x, 17)
             XCTAssertLessThan(abs(color.blueComponent - color.redComponent), 0.08)
+        }
+        if ProcessInfo.processInfo.environment["PLOZZ_CAPTURE_PLAYER_GLASS"] == "1" {
+            host.rootView = MacTitleDrawer(player: player, info: info)
+                .frame(width: 660, height: 190, alignment: .top).background(.black)
+                .environment(\._accessibilityReduceTransparency, false).environment(\.colorScheme, .dark)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try await captureCompositedPlayer(window, name: "Drawer-ActiveInfo")
         }
     }
 

@@ -429,6 +429,25 @@ duplicates, pagination/failure, and matching request/quality profiles for Jellyf
 and Emby. Universal-profile syntax is defined by released Jellyfin's
 [`UniversalAudioController`](https://github.com/jellyfin/jellyfin/blob/v10.11.0/Jellyfin.Api/Controllers/UniversalAudioController.cs).
 
+## Cinema Trailers
+
+`cinemaPreviews` reads the authenticated viewer's native `Items` result:
+`GET /Items/{id}/Intros?userId=…` on Jellyfin and
+`GET /Users/{userId}/Items/{id}/Intros` on Emby. Both servers choose the
+sequence and trailer count. An empty result is valid; the feature's own
+trailer list is not a substitute for the server's selection.
+
+Custom intros, codec clips and local trailers retain their own video IDs in
+server order. Only a trailer with a `ParentId` resolving to an accessible
+movie gets an advertised title; a folder, filename or title match is not
+enough. When libraries are hidden, the movie must belong to an enabled
+viewer library, verified by its direct parent or a unique matching ancestor.
+A virtual movie can identify a request target only with an exact
+TMDb ID; it never supplies a playable source. Preview playback uses normal
+`PlaybackInfo` negotiation for the clip,
+not its parent. It rejects changed identities, remote sources, placeholders
+and mismatched stream paths, releasing any pending encoding session on failure.
+
 ## Playback negotiation
 
 Remote-source descriptions can explicitly declare a file size while the bridge's

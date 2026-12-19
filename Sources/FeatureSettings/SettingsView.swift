@@ -396,6 +396,8 @@ public struct SettingsView: View {
         }
         .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
         .environment(themeMusic)
+        .environment(playback)
+        .environment(\.cinemaPreviewSupport, cinemaPreviewSupport)
         .task { await reloadLibraries() }
         .task(id: seer.connectionRevision) {
             guard !activeProfile.isKids else { return }
@@ -422,8 +424,19 @@ public struct SettingsView: View {
         }
     }
 
+    private var cinemaPreviewSupport: CinemaPreviewSettingsSupport? {
+        CinemaPreviewSettingsSupport(
+            isKids: activeProfile.isKids,
+            accounts: accounts.filter { isAccountIncludedInActiveProfile($0.id) },
+            libraries: librariesStore.state, disabledLibraryKeys: homeVisibility.visibility.disabledKeys
+        )
+    }
+
     private var settingsRoot: some View {
-        SettingsSearchTelevisionView(isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured) {
+        SettingsSearchTelevisionView(
+            isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured,
+            supportsCinemaPreviews: cinemaPreviewSupport != nil
+        ) {
             VStack(alignment: .leading, spacing: 28) {
                 // The active profile's own container comes FIRST. Almost
                 // everything anyone opens Settings to change is in here —
@@ -936,8 +949,7 @@ public struct SettingsView: View {
         case .allScreens: authorizedDestination(for: .allScreens)
         case .navigation: authorizedDestination(for: .navigationLayout)
         case .searchScreen: authorizedDestination(for: .searchScreen)
-        case .heroTrailers:
-            TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
+        case .heroTrailers: authorizedDestination(for: .trailersAndMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
              .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
             HomeRowsSettingsView(
@@ -1102,6 +1114,10 @@ public struct SettingsView: View {
                 cards: cardStyle,
                 themeMusic: themeMusic,
                 heroBackground: heroBackground
+            )
+        case .trailersAndMusic:
+            TrailersAndMusicSettingsView(
+                background: heroBackground, themeMusic: themeMusic, backIdentifier: "settings-category-back"
             )
         case .playback, .subtitles:
             PlaybackDetailView(
@@ -1479,6 +1495,7 @@ private extension ProfileSettingsCategory {
         switch self {
         case .playback: .playback
         case .subtitles: .subtitles
+        case .trailersAndMusic: .trailersAndMusic
         case .liveTV: .liveTV
         case .libraries: .myLibraries
         case .appearance: .appearance

@@ -230,7 +230,7 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
     }
 
     func testEveryRatingCountAndAgeCombinationUsesExactlyOneUnscaledLine() throws {
-        XCTAssertEqual(allRatings.count, DetailPageSettings.headerRatingCountRange.upperBound)
+        XCTAssertEqual(allRatings.count, RatingSource.allCases.count)
         for width in widths {
             for textSize in [DynamicTypeSize.large, .accessibility3] {
                 for ratingCount in 0...allRatings.count {
@@ -357,7 +357,7 @@ final class DetailHeaderMetadataRowTests: XCTestCase {
             .init(source: .imdb, value: 6.6, scale: .outOfTen),
             .init(source: .tmdb, value: 6.5, scale: .outOfTen)
         ]
-        let settings = DetailPageSettings(maxHeaderRatings: 3)
+        let settings = DetailPageSettings(enabledRatingSources: [.rottenTomatoesAudience, .rottenTomatoes, .imdb])
         let scores = settings.headerRatings(from: available, isAnime: false, hidesRatings: false)
         let age = settings.headerFamilyGuidanceAge(from: 12, hidesRatings: false)
         XCTAssertEqual(scores, Array(available.prefix(3)))

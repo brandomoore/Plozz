@@ -298,19 +298,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             context: context
         )
-        return trackerOnlyWatchHistory() ? actions.filter { supportsTrackerOnlyAction($0, item: item) } : actions
-    }
-
-    private func supportsTrackerOnlyAction(_ action: MediaItemAction, item: MediaItem) -> Bool {
-        switch action {
-        case .markUnwatched, .markWatchedUpToHere, .removeFromContinueWatching:
-            // These are source-only operations, not tracker history deletions.
-            return false
-        case .markWatched:
-            return (item.kind == .movie || item.kind == .episode) && !item.isExtra && !item.isTrailer && !item.isYouTubeTrailer
-        default:
-            return true
-        }
+        return trackerOnlyWatchHistory() ? actions.filter { MediaItemActionCatalog.supportsTrackerOnlyAction($0, item: item) } : actions
     }
 
     public func watchlistAction(for item: MediaItem, context: MediaItemActionContext) -> MediaItemAction? {
@@ -327,7 +315,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
-        guard !trackerOnlyWatchHistory() || supportsTrackerOnlyAction(action, item: item) else { return }
+        guard !trackerOnlyWatchHistory() || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item) else { return }
         switch action {
         case .markWatched, .markUnwatched, .markWatchedUpToHere:
             performWatchState(action, on: item, context: context)
@@ -440,46 +428,24 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         guard let provider = provider(for: item), let watch = provider as? WatchStateProviding else { return }
         let confirm = makeActionConfirmation()
         let capturedAt = Date()
-        var ids = Set(context.precedingContainerIDs)
-        ids.formUnion(MediaItemActionCatalog.siblingsToMarkUpToHere(item, in: context.orderedSiblings).map(\.id))
-        ids.insert(item.id)
-        // Account-scope the optimistic post so a Plex ratingKey shared with an
-        // unrelated title on another server can't flip the wrong card. Every id
-        // here is this server's own episode id, so they all carry the item's origin
-        // account. Falls back to bare-id matching for an untagged item.
-        let scoped: Set<String> = item.sourceAccountID.map { account in
-            Set(ids.map { "\(account):\($0)" })
-        } ?? []
-        MediaItemMutation(
-            itemIDs: ids,
-            scopedItemIDs: scoped,
-            played: true,
-            resumePosition: 0,
-            playedPercentage: 1,
-            kind: item.kind
-        ).post()
+        let selection = WatchedThroughSelection(item: item, context: context)
+        selection.mutation.post()
         Task {
             let permission = WatchMutationDeliveryAuthorization { @MainActor in
                 guard !self.trackerOnlyWatchHistory(), provider.trackerWatchHistory?.enabled != true else {
                     throw WatchMutationAuthorizationError.denied
                 }
             }
-            var allSucceeded = true
-            for id in ids {
-                do {
-                    let kind: MediaItemKind = context.precedingContainerIDs.contains(id) ? .season : item.kind
-                    try await WatchMutationDeliveryAuthorization.$current.withValue(permission) {
-                        try await WatchMutationDeliveryAuthorization.check()
-                        try await watch.setPlayed(true, itemID: id, kind: kind, capturedAt: capturedAt)
-                    }
-                } catch WatchMutationAuthorizationError.denied {
-                    return
-                } catch {
-                    allSucceeded = false
-                    PlozzLog.app.error("Mark watched up to here failed on an item")
-                }
+            do {
+                try await selection.markPlayed(on: watch, capturedAt: capturedAt, authorization: permission)
+                confirm()
+            } catch WatchMutationAuthorizationError.denied {
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                PlozzLog.app.error("Mark watched up to here failed on an item")
             }
-            if allSucceeded { confirm() }
         }
     }
 
@@ -554,11 +520,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                         self.watchlistIntents[key] = nil
                         presentFeedback(
                             "exclamationmark.triangle.fill",
-                            LocalizedStringResource(
-                                "watchlist.feedback.failed",
-                                defaultValue: "Couldn't update Watchlist",
-                                comment: "Transient message shown when saving a title to, or removing it from, the Watchlist did not succeed."
-                            )
+                            .watchlistUpdateFailed
                         )
                         self.watchlistFailureFeedback.removeValue(forKey: key)?()
                         return

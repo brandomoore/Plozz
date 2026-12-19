@@ -191,7 +191,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             XCTAssertGreaterThan(globe, 0)
             XCTAssertEqual(try iconInk(.seerr), globe, accuracy: globe * 0.25,
                            "The filled Seerr mark should carry similar visual weight to the Language globe.")
-            let titles = try ["Playback", "Subtitles", "Live TV", "Sources", "Downloads", "Appearance",
+            let titles = try ["Playback", "Subtitles", "Trailers", "Live TV", "Sources", "Downloads", "Appearance",
                               "Screens", "Trackers", "Seerr", "Language"].enumerated().map { index, title in
                 // Recognize each row at native resolution rather than downsampling the tall category list.
                 let rowTop = index * 180

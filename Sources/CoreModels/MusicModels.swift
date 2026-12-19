@@ -1,5 +1,14 @@
 import Foundation
 
+package enum MusicCopy {
+    package static let songs: LocalizedStringResource = "Songs"
+    package static let playbackFailed: LocalizedStringResource = "Couldn’t play this song."
+
+    package static func songCount(_ count: Int) -> LocalizedStringResource {
+        "^[\(count) song](inflect: true)"
+    }
+}
+
 // MARK: - Music domain models (additive, non-breaking)
 //
 // These value types model a music library's Artist → Album → Track hierarchy

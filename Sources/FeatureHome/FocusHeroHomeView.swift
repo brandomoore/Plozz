@@ -1941,7 +1941,7 @@ struct FocusHeroColumn: View {
         let presentation = HeroPresentation(item: item, artworkStyle: .landscape, surface: .home)
         return (
             settings.ratingPreferences.headerRatings(
-                from: item.ratings, isAnime: presentation.isAnime, hidesRatings: false
+                from: item.ratings, kind: presentation.kind, isAnime: presentation.isAnime, hidesRatings: false
             ),
             settings.ratingPreferences.headerFamilyGuidanceAge(
                 from: presentation.familyGuidanceAge, hidesRatings: false

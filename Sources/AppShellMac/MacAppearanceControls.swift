@@ -8,6 +8,7 @@ private enum MacAppearanceMetrics {
     static let inset: CGFloat = 6
     static let compactHeight: CGFloat = 55
     static let regularHeight: CGFloat = 76
+    static let cardHeight: CGFloat = 128
 }
 
 struct MacThemeControls: View {
@@ -30,6 +31,103 @@ struct MacThemeControls: View {
         .toggleStyle(MacSettingsSwitchStyle())
         .accessibilityIdentifier("gradient-backgrounds")
         .macSetting("gradient-backgrounds")
+    }
+}
+
+struct MacTransparencyControl: View {
+    @Bindable var model: TransparencyPreferenceModel
+
+    var body: some View {
+        Picker("Liquid Glass", selection: $model.preference) {
+            ForEach(TransparencyPreference.allCases) { preference in
+                Text(preference == .system ? "System" : preference.displayName).tag(preference)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("liquid-glass")
+        .macSetting("liquid-glass")
+    }
+}
+
+struct MacCardAppearanceControls: View {
+    @Bindable var watch: WatchStatusIndicatorSettingsModel
+    @Bindable var density: UIDensitySettingsModel
+
+    var body: some View {
+        MacPreviewPicker(options: WatchStatusIndicator.allCases, selection: $watch.indicator, title: \.displayName,
+                         identifier: "watch-indicator", detail: \.detail) { indicator in
+            WatchStatusIndicatorSwatch(indicator: indicator, cornerRadius: CardGeometry.contentRadius)
+                .frame(height: MacAppearanceMetrics.regularHeight)
+        }
+        .accessibilityLabel("Watch indicators")
+        .macSetting("watch-indicators")
+        if watch.indicator != .hidden {
+            Picker("Color", selection: $watch.color) {
+                ForEach(WatchIndicatorColor.allCases) { color in
+                    Label {
+                        Text(color.displayName)
+                    } icon: {
+                        Image(systemName: "circle.fill").foregroundStyle(MediaWatchIndicatorStyle.fill(color))
+                    }
+                    .tag(color)
+                }
+            }
+            .macSetting("watch-indicator-color")
+        }
+        Toggle("Show unwatched episode count", isOn: $watch.showsUnwatchedEpisodeCount)
+            .macSetting("episode-count")
+        if watch.showsUnwatchedEpisodeCount {
+            Picker(LocalizedStringResource("episodeCountStyle.label", defaultValue: "Episode count style"),
+                   selection: $watch.episodeCountStyle) {
+                ForEach(EpisodeCountBadgeStyle.allCases) { style in Text(style.displayName).tag(style) }
+            }
+            .macSetting("episode-count-style")
+        }
+        Toggle("Show progress bars", isOn: $watch.showsProgressBars)
+            .macSetting("progress-bars")
+        Picker("Display Size", selection: $density.density) {
+            ForEach(UIDensity.allCases) { size in
+                Label(size.displayName, systemImage: size.symbolName).tag(size)
+            }
+        }
+        .macSetting("display-size")
+    }
+}
+
+struct MacCardStyleControl: View {
+    @Bindable var cards: CardStyleSettingsModel
+    let watchStatus: WatchStatusIndicatorSettingsModel
+
+    var body: some View {
+        MacPreviewPicker(options: CardStyle.allCases, selection: $cards.style, title: \.displayName,
+                         identifier: "card-style", detail: \.detail) { style in
+            MacAppearanceCardPreview(style: style, showsCaptions: cards.captions.showsLabels(in: .home),
+                                     showsProgress: watchStatus.showsProgressBars)
+        }
+        .accessibilityLabel("Card style")
+        .macSetting("card-style")
+    }
+}
+
+private struct MacAppearanceCardPreview: View {
+    let style: CardStyle
+    let showsCaptions: Bool
+    let showsProgress: Bool
+    @Environment(\.macReduceTransparency) private var opaque
+
+    var body: some View {
+        ContinueWatchingPreview(
+            style: .portraitPosters, cornerRadius: CardGeometry.contentRadius, playbackDetails: .progressOnly,
+            showsCaptions: showsCaptions, reduceTransparency: opaque,
+            sizeForStyle: { _ in CGSize(width: 2, height: 3) }
+        ) { width, height, _ in
+            if showsProgress {
+                ResumeProgressCapsule(progress: 0.5, onLight: false, width: width * 0.8, height: height * 0.035)
+                    .frame(height: height * 0.85, alignment: .bottom)
+            }
+        }
+        .macCardPresentation(style)
+        .frame(width: MacAppearanceMetrics.cardHeight * 2 / 3, height: MacAppearanceMetrics.cardHeight)
     }
 }
 

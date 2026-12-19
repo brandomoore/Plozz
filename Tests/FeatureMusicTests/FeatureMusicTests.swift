@@ -278,9 +278,11 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let cache = MusicLandingCache(directory: directory)
-        let owner = MusicTestProvider().resolved()
+        // Keep the warm snapshot observable after the request, unlike a confirmed empty response.
+        let owner = MusicTestProvider(landingFailure: .serverUnreachable).resolved()
         let homeViewer = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
-        let serverViewer = ResolvedAccount(account: owner.account, provider: MusicTestProvider(userID: "second"))
+        let serverViewer = ResolvedAccount(account: owner.account,
+                                           provider: MusicTestProvider(userID: "second", landingFailure: .serverUnreachable))
         let renewed = ResolvedAccount(account: owner.account, provider: owner.provider, credentialRevision: .init())
         func context(_ account: ResolvedAccount, _ profile: String, _ libraries: [String]) -> MusicContext {
             MusicContext(accounts: [account], visibleLibraryIDs: ["account": libraries], profileID: profile)
@@ -292,7 +294,7 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
                       context(owner, "first", ["a"])] {
             let model = MusicLandingViewModel(context: other, cache: cache)
             await model.load(retryDelays: [])
-            XCTAssertFalse(model.hasPlaylists)
+            XCTAssertEqual(model.state, .failed(.serverUnreachable))
         }
         let same = MusicLandingViewModel(context: context(owner, "first", ["b", "a"]), cache: cache)
         await same.load(retryDelays: [])
@@ -395,12 +397,15 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         let kind = ProviderKind.jellyfin
         let session: UserSession
         let libraryProbe: @Sendable () async throws -> [MediaLibrary]
-        init(userID: String = "user", libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
+        let landingFailure: AppError?
+        init(userID: String = "user", landingFailure: AppError? = nil,
+             libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
             session = UserSession(
                 server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
                 userID: userID, userName: "User", deviceID: "device", accessToken: ""
             )
             self.libraryProbe = libraryProbe
+            self.landingFailure = landingFailure
         }
         func resolved() -> ResolvedAccount {
             ResolvedAccount(account: Account(id: "account", from: session), provider: self)
@@ -409,7 +414,10 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         func tracks(in containerID: String) async throws -> [CoreModels.MusicTrack] {
             [MusicTrack(id: "song", title: "Song"), MusicTrack(id: "song", title: "Song")]
         }
-        func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage { MusicPage() }
+        func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+            if let landingFailure { throw landingFailure }
+            return MusicPage()
+        }
         func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
         func libraries() async throws -> [MediaLibrary] { [] }
         func continueWatching(limit: Int) async throws -> [MediaItem] { [] }

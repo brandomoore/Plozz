@@ -14,6 +14,7 @@ struct MacSignIn: View {
     let connect: (UserSession) throws -> Void
     let connectMany: ([UserSession]) throws -> Void
     let connectShare: MacShareForm.Connect
+    let suggestedServer: SyncedAccountDescriptor?
     @State private var kind: ProviderKind
     @State private var plex: PlexAuthViewModel?
     @State private var subsonic: SubsonicAuthViewModel?
@@ -24,12 +25,14 @@ struct MacSignIn: View {
         connect: @escaping (UserSession) throws -> Void,
         connectMany: @escaping ([UserSession]) throws -> Void,
         initialProvider: ProviderKind?,
+        suggestedServer: SyncedAccountDescriptor? = nil,
         connectShare: @escaping MacShareForm.Connect
     ) {
         self.deviceID = deviceID
         self.connect = connect
         self.connectMany = connectMany
         self.connectShare = connectShare
+        self.suggestedServer = suggestedServer
         _kind = State(initialValue: initialProvider ?? .jellyfin)
         _selected = State(initialValue: initialProvider != nil)
     }
@@ -39,7 +42,7 @@ struct MacSignIn: View {
     var body: some View {
         VStack(spacing: 0) {
             if !selected {
-                MacProviderSheet(title: Text("Connect Server"), height: 288, width: 660) {
+                MacProviderSheet(title: Text("Connect a server"), height: 288, width: 660) {
                     MacProviderChoices { kind = $0; selected = true }
                 } actions: {}
             } else if kind == .mediaShare {
@@ -59,7 +62,8 @@ struct MacSignIn: View {
             }
             #if DEBUG
             if kind == .subsonic {
-                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: "", onAuthenticated: connect)
+                subsonic = SubsonicAuthViewModel(deviceID: deviceID, address: suggestedServer?.candidateBaseURLs.first?.absoluteString ?? "",
+                                                 onAuthenticated: connect)
             }
             #endif
         }
@@ -99,7 +103,7 @@ struct MacSignIn: View {
                     TextField("Server URL", text: $model.address, prompt: Text(verbatim: "https://music.local"))
                     TextField("Username", text: $model.username).textContentType(.username)
                     SecureField(model.usesAPIKey ? "API Key" : "Password", text: $model.password)
-                    Toggle("Use API Key", isOn: $model.usesAPIKey)
+                    Toggle("Use API key", isOn: $model.usesAPIKey)
                 }
                 .formStyle(.columns)
                 .autocorrectionDisabled()
@@ -112,7 +116,7 @@ struct MacSignIn: View {
         } else if kind == .plex || kind == .iptv || kind == .subsonic {
             MacProviderSheet(title: title) { ProgressView() } actions: {}
         } else {
-            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect)
+            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect, suggestedURL: suggestedServer?.candidateBaseURLs.first)
         }
     }
 }
@@ -129,11 +133,13 @@ struct MacManagedSignIn: View {
     @FocusState private var addressFocused: Bool
 
     init(kind: ProviderKind, deviceID: String, connect: @escaping (UserSession) throws -> Void,
-         picker: ServerPickerViewModel? = nil) {
+         picker: ServerPickerViewModel? = nil, suggestedURL: URL? = nil) {
         self.kind = kind
         self.deviceID = deviceID
         self.connect = connect
-        _picker = State(initialValue: picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore()))
+        let model = picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore())
+        if let suggestedURL { model.manualURLText = suggestedURL.absoluteString }
+        _picker = State(initialValue: model)
     }
 
     var body: some View {
@@ -718,7 +724,7 @@ struct MacSiloForm: View {
                         }.padding(6).contentShape(.rect)
                     }
                     .buttonStyle(MacCardButtonStyle())
-                    .accessibilityValue(profile.has_pin ? Text("Locked") : Text(""))
+                    .accessibilityValue(Text("Locked"), isEnabled: profile.has_pin)
                 }
             } actions: {}
         case .pin(let profile):
@@ -726,7 +732,7 @@ struct MacSiloForm: View {
                 SecureField("PIN", text: $pin).disabled(model.checkingPIN)
                 if let error = model.pinError { MacSetupIssue(message: Text(error)) }
             } actions: {
-                Button("Choose Another Profile") {
+                Button("Choose another profile") {
                     pin = ""
                     model.chooseAnotherProfile()
                 }.disabled(model.checkingPIN)

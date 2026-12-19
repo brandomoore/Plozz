@@ -19,10 +19,9 @@ struct MacDetailInformation: View {
         return MacHeroBadges.visibleRatings(item.ratings.sorted { $0.sortRank < $1.sortRank })
     }
 
-    private var guidance: FamilyGuidanceSummary? {
-        guard item.kind == .movie || item.kind == .series, !spoilers.shouldHideRatings(for: item),
-              let summary = item.familyGuidance, summary.hasContent else { return nil }
-        return summary
+    var guidance: FamilyGuidanceSummary? {
+        guard !spoilers.shouldHideRatings(for: item), !spoilers.shouldHideText(for: item) else { return nil }
+        return item.familyGuidanceSummary
     }
 
     var body: some View {
@@ -66,13 +65,8 @@ struct MacDetailInformation: View {
                                 }
                             }
                             if let guidance {
-                                if let age = guidance.recommendedAge, age.isFinite, age > 0 {
-                                    Text("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
-                                }
-                                if let quality = guidance.qualityRating, (0...5).contains(quality) {
-                                    Text("Common Sense Media rating: \(quality, format: .number) / 5")
-                                }
-                                if let text = guidance.overview, !text.isEmpty { MacExpandableText(text: text.overviewPlainText) }
+                                MacFamilyGuidanceTile(item: guidanceItem, summary: guidance)
+                                    .id(item.stablePresentationID)
                             }
                         }
                     }
@@ -94,6 +88,12 @@ struct MacDetailInformation: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private var guidanceItem: MediaItem {
+        guard item.libraryID == nil, let seed, seed.id == item.id, seed.kind == item.kind,
+              seed.sourceAccountID == item.sourceAccountID else { return item }
+        return item.taggingLibrary(seed.libraryID)
     }
 
     private func section(_ title: LocalizedStringResource, @ViewBuilder content: () -> some View) -> some View {

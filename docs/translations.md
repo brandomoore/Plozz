@@ -79,12 +79,13 @@ right-to-left layout and logical navigation symbols.
 A model-generated language can ship when:
 
 1. It has all catalog keys and every registered permission prompt, including
-   local-network access, camera scanning, and playback motion on iOS.
+   local-network access (shared by iOS and macOS), camera scanning and
+   playback motion on iOS, and local-network access on tvOS.
 2. A separate reviewer completed a full independent review.
 3. The importer passes placeholder, plural, locale-tag, state, and key-set
    validation.
 4. `xcstringstool` compiles the merged app and permission catalogs.
-5. Both platform builds and the full test suite pass.
+5. The iOS, macOS and tvOS builds and the full test suite pass.
 6. `AppLanguage.releaseReady` explicitly includes the tag.
 
 `needs_review` remains visible in `--coverage`; it tells maintainers what still
@@ -97,7 +98,7 @@ lacks native review without hiding a usable language from users.
 # requiring translations that the next plan is meant to produce.
 python3 tools/l10n-sync.py --validate-source
 
-# Sync the current dual-platform source before planning. Exact compiled extraction
+# Sync iOS, macOS and tvOS source before planning. Exact compiled extraction
 # may be reused after catalog-only edits; current catalog validation is never skipped.
 python3 tools/l10n-sync.py --reuse-if-unchanged
 

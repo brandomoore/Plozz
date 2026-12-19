@@ -1,5 +1,5 @@
 import CoreModels
-import CoreNetworking
+import FeatureAuthCore
 
 @MainActor
 public final class FamilyGuidanceService: FamilyGuidanceLoading {
@@ -20,42 +20,16 @@ public final class FamilyGuidanceService: FamilyGuidanceLoading {
     }
 
     public func loadFamilyGuidance(for item: MediaItem) async throws -> FamilyGuidanceAvailability {
-        guard let accountID = item.sourceAccountID,
-              accounts.activeAccountIDs.contains(accountID),
-              let provider = accounts.provider(forAccountID: accountID) else {
-            PlozzLog.app.error("Family guidance requested without an active source account")
-            HandoffDiagnostics.emit("guidance REJECTED reason=inactive-source")
-            throw AppError.unauthorized
-        }
-        guard let guidanceProvider = provider as? any FamilyGuidanceProviding else { return .unavailable }
+        guard let accountID = item.sourceAccountID else { throw AppError.unauthorized }
         let identity = contextID
         let homeUser = profiles.activeProfile.homeUserBinding(forPlexAccount: accountID)
-        var cloudToken = plexHome.discoverToken(for: accountID)
-        if provider.kind == .plex, homeUser != nil, cloudToken == nil {
-            PlozzLog.app.info("Family guidance is recovering the Plex Home account credential")
-            HandoffDiagnostics.emit("guidance RECOVERING reason=missing-home-credential")
-            cloudToken = try await plexHome.resolveDiscoverToken(for: accountID)
-            guard cloudToken != nil else {
-                PlozzLog.app.error("Family guidance could not recover the Plex Home account credential")
-                HandoffDiagnostics.emit("guidance REJECTED reason=missing-home-credential")
-                throw AppError.unauthorized
-            }
+        return try await FamilyGuidanceRequest.load(
+            item, from: accounts.activeAccountIDs.contains(accountID) ? accounts.provider(forAccountID: accountID) : nil,
+            homeUser: homeUser != nil, discoverToken: { plexHome.discoverToken(for: accountID) },
+            recoverToken: { try await plexHome.resolveDiscoverToken(for: accountID) }
+        ) { provider in
+            identity == contextID && accounts.activeAccountIDs.contains(accountID)
+                && accounts.tokenResolver(accountID) == provider.session.accessToken
         }
-        try Task.checkCancellation()
-        guard identity == contextID,
-              accounts.activeAccountIDs.contains(accountID),
-              accounts.tokenResolver(accountID) == provider.session.accessToken else {
-            throw CancellationError()
-        }
-        HandoffDiagnostics.emit("guidance REQUEST provider=\(provider.kind) homeUser=\(homeUser != nil)")
-        let result = try await guidanceProvider.familyGuidance(for: item, accountToken: cloudToken)
-        try Task.checkCancellation()
-        guard identity == contextID,
-              accounts.activeAccountIDs.contains(accountID),
-              accounts.tokenResolver(accountID) == provider.session.accessToken,
-              plexHome.discoverToken(for: accountID) == cloudToken else {
-            throw CancellationError()
-        }
-        return result
     }
 }

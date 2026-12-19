@@ -56,7 +56,7 @@ public enum PlozzTheme {
         // MARK: Card sizes (fixed artwork dimensions — not density-scaled)
 
         /// Standard poster card width (3:2-ish) tuned for tvOS 10-foot UI.
-        public static let posterWidth: CGFloat = 280
+        public static let posterWidth = MediaWatchIndicatorStyle.posterWidth
         public static let posterHeight: CGFloat = 420
         /// Resting portrait cards visible in a television row at standard density.
         public static let portraitRowVisibleCards: CGFloat = 6.25
@@ -499,7 +499,7 @@ public enum PlozzTheme {
         /// `unwatchedFlagMinSize`) in `PlozzMetrics`, so the flag grows/shrinks
         /// with the display-size setting like the rest of the card instead of
         /// staying a fixed pixel size.
-        public static let unwatchedFlagSize: CGFloat = 56
+        public static let unwatchedFlagSize = MediaWatchIndicatorStyle.flagSize
         /// Smallest the density-scaled unwatched flag is allowed to get, so it
         /// stays clearly visible even on the tiniest (micro-density) cards.
         public static let unwatchedFlagMinSize: CGFloat = 42
@@ -510,7 +510,7 @@ public enum PlozzTheme {
         /// and progress bar — it grows/shrinks with the display-size setting
         /// instead of staying a fixed pixel size. Nudged a little larger than its
         /// former fixed 38pt so it reads better on large cards.
-        public static let watchedBadgeSize: CGFloat = 42
+        public static let watchedBadgeSize = MediaWatchIndicatorStyle.badgeSize
         /// TVUIKit's artwork corner, also used by flush numbered corner tiles.
         public static let nativePosterArtworkCornerRadius: CGFloat = 21
         /// Smallest the density-scaled watched badge is allowed to get, so the

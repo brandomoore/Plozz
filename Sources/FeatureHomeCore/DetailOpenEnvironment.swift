@@ -366,7 +366,26 @@ public struct DetailOpenEnvironment {
         for seed: MediaItem, expectedIdentity: MediaItem?
     ) async throws -> DetailOpeningResolution {
         var provider = try resolveProvider(seed.sourceAccountID)
-        var item = try await provider.item(id: seed.id)
+        var seed = seed
+        var item: MediaItem
+        do {
+            item = try await provider.item(id: seed.id)
+        } catch AppError.notFound {
+            // A rescan can replace a movie's ID before the identity index catches up.
+            // Retry only the tapped native record, never a guessed alternate account.
+            try Task.checkCancellation()
+            guard var native = expectedIdentity, native.kind == .movie,
+                  native.locallyValidatedPlayableSource, !native.explicitSourceSelection,
+                  Self.openingSource(for: native) == nil,
+                  let account = native.sourceAccountID, account == seed.sourceAccountID,
+                  native.id != seed.id, !native.rejectedSourceIDs.contains("\(account):\(native.id)") else {
+                throw AppError.notFound
+            }
+            native.rejectedSourceIDs.insert("\(account):\(seed.id)")
+            seed = native
+            provider = try resolveProvider(account)
+            item = try await provider.item(id: seed.id)
+        }
         try Task.checkCancellation()
         guard item.id == seed.id, item.kind == seed.kind,
               seed.sourceAccountID == nil || item.sourceAccountID == nil

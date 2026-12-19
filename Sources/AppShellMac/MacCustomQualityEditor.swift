@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 struct MacCustomQualityEditor: View {
@@ -20,10 +21,13 @@ struct MacCustomQualityEditor: View {
         let error = draft.validationError?.userMessage ?? quality.flatMap { support.validationMessage(for: $0) }
         MacProviderSheet(title: Text("Custom quality"), height: support.notice == nil ? 168 : 224, groupedForm: true) {
             Section {
-                Picker("Maximum resolution", selection: $draft.maximumHeight) {
-                    ForEach(support.heights, id: \.self) { height in
-                        Text(verbatim: "\(height)p").tag(height)
+                LabeledContent("Maximum resolution") {
+                    Menu {
+                        MacMenuChoices(support.heights, selection: $draft.maximumHeight) { Text(verbatim: "\($0)p") }
+                    } label: {
+                        Text(verbatim: "\(draft.maximumHeight)p")
                     }
+                    .fixedSize()
                 }
                 TextField("Total bitrate (Kbps)", text: $draft.bitrateKbps)
                     .multilineTextAlignment(.trailing)

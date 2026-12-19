@@ -8,6 +8,10 @@ extension LiveTVPrototypeImportModel {
     public static let maximumServerGuideChannelsPerRequest = 2_000
     private static let maximumServerGuideWindows = 128
 
+    public static func guideStart(at date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 1_800) * 1_800)
+    }
+
     /// Fills only the requested native channel/window coverage. Set force for an explicit refresh.
     public func reloadServerGuides(
         channelIDs: [String], from: Date, to: Date, into model: LiveTVPrototypeModel, force: Bool = false

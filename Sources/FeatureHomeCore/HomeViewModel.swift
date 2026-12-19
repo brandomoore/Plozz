@@ -1864,15 +1864,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private func retainingServerRowContent(
         _ rows: [HomeServerRow], previous: [HomeServerRow]
     ) -> [HomeServerRow] {
-        rows.map { row in
-            guard !(trackerOnly && row.definition.section.kind.isWatchHistory), row.isLoading || row.failure != nil,
-                  let cached = previous.first(where: { $0.definition == row.definition }) else { return row }
-            var row = row
-            row.items = cached.items
-            row.hasMore = cached.hasMore
-            row.browseID = cached.browseID
-            return row
-        }
+        let cached = Dictionary(previous.map { ($0.definition, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.map { $0.retainingContent(from: cached[$0.definition], trackerOnly: trackerOnly) }
     }
 
     private func retainingLibraryRowContent(
@@ -2394,9 +2387,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               let content = state.value else { throw AppError.notFound }
         switch kind {
         case .continueWatching: return content.continueWatching
-        case .comingSoon: return homeReleases(for: content, visibility: visibility).comingSoon.map(\.item)
-        case .upcoming: return homeReleases(for: content, visibility: visibility)
-                .releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item)
+        case .comingSoon, .upcoming:
+            return homeReleases(for: content, visibility: visibility).sourceItems(for: kind, visibility: visibility)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(
@@ -2628,14 +2620,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         var keys = Set(item.sources.map { $0.accountID + "\u{1}" + $0.itemID })
         if let account = item.sourceAccountID { keys.insert(account + "\u{1}" + item.id) }
         return keys
-    }
-
-    nonisolated private static func historyKeys(of item: MediaItem) -> Set<String> {
-        if item.usesPlaybackOriginForHistory, let account = item.sourceAccountID {
-            return [account + "\u{1}" + item.id]
-        }
-
-        return scopeKeys(of: item)
     }
 
     /// Persists the launch snapshot with predictions stripped out.
@@ -2979,62 +2963,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             let item = appliedRecency.isEmpty
                 ? rawItem
                 : clampInflatedRecency(rawItem, appliedRecency: appliedRecency, now: now, clampFreshness: clampFreshness)
-            guard let m = history.current(for: item) else { overlaid.append(item); continue }
-            if m.played == true || m.clearResume || m.resumePosition == 0 {
-                // Finished, reset or dismissed: the stale resume must not return.
-                continue
-            }
-            guard let resume = m.resumePosition, resume > 0 else {
-                // A non-play mutation (e.g. mark-unwatched) — don't reorder or drop.
-                overlaid.append(item)
-                continue
-            }
-            if ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resume) {
-                overlaid.append(item)
-                continue
-            }
-            var updated = item
-            updated.lastPlayedAt = m.capturedAt
-            updated.resumePosition = resume
-            let targetKeys = Set(m.targets.map { $0.accountID + "\u{1}" + $0.itemID })
-            updated.sources = updated.sources.map { ref in
-                guard targetKeys.contains(ref.accountID + "\u{1}" + ref.itemID) else { return ref }
-                var r = ref
-                if (r.lastPlayedAt ?? .distantPast) < m.capturedAt { r.lastPlayedAt = m.capturedAt }
-                r.resumePosition = resume
-                return r
-            }
-            overlaid.append(updated)
+            if let updated = history.resume(item) { overlaid.append(updated) }
         }
         return HomeAggregator.sortedByRecency(overlaid.filter(ContinueWatchingPolicy.admits))
     }
 
-    struct PendingHistory {
-        private let newest: [String: WatchMutation]
-
-        init(_ pending: [WatchMutation]) {
-            newest = pending.reduce(into: [:]) { result, mutation in
-                for target in mutation.effectiveOptimisticTargets {
-                    let key = target.accountID + "\u{1}" + target.itemID
-                    if let prior = result[key], prior.capturedAt >= mutation.capturedAt { continue }
-                    result[key] = mutation
-                }
-            }
-        }
-
-        func current(for item: MediaItem) -> WatchMutation? {
-            guard !newest.isEmpty else { return nil }
-            let best = HomeViewModel.historyKeys(of: item).compactMap { newest[$0] }.max { $0.capturedAt < $1.capturedAt }
-            guard let best, best.capturedAt >= (item.lastPlayedAt ?? .distantPast)
-                    || (best.clearResume && best.playbackObservation.includes(item)) else { return nil }
-            return best
-        }
-
-        func dismisses(_ item: MediaItem) -> Bool {
-            guard let intent = current(for: item) else { return false }
-            return intent.clearResume && intent.played == nil
-        }
-    }
+    typealias PendingHistory = HomePendingHistory
 
     /// Cards on screen that the fresh feed left out, kept only while a write for
     /// them is still queued or landed within `window`.
@@ -3080,7 +3014,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             // Only ever carry something genuinely in progress. A finish is supposed
             // to leave the row, so its absence is the intended outcome.
             guard (candidate.resumePosition ?? 0) > 0 else { continue }
-            let keys = historyKeys(of: candidate)
+            let keys = PendingHistory.keys(of: candidate)
             guard !keys.isDisjoint(with: queued) || !keys.isDisjoint(with: recentlyWritten) else { continue }
             guard keys.isDisjoint(with: present) else { continue }
             // The server already acknowledged this write once. Its absence now is an

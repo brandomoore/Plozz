@@ -5,15 +5,16 @@ import SharedRendering
 import SwiftUI
 
 /// The navigation path owns the traversal, including while a title is open.
-@MainActor
+@MainActor @Observable
 final class MacHomeBrowseRoute: Hashable {
     nonisolated static func == (lhs: MacHomeBrowseRoute, rhs: MacHomeBrowseRoute) -> Bool { lhs === rhs }
     nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 
     let title: Text
-    let model: HomeRowBrowseModel
+    private(set) var model: HomeRowBrowseModel
     let rowID: HomeRowID
     private let accountIDs: Set<String>
+    private let accountWide: Bool
 
     static func supports(_ row: HomePresentationRow) -> Bool {
         guard row.choice.collectionSection == nil,
@@ -32,6 +33,8 @@ final class MacHomeBrowseRoute: Hashable {
         let owner = row.choice.library?.accountID ?? row.choice.serverRow?.accountID
         let accounts = library.customRowAccounts.filter { owner == nil || $0.account.id == owner }
         guard !accounts.isEmpty, visibility.isHomeRowVisible(row.choice) else { return nil }
+        if let server = row.choice.serverRow,
+           !HomeServerRow.plannedDefinitions(accounts: accounts, visibility: visibility).contains(server) { return nil }
         let ids = Set(accounts.map(\.account.id))
         let snapshot: (@MainActor () -> [MediaItem]?)?
         switch row.id {
@@ -41,7 +44,12 @@ final class MacHomeBrowseRoute: Hashable {
         }
         let model = HomeRowBrowseFactory.make(
             row, accounts: accounts, visibility: visibility, libraries: library.homeLibraries,
-            snapshotProvider: snapshot
+            identitySources: library.homeIdentitySources, snapshotProvider: snapshot,
+            pendingHistory: { [weak library] in
+                guard let pending = await library?.trackers?.pendingHomeMutations(), !pending.isEmpty else { return nil }
+                let history = HomePendingHistory(pending)
+                return { history.dismisses($0) }
+            }
         ) { [weak library, weak session] in
             guard let library, let session, session.library === library, session.profileID == library.profileID,
                   session.unlockRequest == nil, library.home.visibility == visibility,
@@ -53,6 +61,8 @@ final class MacHomeBrowseRoute: Hashable {
         self.title = title
         self.model = model
         self.rowID = row.id
+        accountWide = row.id == .global(.watchlist) || row.id == .global(.continueWatching)
+            || row.choice.serverRow?.section.isAccountWideHistory == true
         self.accountIDs = ids
         for id in ids { library.source(id)?.rowBrowsers.add(model) }
     }
@@ -60,9 +70,33 @@ final class MacHomeBrowseRoute: Hashable {
     func visibleItems(_ items: [MediaItem], in library: MacLibrary) -> [MediaItem] {
         guard model.scopeIsCurrent else { return [] }
         // Explicit saves and account-wide history are not library discovery.
-        let accountWide = rowID == .global(.watchlist) || rowID == .global(.continueWatching)
         let candidates = accountWide ? items : library.visibleSearchItems(items)
-        return candidates.filter { $0.belongsToHomeAccounts(accountIDs) }
+        return candidates.filter {
+            let catalog = rowID == .global(.watchlist) && $0.watchlistAliasID != nil && !$0.locallyValidatedPlayableSource
+            return $0.belongsToHomeAccounts(accountIDs, allowingUntagged: catalog)
+        }
+    }
+
+    func refreshHistory(in library: MacLibrary) {
+        guard !model.scopeIsCurrent else { return }
+        let previous = model
+        defer { previous.invalidate() }
+        guard let renewed = previous.refreshedForHistoryChange(), renewed.scopeIsCurrent else { return }
+        model = renewed
+        for id in accountIDs { library.source(id)?.rowBrowsers.add(renewed) }
+    }
+}
+
+struct MacHomeBrowseDestination: View {
+    let library: MacLibrary
+    let route: MacHomeBrowseRoute
+
+    var body: some View {
+        MacRowGrid(library: library, model: route.model, home: route)
+            .id(route.model.id)
+            .onChange(of: route.model.scopeIsCurrent, initial: true) { _, current in
+                if !current { route.refreshHistory(in: library) }
+            }
     }
 }
 #endif

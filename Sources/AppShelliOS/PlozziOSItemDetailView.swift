@@ -736,7 +736,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         play(selected, fromBeginning: fromBeginning)
                     },
                     trailerItem: viewModel.trailers.first,
-                    onPlayTrailer: { play($0) },
+                    onPlayTrailer: appModel.settings.heroBackground.settings.trailerSources == .off
+                        ? nil : { play($0) },
                     heroRequest: request,
                     // "Go to Episode" opens the episode's own page, so offer
                     // a way over to its show.
@@ -949,6 +950,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 isRequesting: isRequesting,
                 actingName: appModel.activeSeerrRequestActingName,
                 onRequest: { beginRequest($0) },
+                readiness: currentSeasonRequestRefreshFailed(for: detail) ? .retrySeasons : .ready,
                 seasonAvailability: availability,
                 onOpenSeasonRequests: { seasonSheet = .requests }
             )
@@ -4326,7 +4328,8 @@ struct PlozziOSInlineEpisodeEntry: View {
                 cornerRadius: metrics.landscapeArtworkCornerRadius,
                 title: captionSettings.showsLabels(in: .episodes) || episode.upcomingReleaseText != nil ? nil : EpisodeColumnPresentation(
                     item: episode, spoilerSettings: appModel.settings.spoilers.settings
-                ).titleLine
+                ).titleLine,
+                titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
             )
         }
         .frame(width: cardWidth, height: cardWidth * 9 / 16)

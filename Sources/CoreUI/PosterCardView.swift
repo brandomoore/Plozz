@@ -1246,7 +1246,7 @@ public struct PosterCardView: View {
     /// keeps the other as a last resort — a cropped poster still identifies the
     /// show, and a blank card does not.
     private var placeholderArtworkReferences: [ArtworkReference] {
-        item.seriesArtworkReferences(prefersPortrait: style == .poster)
+        item.protectedSeriesArtworkReferences(prefersPortrait: style == .poster)
     }
 
     /// Last-resort series art from the metadata router, so a show whose server
@@ -1277,7 +1277,8 @@ public struct PosterCardView: View {
         return MediaArtworkPlaceholder(
             tint: subtitleColor, symbol: .init(for: item), cornerRadius: artworkOnlyConfiguration?.cornerRadius ?? radius,
             cornerStyle: artworkOnlyConfiguration?.cornerStyle ?? .continuous,
-            title: placeholderTitle, titleColor: titleColor
+            title: placeholderTitle, titleColor: titleColor,
+            titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold)
         )
     }
 
@@ -1687,7 +1688,7 @@ enum PosterCardPresentation {
     }
 
     static func showsWatchStatus(for kind: MediaItemKind) -> Bool {
-        kind != .folder && kind != .collection && kind != .playlist
+        MediaPlaybackIndicatorPresentation.showsWatchStatus(for: kind)
     }
 
     static func showsPlaybackIndicators(for kind: MediaItemKind) -> Bool {
@@ -1708,6 +1709,7 @@ enum PosterCardPresentation {
 
 /// Folder names stay in the caption when enabled, otherwise inside the placeholder.
 struct FolderPlaceholderArtwork: View {
+    @Environment(\.plozzMetrics) private var metrics
     let foreground: Color
     let background: Color
     let isFocused: Bool
@@ -1719,6 +1721,7 @@ struct FolderPlaceholderArtwork: View {
             background
             ArtworkPlaceholderContent(
                 title: title, foreground: foreground,
+                titleFont: .system(size: metrics.cardTitleFontSize, weight: .semibold),
                 symbol: Image(systemName: "folder.fill")
                     .symbolRenderingMode(.hierarchical)
                     .font(.system(size: iconSize, weight: .medium))

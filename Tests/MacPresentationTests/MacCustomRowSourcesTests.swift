@@ -5,6 +5,27 @@ import XCTest
 
 @MainActor
 final class MacCustomRowSourcesTests: XCTestCase {
+    func testServerChoicesPreserveViewerAndExcludeNonMediaAndDisabledSources() async throws {
+        try await withLibrary(.jellyfin) { library, http in
+            let id = library.account.id
+            let sections: [ServerHomeSection] = [
+                .init(id: "popular", kind: .recommendations),
+                .init(id: "films", kind: .recentlyAdded, libraryID: "2"),
+                .init(id: "tiles", kind: .libraries),
+                .init(id: "channels", kind: .liveTV)
+            ]
+            let rows = sections.map { HomeServerRowDefinition(accountID: id, serverName: "Fixture",
+                                                              providerKind: .jellyfin, section: $0) }
+            let catalog = MacRowSourceCatalog(library: library, accounts: library.customRowAccounts, serverRows: rows)
+            let choices = catalog.groups.flatMap(\.feeds).filter { if case .server = $0.feed { true } else { false } }
+            XCTAssertEqual(choices.map(\.feed), [.server(sections[0]), .server(sections[1])])
+            XCTAssertTrue(choices.allSatisfy { $0.serverUserID == "viewer" && $0.accountID == id })
+            library.home.setEnabled(false, for: "\(id):2")
+            XCTAssertEqual(library.customRowSources(for: .init(sources: choices)), [choices[0]])
+            XCTAssertTrue(http.sentPaths.isEmpty)
+        }
+    }
+
     func testCatalogUsesVisibleVideoLibrariesAndViewerScopedPlaylists() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             try await withLibrary(kind) { library, http in
@@ -15,7 +36,7 @@ final class MacCustomRowSourcesTests: XCTestCase {
                 ]
                 library.home.setEnabled(false, for: "\(library.account.id):hidden")
                 let catalog = MacRowSourceCatalog(library: library, accounts: library.customRowAccounts)
-                XCTAssertEqual(Set(catalog.shared.compactMap(\.home)), [.continueWatching, .recentlyAdded, .watchlist])
+                XCTAssertEqual(Set(catalog.shared.compactMap(\.home)), [.continueWatching, .recentlyAdded, .watchlist, .upcoming])
                 XCTAssertEqual(catalog.groups.count, 1)
                 let group = try XCTUnwrap(catalog.groups.first)
                 XCTAssertTrue(group.feeds.contains { $0.feed == .library(.movie) })

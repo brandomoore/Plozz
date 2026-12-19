@@ -51,7 +51,7 @@ final class HeroForegroundModelTests: XCTestCase {
         XCTAssertEqual(Builder.pill(for: downloading).systemImage, "arrow.down.circle")
     }
 
-    func testHeroShowsAgeAndTwoReviewsByDefaultAndHonorsHiding() {
+    func testHeroShowsAgeAndAllEnabledReviewsAndHonorsHiding() {
         var item = movie()
         item.familyGuidance = .init(recommendedAge: 14, qualityRating: 5)
         item.ratings = [
@@ -68,19 +68,50 @@ final class HeroForegroundModelTests: XCTestCase {
         }
         let shown = model(visible: true)
         XCTAssertEqual(shown.familyGuidanceAge, 14)
-        XCTAssertEqual(shown.ratings.map(\.source), [.rottenTomatoesAudience, .rottenTomatoes])
+        XCTAssertEqual(shown.ratings.map(\.source), [.rottenTomatoesAudience, .rottenTomatoes, .imdb])
         XCTAssertNil(model(visible: false).familyGuidanceAge)
         XCTAssertTrue(model(visible: false).ratings.isEmpty)
         let custom = model(visible: true, preferences: .init(
-            showsHeaderFamilyGuidance: false, maxHeaderRatings: 3
+            showsHeaderFamilyGuidance: false, enabledRatingSources: [.imdb]
         ))
         XCTAssertNil(custom.familyGuidanceAge)
-        XCTAssertEqual(custom.ratings.count, 3)
+        XCTAssertEqual(custom.ratings.map(\.source), [.imdb])
         item.familyGuidance = .init(recommendedAge: nil, qualityRating: 5)
         XCTAssertNil(model(visible: true).familyGuidanceAge, "A quality score is never an age.")
         item.familyGuidance = .init(recommendedAge: 14, qualityRating: nil)
         item.ratings = []
         XCTAssertEqual(model(visible: true).familyGuidanceAge, 14, "Age-only headers remain visible.")
+    }
+
+    func testRatingDiscoveryScopesRecentTitlesAndSeparatesFailedServers() async throws {
+        let provider = FakeMediaProvider(allItems: [], kind: .plex)
+        provider.libraryItems = [
+            MediaLibrary(id: "visible", title: "Visible", kind: .movie),
+            MediaLibrary(id: "hidden", title: "Hidden", kind: .movie)
+        ]
+        var anime = movie()
+        anime.libraryID = "visible"
+        anime.genres = ["Anime"]
+        anime.ratings = [.init(source: .imdb, value: 8, scale: .outOfTen)]
+        var hidden = movie()
+        hidden.libraryID = "hidden"
+        hidden.ratings = [.init(source: .tmdb, value: 7, scale: .outOfTen)]
+        var foreign = hidden
+        foreign.libraryID = "visible"
+        foreign.sourceAccountID = "other"
+        provider.latestItems = [anime, hidden, foreign]
+        let offline = FakeMediaProvider(allItems: [], accountID: "offline")
+        offline.latestError = .serverUnreachable
+        let result = await RatingAvailability.sample(accounts: [
+            .init(account: Account(id: "viewer", from: provider.session), provider: provider),
+            .init(account: Account(id: "offline", from: offline.session), provider: offline)
+        ], disabledLibraries: ["viewer:hidden"])
+        let sample = try XCTUnwrap(result)
+        XCTAssertEqual(provider.latestLibraryIDs, ["visible"])
+        XCTAssertTrue(sample.incomplete)
+        XCTAssertEqual(sample.coverage[.anime]?[.init(.imdb)]?.count, 1)
+        XCTAssertNil(sample.coverage[.movies])
+        XCTAssertNil(sample.names[.init(.tmdb)])
     }
 
     func testDetailHeroCacheRefreshesWhenAgeAndReviewsArrive() {

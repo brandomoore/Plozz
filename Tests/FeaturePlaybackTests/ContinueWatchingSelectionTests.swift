@@ -71,6 +71,35 @@ final class ContinueWatchingSelectionTests: XCTestCase {
         await model.stop()
     }
 
+    func testCinemaTabsRequireAdvertisedMetadataAndOmitContinueWatching() async throws {
+        let session = CinemaPreviewSession()
+        let advertised = MediaItem(id: "movie", title: "Movie", kind: .movie)
+        let clip = MediaItem(id: "promo", title: "Promo", kind: .video)
+        try await session.run(feature: advertised, discover: {
+            [.init(clip: clip), .init(clip: clip, isTrailer: true),
+             .init(clip: clip, advertised: advertised, isTrailer: true)]
+        }, isCurrent: { true }, makePlayer: { item, _ in
+            var settings = PlaybackSettings.default
+            settings.castInPlayer = true
+            settings.continueWatchingInPlayer = true
+            let player = PlayerViewModel(
+                provider: ContinueWatchingTestProvider(), itemID: item.id,
+                playbackSettings: settings, cinemaSession: session
+            )
+            player.continueWatchingSnapshot = { [MediaItem(id: "other", title: "Other", kind: .movie)] }
+            let model = player.controls
+            let tabs = { PlayerControls.Category.visibleCardTabs(model: model, player: player) }
+            model.infoCard.chapters = [.init(start: 0, title: "Feature chapter")]
+            XCTAssertEqual(tabs(), [])
+            model.infoCard.cast = [.init(id: "person", name: "Person", role: "Character")]
+            XCTAssertEqual(tabs(), session.index == 2 ? [.cast] : [])
+            model.infoCard.overview = "Synopsis"
+            XCTAssertEqual(tabs(), session.index == 2 ? [.info, .cast] : [])
+            Task { session.skip() }
+            return player
+        }, markWatched: { _ in XCTFail("Skipped previews are not watched") })
+    }
+
     func testReplacedAndStoppedSnapshotsCannotRearmOldObservations() async throws {
         let oldHome = ContinueWatchingHomeSnapshot()
         let currentHome = ContinueWatchingHomeSnapshot()

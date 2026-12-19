@@ -584,7 +584,7 @@ struct MusicGridView: View {
         case .artist: return "Artists"
         case .playlist: return "Playlists"
         case .genre: return "Genres"
-        case .track: return "Tracks"
+        case .track: return MusicCopy.songs
         }
     }
 
@@ -887,7 +887,7 @@ struct AlbumDetailView: View {
             Text(viewModel.album.title).font(MusicLayout.title).lineLimit(3)
             Text(viewModel.album.subtitleLine).font(.body).plozzForeground(.secondary).lineLimit(2)
             if let count = viewModel.album.trackCount {
-                Text("\(count) tracks · \(MusicFormat.duration(viewModel.album.totalDuration))")
+                (Text(MusicCopy.songCount(count)) + Text(verbatim: " · \(MusicFormat.duration(viewModel.album.totalDuration))"))
                     .font(.subheadline)
                     .plozzForeground(.secondary)
             }
@@ -1002,7 +1002,7 @@ struct PlaylistDetailView: View {
                 .frame(width: columnWidth, height: columnWidth)
                 .frame(maxWidth: MusicLayout.isMobile ? 360 : nil)
             Text(viewModel.playlist.title).font(MusicLayout.title).lineLimit(3)
-            Text("\(viewModel.tracks.count) tracks").font(.body).plozzForeground(.secondary)
+            Text(MusicCopy.songCount(viewModel.tracks.count)).font(.body).plozzForeground(.secondary)
             PlayShuffleButtons(
                 isEmpty: viewModel.tracks.isEmpty,
                 onPlay: { play(from: nil) },

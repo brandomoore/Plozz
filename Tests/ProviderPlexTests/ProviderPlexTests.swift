@@ -447,6 +447,38 @@ final class PlexConnectionResolverTests: XCTestCase {
         XCTAssertLessThan(elapsed, 1.0, "Resolution must not wait on the slow/dead probes")
     }
 
+    func testCellularSkipsStaleLANSeedAndBridgeUntilRemoteFails() async {
+        let home = url("https://192-168-1-42.test.plex.direct:32400")
+        let bridge = url("https://172.18.0.1:32400")
+        let remote = url("https://203-0-113-42.test.plex.direct:32400")
+        let probe = MutableProbe(reachable: [remote.host!])
+        let resolver = PlexConnectionResolver(
+            candidates: [home, bridge, remote], deviceProfile: profile, token: "fixture",
+            probe: probe, cellularOnlyPath: { true }, reachableSeed: home
+        )
+        let result = await resolver.resolved()
+        XCTAssertEqual(result, remote)
+        XCTAssertEqual(probe.probeCount, 1)
+
+        probe.setReachable([home.host!])
+        resolver.reportFailure(remote)
+        let fallback = await resolver.resolved()
+        XCTAssertEqual(fallback, home)
+    }
+
+    func testLANStillWinsOverPreviouslyReachableRemoteOnDefaultPath() async {
+        let home = url("https://192.168.1.42:32400")
+        let remote = url("https://203.0.113.42:32400")
+        let probe = MutableProbe(reachable: [home.host!, remote.host!])
+        let resolver = PlexConnectionResolver(
+            candidates: [remote, home], deviceProfile: profile, token: "fixture",
+            probe: probe, reachableSeed: remote
+        )
+        let result = await resolver.resolved()
+        XCTAssertEqual(result, home)
+        XCTAssertEqual(probe.probeCount, 1)
+    }
+
     func testPrivateLANProbedAndPreferredOverDockerBridge() async {
         // Both reachable; the resolver must prefer the 192.168 LAN address over
         // the 172.x Docker-bridge candidate listed first.
@@ -2645,6 +2677,27 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertEqual(locator.resource.path, "library/parts/42/indexes/sd")
         XCTAssertEqual(locator.purpose, .scrubPreview)
         XCTAssertFalse(String(describing: locator).contains("TOKEN"))
+    }
+
+    func testRecentMusicKeepsHealthySectionsButDoesNotReportAnOutageAsEmpty() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/library/sections", json: """
+        {"MediaContainer":{"Directory":[{"key":"1","type":"artist","title":"First"},
+        {"key":"2","type":"artist","title":"Second"}]}}
+        """)
+        stub.stub(pathSuffix: "/library/sections/1/all", json: "{}", status: 503)
+        stub.stub(pathSuffix: "/library/sections/2/all", json: """
+        {"MediaContainer":{"Metadata":[{"type":"album","ratingKey":"album","title":"Coast","lastViewedAt":100,"viewCount":1}]}}
+        """)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let albums = try await provider.recentlyPlayed(limit: 18)
+        XCTAssertEqual(albums.map(\.id), ["album"])
+        do {
+            _ = try await provider.recentlyPlayedTracks(limit: 18, libraryIDs: ["1"])
+            XCTFail("An unavailable music section is not empty history")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
     }
 
     func testAudioPlaybackInfoReturnsCredentialFreeSource() async throws {

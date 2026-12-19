@@ -11,8 +11,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
     case rottenTomatoesAudience
     /// Metacritic Metascore (0–100).
     case metacritic
-    /// Letterboxd average rating (0–5). No public API yet — reserved so the UI
-    /// already supports it if a provider is added later.
+    /// Server-supplied Letterboxd average rating (0–5).
     case letterboxd
     /// AniList weighted community score (0–100), shown as a percentage. The rating
     /// that actually matters for anime — sourced keyless from the AniList API.
@@ -98,12 +97,10 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable {
         case .rottenTomatoes: return .tomato
         case .rottenTomatoesAudience: return .popcorn
         case .tmdb: return .tmdb
-        // Services with their own mark get it. The generic filled star is for
-        // sources with no branding to borrow: a server's own community score, or
-        // Letterboxd (whose score genuinely is a star rating).
         case .imdb: return .imdb
         case .anilist: return .anilist
-        case .letterboxd, .community, .provider: return .star
+        case .letterboxd: return .letterboxd
+        case .community, .provider: return .star
         case .critic: return .critic
         case .metacritic: return .metacritic
         }
@@ -174,8 +171,10 @@ public enum RatingFreshness: String, Sendable, Hashable {
 /// concrete symbol/emoji/chip; keeping it as an enum lets the choice be unit
 /// tested without importing SwiftUI.
 public enum RatingIcon: String, Sendable, Hashable {
-    /// A filled star — user/community/aggregate scores (Letterboxd, …).
+    /// A filled star for community and unattributed scores.
     case star
+    /// Letterboxd's three overlapping dots.
+    case letterboxd
     /// IMDb's branded yellow "IMDb" pill.
     case imdb
     /// AniList's branded "A" mark.

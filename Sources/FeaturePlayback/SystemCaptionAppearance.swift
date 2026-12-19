@@ -259,43 +259,15 @@ final class SystemCaptionStyle {
         let effective = resolved(style)
         var next = effective
         mutate(&next)
-        guard next != effective else { return style }
-        var policyOnly = effective
-        policyOnly.avoidsPlayerControls = next.avoidsPlayerControls
-        policyOnly.overridesASSStyling = next.overridesASSStyling
-        if next == policyOnly {
-            var saved = style
-            saved.avoidsPlayerControls = next.avoidsPlayerControls
-            saved.overridesASSStyling = next.overridesASSStyling
-            return saved
-        }
         if next.followsSystemStyle != effective.followsSystemStyle {
             return next.followsSystemStyle ? appearance.applied(to: next) : next
         }
-        if next.fontFamily != effective.fontFamily || next.systemFont != effective.systemFont {
-            next.fontDescriptor = nil
-        } else if next.fontWeight != effective.fontWeight, next.fontDescriptor == effective.fontDescriptor,
-                  let descriptor = next.fontDescriptor {
+        if next.fontFamily == effective.fontFamily, next.systemFont == effective.systemFont,
+           next.fontWeight != effective.fontWeight, next.fontDescriptor == effective.fontDescriptor,
+           let descriptor = next.fontDescriptor {
             next.fontDescriptor = SubtitleSystemFonts.changingWeight(of: descriptor, to: next.fontWeight)
         }
-        if next.edge.style != effective.edge.style { next.captionEdgeStyleRawValue = nil }
-        if next.usesSourceColors != effective.usesSourceColors {
-            next.captionSourceOverrides?.foregroundColor = next.usesSourceColors
-        } else if next.captionSourceOverrides?.foregroundColor != effective.captionSourceOverrides?.foregroundColor,
-                  let allowsColor = next.captionSourceOverrides?.foregroundColor {
-            next.usesSourceColors = allowsColor
-        }
-        if next.edge.style == .uniform, next.captionSourceOverrides == nil {
-            // A newly selected uniform edge is not the retired two-outline
-            // representation. Mark its source policy explicitly so legacy
-            // decoding will not fold it away, without changing old file-alpha behavior.
-            var policy = SubtitleCaptionSourceOverrides()
-            policy.foregroundColor = next.usesSourceColors
-            policy.foregroundOpacity = next.usesSourceColors
-            next.captionSourceOverrides = policy
-        }
-        next.followsSystemStyle = false
-        return next
+        return style.applyingEdit(next, displayed: effective)
     }
 }
 #endif

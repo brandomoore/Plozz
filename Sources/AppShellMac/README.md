@@ -3,7 +3,8 @@
 `PlozzMac` is a development target for macOS 15 and later. It is separate from
 the iPad app running on Apple silicon. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
-its own sandbox and requires a fresh sign-in. It is not a distribution target.
+its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
+It is not a distribution target.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -11,14 +12,32 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
-Onboarding opens the server chooser with a default profile created silently.
-Only added profiles start with the profile editor. Connect a server and choose
+The native target uses the [shared localization pipeline](../../docs/localization.md),
+including profile and music resources and the iOS local-network permission prompt.
+
+On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
+the server chooser. **Not now** keeps setup local. Existing Mac installations
+stay local until you enable **Settings > iCloud Sync**.
+
+The server chooser starts with a default profile created silently.
+Use **Add Profile** to choose which accounts to share. New selections start
+empty. **Manage Profiles** controls server and library access, Kids profiles,
+the household PIN and adding Plex Home viewers. Connect a server and choose
 libraries, or choose **Not Now** to use local files, then select an appearance
 and optionally set a profile PIN. Local files and all connected servers share
 the current profile's playback and subtitle preferences.
 Back keeps the connected source. When available, Close returns to profile selection. Reopening
 a profile or restarting resumes the furthest unfinished step on this Mac.
 Library choices affect browsing, search and Recently Added, not watch history.
+**Connect Seerr** is optional on the library step. Add or change accounts later
+in **Settings > Seerr**. Each profile has its own connections and request defaults.
+The default request account opens expanded. Click anywhere on an account row
+to show or hide its controls without changing where requests go. With multiple
+accounts, choose a default or **Ask each time** under **Requests**.
+If a saved user, server or quality is no longer available, it stays checked
+but disabled until you choose a replacement. Changing servers clears a
+fixed quality for that media type. Changing the request user resets both
+movie and TV defaults for that connection.
 Settings can change those choices and the gradient. The Mac's **Plozz logo**
 preference changes the single onboarding mark (the default wordmark, Plozzy
 or the Classic pixel TV), not the installed Finder icon. All platforms use
@@ -38,7 +57,10 @@ Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
 Home and Details use the same Play or Resume button, with native Liquid
-Glass on macOS 26 and later. For a show or season, Play resolves an episode
+Glass on macOS 26 and later. For a catalog-only Watchlist slide, Mac checks
+the visible title against enabled libraries using the shared HeroKit resolver.
+Play needs a live, matching movie or show on an authorized server. A saved
+title alone is not a playback source. For a show or season, Play resolves an episode
 on the selected server; it never sends the container to the player. Detail
 badges reflect the selected file when available. Watch state, Watchlist,
 downloads, show navigation and trailers appear as supported. Use **More
@@ -46,16 +68,28 @@ actions** for Start Over, Version and Quality. On Home, the circular info
 button opens Details. Pulling past the top of Home or Details extends the
 artwork behind the toolbar without scaling the controls.
 
-**Settings > Appearance > Movie & show details** adjusts logo and text size,
-age guidance, rating count, sources and order. The featured area has its own
-controls under **Settings > Home**. Server-ordered scores keep their order.
+Title pages open with a short zoom and fade, skipped with Reduce Motion.
+The backdrop stays aligned to the top and grows with the window, leaving
+the next section visible. Home and Details use the same controls, with
+Play and Resume sized to their labels. The year, runtime, ratings and
+available format badges share a line below the synopsis and wrap in narrow windows.
+Hover over a format for its full name.
+
+**Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
+age guidance and rating sources for movies, shows and anime. The featured area has its own
+controls under **Screens & Navigation > Home**. Server-ordered scores keep their order.
 Card labels in Related and Known for can be set separately.
-**Appearance > All screens > Show content ratings** controls classifications
+**Screens & Navigation > All screens > Show content ratings** controls classifications
 such as PG-13 on Home, featured cards and Details for the current profile.
 It doesn't change review scores, age guidance or parental controls.
 Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
+For movies and series with Common Sense guidance, select **Common Sense**
+under **Ratings**. The sheet shows the recommended age and summary, then loads
+available topics, review scores and discussion prompts for the viewing account.
+Detailed guidance may require Plex Pass. The age recommendation is independent
+of the quality score and the movie or series classification.
 Select a tag to browse matching movies and shows across enabled libraries.
 Sort or filter the grid without changing the original page. Back returns
 to the same tag and filters. If marking a title watched removes it from
@@ -79,16 +113,43 @@ advance use the same `PlaybackSelectionKit` inventory and version chooser as
 mobile and TV. Set **Version selection** in Settings > Playback or choose on
 first play. Explicit file picks override automatic selection. Remembered choices
 are scoped to the profile and account; series can match similar files across
-episodes. **Playback Options** (the ellipsis on the bottom bar) can switch files or change the server’s quality
+episodes. **Playback options** (the ellipsis on the bottom bar) can switch files or change the server’s quality
 limit at the current position, including while paused. **Quality > Custom**
 sets maximum resolution and total bitrate independently on Details or during
 playback. Changing quality keeps the same file without asking again. A limit
 can still use direct playback if the file fits. For Emby conversions the Mac
 requests H.264 because the URL player cannot apply the mobile player's HEVC
-initialization repair. The player keeps its speed and subtitle delay and matches
-embedded tracks by language and role, not by file-local stream numbers.
-Imported sidecars do not transfer to the replacement stream. Local files,
+initialization repair. The player keeps its speed, pause state and subtitle delay.
+Both subtitle lines follow the selected server files across quality changes,
+even when URLs or track numbers change. A missing named file stays off rather
+than switching to another file in the same language. Embedded tracks match by
+language and role. Manually imported files stay with the original player. Local files,
 downloads and share playback keep their own routes.
+
+Settings > Playback saves separate local and remote quality limits for each
+profile. Both menus offer supported presets and a custom limit. Playback uses
+the selected server's current connection to choose the limit. An explicit
+quality choice, including Maximum, overrides it for that play. Codec preference
+and Force transcoding also follow the profile on compatible servers.
+When Silo is the only compatible server, unsupported saved limits and codecs
+stay checked but disabled until you choose a replacement. Adding a compatible
+server with standard options restores the full menu without changing saved choices.
+Video buffer and Prefer lossless audio belong to the Mac. Video upscaling,
+the resume prompt, skip modes, Up Next and track choices belong to the profile.
+
+**Default player** applies to everyone on this Mac. Choose Plozz, Infuse, VLC
+or a custom player. An unavailable saved player stays checked but disabled until you choose
+a replacement. Use **Play With** on Details to choose an app for one video.
+Direct Jellyfin, Emby and Plex links can include a server access token. Only
+choose an app you trust. External apps do not return watch progress on Mac;
+VLC and custom players open the file without a resume position. Unsupported sources, conversions
+and unavailable apps keep using the built-in player.
+
+In **Playback > Advanced > Custom player**, enter the app's URL template with
+exactly one `{url}` placeholder, such as `myplayer://play?url={url}`. Plozz
+encodes the entire video URL as one value. Don't include credentials in the
+template. Saving selects the custom player. Choosing Plozz again keeps the
+template available in **Play With** when its app is installed.
 
 **Preferred audio language** in Settings > Playback uses the same title and
 profile rules as mobile and TV. Original uses known title metadata, then the
@@ -97,10 +158,22 @@ Manual movie selections are remembered. With **Remember audio per series** on,
 the next episode matches the chosen language, role and mix instead of reusing
 a stream number. Only manual changes update the preference.
 
+Audio language and subtitle mode can be set separately for movies, TV shows
+and anime. Turning off separate settings clears only that profile's overrides
+for audio or subtitles. The **Everything else** choice becomes the default
+for all categories. Subtitle language and SDH preference apply across categories.
 **Remember subtitles per series** in Settings > Subtitles saves a manual
 primary language or Off for the current profile. Forced selections stay off
 when the next episode has no matching forced track. Changing secondary
 subtitles does not replace the primary choice.
+
+**Subtitles > Customize subtitle style** edits the active profile while the
+video continues playing or stays paused. Settings > Subtitles uses the same
+editor and preview. **Font** lists the built-in choices and **System Fonts**
+lists installed families. Selecting a built-in font replaces the installed
+font choice for that profile. Live TV edits create or update a separate appearance.
+Image subtitles retain their original artwork and offer positioning only.
+Burned-in and system-rendered captions cannot be restyled by the overlay.
 
 | Area | Current scope |
 | --- | --- |
@@ -109,45 +182,140 @@ subtitles does not replace the primary choice.
 | Music | Search for artists, albums, playlists and songs. **Continue Searching** loads more pages. Playlists may be account-wide. Right-click a song to play it alone, play it next or add it to the current account’s queue without interrupting playback. |
 | Player | Files and managed streams, resume, watch progress, quality and version selection, speed, skip markers, chapters, disc title selection, autoplay, audio tracks, dual subtitles, sidecars and timing. |
 | Live TV | Browse and search channels by account, including imported playlists. Command-R refreshes channels and available listings. Selecting a channel uses its own account without switching servers. |
-| Downloads | Original movies and episodes on eligible Jellyfin, Emby and Plex accounts. Interrupted files restart from the beginning. Offline progress stays local. |
+| Downloads | Save movies, episodes, seasons and shows from eligible accounts. Choose individual files and supported quality, pause, resume, retry, or remove selections. Offline Mode browses local titles without a server fallback. |
 | Desktop | Command-O opens files. F or double-click toggles fullscreen, Space toggles pause, arrows skip by the configured intervals. Escape closes the open drawer, then leaves fullscreen before closing playback. Picture in Picture uses AVKit on supported native and software video routes. Settings includes playback and subtitle preferences. |
 
-Settings > Libraries controls Live TV sources per profile. Enable **Live TV**
+Settings > Live TV controls Live TV sources per profile. Enable **Live TV**
 in Customize Home to show channels from those sources. Use the guide's star
 to change favorites, or the channel menu to hide a channel. Choose **Hidden**
 to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
 only after a frame appears and playback advances.
 
-Settings > Playback sets the live buffer for this Mac. The Home row and guide
+Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
+playlist names and saved-guide refresh intervals follow the profile. Automatic
+updates run only for eligible playlists while the app is active. The Home row and guide
 use the same source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
 MPEG-TS and native HLS. Hosted tests stream local fixtures, including fragmented
 MP4 with and without an HLS extension, and check tuner cleanup on cancellation
-and loss of access. These tests do not exercise a physical tuner.
+and loss of access. Retiring a library releases its secondary accounts so their
+playlist catalogs can close even if a toolbar still holds the old root.
+These tests do not exercise a physical tuner.
 
-**Add Share** is available during setup and in the server picker. Enter an SMB,
-NFS, WebDAV, SFTP or FTP address, choose a folder and select its content type.
-WebDAV requires an explicit HTTP or HTTPS URL. The shared provider owns the
-catalog and keeps progress separate for each profile and share. The player
-uses the shared range reader rather than downloading the file first.
-The hosted loopback test exercises WebDAV setup, browsing, streaming, seeking,
-profile switching, resume and removal. Other protocols still need live Mac
-coverage. Share discovery, network disc folders and network subtitle sidecars
-are not supported on Mac yet.
+**Add Share** is available during setup and in the server picker. Use **Find
+Servers** or enter an SMB, NFS, WebDAV, SFTP or FTP address. Manual WebDAV
+addresses need an HTTP or HTTPS URL. Choose the folder and library type.
+**Browse Files** opens the live folder tree from an indexed library or title.
+The shared catalog keeps progress separate for each profile and share.
 
-This is not yet an iPad replacement. Cloud sync, tracker
-integrations, universal Watchlist reconciliation and the
-full mobile customization and discovery surfaces are not implemented. Mixed
-households can open eligible profiles with explicit account selections. A
-remembered Kids or Plex Home profile stays closed at the picker. Leaving a
-protected Kids profile requires the household PIN before the destination
-profile's own lock. Neither approval survives a cancelled switch. Kids profiles,
-Plex Home identities and profiles awaiting identity setup cannot play on Mac yet.
+Files and decrypted Blu-ray folders stream through the shared range readers.
+Disc playback follows the playlist across clips, without interactive menus.
+Matching text subtitles beside the video or in Subs or Subtitles are available
+in the player. The Mac tests use simulated discovery and protocol probes plus
+loopback WebDAV for browsing, subtitles, seeking, resume and profile isolation.
+They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
+
+**Settings > Trackers** connects Trakt, Simkl, WeTrakr (when configured),
+PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
+uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
+anime accounts, manual API key entry for PublicMetaDB and browser approval
+for Last.fm. Tracker credentials use the profile’s local Keychain. When enabled,
+iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
+Pausing tracking keeps the connection. Last.fm reports music,
+not video, and does not supply Continue Watching.
+
+Mac tracker rows and account headers use the services' own icons without
+system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
+[Simkl](https://simkl.com/apple-touch-icon.png),
+[WeTrakr](https://wetrakr.com/icons/icon-192.png),
+[AniList](https://anilist.co/img/icons/android-chrome-192x192.png),
+[MyAnimeList](https://myanimelist.net/img/common/pwa/mal-icon-192x192.png),
+[Last.fm](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png)
+and [PublicMetaDB](https://publicmetadb.com/favicon.svg) (rasterized at 240 px).
+Simkl's transparent letter sits over white in both appearances. These marks
+belong to their respective owners and identify compatible services.
+
+**Use only trackers for watch history** replaces server watch history, not
+the library or the Watchlist. Only matched playable titles can resume.
+**2-way sync** is optional and can import history only to selected media
+shares. One-time transfers, PublicMetaDB account tools and browsing Last.fm
+history follow the [same exposure rules](../FeatureSettings/README.md) as
+the other apps. Mac keeps watch and Watchlist retry state locally. Tracker
+Watchlists are reconciled with the profile’s enabled native lists; a saved
+catalog entry alone never grants playback.
+
+`TrackerRuntime` owns service registration, watch delivery, history sessions,
+the identity index and universal Watchlist policy. `TrackerSettingsUI` shares
+the iPad account controls and the sync controls used on TV. Add tracker
+capabilities there, not in a separate Mac service list. `MacTrackerRuntime`
+binds those modules to one viewer activation and retires on lock or switch.
+
+**Settings > iCloud Sync** uses the same CloudKit container and `CloudSyncRuntime`
+as iPhone, iPad and Apple TV. It syncs profiles, explicit source membership,
+transferable settings, Watchlist, media aliases, Live TV and supported sign-ins.
+Credentials use separate encrypted channels, not the profile records. Existing
+sign-ins need permission to upload. Local files, downloads, device preferences,
+and generated SSH private keys stay on the Mac. Plex Home grants are resolved
+locally. Turning sync off does not erase the household.
+
+In **Device Setup**, choose **Import Setup** to receive settings on this Mac
+or **Send Setup** to configure another device over the local network. Compare
+codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
+that still need access appear under **Servers to Set Up**. **Sync Now** fetches
+before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
+replaces cloud data from this device. **Erase Sync Data** deletes shared data
+and resets local accounts and profiles. Builds without the entitlement and
+hosted tests never construct a CloudKit container.
+
+**Appearance** stores artwork overrides, card presentation and Circadian Mode
+per profile. **Metadata Providers** controls household provider order, the
+optional Keychain-backed TMDB key and cache budgets. Library artwork remains
+the fallback when an online lookup fails. **App Navigation** changes sidebar
+visibility and order without granting library access.
+
+Libraries open in Browse unless a saved tab order selects another mode.
+Recommended uses the same library-scoped history, recommendations and recent
+titles as iPad. Collections and Playlists appear where the provider supports
+them. Their contents keep server order and use Browse artwork preferences.
+Playback artwork is independent of Home. Download artwork preferences apply
+to newly saved images, not images already stored offline.
+
+Cinema previews can play before a fresh movie or episode start without
+updating the feature's watch history. Scrubbing across clips preserves pause.
+Watchlist and Seerr actions target only a verified advertised movie, never a
+bumper, trailer file or the feature. Request choices pause the preview and
+restore playback only if it was playing.
+
+Home and Details can autoplay a server trailer behind the visible hero, muted by default.
+Reduce Motion suppresses automatic video. Details can play theme music instead.
+The speaker button affects the current preview, not the saved defaults. Starting
+regular playback, switching viewers or leaving the page stops ambient playback.
+
+**Help & Diagnostics** includes the shared attributions and license notices.
+The Home and playback overlays are off by default and saved per profile on this
+Mac. Home measures display-link callbacks, not GPU presentation. The video
+overlay uses the playing rendition's telemetry, not names or source URLs.
+
+Kids profiles disable Discovery. Content restrictions come from the server user,
+not an age filter.
+Leaving a protected Kids profile requires the household PIN before the
+destination profile's own lock. Plex Home activation checks the current roster,
+any required Plex PIN and the viewer's grant to each mapped server before
+switching. Cancelling discards the pending approvals. Unresolved identity
+setup remains blocked. Downloads remain unavailable to Kids and restricted Plex
+Home viewers. Other Plex Home viewers need a fresh verified server grant on
+activation, including after relaunch. A saved file cannot bypass a PIN or
+authorize opening an arbitrary local file.
 Server libraries are grouped by account, not merged into one paged catalog.
 Provider and format support must be checked independently.
+
+Incoming `plozz://` title links use the shared exact-copy and catalog resolver.
+Add `?play` to request playback. Links wait for sign-in and unlock, respect
+library visibility and open in the current sidebar stack. Back returns to the
+previous page. A profile switch or change of access invalidates an active lookup.
 
 Picture in Picture starts manually from the video controls once the media
 clock advances and AVKit reports readiness. Native video uses system subtitle
@@ -162,27 +330,64 @@ Continue Watching and Recently Added only when a row or featured titles use
 them. A server with hidden libraries waits only for its own inventory before
 fetching Recently Added. Recently Added interleaves servers before merging
 copies. Continue Watching uses the played server's position and membership
-where known. A temporary failure can retain that server's last confirmed
+where known. Play uses the shared source selector to prefer an eligible local
+copy without replacing that position. Choosing a server or file overrides
+automatic routing. A temporary failure can retain the played server's last confirmed
 history in memory; an empty response or lost access cannot.
 
 At launch the Mac can restore library tiles and Recently Added from a
 credential-free snapshot for the same profile, authorized accounts and
 library selection. Continue Watching always starts from live history.
 Use the heading chevron on longer rows to browse, sort or filter the row.
-Settings > Home controls featured titles separately from the rows below.
-Customize Home can reorder or hide shared and per-library rows, including
+Settings > Screens & Navigation > Home controls featured titles separately from the rows below.
+Choose specific libraries for Random, or select one or more collections.
+Watchlist rotation can favor less recently shown titles. Discovery sources and
+provider labels are available outside Kids profiles. A catalog title needs
+a verified server copy to play.
+
+Repeated checks during Upcoming, browsing and download maintenance use the
+account store's current session roster. Credential changes invalidate the
+roster across stores, and returning to the app reloads it from secure storage.
+The active profile, membership and connection scope are still checked while
+work is in flight.
+Automatic sign-in sync filters out accounts already on this device in one
+background pass, then rechecks current access before restoring a missing sign-in.
+
+The **Upcoming** row shows the next matching release per title. Default cards
+put the title or logo, release cue and calendar day on the artwork. Featured
+cards use a release line instead of ordinary metadata. Posters and Landscape
+follow Home's card label preferences. Select the row's
+heading chevron or the calendar in the Home toolbar to browse dates, filter
+the agenda, or restore hidden titles. Edit the row to choose movies, series
+premieres, season premieres or other episodes. Adding Upcoming alone creates
+an independent row with its own categories, name and layout. Existing custom
+rows using Upcoming or Coming Soon retain their media cards and saved filters.
+
+Open **Customize Home** from the Home toolbar or Screens & Navigation > Home. Under
+**Preset**, choose **Match server** to follow supported server rows or
+**Combined rows** for shared rows across libraries. Confirm to replace the
+current arrangement. New profiles start with Match server. Multiple servers
+combine common rows and keep their own recommendations. Servers without
+a Home layout use provider defaults. Manually moving or hiding rows switches
+the profile to **Custom**; names and card styles survive preset changes.
+
+Customize Home can reorder or hide shared, server and per-library rows, including
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
 Default to restore the original presentation. Continue Watching has its own
 artwork controls. Optional recommendations
-are discovered when the editor opens. Turning off **Include Next Up** in
+are discovered when the editor opens. A missing section keeps its saved
+position. Retry an unavailable source, or dismiss an empty message without
+hiding future titles. Restore the message in Customize Home.
+Turning off **Include Next Up** in
 Home settings makes separate Next Up rows available for supported series
 libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
-Choose **Customize Home > Add row** from Home or Settings > Home. Select
+Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
-playlists, recommendations, Continue Watching, Watchlist and Recently Added.
+playlists, server recommendations, Continue Watching, Watchlist, Upcoming
+and Recently Added.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
 the draft; Save adds it to this profile. Use the pencil to edit, arrows to
@@ -191,13 +396,25 @@ Server sources stay tied to their original account and viewer.
 In a default-order row, **Load more** continues the available sources while
 **Retry** resumes the failed ones without replacing cards already shown.
 A sorted or filtered row waits for every source before showing results.
+Changing the sort or filters in See All doesn't edit the saved row.
 
-Settings > Home and the Continue Watching row editor preview the same three
-card styles: Artwork + logo, Thumbnail and Poster. Settings changes apply
+Screens & Navigation > Home and the Continue Watching row editor use the shared
+iPad and TV artwork for Artwork + logo, Thumbnail and Poster. Settings changes apply
 immediately; the row editor keeps changes local until Save. Detailed cards
 show compact playback information. Progress only removes the playback text.
 Labels follow Home by default, with an independent override for this row.
-Settings > Appearance > Cards controls progress bars and labels by surface.
+Settings > Appearance > Cards controls progress bars, labels, watch marks and
+Display Size. Choose a colored check for watched titles, a corner flag for
+unwatched titles, or neither. Series and seasons can show an attached or
+floating unwatched count instead. Hiding watch marks leaves counts and progress
+independent. Display Size changes card widths, spacing and grid columns for
+this profile on this Mac. Browse rows fit whole cards at every size.
+Screens & Navigation > Libraries edits Browse and supported Playlist labels.
+Settings > Sources lists connected accounts and their included libraries.
+**Rename source** changes the name for the current profile, even before
+libraries load. It doesn't rename the server, change access or override a
+custom sidebar shortcut. Profiles and iCloud Sync have separate pages.
+Click anywhere on **Card labels** to show or hide the individual pickers.
 These preferences belong to the current profile.
 
 Continue Watching opens details by default, or plays directly if selected.
@@ -205,7 +422,7 @@ Right-click for playback, details and supported show, Watchlist, watched
 state and removal actions. Actions target the card's own server account;
 Jellyfin asks before clearing a saved position. Recommendation rows do not
 offer history removal just because they use landscape artwork.
-In Settings > Appearance, spoiler protection hides episode titles and summaries
+In Screens & Navigation > All screens, spoiler protection hides episode titles and summaries
 until completion, including in Downloads and the player. Blur mode uses a
 separately cached, softened bitmap. Placeholder mode uses series artwork
 without requesting the episode still. In-progress episodes keep their thumbnails.
@@ -227,31 +444,66 @@ Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
-Use the arrows beside a row heading to page by whole cards. Rows start
-aligned with their headings and scroll to the edge of the sidebar. Movie
+Hover over a browse row to reveal arrows just inside the scrollbar.
+Click an arrow to move one page, or scroll horizontally with the trackpad.
+Cards fade into the margins as they scroll and settle fully in view. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
-a download for the actions available at its current stage. Search can show
-Recently Added from visible libraries before typing. **Recently Searched**
+a download for the actions available at its current stage.
+
+Search shows **Discover** before typing for eligible online profiles. Browse
+Trending, Popular and Upcoming movies and shows, filter by library availability
+or hide watched titles. Discover loads more titles as you approach the end
+of a row or grid. If a request fails, choose **Try again**.
+**Settings > Screens & Navigation > Show Discover in Search**
+turns off both these feeds and Seerr search, leaving library search and Recently
+Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
+and live library matching with iPhone, iPad and Apple TV. Only verified copies
+open library playback. A title's Seerr status alone cannot authorize playback.
+
+Catalog cards keep their availability mark when labels or watch indicators
+are hidden. Binoculars mean the title isn't in your library, a plus means
+you can request it, and a clock means it's already requested. The card
+announces the same status. Rendering a row doesn't make per-title permission
+requests; Seerr checks permissions again before submission.
+
+With Seerr connected, open **My Requests** or an individual result to check
+status, request a movie or missing seasons, or manage the title in Seerr.
+Expand an account in Settings to sign in again, remove it or choose available
+movie and TV defaults. Server permissions determine the choices. Multiple
+accounts prompt for a destination unless you select a default.
+
+**Recently Searched**
 saves only titles and people opened from results on this Mac, not typed queries.
-It follows the current profile, accounts and library access. Reopening a selection
+It follows the current profile, accounts, library access and discovery identity. Reopening a selection
 moves it to the top. **Clear** removes the profile's recent selections and
 returns keyboard focus to Search. Search keeps the query,
 results and open detail when changing sidebar destinations, and rechecks access
 when a library is hidden. A studio name finds credited movies in enabled
-libraries, even if the name isn't in the title. Each server can contribute
-results before slower servers finish. Filter mixed results by media type or **Cast & Crew**
+libraries, even if the name isn't in the title. Search ranks each completed
+server's results with the same rules as iPhone, iPad and Apple TV while slower
+servers finish. For missing spaces and typos, Mac uses visible Recently Added
+and Continue Watching titles as hints, not a full library scan. The system
+dictionary can also suggest a spelling. Only server-confirmed matches appear.
+Filter mixed results by media type or **Cast & Crew**
 without repeating the search. Select a portrait in Search or on a detail page to see
 **Known for** and any biography the server supplies. Credits use each
 server's own person IDs, not a name-only match across accounts.
 A series opens on the season from Continue Watching
 when available. Choose a season in place, open episode details, or click the
-thumbnail to play. The Watchlist remembers its sort order and media filter
+thumbnail to play. Right-click an episode for **Mark Watched Up to Here**.
+This updates unwatched episodes through that row on the selected server only.
+It isn't available with tracker-only history. **Refresh Metadata** queues a
+server refresh from the context menu of a supported library title or episode.
+
+The Watchlist remembers its sort order and media filter
 for each profile. Renaming the Watchlist row in Customize Home also changes
 the sidebar label and page heading. Clear the row name to restore Watchlist.
-Control-Tab and Control-Shift-Tab move between Settings pages.
-In Settings, press Command-F to find a control. Use the arrow keys and Return
-to reveal it without changing its value. Command-[ returns to the same results.
+Settings keeps available pages in the left sidebar. Control-Tab and
+Control-Shift-Tab cycle through them. Back and Forward (Command-[ and
+Command-]) revisit pages and tracker accounts. Press Command-F to focus
+sidebar search. Use the arrow keys and Return to reveal a control without
+changing its value. Command-[ returns to the same results.
 Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
@@ -269,12 +521,13 @@ On macOS 26 and later the video controls use native Liquid Glass. Earlier system
 use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
-Windowed video keeps the standard close, minimize and zoom buttons next to
-Back without the browser toolbar. Full screen uses the system's top-edge reveal.
+The top-left **×** closes playback, not the window. Windowed video keeps the
+standard window controls beside it. Full screen uses the system's top-edge reveal.
 Click the title for Info and the available Chapters, Cast, Episodes, Playlist
 and Continue Watching tabs. Info stays visible even when all five optional
 tabs are off. The header and Info use the same spoiler-aware 16:9
-image without a progress overlay. Cast uses larger portraits with tighter
+image without a progress overlay. If the first image fails, both try the
+remaining artwork for the playing source. Cast uses larger portraits with tighter
 spacing and up to two lines for names. The player loads library details on demand, not on every playback
 start. Select a Cast portrait for a biography and other playable credits.
 Opening a person does not switch playback. Continue Watching uses the same cards, artwork, labels and playback
@@ -283,7 +536,9 @@ server responds and removes unavailable copies. It loads history separately
 when Home does not supply it. Choosing a card here always plays it.
 Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
-Moving between tabs slides the selection and crossfades their contents.
+The drawer keeps tab labels in place and highlights only the hovered, pressed
+or selected label. A menu replaces the tabs when their labels don't fit.
+With no other tabs, Info is a heading. Only the shelf contents crossfade.
 Reduce Motion switches immediately. Hover highlights interactive controls
 and playable cards without moving the click targets. The pointer hides with
 the controls over the active video and returns on movement or window change.
@@ -297,8 +552,10 @@ Cancelling a version choice when switching titles keeps the current video,
 playlist position and open drawer intact.
 
 Auto-hide delay applies on playback start and resume, and on pause if
-enabled. Reopening or using the controls gives at least four seconds after
-the last interaction. An open drawer or menu keeps the controls visible.
+enabled. With zero delay and auto-hide enabled, video starts without
+laying out the transport. Reopening or using the controls gives at least
+four seconds after the last interaction. An open drawer or menu keeps
+the controls visible.
 
 When **Identify songs** is enabled, a confirmed match on an eligible
 decoded video stream adds a separate album cover beside the title. Click
@@ -309,14 +566,22 @@ not start recognition. See [song identification](../FeaturePlayback/README.md#re
 for the shared matching lifecycle and Mac App ID service requirement.
 
 Repeated skips update the timeline immediately and combine pending requests
-behind one engine seek. The video timeline and volume use the small native slider
-style. The dock's seek target is 32 points tall; the expanded and video
+behind one engine seek. On macOS 26 and later, a seek that reveals hidden
+controls starts before they redraw. On the native AVPlayer path, the first
+clock update after the command reveals the transport without waiting for
+the seek to finish. Other input can reveal it immediately. After first use,
+auto-hide keeps the header and menus mounted but removes the timeline
+and its clock subscription. The video timeline and volume use the small
+native slider style. The dock's seek target is 32 points tall; the expanded and video
 timelines keep a 28-point target. Dragging seeks on release. When the timeline has
 focus, arrows and accessibility adjustments move one second at a time.
 Each music library opens on **Home**. Recently Played combines songs, albums
 and playlists in listening order, newest first, when the server supplies
 history. Click a song to play it or an album or playlist to browse its tracks.
 The shared Music landing model also loads Playlists, Albums and Artists.
+Reopening the last music library for an active account shows its previous
+rows while they refresh. This snapshot stays in memory and is dropped when
+the viewer changes or the account is retired.
 The other tabs open the full catalog, and Search stays scoped to this library.
 
 The music player floats above the bottom of the content pane, clear of the
@@ -324,12 +589,19 @@ sidebar. Playback buttons respond to a press, not a hover, using the iPad
 player's spring animation. Hover over the thin line below the song or focus it with the keyboard
 to see elapsed and remaining time. Press or drag anywhere on the line to
 enlarge it and preview a position. Use Option-Command-Left or Right for the previous or next song.
-Repeat lets both wrap around the queue. Click the speaker for volume or
+Previous restarts the current song after three seconds; earlier it steps back
+without wrapping past the first song. Repeat cycles through All, One and Off.
+Repeat One replays the same song when it ends but still allows manual skips.
+Repeat All starts a fresh pass at the end, reshuffling if Shuffle is on.
+With Repeat off, the final song stays ready to replay with the edited queue.
+Selecting the current song opens Now Playing without restarting it.
+Choose its appearance in **Screens & Navigation > Music player**.
+Click the speaker for volume or
 **AirPlay** beside it to choose an output in the macOS route picker. For songs
 that use the software decoder, select the Mac's output in Control Center > Sound.
-**Playback Options** (the ellipsis) lets you open the linked album or artist,
+**Playback options** (the ellipsis) lets you open the linked album or artist,
 clear upcoming songs or close the player. Interval skips remain available for video.
-In narrow windows, Shuffle and Repeat move into that menu.
+In narrow windows, Shuffle, Repeat and Lyrics move into that menu.
 Click the artwork to open **Now Playing** (Option-Command-N). Click the song
 title in either player for **Go to Album** or **Go to Artist** when the
 server provides those links. Browsing does not interrupt playback.
@@ -352,18 +624,19 @@ seek controls. Closing playback clears the card.
 as iPad. Nearby lines stay sharp; hover or focus a distant line to read it,
 then click to seek. Plain lyrics scroll manually. The Mac
 requests lyrics from the song's own server only while the panel is open.
-If the server has none and lyrics lookups are enabled, it can send the song's
-title, artist, album and duration to LRCLIB. Playback doesn't depend on either lookup.
+If the server lacks timed lyrics and **Look up synced lyrics** is enabled, it can
+send the song's title, artist, album and duration to LRCLIB. The setting applies
+to all profiles on this Mac. Plain server lyrics remain available if no synced copy is found.
 
 While a song loads, the list stays interactive. Selecting another song stops
 the previous one immediately and replaces the pending request. The dock stays in
 place, slides changed metadata into view and keeps the last cover from the same
 account until the new artwork resolves. If a playlist omits a cover, the player
 checks the song's playback details. The cover and background share that image.
-Use **Playback Options > Cancel** to cancel a pending selection.
+Use **Playback options > Cancel** to cancel a pending selection.
 Open **Queue** (Option-Command-U) to jump to a song, clear History or Up Next
 independently, or toggle Shuffle. Use the arrow keys to select a song, Return
-to play it, and Option-Up or Option-Down to reorder upcoming songs. Escape
+to play it, and drag or use Option-Up or Option-Down to reorder upcoming songs. Escape
 closes the popover. Turning off Shuffle restores the original order, including
 insertions but excluding cleared songs. Moving a song while shuffled only
 changes that shuffle. Edits keep the current song, position and pause state.
@@ -373,14 +646,48 @@ song. Music never restarts automatically. Closing the music bar, switching
 profiles or losing access to a queued library discards the queue.
 Video playback prevents display sleep until paused or stopped. Original-file
 downloads show progress when the server supplies a length. Downloaded episodes
-follow spoiler changes during playback. Finishing a download offline clears
-its local resume point and marks it watched, not the server copy.
+follow spoiler changes during playback. With tracker-only history on, a download
+uses the current profile's matching tracker progress or starts at the beginning.
+Turning it off restores the saved local position. Resume rewind applies after
+that choice. With local history active, finishing a download clears its local
+resume point and marks it watched. The current viewer's durable watch queue
+reconciles playback with eligible sources and trackers when online; a local
+write does not confirm delivery. Autoplay from a download stays in the same
+account's downloaded episodes, skips missing files and alternative versions,
+and never falls back to streaming.
+
+**Settings → Downloads** controls confirmation, quality, metered connections,
+Low Data Mode, speed and notifications for the current profile. Speed limits
+apply per account. Mac file transfers can continue while the window is inactive.
+On a movie or episode page, open the completed download's checkmark menu
+and choose **Remove Download** to remove just that version after confirmation.
+Opening Downloads rechecks saved images. When online and allowed by the
+download network policy, Plozz repairs missing or damaged artwork without
+downloading the media again.
+Clicking a completion notification opens the saved item, season or show in
+Downloads, even in Offline Mode or when the sidebar shortcut is hidden.
+It uses the normal profile unlock flow and never starts playback.
+After a pause or relaunch, HTTP files resume only when the server validates the
+saved representation and byte range. Otherwise the transfer must restart.
+Network shares use the transport cursor and support Original only. Managed
+servers use the [shared quality and track rules](../MediaDownloads/README.md#download-quality-and-tracks).
+Offline Mode is device-local. It pauses transfers and sync and limits browsing,
+search and playback to completed local files. **Go Online** restores server access.
 
 The active library owns a memory-only artwork cache with a 128 MiB decoded
 cost limit. Requests share work by URL and pixel size. Up to six loads run
 concurrently; ImageIO prepares thumbnails off the main actor. Switching
 profiles or servers retires the cache and cancels outstanding requests.
-Newly decoded, visible posters fade in over their placeholders. Warm cache
+Network-share cards read catalogued image files through the shared artwork
+loader, without opening playback or stopping a scan. Local posters precede
+remote fallbacks unless the viewer prefers online artwork. Removing a share
+or replacing its credentials cancels its reads and clears its cached images.
+Search and other media grids reserve poster slots at the selected density
+while the first results load. Partial results stay visible as more arrive.
+Cards use the shared neutral loading surface until artwork resolves. Only a
+missing or failed image shows a fallback, with a spoiler-safe title when
+the card has no other label. Newly decoded, visible posters fade in over
+their placeholders. Warm cache
 hits and Reduce Motion skip the fade. Only the picture transitions, not the
 playback overlay or a loaded Home hero. Continue Watching measures contrast
 off the main thread using the already decoded logo and background.
@@ -389,12 +696,14 @@ can be prepared concurrently, using up to six posters from the first 18
 items per library. The result is a single bitmap scoped to the profile,
 account, credentials, server user and library.
 
+## Testing
+
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
 grids, details, Watchlist and search at 760×480 and 1240×800 in both appearances,
 plus the native Settings window. It opens identically named libraries from
-two accounts, types into native search, measures the partial card at the edge
+two accounts, types into native search, measures whole cards at both edges
 of each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing
@@ -403,6 +712,21 @@ Home and Detail use composited fixture captures because AppKit's cached
 bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
+`MacHeroBadgeTests` clicks each family guidance row after retry and verifies
+the selected section's text. `MacSeriesTests` checks the rendered Watched
+badges and plays from the saved position when a server rejects one episode
+in a batch. `MacMediaLinkPlaybackTests` checks paused seeks
+in both directions across preview clips using the decoded frame's source
+timestamp, not just the requested offset.
+
+`MacHeroPlaybackTests` checks decoded frame timestamps and advancement after
+resuming a verified catalog match. It also holds verification across a slide
+change to check that the old Resume action cannot appear on the new title.
+It opens Quality on Details, plays a muted local fixture
+at a custom limit, then checks that a fresh request uses the profile limit.
+`MacSetupPresentationTests` changes quality while paused and checks that
+canceling an invalid bitrate or applying a valid one preserves the saved defaults.
+
 `MacPlaybackTests` mounts the player in an AppKit window and sends key events,
 waiting for actual fullscreen notifications. Its five-cycle workload uses the
 silent 1080p fixture, zero volume, engine first-frame readiness, clock advance,
@@ -411,22 +735,66 @@ not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
 
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
-on Mac, iOS and tvOS. Each cycle seeks to 11, 3, 24 and 7 seconds. `seek` ends
-at a ready position within half a second of the target; `advancing` measures
-from the same command until the clock advances another quarter second.
-The hosts mount different platform controls. Compare first and subsequent
-starts separately; simulator numbers do not represent physical devices.
+on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
+hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.
+For the Mac control, run `testMutedHDPlaybackWithDirectEngineSeeks` in a separate
+test process. Both mount the full player offscreen and log the auto-hide delay;
+only the control bypasses `MacPlayer.seek` and its controls reveal. Mobile uses
+the engine adapter, not the touch transport's 200 ms coalescing window.
 
-Live tests skip without `PLOZZ_MAC_TEST_BROKER`, a short-lived loopback
-fixture supplying dedicated, authorized test identities. Never put account
-credentials in a scheme, test log or source file. Live playback updates test
-account history. The combined test keeps all three accounts connected and
-plays MP4 and MKV on each in turn. It checks the negotiated account, title,
-decoder container, pause, forward and backward seeks, resume and teardown.
-It also switches each file to a 480p limit and back to Maximum, checking the
-source, position, muted playback and advancing video after both changes.
-Each server needs both formats among the first 120 titles of its first three
-movie libraries.
+Each cycle seeks to 11, 3, 24 and 7 seconds. `PLAYBACK_COMPARE` reports `frame`
+at the first ready decoded picture, `seek` at a decoded picture within half a
+second of the target, and `advancing` from the command through another quarter
+second of decoded video. The transport clock must also land and advance. Native
+samples use AVPlayer video output mapped to source time. Software samples use
+frames queued after the renderer flush and due on the presentation timebase.
+Neither measures physical display latency. Keep first and warm starts separate,
+report unavailable counters as such, and distinguish Designed for iPad on Mac,
+iPad Simulator and physical iPad results.
+
+### Live Mac playback
+
+Use only dedicated test accounts authorized for playback history updates.
+Under the [shared build lease](../../docs/apple-maintenance-windows.md), build
+`PlozzMac` for testing on My Mac. Have the authorized loopback launcher supply
+`LIVE_RUN`, a temporary copy of that build's `.xctestrun` with the broker
+environment set. Use a fresh private result path:
+
+```sh
+set -eo pipefail
+xcodebuild test-without-building -xctestrun "$LIVE_RUN" \
+-destination 'platform=macOS' -resultBundlePath "$RESULT" \
+-parallel-testing-enabled NO -collect-test-diagnostics never \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveJellyfin \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveEmby \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLivePlex \
+-only-testing:PlozzMacTests/MacPlaybackTests/testLiveCombinedHomeSearchAndSecondaryPlayback \
+2>&1 | awk '/^MAC_LIVE /'
+xcrun xcresulttool get test-results summary --path "$RESULT" |
+  jq -e '{result, passedTests, failedTests, skippedTests},
+         (.result == "Passed" and .passedTests == 4 and .failedTests == 0 and .skippedTests == 0)'
+```
+
+The launcher supplies `PLOZZ_MAC_TEST_BROKER` to the test host for one run,
+with separate single and `combined/` routes for each provider. Without it all
+four tests skip. Never put credentials in a scheme, log or source file.
+Keep the result bundle private. Check its four verdicts and report only
+`MAC_LIVE` summaries, not raw logs, account identifiers or media details.
+
+Expect 12 muted, offscreen video cases: MP4 and MKV on each server alone
+and with all three connected. Each server needs both formats among the first
+120 titles of its first three movie libraries. Each case verifies the decoder,
+pause, seeks to 22 and 5 seconds, resume, then a 480p limit and return to
+Original. Both changes must keep the account, file and position and advance
+video. `converted` reports actual transcoding, not just a quality selection.
+
+`skipped=` identifies unavailable music or automatic routing samples without
+skipping the required video checks. A same-server resume does not prove a
+server switch. For deterministic cross-server history coverage, run
+`MacHeroPlaybackTests/testMergedHomePlaysLocalCopyAtRemoteHistoryPosition`.
+These tests do not replace visible fullscreen, input or scrolling checks.
+
+### Separate music and scrolling workloads
 
 `testLiveRapidJellyfinMusic` and `testLiveRapidPlexMusic` use the first six
 songs of a twelve-track request. After starting song index 2, they select

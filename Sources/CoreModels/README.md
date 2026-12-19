@@ -122,8 +122,8 @@ checks, not an atomic transaction with either remote service.
 
 - Domain value types: `MediaItem`, `MediaLibrary`, `MediaServer`,
   `UserSession`, `Account`, `Profile`, `MusicTrack`, `Person`, etc.
-- `MusicQueueOrder` shares occurrence identity, reversible shuffle and
-  queue edits between the native Mac and mobile/TV music transports.
+- `MusicQueueOrder` shares occurrence identity, reversible shuffle, edits
+  and Previous, Next and natural-end decisions across Mac, mobile and TV.
 - An explicit `MediaItemMutation.played` change updates both the played
   badge and the completion flag used by Unwatched. Progress alone does not
   clear an earlier completion.
@@ -156,6 +156,17 @@ checks, not an atomic transaction with either remote service.
   temporary-cache usage and the engine's effective playback-safe budget.
 - `PlaybackSettings.identifySongs` (#351) is a profile preference, on by
   default; payloads written before it existed decode as on.
+- `PlaybackSettings.cinemaPreviews` travels in the same profile playback
+  payload, including transfer and sync. Profiles without a cinema preference
+  default to Server for movies with zero Plex trailers. Saved choices, including
+  Off, take precedence. Unrecognized settings disable previews without resetting
+  other playback choices.
+  `CinemaPreviewSettings` bounds the count on decode, edits and source changes:
+  1–5 for Automatic and Plozz, 0–5 for Plex in Server (zero requests the
+  pre-roll only). Switching from zero to library picks starts at two.
+  Jellyfin and Emby determine their own count. The profile's
+  `LibraryContentLayout` uses `AggregatedLibrary.key` for Plozz trailer picks,
+  independently of the order and visibility of shortcuts in navigation.
 - `LosslessAudioSettingsStore` defaults on and remains device-local across
   profile changes and transfers. The audio bridge reads it for each new load;
   missing source-channel metadata does not downgrade the chosen output mode.
@@ -211,6 +222,9 @@ checks, not an atomic transaction with either remote service.
   preserves explicit and absent IDs, and retries interrupted writes against
   that frozen plan. An absent set after cutover grants nothing. Unconfirmed
   writes deny access until their requested value can be verified.
+  Device Setup leaves omitted selections and a configured default profile
+  untouched. An explicit empty list removes access; other selections are limited
+  to accounts in the transfer. Single-server setup never changes memberships.
 - Shared profile migration writes memberships before the roster and retires
   legacy copies only after every write succeeds. Failed writes retain the legacy
   roster as the local authority, including edits made before retry. A failed
@@ -624,6 +638,9 @@ changes playback identity or server authentication.
 
 `seriesArtworkReferences` excludes episode stills and tries genuine series
 sidecars before remote series fallbacks, including on landscape surfaces.
+Spoiler-protected cards use `protectedSeriesArtworkReferences` to also reject
+resized copies of the episode frame. Widget snapshots apply the same filter
+after combining library and online candidates, before reading cached images.
 Online-first presentation remains the shared renderer's responsibility.
 
 Multi-role consumers pair their library-reference ladder with

@@ -275,7 +275,7 @@ extension SiloProvider: ProviderHTTPResourceResolving {
             capabilities: capabilitiesSnapshot, forceTranscode: forceTranscode,
             fixedSourceSupported: fixedSourceSupported, streaming: streamingSelection,
             libraryChannel: libraryChannel != nil,
-            clientOwnsProgress: externalPlayer || trackerWatchHistory?.enabled == true)
+            clientOwnsProgress: externalPlayer || streaming?.isCinemaPreview == true || trackerWatchHistory?.enabled == true)
         HandoffDiagnostics.emit(
             "silo playback request quality=\(body.quality_preference) "
                 + "encoding=\(streamingSelection?.requiresEncoding ?? forceTranscode) "

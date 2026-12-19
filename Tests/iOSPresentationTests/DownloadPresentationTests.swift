@@ -2,6 +2,7 @@
 import AppRuntime
 import CoreModels
 import CoreUI
+@testable import DownloadRuntime
 import FeatureHomeCore
 import FeaturePlayback
 import Foundation
@@ -2117,7 +2118,7 @@ final class DownloadPresentationTests: XCTestCase {
         let url = folder.appendingPathComponent("artwork.png", isDirectory: false)
         try imageData().write(to: url)
         let storage = DownloadStorageThreadProbe(backing: backing)
-        let index = PlozziOSDownloadArtworkIndex()
+        let index = DownloadArtworkIndex()
 
         let first = try await index.snapshot(records: [download], storage: storage, refreshing: false)
         XCTAssertEqual(first[download.identityKey]?.url, url)

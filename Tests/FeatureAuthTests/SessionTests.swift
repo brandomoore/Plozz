@@ -495,6 +495,24 @@ final class AccountStoreTests: XCTestCase {
         )
     }
 
+    func testSessionRosterRechecksMutationsAndNeverCachesAnIncompleteRead() throws {
+        let secure = CountingSecureStore()
+        let first = AccountStore(secureStore: secure)
+        let second = AccountStore(secureStore: secure)
+        try first.add(account("a1"), token: "OLD")
+        let original = try XCTUnwrap(first.loadAccounts().first)
+        secure.setMetadataReadFailure(true)
+        XCTAssertEqual(first.sessionAccounts(), [original])
+        XCTAssertTrue(first.loadAccounts().isEmpty)
+        XCTAssertTrue(first.sessionAccounts().isEmpty)
+        secure.setMetadataReadFailure(false)
+        XCTAssertEqual(first.sessionAccounts(), [original])
+        try second.replaceAuthenticatedSession(account("a1").session(token: "NEW"), expected: original)
+        XCTAssertNotEqual(try XCTUnwrap(first.sessionAccounts().first).credentialRevision, original.credentialRevision)
+        try second.remove(id: original.id)
+        XCTAssertTrue(first.sessionAccounts().isEmpty)
+    }
+
     func testAnotherStoreMutationInvalidatesCachedToken() throws {
         let secure = CountingSecureStore()
         let first = AccountStore(secureStore: secure)

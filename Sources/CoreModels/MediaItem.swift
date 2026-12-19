@@ -1031,6 +1031,32 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         return libraryArtworkReferences(ordered).filter { seen.insert($0).inserted }
     }
 
+    package func protectedSeriesArtworkReferences(prefersPortrait: Bool = false) -> [ArtworkReference] {
+        excludingEpisodeStills(from: seriesArtworkReferences(prefersPortrait: prefersPortrait))
+    }
+
+    /// A server can publish another size of the same episode frame as parent art.
+    /// Compare resource identities without changing the URLs used to load images.
+    package func excludingEpisodeStills(from references: [ArtworkReference]) -> [ArtworkReference] {
+        guard kind == .episode, !references.isEmpty else { return references }
+        func resource(_ url: URL?) -> URL? {
+            guard let url, url.query != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let query = parts.queryItems else { return url }
+            let remaining = query.filter { !["width", "height", "maxwidth", "maxheight", "size"].contains($0.name.lowercased()) }
+            parts.queryItems = remaining.isEmpty ? nil : remaining
+            return parts.url ?? url
+        }
+        let still = resource(posterURL)
+        let backdrop = resource(backdropURL)
+        let hero = resource(heroBackdropURL)
+        return references.filter { reference in
+            guard case .remote(let candidate) = reference else { return true }
+            guard let identity = resource(candidate), identity != still else { return false }
+            // Plex publishes its series fallback as both the parent artwork and the episode backdrop.
+            return candidate == fallbackArtworkURL || (identity != backdrop && identity != hero)
+        }
+    }
+
     public func libraryArtworkURL(_ url: URL?) -> URL? {
         guard let url, metadataArtworkSource(for: url) == nil else { return nil }
         return url

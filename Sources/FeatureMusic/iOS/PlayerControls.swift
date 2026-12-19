@@ -60,7 +60,7 @@ struct PlayerIconButton: View {
     /// Whether this control's surface is open. Draws the selected backdrop so the
     /// state is legible at a glance rather than only from a tint shift.
     var isActive: Bool = false
-    let label: LocalizedStringKey
+    let label: LocalizedStringResource
     let action: () -> Void
 
     var body: some View {
@@ -73,7 +73,7 @@ struct PlayerIconButton: View {
         .foregroundStyle(tint)
         .opacity(isEnabled ? 1 : 0.35)
         .disabled(!isEnabled)
-        .accessibilityLabel(label)
+        .accessibilityLabel(Text(label))
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 

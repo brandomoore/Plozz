@@ -10,27 +10,6 @@ import AniListService
 import MALService
 import LastFmService
 
-public struct TrackerOnlyWatchHistoryControl: View {
-    @Bindable private var playback: PlaybackSettingsModel
-
-    public init(playback: PlaybackSettingsModel) { self.playback = playback }
-
-    public var body: some View {
-        SettingsDescribedControl {
-            Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
-                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
-            }
-            .accessibilityIdentifier("tracker-only-watch-history")
-            .settingsSearchAnchor("tracker-only-watch-history")
-        } description: {
-            Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
-        }
-        if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
-            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
-        }
-    }
-}
-
 struct IntegrationsDetailView: View {
     let trakt: TraktService
     let simkl: SimklService
@@ -110,7 +89,7 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "trakt",
                 verbatimTitle: "Trakt",
-                description: "Report movie and episode playback to Trakt.",
+                description: SettingsSearchPage.trakt.trackerDescription,
             ) {
                 if case let .connecting(userCode, verificationURL, expiresAt) = trakt.phase {
                     DeviceCodeConnectingView(
@@ -130,7 +109,7 @@ struct IntegrationsDetailView: View {
                     }
                 } else {
                     trackerActionBar(
-                        phase: traktRowPhase,
+                        phase: TrackerRowPhase(trakt.phase),
                         onConnect: { trakt.connect() },
                         onCancel: { trakt.cancelConnect() },
                         onDisconnect: { Task { await trakt.disconnect() } }
@@ -142,7 +121,7 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "simkl",
                 verbatimTitle: "Simkl",
-                description: "Report movie and episode playback to Simkl.",
+                description: SettingsSearchPage.simkl.trackerDescription,
             ) {
                 if case let .connecting(userCode, verificationURL, expiresAt) = simkl.phase {
                     DeviceCodeConnectingView(
@@ -155,7 +134,7 @@ struct IntegrationsDetailView: View {
                     )
                 } else {
                     trackerActionBar(
-                        phase: simklRowPhase,
+                        phase: TrackerRowPhase(simkl.phase),
                         onConnect: { simkl.connect() },
                         onCancel: { simkl.cancelConnect() },
                         onDisconnect: { Task { await simkl.disconnect() } }
@@ -167,7 +146,7 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "wetrakr",
                 verbatimTitle: "WeTrakr",
-                description: "Report movie and episode playback to WeTrakr."
+                description: SettingsSearchPage.wetrakr.trackerDescription
             ) {
                 if case let .connecting(userCode, verificationURL, expiresAt) = wetrakr.phase {
                     DeviceCodeConnectingView(
@@ -183,7 +162,7 @@ struct IntegrationsDetailView: View {
                     }
                 } else {
                     trackerActionBar(
-                        phase: wetrakrRowPhase, onConnect: { wetrakr.connect() },
+                        phase: TrackerRowPhase(wetrakr.phase), onConnect: { wetrakr.connect() },
                         onCancel: { wetrakr.cancelConnect() },
                         onDisconnect: { Task { await wetrakr.disconnect() } }
                     ) {
@@ -194,13 +173,13 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "anilist",
                 verbatimTitle: "AniList",
-                description: "Track the anime you watch on AniList.",
+                description: SettingsSearchPage.anilist.trackerDescription,
             ) {
                 if case .awaitingToken = anilist.phase {
                     AniListTokenEntryView(anilist: anilist)
                 } else {
                     trackerActionBar(
-                        phase: anilistRowPhase,
+                        phase: TrackerRowPhase(anilist.phase),
                         onConnect: { anilist.connect() },
                         onCancel: { anilist.cancelConnect() },
                         onDisconnect: { Task { await anilist.disconnect() } }
@@ -212,13 +191,13 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "mal",
                 verbatimTitle: "MyAnimeList",
-                description: "Track the anime you watch on MyAnimeList.",
+                description: SettingsSearchPage.myanimelist.trackerDescription,
             ) {
                 if case .awaitingAuthorizationCode = mal.phase {
                     MALAuthorizationCodeEntryView(mal: mal)
                 } else {
                     trackerActionBar(
-                        phase: malRowPhase,
+                        phase: TrackerRowPhase(mal.phase),
                         onConnect: { mal.connect() },
                         onCancel: { mal.cancelConnect() },
                         onDisconnect: { Task { await mal.disconnect() } }
@@ -230,7 +209,7 @@ struct IntegrationsDetailView: View {
             SettingsSplitRow(
                 id: "lastfm",
                 verbatimTitle: "Last.fm",
-                description: lastfmRowPhase == .connecting ? nil : "Report the music you play to Last.fm.",
+                description: TrackerRowPhase(lastfm.phase) == .connecting ? nil : SettingsSearchPage.lastfm.trackerDescription,
             ) {
                 if case let .connecting(authURL, _) = lastfm.phase {
                     LastFmConnectingView(
@@ -239,7 +218,7 @@ struct IntegrationsDetailView: View {
                     )
                 } else {
                     trackerActionBar(
-                        phase: lastfmRowPhase,
+                        phase: TrackerRowPhase(lastfm.phase),
                         onConnect: { lastfm.connect() },
                         onCancel: { lastfm.cancelConnect() },
                         onDisconnect: { Task { await lastfm.disconnect() } }
@@ -270,9 +249,12 @@ struct IntegrationsDetailView: View {
 
         #if os(tvOS)
         if inWorkspace {
-            let phases = [traktRowPhase, simklRowPhase, wetrakrRowPhase, anilistRowPhase, malRowPhase, lastfmRowPhase]
+            let phases: [TrackerRowPhase] = [
+                .init(trakt.phase), .init(simkl.phase), .init(wetrakr.phase),
+                .init(anilist.phase), .init(mal.phase), .init(lastfm.phase)
+            ]
             trackers = zip(trackers, phases).map { row, phase in
-                let page = row.page(summary: statusLabel(phase))
+                let page = row.page(summary: phase.summary)
                 if case .connected = phase { return page.groupedContent() }
                 return page
             }
@@ -292,18 +274,8 @@ struct IntegrationsDetailView: View {
             #endif
             trackers.append(row)
         }
-        return trackers.filter { $0.id != "wetrakr" || wetrakr.isConfigured } + watchStatus
-    }
-
-    private func statusLabel(_ phase: TrackerRowPhase) -> Text {
-        switch phase {
-        case .loading: Text("Checking status…")
-        case .unavailable: Text("Unavailable")
-        case .disconnected: Text("Not connected")
-        case .connecting: Text("Connecting…")
-        case let .connected(username): Text(verbatim: username)
-        case .error: Text("Needs attention")
-        }
+        let pages = SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: true, publicMetaDB: publicMetaDB != nil)
+        return pages.compactMap { page in trackers.first { $0.id == page.trackerAccount?.rowID } } + watchStatus
     }
 
     /// The status + action controls shown in a tracker's detail pane for every
@@ -372,90 +344,6 @@ struct IntegrationsDetailView: View {
     // MARK: - Row phase mapping
 
     private var canSyncAcrossServers: Bool { serverCount >= 2 }
-
-    private var traktRowPhase: TrackerRowPhase {
-        switch trakt.phase {
-        case .unknown, .savingConnection: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .connecting, .authorizing: .connecting
-        case let .connected(name): .connected(name)
-        case .error(let message): .error(message)
-        case .syncError(let message, _): .error(message)
-        }
-    }
-
-    private var simklRowPhase: TrackerRowPhase {
-        switch simkl.phase {
-        case .unknown: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .connecting: .connecting
-        case let .connected(name): .connected(name)
-        case .error(let message): .error(message)
-        }
-    }
-
-    private var anilistRowPhase: TrackerRowPhase {
-        switch anilist.phase {
-        case .unknown: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .awaitingToken: .connecting
-        case let .connected(name): .connected(name)
-        case .error(let message): .error(message)
-        }
-    }
-
-    private var wetrakrRowPhase: TrackerRowPhase {
-        switch wetrakr.phase {
-        case .unknown, .savingConnection: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .connecting, .authorizing: .connecting
-        case let .connected(name): .connected(name)
-        case let .error(message), let .syncError(message, _): .error(message)
-        }
-    }
-
-    private var malRowPhase: TrackerRowPhase {
-        switch mal.phase {
-        case .unknown: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .awaitingAuthorizationCode: .connecting
-        case let .connected(name): .connected(name)
-        case .error(let message): .error(message)
-        }
-    }
-
-    private var lastfmRowPhase: TrackerRowPhase {
-        switch lastfm.phase {
-        case .unknown: .loading
-        case .unavailable: .unavailable
-        case .disconnected: .disconnected
-        case .connecting: .connecting
-        case let .connected(name): .connected(name)
-        case .error(let message): .error(message)
-        }
-    }
-}
-
-// MARK: - Tracker phase
-
-/// The state a tracker row can be in (abstracted from service-specific enums).
-enum TrackerRowPhase: Equatable {
-    case loading
-    case unavailable
-    case disconnected
-    case connecting
-    case connected(String)
-    /// Carries WHY, which every service's own phase already knew and this
-    /// abstraction used to drop on the floor. "Couldn't connect" on its own sends
-    /// someone to check their network when the tracker has actually rejected the
-    /// app's credentials — and Retry cannot fix that, so the vague message costs
-    /// real time.
-    case error(LocalizedStringResource?)
 }
 
 // MARK: - AniList Relay Code Entry (expanded panel)
@@ -522,42 +410,6 @@ struct MALAuthorizationCodeEntryView: View {
     }
 }
 
-/// Keep the credential-bearing QR payload separate from its human-readable website.
-struct TrackerPhoneEntryPanel<Controls: View>: View {
-    let instruction: LocalizedStringKey?
-    let qrPayload: String?
-    let website: String
-    @ViewBuilder let controls: Controls
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let instruction {
-                Text(instruction)
-                    .font(.callout)
-                    .plozzForeground(.secondary)
-            }
-            HStack(alignment: .center, spacing: 32) {
-                if let qrPayload {
-                    QRCodeView(qrPayload)
-                        .frame(width: 160, height: 160)
-                        .padding(10)
-                        .background(.white, in: RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.control))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("QR code")
-                        .accessibilityAddTraits(.isImage)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: website)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    controls
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Shared Components
 
 /// Last.fm desktop-auth connecting view. Shows a QR to the Last.fm approval page;
@@ -606,7 +458,7 @@ struct DeviceCodeConnectingView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 32) {
-            QRCodeView(activationURL)
+            QRCodeView(TrackerPairingLink.activationURL(verificationURL: verificationURL, code: userCode))
                 .frame(width: 180, height: 180)
                 .padding(12)
                 .background(.white, in: RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.control))
@@ -627,7 +479,7 @@ struct DeviceCodeConnectingView: View {
                     .padding(.vertical, 12)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.control))
                 HStack(spacing: 14) {
-                    TraktExpiryCountdown(expiresAt: expiresAt, lifetime: codeLifetime)
+                    TrackerExpiryCountdown(expiresAt: expiresAt, lifetime: codeLifetime)
                         .frame(width: 64, height: 64)
                     Text("Waiting for approval…")
                         .font(.callout)
@@ -642,57 +494,12 @@ struct DeviceCodeConnectingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var activationURL: String {
-        let encoded = userCode.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userCode
-        // Simkl uses path-based PIN URLs (e.g. simkl.com/pin/ABC12)
-        if verificationURL.contains("simkl.com/pin") {
-            let base = verificationURL.hasSuffix("/") ? verificationURL : verificationURL + "/"
-            return "\(base)\(encoded)"
-        }
-        return "\(verificationURL)?code=\(encoded)"
-    }
-
     private var displayURL: String {
         var trimmed = verificationURL
         for prefix in ["https://", "http://"] where trimmed.hasPrefix(prefix) {
             trimmed.removeFirst(prefix.count)
         }
         return trimmed
-    }
-}
-
-/// Compact ring that depletes over the life of a device code.
-struct TraktExpiryCountdown: View {
-    let expiresAt: Date
-    let lifetime: TimeInterval
-
-    var body: some View {
-        TimelineView(.animation) { context in
-            let remaining = max(0, expiresAt.timeIntervalSince(context.date))
-            let fraction = lifetime > 0 ? remaining / lifetime : 0
-            let tint: Color = remaining <= 30 ? .orange : .accentColor
-
-            ZStack {
-                Circle()
-                    .stroke(tint.opacity(0.18), lineWidth: 6)
-                Circle()
-                    .trim(from: 0, to: fraction)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(Self.format(remaining, lifetime: lifetime))
-                    .font(PlozzTypography.countdown(size: 20))
-                    .foregroundStyle(tint)
-                    .contentTransition(.numericText())
-            }
-            .animation(.easeOut(duration: 0.3), value: tint)
-            .accessibilityLabel("Code expires in \(Self.format(remaining, lifetime: lifetime))")
-        }
-    }
-
-    private static func format(_ remaining: TimeInterval, lifetime: TimeInterval) -> String {
-        let cap = lifetime > 0 ? Int(lifetime.rounded(.up)) - 1 : Int.max
-        let total = min(Int(remaining.rounded(.up)), cap)
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 

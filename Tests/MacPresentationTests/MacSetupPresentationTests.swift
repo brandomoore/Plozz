@@ -108,6 +108,25 @@ extension XCTestCase {
         try open()
         await fulfillment(of: [chosen, ended], timeout: 3)
     }
+
+    func selectMenuItem(_ title: String, replacing previous: String?, in window: NSWindow, at point: CGPoint,
+                        choices: [String]? = nil, submenu: String? = nil) async throws {
+        try await choose(title, in: submenu, inspect: { menu in
+            if let choices {
+                let enabled = menu.items.filter { $0.isEnabled && !$0.isHidden && !$0.title.isEmpty }
+                XCTAssertEqual(enabled.map(\.title).sorted(), choices.sorted())
+                if let previous, !choices.contains(previous) {
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isEnabled, false)
+                    XCTAssertEqual(menu.item(withTitle: previous)?.isHidden, false)
+                }
+            }
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), previous.map { [$0] } ?? [])
+        }) { try click(window, at: point) }
+        // Leave AppKit's menu tracking loop before sending the next click.
+        await withCheckedContinuation { continuation in
+            RunLoop.main.perform(inModes: [.default]) { continuation.resume() }
+        }
+    }
 }
 
 @MainActor
@@ -342,7 +361,8 @@ final class MacSetupPresentationTests: XCTestCase {
         session.open(video, title: "Beyond the Horizon")
         let player = try XCTUnwrap(session.player)
         XCTAssertEqual(player.engine.volume, 0)
-        let host = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer)
+            .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance)))
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 760, height: 480),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -460,6 +480,77 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let timeline = slider.convert(slider.bounds, to: nil)
         let captionsButton = CGPoint(x: host.bounds.midX + 250, y: timeline.midY)
+        func primaryWidth() throws -> Int {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let region = CGRect(x: host.bounds.midX - 220, y: host.isFlipped ? host.bounds.height - 210 : 65,
+                                width: 440, height: 145)
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: region))
+            host.cacheDisplay(in: region, to: image)
+            var left = image.pixelsWide, right = 0
+            for y in stride(from: 0, to: image.pixelsHigh, by: 3) {
+                for x in stride(from: 0, to: image.pixelsWide, by: 3) {
+                    guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          c.brightnessComponent > 0.8, c.saturationComponent > 0.4,
+                          (0.11...0.17).contains(c.hueComponent) else { continue }
+                    left = min(left, x)
+                    right = max(right, x)
+                }
+            }
+            return right - left
+        }
+        let originalWidth = try primaryWidth()
+        XCTAssertGreaterThan(originalWidth, 0)
+        let existing = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        func editor() -> NSWindow? {
+            NSApp.windows.first {
+                guard $0.isVisible, !existing.contains(ObjectIdentifier($0)), let content = $0.contentView else { return false }
+                return firstView(NSSegmentedControl.self, in: content)?.segmentCount == 5
+            }
+        }
+        try await waitFor("The style editor did not open above the caption control") {
+            player.subtitlePresentation == .style && editor()?.alphaValue == 1
+        }
+        let popover = try XCTUnwrap(editor())
+        let content = try XCTUnwrap(popover.contentView)
+        XCTAssertGreaterThan(popover.frame.midY, window.convertPoint(toScreen: captionsButton).y)
+        let tabs = try XCTUnwrap(firstView(NSSegmentedControl.self, in: content))
+        let tabFrame = tabs.convert(tabs.bounds, to: nil)
+        try queueClick(popover, at: CGPoint(x: tabFrame.midX + 16, y: tabFrame.midY - 122))
+        try await waitFor("The text size slider did not update the paused player") {
+            player.captionStyle.fontScale > 1 && player.captionStyle.fontScale == model.style.fontScale
+        }
+        XCTAssertEqual(model.resolvedLiveTVStyle.fontScale, 1)
+        XCTAssertEqual(MacViewer(profileID: session.profileID, defaults: defaults).subtitles.style.fontScale,
+                       model.style.fontScale)
+        for index in 0..<tabs.segmentCount {
+            tabs.selectedSegment = index
+            XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target))
+            await Task.yield()
+            content.layoutSubtreeIfNeeded()
+            popover.displayIfNeeded()
+            let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try attach(bitmap, name: "SubtitleEditor-\(index)")
+        }
+        XCTAssertGreaterThan(try primaryWidth(), originalWidth * 12 / 10)
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertEqual(model.resolvedLiveTVStyle.textColor, .white)
+        // The player can keep keyboard focus while the popover is open.
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        NSApp.sendEvent(escape)
+        try await waitFor("Escape did not end subtitle editing") { player.subtitlePresentation == nil }
+        try await waitFor("The popover stayed visible") { !popover.isVisible }
+        XCTAssertTrue(session.player === player && player.controls)
+        try await choose("Customize subtitle style") { try queueClick(window, at: captionsButton) }
+        try await waitFor("The editor could not reopen") { editor()?.alphaValue == 1 }
+        let reopened = try XCTUnwrap(editor())
+        let bounds = try XCTUnwrap(reopened.contentView).bounds
+        try queueClick(reopened, at: .init(x: bounds.width - 60, y: bounds.height - 40))
+        try await waitFor("Done did not close the editor") { player.subtitlePresentation == nil && !reopened.isVisible }
         try await choose("Later", in: "Subtitle Timing") { try queueClick(window, at: captionsButton) }
         try await waitFor("Direct subtitle timing action failed") { player.subtitleDelay == 0.25 }
         try await choose("Off", in: "Secondary Subtitles") { try queueClick(window, at: captionsButton) }
@@ -883,8 +974,10 @@ final class MacSetupPresentationTests: XCTestCase {
                   albumTitle: "The Long Way Home", artistName: "June Vale & The Night Orchestra", artworkURL: art),
             .init(id: "2", title: "Northern Lights", albumTitle: "Western Coast", artistName: "Echo Grove", artworkURL: art)
         ], startingAt: 0)
-        for (step, index) in [0, 1, 0, 1, 0, 1, 0, 1].enumerated() {
-            try await waitFor("No music player") { session.player?.isMusic == true && session.queueIndex == index }
+        for (step, index) in [0, 1, 0, 1, 0, 1, 0, 0, 1, 1].enumerated() {
+            try await waitFor("No music player at step \(step), expected index \(index)") {
+                session.player?.isMusic == true && session.queueIndex == index
+            }
             let player = try XCTUnwrap(session.player)
             XCTAssertEqual(player.engine.volume, 0)
             let scheme: ColorScheme = index == 0 ? .light : .dark
@@ -946,7 +1039,11 @@ final class MacSetupPresentationTests: XCTestCase {
             switch step {
             case 0:
                 try await checkMusicScrubber(slider, player: player, host: host, glass: false)
+                await player.seek(8)?.value
                 try click(window, at: control(in: window, offset: 58))
+                try await waitFor("Previous did not restart the first song in place") {
+                    player.pendingPosition == nil && player.engine.currentTime < 1
+                }
                 XCTAssertTrue(session.player === player)
                 let before = slider.doubleValue
                 XCTAssertTrue(slider.accessibilityPerformIncrement())
@@ -963,15 +1060,18 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(renderedShelf(host), name: "Mini-narrow-459")
                 XCTAssertTrue(firstView(AVRoutePickerView.self, in: host)?.player === native)
                 XCTAssertEqual(player.state, .paused)
-                try await choose("Repeat", inspect: { menu in
+                try await choose("Repeat all", in: "Repeat", inspect: { choices in
+                    XCTAssertNotNil(choices.item(withTitle: "Repeat one"))
+                    XCTAssertNotNil(choices.item(withTitle: "Repeat off"))
+                    guard let menu = choices.supermenu else { return XCTFail("Missing options menu") }
                     XCTAssertNotNil(menu.item(withTitle: "Shuffle"))
-                    XCTAssertNotNil(menu.item(withTitle: "Close Player"))
+                    XCTAssertNotNil(menu.item(withTitle: "Close player"))
                     XCTAssertTrue(menu.item(withTitle: "Clear Up Next")?.isEnabled == true)
-                    XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Skip Back") || $0.title.hasPrefix("Skip Forward") })
+                    XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Jump back") || $0.title.hasPrefix("Jump forward") })
                 }) {
                     try queueClick(window, at: control(in: window, offset: -126))
                 }
-                try await waitFor("Compact player didn't enable repeat") { session.repeatQueue }
+                try await waitFor("Compact player didn't enable repeat") { session.repeatMode == .all }
                 try click(window, at: control(in: window, offset: 58))
                 try await waitFor("Compact player didn't resume") { player.state == .playing }
                 window.setContentSize(.init(width: 760, height: 114))
@@ -979,7 +1079,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     host.layoutSubtreeIfNeeded()
                     return slider.bounds.width > 250
                 }
-                XCTAssertTrue(session.repeatQueue)
+                XCTAssertEqual(session.repeatMode, .all)
                 try click(window, at: control(in: window, offset: 122))
             case 1:
                 let occurrence = session.queueOccurrences[index]
@@ -993,6 +1093,9 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(window, at: control(in: window, offset: 122))
             case 2:
                 try click(window, at: control(in: window, offset: 58))
+                XCTAssertTrue(session.player === player, "Previous on the first song must not wrap to the last song")
+                XCTAssertEqual(session.queueIndex, 0)
+                try click(window, at: control(in: window, offset: 122))
             case 3:
                 if window.occlusionState.contains(.visible) {
                     await player.seek(6)?.value
@@ -1008,25 +1111,47 @@ final class MacSetupPresentationTests: XCTestCase {
                 try click(panel, at: .init(x: 135, y: panel.contentLayoutRect.height - 122))
                 try await waitFor("History didn't select the prior track") { session.player !== player }
             case 4, 5:
+                let generation = session.musicSkip.generation
                 player.seek(19)
                 try await waitFor("The track did not advance at EOF") { session.player !== player }
                 XCTAssertEqual(player.state, .ended)
                 XCTAssertEqual(session.queueIndex, index == 0 ? 1 : 0)
+                XCTAssertEqual(session.musicSkip.generation, generation + 1)
             case 6:
                 try click(window, at: control(in: window, offset: 154))
-                try await waitFor("Repeat button did not disable") { !session.repeatQueue }
+                try await waitFor("Repeat button did not select one") { session.repeatMode == .one }
+                let occurrence = session.queueOccurrences[index]
+                let generation = session.musicSkip.generation
+                player.seek(19)
+                try await waitFor("Repeat One did not replay the current occurrence") { session.player !== player }
+                XCTAssertEqual(player.state, .ended)
+                XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
+                XCTAssertEqual(session.musicSkip.generation, generation + 1)
+            case 7:
+                XCTAssertEqual(session.repeatMode, .one)
+                try click(window, at: control(in: window, offset: 122))
+            case 8:
+                try click(window, at: control(in: window, offset: 154))
+                try await waitFor("Repeat button did not disable") { session.repeatMode == .off }
                 let tracks = session.queue
-                try await choose("Close Player") {
+                try await choose("Close player") {
                     try queueClick(window, at: control(in: window, offset: -179))
                 }
                 try await waitFor("Close left the music queue active") { session.player == nil && session.queue.isEmpty }
                 session.playTracks(tracks, startingAt: 1)
             default:
+                let generation = session.musicSkip.generation
                 try click(window, at: control(in: window, offset: 122))
                 XCTAssertTrue(session.player === player)
                 player.seek(19)
-                try await waitFor("The final track repeated with Repeat off") { session.player == nil }
+                try await waitFor("The final track repeated with Repeat off") { session.musicFinished }
                 XCTAssertEqual(player.state, .ended)
+                XCTAssertTrue(session.player === player)
+                XCTAssertEqual(session.queueIndex, 1)
+                XCTAssertEqual(session.queue.count, 2)
+                XCTAssertEqual(session.musicSkip.generation, generation)
+                session.closePlayer()
+                XCTAssertNil(session.player)
                 XCTAssertTrue(session.queue.isEmpty)
             }
         }
@@ -1070,7 +1195,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(session.queue.count, 5)
         XCTAssertNotNil(session.failure)
         session.failure = nil
-        session.advance(by: 1)
+        session.advance(.next)
         try await waitFor("Play Next didn't select the inserted occurrence") {
             session.player?.isMusic == true && session.queueIndex == 1 && !session.busy
         }
@@ -1189,7 +1314,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Shuffled selection did not open") { session.player != nil && session.queueIndex == 4 && !session.busy }
         let last = try XCTUnwrap(session.player)
         XCTAssertEqual(last.engine.volume, 0)
-        session.repeatQueue = true
+        session.repeatMode = .all
         let wide = NSHostingView(rootView: MacMiniPlayer(player: last).environment(session).environment(\.colorScheme, .dark))
         wide.sizingOptions = []
         previewWindow.appearance = NSAppearance(named: .darkAqua)
@@ -1282,6 +1407,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
         let root = try XCTUnwrap(session.library)
         let viewer = try XCTUnwrap(session.viewer)
+        viewer.musicPlayer.appearance = .artwork
         viewer.hero.settings.isEnabled = false
         try session.moveSetup(viewer, to: .theme)
         try session.moveSetup(viewer, to: .lockOffer)
@@ -1334,10 +1460,22 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(commands.changePlaybackPositionCommand.isEnabled)
         XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyMediaType] as? UInt, MPNowPlayingInfoMediaType.audio.rawValue)
         let systemCommand = try XCTUnwrap(player.engine.nowPlayingCommandInterceptor)
-        session.repeatQueue = true
+        session.repeatMode = .all
         XCTAssertTrue(commands.previousTrackCommand.isEnabled)
-        session.repeatQueue = false
+        session.repeatMode = .off
         XCTAssertFalse(commands.previousTrackCommand.isEnabled)
+        let generation = session.musicSkip.generation
+        session.advance(.previous)
+        XCTAssertEqual(session.musicSkip.generation, generation)
+        await player.seek(6)?.value
+        try await waitFor("System Previous didn't enable for restart") { commands.previousTrackCommand.isEnabled }
+        session.advance(.previous)
+        let restartDirection = session.musicSkip.direction
+        XCTAssertEqual(session.musicSkip.generation, generation + 1)
+        try await waitFor("System Previous didn't reset after restarting") {
+            !commands.previousTrackCommand.isEnabled && player.pendingPosition == nil && player.engine.currentTime < 1
+        }
+        XCTAssertTrue(session.player === player)
         let mini = try XCTUnwrap(firstView(NSSlider.self, in: host))
         let firstPicker = try XCTUnwrap(firstView(AVRoutePickerView.self, in: host))
         let firstNative = try XCTUnwrap(player.engine.nativeAudioOnlyPlayer)
@@ -1478,7 +1616,9 @@ final class MacSetupPresentationTests: XCTestCase {
                     sawDissolve = true
                 }
                 if panel == .queue ? (queue > 0.82 && lyrics < 0.28) : (lyrics > 0.92 && queue < 0.24) {
-                    XCTAssertTrue(sawDissolve, "Switched to \(panel) without a dissolve")
+                    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                        XCTAssertTrue(sawDissolve, "Switched to \(panel) without a dissolve")
+                    }
                     return
                 }
             }
@@ -1505,11 +1645,13 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(window.styleMask.contains(.fullScreen))
         XCTAssertTrue(session.player === player)
         XCTAssertTrue(firstView(NSSlider.self, in: host) === mini)
-        session.advance(by: 1)
+        session.advance(.next)
+        XCTAssertNotEqual(session.musicSkip.direction, restartDirection)
+        XCTAssertEqual(session.musicSkip.generation, generation + 2)
         // In this 1100-point fixture the Next symbol straddles x=345. Its first
         // triangle travels under the second; dimming the whole button isn't motion.
         let skipDeadline = ContinuousClock.now + .seconds(1)
-        while true {
+        while !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let frame = try await compositedFixture(window)
             let scale = window.backingScaleFactor
             func ink(_ columns: Range<Int>) -> Int {
@@ -1578,7 +1720,7 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         let original = try await sampleCover("Dock-Before")
         XCTAssertGreaterThan(original.blueComponent - original.greenComponent, 0.35)
-        session.advance(by: 1)
+        session.advance(.next)
         try await waitFor("New song didn't start loading") { session.preparingMusic && session.player == nil }
         let loading = try await sampleCover("Dock-Preparing")
         XCTAssertGreaterThan(loading.blueComponent - loading.greenComponent, 0.35)
@@ -1869,7 +2011,7 @@ final class MacSetupPresentationTests: XCTestCase {
         session.editQueue(.shuffle, for: music)
         session.enqueue([other, song], at: .next, from: scope, for: music)
         session.editQueue(.move(session.queueOccurrences[1], by: 1), for: music)
-        session.repeatQueue = true
+        session.repeatMode = .all
         let edited = session.queueOccurrences
         let seek = try XCTUnwrap(music.seek(7))
         await seek.value
@@ -1893,7 +2035,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNil(session.musicReturn)
         XCTAssertEqual(session.queueOccurrences, edited)
         session.finished(music)
-        session.advance(by: 1)
+        session.advance(.next)
         XCTAssertTrue(session.player === playingVideo)
         session.closePlayer()
         let saved = try XCTUnwrap(session.musicReturn)
@@ -1919,7 +2061,8 @@ final class MacSetupPresentationTests: XCTestCase {
         print("MAC_MUSIC_RETURN advancing=\(start.duration(to: .now)) position=\(resumed.engine.currentTime)")
         XCTAssertEqual(resumed.engine.currentTime, saved.position, accuracy: 0.7)
         XCTAssertEqual(resumed.engine.volume, 0)
-        XCTAssertTrue(session.queueShuffled && session.repeatQueue)
+        XCTAssertTrue(session.queueShuffled)
+        XCTAssertEqual(session.repeatMode, .all)
         XCTAssertEqual(session.queueOccurrences, edited)
         XCTAssertEqual(session.queueOccurrences[session.queueIndex], occurrence)
         session.discardMusic(saved.id)
@@ -2051,7 +2194,7 @@ final class MacSetupPresentationTests: XCTestCase {
         window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
         host.layoutSubtreeIfNeeded()
-        try await choose("Close Player") {
+        try await choose("Close player") {
             try queueClick(window, at: CGPoint(x: 704, y: 38))
         }
         try await waitFor("Close kept the parked queue") { session.musicReturn == nil && session.queue.isEmpty }
@@ -2190,16 +2333,25 @@ final class MacSetupPresentationTests: XCTestCase {
             }
             viewer.appearance.theme = scheme == .dark ? .dark : .light
             viewer.appearance.gradientEnabled = true
+            try await render("AddProfile-\(scheme == .dark ? "dark" : "light")",
+                             size: CGSize(width: 480, height: 400), scheme: scheme) {
+                MacNewProfile(session: session).macAppearance(viewer.appearance)
+            }
+            try await render("ManageProfiles-\(scheme == .dark ? "dark" : "light")",
+                             size: CGSize(width: 510, height: 480), scheme: scheme) {
+                MacProfileManagement(session: session) { _, _ in XCTFail("Unexpected Plex selection") }
+                    .macAppearance(viewer.appearance)
+            }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: true)
             viewer.hero.settings.randomLibraryKeys = ["\(account.id):1"]
             for page in [MacPlaybackSettings.Page.appearance, .home, .libraries, .playback, .subtitles] {
-                try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-560",
-                                 size: CGSize(width: 560, height: 580), scheme: scheme) {
+                try await render("Settings\(page)-\(scheme == .dark ? "dark" : "light")-760",
+                                 size: CGSize(width: 760, height: 580), scheme: scheme) {
                     MacPlaybackSettings(session: session, page: page).defaultAppStorage(defaults)
                 }
             }
-            try await render("PlayerTabs-\(scheme == .dark ? "dark" : "light")-560",
-                             size: CGSize(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+            try await render("PlayerTabs-\(scheme == .dark ? "dark" : "light")-760",
+                             size: CGSize(width: 760, height: 580), scheme: scheme, scrollToEnd: true) {
                 MacPlaybackSettings(session: session, page: .playback).defaultAppStorage(defaults)
             }
             viewer.hero.settings.setEnabled(.randomFromLibrary, enabled: false)
@@ -2208,7 +2360,7 @@ final class MacSetupPresentationTests: XCTestCase {
                              size: CGSize(width: 430, height: 380), scheme: scheme) {
                 MacHome.MacHomeRows(home: library.home, choices: MacHome.choices(for: library))
             }
-            for section in [MacSubtitleSettings.Section.background, .secondary] {
+            for section in [SettingsSearchSubtitlePage.background, .dual, .outline, .formatting] {
                 try await render("Caption\(section)-\(scheme == .dark ? "dark" : "light")-560",
                                  size: CGSize(width: 560, height: 540), scheme: scheme) {
                     MacSubtitleSettings(model: viewer.subtitles, supportsLiveTV: true, live: section == .background, section: section)
@@ -2416,14 +2568,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 let violet: (NSColor) -> Bool = {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
-                try await waitFor("Library cover had not reached the trailing quarter card") {
-                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - 4,
+                try await waitFor("Library cover had not reached the last card") {
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(70 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
-                let home = try await rendered("Shelves", x: 256, y: 350, matches: violet)
+                let home = try await rendered("Shelves", x: 278, y: 350, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
-                let cardWidth = try assertQuarterCard(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
+                let cardWidth = try assertWholeCards(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
                 let secondOffset = cardWidth + 16
@@ -2442,7 +2594,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard ContinuousClock.now < deadline else { return XCTFail("Detail never requested extras") }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                let detail = try await rendered("Detail", x: Int(size.width) - 50, y: 70) { color in
+                // Wait for the opening zoom to reach the trailing edge, not just the center of the artwork.
+                let detail = try await rendered("Detail", x: Int(size.width) - 3, y: 70) { color in
                     color.blueComponent > color.redComponent + 0.25 && color.alphaComponent > 0.99
                 }
                 try assertHeroBlendsIntoPage(detail, size: size, detail: true)
@@ -2595,7 +2748,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let rect = view.convert(view.bounds, to: nil)
                 try queueClick(window, at: .init(x: rect.midX, y: rect.midY))
             }
-            try await choose("Name", in: "Sort by", open: openMenu)
+            try await choose("Name", in: "Sort By", open: openMenu)
             try await waitFor("Watchlist sort didn't change") { library.watchlistBrowse.preferences.sort == choice.sort }
             try await choose("Movies", in: "Filter", open: openMenu)
             try await rendered("Movies", filtered: true, custom: true)
@@ -2745,7 +2898,24 @@ final class MacSetupPresentationTests: XCTestCase {
         root.home.applyRows(change.sections, choices: choices)
         let catalog = root.liveCatalog
         let model = catalog.model
+        let update = try XCTUnwrap(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active))
+        XCTAssertEqual(update.authorizations, [playlist.account.id: playlist.liveAuthorizationID])
+        XCTAssertNil(MacLiveGuideLifecycle.request(for: root, session: session, phase: .inactive))
         await catalog.loadHome()
+        let retained = catalog.snapshot
+        let started = expectation(description: "Guide updater entered its initial wait")
+        let updating = Task { @MainActor in
+            started.fulfill()
+            await catalog.updateSavedGuides(update)
+        }
+        await fulfillment(of: [started], timeout: 5)
+        catalog.setViewSetting(\.guideUpdateInterval, to: .off)
+        XCTAssertNil(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active))
+        updating.cancel()
+        await updating.value
+        XCTAssertEqual(catalog.snapshot, retained)
+        catalog.setViewSetting(\.guideUpdateInterval, to: .hourly)
+        XCTAssertNotEqual(MacLiveGuideLifecycle.request(for: root, session: session, phase: .active), update)
         let nature = try XCTUnwrap(catalog.snapshot.channels.first { $0.name == "Nature" })
         let logoURL = try XCTUnwrap(nature.logoURL)
         let cinema = try XCTUnwrap(catalog.snapshot.channels.first { $0.name == "Cinema" })
@@ -2775,14 +2945,19 @@ final class MacSetupPresentationTests: XCTestCase {
             session.liveBuffer = owner === family ? .tenSeconds : .automatic
             let label = "\(scheme == .light ? "light" : "dark")-\(Int(size.width))"
             viewer.appearance.theme = scheme == .light ? .light : .dark
-            let host = NSHostingView(rootView: MacBrowser(library: root).environment(session).macAppearance(viewer.appearance))
+            let host = NSHostingView(rootView: MacBrowser(library: root)
+                .modifier(MacLiveGuideLifecycle(library: root))
+                .environment(session).macAppearance(viewer.appearance))
             host.sizingOptions = []
             let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
-            defer { window.close() }
+            defer {
+                window.contentView = nil
+                window.close()
+            }
             try await waitFor("Live TV discovery did not publish all three sources") { root.liveTVAccounts.count == 3 }
             try await waitFor("Home did not populate live channels") { catalog.snapshot.channels.first?.id.channelID == station.id }
             try await waitFor("Home did not load the channel logo") {
@@ -2814,7 +2989,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertTrue(table.visibleRect.contains(location))
                 try queueClick(window, at: row.convert(point, to: nil))
             }
-            func search(_ value: String, in table: NSTableView, empty: Bool = false) async throws {
+            func search(_ value: String, in table: NSTableView, empty: Bool = false, rows: Int = 2) async throws {
                 let frame = try XCTUnwrap(host.superview)
                 try await waitFor("Missing channel search") { firstView(NSSearchField.self, in: frame) != nil }
                 let field = try XCTUnwrap(firstView(NSSearchField.self, in: frame))
@@ -2824,7 +2999,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 if value.isEmpty { editor.deleteBackward(nil) }
                 else { editor.insertText(value, replacementRange: editor.selectedRange()) }
                 try await waitFor("Channel search did not update the filtered list") {
-                    table.numberOfRows == 2 && (table.rect(ofRow: 1).height <= 32) == empty
+                    table.numberOfRows == rows && (table.rect(ofRow: 1).height <= 32) == empty
                 }
             }
             func selectFilter(_ title: String, rows: Int) async throws {
@@ -2880,6 +3055,12 @@ final class MacSetupPresentationTests: XCTestCase {
                     guard let table = channelTable(in: host), table.numberOfRows == 3 else { return false }
                     return table.rect(ofRow: 1).height > table.rect(ofRow: 2).height
                 }
+                let table = try XCTUnwrap(channelTable(in: host))
+                try await search("cinema", in: table, empty: true)
+                try await search("nature", in: table)
+                XCTAssertTrue(model.query.isEmpty)
+                XCTAssertNil(model.configuredSourceID)
+                try await search("", in: table, rows: 3)
             } else if name != "Coastline" {
                 try await search(name.lowercased(), in: XCTUnwrap(channelTable(in: host)))
             }
@@ -2910,7 +3091,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try attach(bitmap, name: "LiveFavorites-\(label)")
                 let favoriteRow = try XCTUnwrap(table.rowView(atRow: 1, makeIfNecessary: false))
                 let actions = try XCTUnwrap(firstView(NSPopUpButton.self, in: favoriteRow))
-                try await choose("Hide Channel", inspect: { menu in
+                try await choose("Hide channel", inspect: { menu in
                     XCTAssertEqual(menu.item(withTitle: "Watch this channel")?.isEnabled, true)
                     XCTAssertEqual(menu.item(withTitle: "Remove from Favorites")?.isEnabled, true)
                 }) { actions.performClick(nil) }
@@ -2935,7 +3116,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 XCTAssertFalse(hiddenRequests.contains { $0.target.hasPrefix("/LiveTv/Programs?") })
                 try clickChannelControl(table, inset: 70)
                 try await waitFor("Show Channel did not restore the station") { !model.hiddenChannelIDs.contains(station.id) }
-                try await selectFilter("All Channels", rows: 3)
+                try await selectFilter("All channels", rows: 3)
                 let edited = await listener.requests.dropFirst(before)
                 XCTAssertFalse(edited.contains { $0.target.contains("PlaybackInfo") })
                 sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
@@ -3049,6 +3230,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 }
                 XCTAssertFalse(requests.contains { $0.contains("PlaybackInfo") })
             }
+            sidebar.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            try await waitFor("Closing the channel page did not retire its guide") { channelTable(in: host) == nil }
         }
         XCTAssertEqual(root.revision, homeRevision, "Live sessions do not change ordinary watch history")
         XCTAssertEqual(catalog.snapshot.recentChannels.map(\.name), ["Island", "Harbour", "Coastline"])
@@ -3075,8 +3258,8 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertThrowsError(try catalog.resolve(nature.route))
         XCTAssertTrue(try viewer.hiddenLiveTVAccounts().contains(family.account.id))
         viewer.appearance.theme = .light
-        try await render("LiveSources-light-560", size: CGSize(width: 560, height: 580), scheme: .light) {
-            MacPlaybackSettings(session: session, page: .libraries)
+        try await render("LiveSources-light-760", size: CGSize(width: 760, height: 580), scheme: .light) {
+            MacPlaybackSettings(session: session, page: .liveTV)
         }
         try root.showLiveTV(true, on: family)
         await root.discoverLiveTV()
@@ -3086,8 +3269,8 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertThrowsError(try catalog.resolve(nature.route))
         XCTAssertTrue(try catalog.resolve(replacement.route).0 === family)
         viewer.appearance.theme = .dark
-        try await render("LiveBuffer-dark-560", size: CGSize(width: 560, height: 580), scheme: .dark) {
-            MacPlaybackSettings(session: session, page: .playback)
+        try await render("LiveBuffer-dark-760", size: CGSize(width: 760, height: 580), scheme: .dark) {
+            MacPlaybackSettings(session: session, page: .liveTV)
         }
         try store.remove(id: family.account.id)
         session.tune(replacement.route)
@@ -3393,7 +3576,7 @@ final class MacSetupPresentationTests: XCTestCase {
             case "/Users/u1/Views": return .json(#"{"Items":[{"Id":"same","Name":"Series","CollectionType":"tvshows"}]}"#)
             case "/Users/u2/Views": return .json(#"{"Items":[{"Id":"same","Name":"Films","CollectionType":"movies"}]}"#)
             case "/Shows/NextUp" where request.target.contains("UserId=u1"):
-                return .json(#"{"Items":[\#(episodes)]}"#)
+                return .json(#"{"Items":[\#(episodes)],"TotalRecordCount":8}"#)
             case "/Users/u1/Items/Latest" where request.target.contains("ParentId=same"):
                 return .init(status: 403)
             case "/Users/u2/Items/Latest":
@@ -3437,7 +3620,9 @@ final class MacSetupPresentationTests: XCTestCase {
         await shelves.load(root.shelfRequests(discovering: true), for: root)
         XCTAssertEqual(Set(shelves.failures.keys), [failed])
         XCTAssertEqual(shelves.section(for: next)?.items.first?.sourceAccountID, first.accountID)
-        XCTAssertEqual(shelves.section(for: recent)?.items.first?.id, "m1")
+        let displayed = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == recent })
+        guard case .library(let shelf) = displayed.source else { return XCTFail("Missing Recently Added shelf") }
+        XCTAssertEqual(shelf.section.items.first?.id, "m1")
         XCTAssertEqual(shelves.section(for: recent)?.items.first?.sourceAccountID, second.accountID)
         XCTAssertEqual(shelves.section(for: recommendation)?.items.first?.libraryID, "same")
         let choices = MacHome.choices(for: root)
@@ -3467,15 +3652,15 @@ final class MacSetupPresentationTests: XCTestCase {
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
                 try await render("Feeds-\(label)", size: size, scheme: scheme, inspect: { image in
-                    _ = try self.assertQuarterCard(image, scale: image.pixelsWide / Int(size.width)) {
+                    _ = try self.assertWholeCards(image, scale: image.pixelsWide / Int(size.width)) {
                         $0.blueComponent > $0.redComponent + 0.2
                     }
                 }) {
                     MacBrowser(library: root).environment(session).defaultAppStorage(defaults).macAppearance(viewer.appearance)
                 }
             }
-            try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-560",
-                             size: CGSize(width: 560, height: 580), scheme: scheme) {
+            try await render("FeedSettings-\(scheme == .dark ? "dark" : "light")-760",
+                             size: CGSize(width: 760, height: 580), scheme: scheme) {
                 MacPlaybackSettings(session: session, page: .home)
             }
         }
@@ -3498,6 +3683,37 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertNotNil(shelves.failures[next])
         let afterRemoval = await listener.requests.count
         XCTAssertEqual(afterRemoval, requests.count)
+    }
+
+    func testHomePresetRequiresConfirmationAndRestoresServerMatching() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: "viewer", defaults: defaults)
+        let home = viewer.home
+        home.setGlobalRowEnabled(false, for: .watchlist)
+        let host = NSHostingView(rootView: MacHome.MacHomeRows(home: home, choices: HomeRowChoice.shared)
+            .macAppearance(viewer.appearance))
+        let window = offscreenWindow(size: .init(width: 430, height: 380))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        for confirm in [false, true] {
+            try await choose("Match server", inspect: { menu in
+                XCTAssertNotNil(menu.item(withTitle: "Combined rows"))
+                XCTAssertEqual(menu.item(withTitle: "Custom")?.state, .on)
+            }) { try queueClick(window, at: .init(x: 130, y: 28)) }
+            try await waitFor("Missing preset confirmation") { window.attachedSheet != nil }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            XCTAssertEqual(home.rowPreset, .custom)
+            if confirm { sheet.defaultButtonCell?.performClick(nil) }
+            else { sheet.cancelOperation(nil) }
+            try await waitFor("Preset confirmation did not close") { window.attachedSheet == nil }
+            XCTAssertEqual(home.rowPreset, confirm ? .matchServer : .custom)
+        }
+        XCTAssertEqual(MacViewer(profileID: "viewer", defaults: defaults).home.rowPreset, .matchServer)
     }
 
     func testMountedHomeEditorSavesCancelsResetsAndReordersRows() async throws {
@@ -3684,7 +3900,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await render("Resume\(style.rawValue)-\(label)", size: size, scheme: scheme, inspect: { image in
                     let scale = image.pixelsWide / Int(size.width)
                     func sample(_ y: Int) throws -> NSColor {
-                        try XCTUnwrap(image.colorAt(x: 256 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                        try XCTUnwrap(image.colorAt(x: 278 * scale, y: y * scale)?.usingColorSpace(.sRGB))
                     }
                     let card = try sample(85)
                     let logoPixels = (90..<136).reduce(0) { count, y in
@@ -3696,7 +3912,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     }
                     if style == .logoAndArtwork { XCTAssertGreaterThan(logoPixels, 200) }
                     else { XCTAssertEqual(logoPixels, 0) }
-                    _ = try self.assertQuarterCard(image, scale: scale) { pixel in
+                    _ = try self.assertWholeCards(image, scale: scale) { pixel in
                         switch style {
                         case .logoAndArtwork: pixel.blueComponent > pixel.redComponent + 0.4
                         case .thumbnail: pixel.redComponent > pixel.blueComponent + 0.4
@@ -3759,12 +3975,12 @@ final class MacSetupPresentationTests: XCTestCase {
                 let size = scheme == .dark ? CGSize(width: 1240, height: 800) : CGSize(width: 760, height: 480)
                 try await render("Layout\(style.rawValue)-\(label)-\(Int(size.width))", size: size, scheme: scheme, inspect: { image in
                     let scale = image.pixelsWide / Int(size.width)
-                    let width = try self.assertQuarterCard(image, scale: scale) {
+                    let width = try self.assertWholeCards(image, scale: scale) {
                         style == .poster ? $0.redComponent > $0.blueComponent + 0.4 : $0.blueComponent > $0.redComponent + 0.4
                     }
                     // Featured wordmarks occupy the lower third of the artwork.
                     let sampleY = Int(62 + width * (style == .featured ? 0.55 : 0.85))
-                    let color = try XCTUnwrap(image.colorAt(x: 254 * scale, y: sampleY * scale)?.usingColorSpace(.sRGB))
+                    let color = try XCTUnwrap(image.colorAt(x: 276 * scale, y: sampleY * scale)?.usingColorSpace(.sRGB))
                     switch style {
                     case .poster: XCTAssertGreaterThan(color.redComponent - color.blueComponent, 0.3)
                     case .featured: XCTAssertGreaterThan(color.blueComponent - color.redComponent, 0.12)
@@ -3959,6 +4175,8 @@ final class MacSetupPresentationTests: XCTestCase {
         viewer.playback.settings.autoPlayNextEpisode = true
         viewer.playback.settings.versionSelectionMode = .askEveryTime
         viewer.spoilers.settings.isEnabled = true
+        let savedStreaming = viewer.playback.settings.streaming
+        let playbackStore = PlaybackSettingsStore(defaults: defaults, namespace: viewer.namespace)
         let library = try XCTUnwrap(session.library)
         let season = try await library.provider.episodes(inSeason: "season", ofSeries: "show")
         let first = try XCTUnwrap(season.first).taggingSource(library.account.id)
@@ -4080,16 +4298,21 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertEqual(limited.engine.volume, 0)
         XCTAssertEqual(limited.streamMenu?.quality, .hd1080)
+        XCTAssertEqual(viewer.playback.settings.streaming, savedStreaming)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         XCTAssertNil(session.versionChoice.prompt)
         func editLimit(_ text: String, cancel: Bool) async throws {
             limited.reveal()
-            try await choose("Custom…", in: "Quality") { try openOptions() }
+            try await choose("Custom…", in: "Quality", inspect: { menu in
+                XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), ["1080p · 8 Mbps"])
+            }) { try openOptions() }
             try await waitFor("Custom bitrate field did not receive focus") { window.attachedSheet?.firstResponder is NSTextView }
             let sheet = try XCTUnwrap(window.attachedSheet)
             let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
             XCTAssertEqual(editor.string, "8000")
             editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             await Task.yield()
+            XCTAssertEqual(editor.string, text)
             let content = try XCTUnwrap(sheet.contentView)
             content.layoutSubtreeIfNeeded()
             sheet.displayIfNeeded()
@@ -4113,6 +4336,10 @@ final class MacSetupPresentationTests: XCTestCase {
         viewer.appearance.theme = .dark
         try await editLimit("128", cancel: true)
         XCTAssertTrue(session.player === limited)
+        XCTAssertEqual(limited.state, .paused)
+        XCTAssertEqual(limited.engine.currentTime, paused, accuracy: 0.5)
+        XCTAssertEqual(limited.streamMenu?.quality, .hd1080)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         viewer.appearance.theme = .light
         try await editLimit("6500", cancel: false)
         try await waitFor("Custom limit did not resume paused playback") {
@@ -4124,6 +4351,11 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertEqual(adjusted.streamingOptions?.quality, try .custom(maximumHeight: 1080, bitrateKbps: 6500))
         XCTAssertEqual(custom.engine.currentTime, paused, accuracy: 0.5)
         XCTAssertEqual(custom.engine.volume, 0)
+        XCTAssertEqual(custom.speed, 1.25)
+        XCTAssertEqual(custom.subtitleDelay, 0.75)
+        XCTAssertEqual(custom.streamMenu?.quality, adjusted.streamingOptions?.quality)
+        XCTAssertEqual(viewer.playback.settings.streaming, savedStreaming)
+        XCTAssertEqual(playbackStore.load().streaming, savedStreaming)
         XCTAssertNil(session.versionChoice.prompt)
         let requests = await listener.requests.filter { $0.method == "POST" && $0.target.hasPrefix("/Items/b/PlaybackInfo") }
         XCTAssertEqual(requests.count, 5)
@@ -4158,11 +4390,20 @@ final class MacSetupPresentationTests: XCTestCase {
                 let offer = conversion
                     ? #""TranscodingUrl":"/Videos/film/master.m3u8?VideoCodec=h264&AudioCodec=aac","#
                     : ""
+                let base = conversion ? 20 : 10
+                let named = bitrate == 20_000_000 ? "Other" : "Signs"
                 return .json("""
                 {\(decision)"MediaSources":[{"Id":"cut","Container":"mp4","Bitrate":5200000,
                 \(offer)"SupportsDirectPlay":true,"SupportsTranscoding":\(bitrate != 500_000),
-                "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080},
+                {"Index":\(base),"Type":"Subtitle","Title":"Full","Language":"eng","Codec":"subrip","IsExternal":true},
+                {"Index":\(base + 1),"Type":"Subtitle","Title":"\(named)","Language":"eng","Codec":"subrip","IsExternal":true},
+                {"Index":\(base + 2),"Type":"Subtitle","Title":"Lyrics","Language":"eng","Codec":"subrip","IsExternal":true}]}]}
                 """)
+            case _ where path.contains("/Subtitles/"):
+                guard let id = path.split(separator: "/").first(where: { Int($0) != nil }) else { return .init(status: 404) }
+                let data = Data("1\n00:00:00,000 --> 00:00:30,000\nCaption \(id)\n\n".utf8)
+                return MacPlaybackTests.mediaResponse(request, media: data, type: "application/x-subrip", etag: "subtitle-\(id)")
             case "/Videos/film/stream.mp4":
                 return MacPlaybackTests.mediaResponse(request, media: original, type: "video/mp4", etag: "original")
             case "/Videos/film/master.m3u8":
@@ -4208,6 +4449,14 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertEqual(first.engine.volume, 0)
         try await waitFor("Initial Home refresh did not finish") { library.loaded }
+        for (id, secondary) in [(11, false), (12, true)] {
+            let track = try XCTUnwrap(first.sidecars.first { $0.id == id })
+            first.selectMenuTrack(.init(track: track, title: track.displayTitle), secondary: secondary)
+        }
+        try await waitFor("The original named files didn't decode") {
+            first.engine.subtitleCues.first?.text == "Caption 11" && first.engine.secondarySubtitleCues.first?.text == "Caption 12"
+        }
+        first.subtitleDelay = 0.75
         let revision = library.revision
         let before = await listener.requests.count
         let position = first.engine.currentTime
@@ -4221,13 +4470,26 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Converted stream did not play") {
             limited.state == .playing && limited.engine.hasFirstFrameReadyForDisplay && limited.engine.currentTime > position + 0.5
         }
+        XCTAssertEqual(video.streamingOptions?.subtitleTrack?.sourceTitle, "Signs")
+        XCTAssertEqual(video.streamingOptions?.subtitlesOff, false)
+        try await waitFor("The rendition did not load both renewed sidecar URLs") {
+            limited.engine.subtitleCues.first?.text == "Caption 21" && limited.engine.secondarySubtitleCues.first?.text == "Caption 22"
+        }
+        XCTAssertEqual(limited.subtitleDelay, 0.75)
+        limited.toggle()
+        try await waitFor("Rendition didn't pause") { limited.state == .paused }
         let returnPosition = limited.engine.currentTime
         try XCTUnwrap(limited.streamMenu).select(.quality(.original))
         try await waitFor("Returning to Maximum did not finish") { !session.busy && session.player !== limited }
         let resumed = try XCTUnwrap(session.player)
-        try await waitFor("Maximum did not resume") {
-            resumed.state == .playing && resumed.engine.hasFirstFrameReadyForDisplay && resumed.engine.currentTime > returnPosition
+        try await waitFor("Maximum didn't restore both files while paused") {
+            resumed.state == .paused && resumed.engine.hasFirstFrameReadyForDisplay &&
+                resumed.engine.subtitleCues.first?.text == "Caption 11" && resumed.engine.secondarySubtitleCues.first?.text == "Caption 12"
         }
+        XCTAssertEqual(resumed.engine.currentTime, returnPosition, accuracy: 0.5)
+        XCTAssertEqual(resumed.subtitleDelay, 0.75)
+        resumed.toggle()
+        try await waitFor("Maximum did not resume") { resumed.state == .playing && resumed.engine.currentTime > returnPosition }
         XCTAssertEqual(resumed.engine.volume, 0)
         XCTAssertEqual(try XCTUnwrap(resumed.request?.startPosition), returnPosition, accuracy: 0.5)
         let requests = await listener.requests
@@ -4251,12 +4513,128 @@ final class MacSetupPresentationTests: XCTestCase {
         let releases = requests.indices.filter { requests[$0].method == "DELETE" && requests[$0].target.contains("playSessionId=limited") }
         XCTAssertEqual(releases.count, 1)
         XCTAssertLessThan(try XCTUnwrap(releases.first), try XCTUnwrap(requests.lastIndex { $0.target.hasPrefix("/Items/film/PlaybackInfo") }))
-        try XCTUnwrap(resumed.streamMenu).select(.quality(.low))
+        try XCTUnwrap(resumed.streamMenu).select(.quality(.hd1080High))
+        try await waitFor("Losing Signs also lost the secondary file") {
+            session.player !== resumed && session.player?.engine.secondarySubtitleCues.first?.text == "Caption 12"
+        }
+        let missing = try XCTUnwrap(session.player)
+        XCTAssertNil(missing.engine.activeSubtitleTrackIndex)
+        XCTAssertEqual(missing.sidecars.map(\.sourceTitle), ["Full", "Other"])
+        missing.selectSubtitleOff(secondary: false)
+        missing.selectSubtitleOff(secondary: true)
+        try XCTUnwrap(missing.streamMenu).select(.quality(.hd1080))
+        try await waitFor("Off did not survive the next quality switch") {
+            session.player !== missing && session.player?.state == .playing && session.player?.canChangeStream == true
+        }
+        let off = try XCTUnwrap(session.player)
+        guard case .video(let offRequest) = off.request else { return XCTFail("Missing replacement request") }
+        XCTAssertEqual(offRequest.streamingOptions?.subtitlesOff, true)
+        XCTAssertNil(off.engine.activeSubtitleTrackIndex)
+        XCTAssertNil(off.engine.activeSecondarySubtitleTrackIndex)
+        XCTAssertEqual(off.sidecars.count, 3)
+        let beforeRefusal = await listener.requests.count
+        try XCTUnwrap(off.streamMenu).select(.quality(.low))
         try await waitFor("Refused quality did not surface a failure") { !session.busy && session.failure != nil }
         XCTAssertNil(session.player)
         try await waitFor("Returning to the library did not refresh watch history") { library.revision != revision }
-        let remaining = await listener.requests.dropFirst(requests.count)
+        let remaining = await listener.requests.dropFirst(beforeRefusal)
         XCTAssertFalse(remaining.contains { $0.target.hasPrefix("/Videos/film/") })
+    }
+
+    func testCompletedDetailDownloadConfirmsOnlyTheSelectedCopyForTheCurrentViewer() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        let storage = MacPlaybackTests.TemporaryStorage(root: directory)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Library", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: suite, accessToken: "fixture"))
+        let owner = try XCTUnwrap(session.library)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+                                         store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
+                                         storageOverride: storage, observer: StaticDownloadNetworkObserver(.unsatisfied),
+                                         notificationClient: DownloadNotificationClientStub())
+        defer { downloads.retire(); session.library?.deactivate() }
+        let account = owner.account
+        let movie = MediaItem(id: "movie", title: "Crossing", kind: .movie, sourceAccountID: account.id)
+        let version = MediaVersion(id: "4k", sourceItemID: "alternate", sourceAccountID: account.id)
+        func saved(_ id: String) throws -> DownloadedMediaRecord {
+            let record = DownloadedMediaRecord(
+                identity: .sameItemID("alternate"), versionID: id, versionLabel: id, sourceKind: .managedHTTP,
+                status: .completed, managedHTTPSource: .init(provider: .jellyfin, accountID: account.id,
+                                                            itemID: "alternate", mediaSourceID: id),
+                localFileName: "saved.mp4", snapshot: .init(title: movie.title, kind: .movie, sourceAccountID: account.id,
+                                                           sourceItemID: "alternate", sourceUserID: account.userID))
+            try FileManager.default.createDirectory(at: storage.pinnedFolderURL(forKey: record.identityKey),
+                                                    withIntermediateDirectories: true)
+            try Data(id.utf8).write(to: storage.pinnedFileURL(for: record))
+            return record
+        }
+        let other = try saved("hd")
+        let selected = try saved("4k")
+        _ = try await downloads.registry.beginDownloads([other, selected])
+        await downloads.reload()
+        let alternate = MediaItem(id: "alternate", title: movie.title, kind: .movie, sourceAccountID: account.id)
+        XCTAssertNil(downloads.detailRecord(for: alternate, version: nil))
+        XCTAssertEqual(downloads.detailRecord(for: alternate.selectingVersion("hd"), version: nil)?.identityKey, other.identityKey)
+        XCTAssertNil(downloads.detailRecord(for: alternate.selectingVersion("missing"), version: nil))
+        let window = offscreenWindow(size: .init(width: 540, height: 320))
+        defer { window.close() }
+        func action(_ version: MediaVersion) -> some View {
+            MacDownloadAction(downloads: downloads, item: movie, version: version)
+                .id(version.id)
+                .environment(session).environment(\.macHeroControlSize, .extraLarge)
+                .environment(\.locale, Locale(identifier: "en_US"))
+        }
+        let host = NSHostingView(rootView: action(version))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func requestRemoval() async throws -> NSWindow {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            let frame = host.convert(host.bounds, to: nil)
+            try await choose("Remove Download", inspect: { menu in
+                XCTAssertNotNil(menu.item(withTitle: "Play Download"))
+                XCTAssertNotNil(menu.item(withTitle: "Download Options"))
+            }) { try click(window, at: .init(x: frame.midX, y: frame.midY)) }
+            try await waitFor("Missing download removal confirmation") { window.attachedSheet != nil }
+            return try XCTUnwrap(window.attachedSheet)
+        }
+        func removeButton(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Remove" { return button }
+            return view.subviews.lazy.compactMap { removeButton($0) }.first
+        }
+        let cancel = try await requestRemoval()
+        cancel.cancelOperation(nil)
+        try await waitFor("Cancel did not close the confirmation") { window.attachedSheet == nil }
+        XCTAssertEqual(downloads.records.count, 2)
+        XCTAssertEqual(try Data(contentsOf: storage.pinnedFileURL(for: selected)), Data("4k".utf8))
+        let confirm = try await requestRemoval()
+        try XCTUnwrap(removeButton(XCTUnwrap(confirm.contentView))).performClick(nil)
+        try await waitFor("Only the chosen file should be removed") {
+            window.attachedSheet == nil && downloads.records.map(\.identityKey) == [other.identityKey]
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try storage.pinnedFileURL(for: selected).path))
+        host.rootView = action(.init(id: "qualified", sourceItemID: "alternate",
+                                     sourceAccountID: account.id, providerMediaSourceID: "hd"))
+        let stale = try await requestRemoval()
+        let remove = try XCTUnwrap(removeButton(XCTUnwrap(stale.contentView)))
+        session.addProfile(named: "Guest")
+        XCTAssertNotEqual(session.profileID, owner.profileID)
+        XCTAssertFalse(downloads.available)
+        remove.performClick(nil)
+        try await waitFor("Stale confirmation did not close") { window.attachedSheet == nil }
+        let remaining = await downloads.registry.all()
+        XCTAssertEqual(remaining.map(\.identityKey), [other.identityKey])
+        XCTAssertEqual(try Data(contentsOf: storage.pinnedFileURL(for: other)), Data("hd".utf8))
     }
 
     func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {
@@ -4366,24 +4744,28 @@ final class MacSetupPresentationTests: XCTestCase {
     }
 
     func testProtectedSeriesArtRejectsResizedEpisodeAliasesButKeepsPlexParentArt() throws {
+        func protected(_ item: MediaItem, portrait: Bool) -> [ArtworkReference] {
+            MacEpisodeArtwork(item, candidates: item.artworkReferences(for: .episodeThumbnail),
+                              spoilers: .init(isEnabled: true, mode: .placeholder), portrait: portrait).candidates
+        }
         let still = try XCTUnwrap(URL(string: "https://example.invalid/Items/episode/Images/Primary?maxWidth=560"))
         let resized = try XCTUnwrap(URL(string: "https://example.invalid/Items/episode/Images/Primary?maxWidth=240"))
         var item = MediaItem(id: "e", title: "Finale", kind: .episode, posterURL: still, seriesPosterURL: resized)
         item.fallbackArtworkURL = still
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: true).isEmpty)
+        XCTAssertTrue(protected(item, portrait: true).isEmpty)
         let parent = try XCTUnwrap(URL(string: "https://example.invalid/photo/:/transcode?width=1280&url=parent"))
         item.posterURL = URL(string: "https://example.invalid/photo/:/transcode?width=560&url=episode")
         item.seriesPosterURL = URL(string: "https://example.invalid/photo/:/transcode?width=900&url=episode")
         item.backdropURL = parent
         item.fallbackArtworkURL = parent
-        XCTAssertEqual(item.protectedSeriesURLs(portrait: true), [parent])
+        XCTAssertEqual(protected(item, portrait: true), [.remote(parent)])
         item.fallbackArtworkURL = nil
         item.seriesPosterURL = parent
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: false).isEmpty)
+        XCTAssertTrue(protected(item, portrait: false).isEmpty)
         let revision = CredentialRevision()
         item.posterURL = AuthenticatedArtworkReference(accountID: "a", credentialRevision: revision, resourceID: "e", size: 320).url
         item.seriesPosterURL = AuthenticatedArtworkReference(accountID: "a", credentialRevision: revision, resourceID: "e", size: 480).url
-        XCTAssertTrue(item.protectedSeriesURLs(portrait: true).isEmpty)
+        XCTAssertTrue(protected(item, portrait: true).isEmpty)
     }
 
     func testSpoilerProtectionUsesSeriesArtWithoutRequestingTheEpisode() async throws {
@@ -4472,8 +4854,8 @@ final class MacSetupPresentationTests: XCTestCase {
                     MacBrowser(library: library).environment(session).macAppearance(viewer.appearance)
                 }
                 if placeholder {
-                    try await render("SpoilerSettings-\(scheme == .dark ? "dark" : "light")-560",
-                                     size: .init(width: 560, height: 580), scheme: scheme, scrollToEnd: true) {
+                    try await render("SpoilerSettings-\(scheme == .dark ? "dark" : "light")-760",
+                                     size: .init(width: 760, height: 580), scheme: scheme, scrollToEnd: true) {
                         MacPlaybackSettings(session: session)
                     }
                 }
@@ -4647,6 +5029,34 @@ final class MacSetupPresentationTests: XCTestCase {
             try click(window, at: CGPoint(x: x, y: host.bounds.height - DesktopHomeHero.height(in: host.bounds.height) / 2))
         }
         XCTAssertEqual(selection.changes, before)
+    }
+
+    func testHeroResumeButtonFitsCompactMovieDurationWithoutShrinkingTheControl() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let movie = MediaItem(id: "movie", title: "Daybreak", kind: .movie, runtime: 6240, resumePosition: 420)
+        for opaque in [false, true] {
+            var size = CGSize.zero
+            try await render("HeroResume-\(opaque ? "opaque" : "standard")", size: .init(width: 240, height: 64),
+                             scheme: .dark, beforeCapture: {
+                try await self.waitFor("Missing resume button") { size.width > 0 }
+            }) {
+                MacHeroPlay(item: movie, detail: false, version: nil, quality: .original)
+                    .environment(\.macHeroControlSize, .extraLarge)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .environment(session)
+                    .environment(\.locale, Locale(identifier: "en_US"))
+                    .environment(\.appearsActive, true)
+                    .environment(\._accessibilityReduceTransparency, opaque)
+            }
+            XCTAssertLessThanOrEqual(size.width, 168, "Keep the full 1h 37m resume control compact")
+            XCTAssertGreaterThan(size.width, 110, "Do not fall back to a text-only button")
+            XCTAssertEqual(size.height, 36, accuracy: 2)
+        }
     }
 
     func testRubberBandKeepsHomeAndDetailArtworkAtTheWindowEdge() async throws {
@@ -4876,17 +5286,26 @@ final class MacSetupPresentationTests: XCTestCase {
                 if width == 760 {
                     let page = try XCTUnwrap(firstView(NSScrollView.self, in: try XCTUnwrap(split.arrangedSubviews.last)))
                     let rail = try XCTUnwrap(firstView(NSScrollView.self, in: try XCTUnwrap(page.documentView)))
+                    let top = page.contentView.bounds.origin
+                    rail.scrollToVisible(rail.bounds)
+                    try await waitFor("The middle of the row is not visible") {
+                        rail.visibleRect.contains(CGPoint(x: rail.bounds.midX, y: rail.bounds.midY))
+                    }
                     let initialX = rail.contentView.bounds.minX
                     let endX = try XCTUnwrap(rail.documentView).bounds.width - rail.contentView.bounds.width
                     XCTAssertGreaterThan(endX, initialX + 100)
                     let rect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: rect.maxX - 42, y: rect.maxY + 24))
+                    let point = CGPoint(x: rect.maxX + 18, y: rect.midY)
+                    await Task.yield()
+                    try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.maxX - 78, y: pagedRect.maxY + 24))
+                    try click(window, at: .init(x: pagedRect.minX - 18, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
+                    page.documentView?.scroll(top)
+                    try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
                 if scheme == .light && width == 760 {
                     let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -4948,8 +5367,8 @@ final class MacSetupPresentationTests: XCTestCase {
             settings.orderFront(nil)
             defer { settings.close() }
             let content = try XCTUnwrap(settings.contentView)
-            try await waitFor("Settings didn't load") { firstView(NSSegmentedControl.self, in: content) != nil }
-            try await capture("WindowSettings-\(mode)-560", hero: false, in: settings)
+            try await waitFor("Settings didn't load") { firstView(NSSearchField.self, in: content) != nil }
+            try await capture("WindowSettings-\(mode)", hero: false, in: settings)
         }
         window.collectionBehavior = .fullScreenPrimary
         let toolbar = FullscreenToolbar()
@@ -5225,7 +5644,14 @@ final class MacSetupPresentationTests: XCTestCase {
             bitmap = try await compositedFixture(window)
         }
         if scrollToEnd {
-            let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: host))
+            func detailScroll(in view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView, scroll.bounds.width > size.width / 2 { return scroll }
+                for child in view.subviews {
+                    if let scroll = detailScroll(in: child) { return scroll }
+                }
+                return nil
+            }
+            let scroll = try XCTUnwrap(detailScroll(in: host))
             let document = try XCTUnwrap(scroll.documentView)
             let clip = scroll.contentView
             let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
@@ -5255,7 +5681,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await beforeClose()
     }
 
-    private func assertQuarterCard(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
+    private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
         var runs: [Int] = []
         var width = 0
         for x in 210 * scale ..< image.pixelsWide {
@@ -5265,13 +5691,15 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(runs.count, 2)
         let first = try XCTUnwrap(runs.first)
-        XCTAssertEqual(Double(width) / Double(first), 0.25, accuracy: 0.02)
+        XCTAssertEqual(width, 0)
+        XCTAssertEqual(try XCTUnwrap(runs.last), first, accuracy: 2 * scale)
         return CGFloat(first) / CGFloat(scale)
     }
 
     private func assertHeroBlendsIntoPage(_ bitmap: NSBitmapImageRep, size: CGSize, detail: Bool = false) throws {
         let scale = CGFloat(bitmap.pixelsWide) / size.width
-        let edge = detail ? min(440, size.height * 0.6) : DesktopHomeHero.height(in: size.height)
+        let edge = detail ? MacHero.detailHeight(width: size.width - 205, viewport: size.height)
+            : DesktopHomeHero.height(in: size.height)
         // Sample the artwork away from both text and the centered paging buttons.
         for inset in [24, 76, 120] {
             func rgb(_ y: CGFloat) throws -> [CGFloat] {

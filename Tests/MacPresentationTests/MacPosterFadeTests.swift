@@ -2,12 +2,262 @@ import AppKit
 @testable import AppShellMac
 import CoreModels
 import FeatureAuthCore
+import MediaDownloads
 import SwiftUI
 import Synchronization
 import XCTest
 
 @MainActor
 final class MacPosterFadeTests: XCTestCase {
+    private final class ArtworkStorage: DownloadStorageLocating {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let calls = Mutex((total: 0, main: 0))
+
+        func pinnedMediaDirectory() throws -> URL {
+            calls.withLock {
+                $0.total += 1
+                if Thread.isMainThread { $0.main += 1 }
+            }
+            return root
+        }
+    }
+
+    func testReturningToDownloadsRepairsDeletedAndCorruptArtworkWithoutTouchingMedia() async throws {
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        func image(_ color: Color) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 160, height: 112)).nsImage?.tiffRepresentation)
+        }
+        let original = try image(Color(red: 1, green: 0, blue: 0))
+        let replacement = try image(Color(red: 0, green: 1, blue: 0))
+        let metadata = Mutex(0)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("Ids=film") {
+                let attempt = metadata.withLock { $0 += 1; return $0 }
+                if attempt == 1 { return .init(status: 503) }
+                return .json(#"{"Items":[{"Id":"film","Name":"Coast","Type":"Movie","ImageTags":{"Primary":"one"},"BackdropImageTags":["wide"]}]}"#)
+            }
+            if request.target.hasPrefix("/Items/film/Images/") {
+                return .init(headers: ["Content-Type": "image/tiff"], body: replacement)
+            }
+            return .init(status: 404)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try makeSession(try await server.start())
+        let owner = try XCTUnwrap(session.library)
+        let storage = ArtworkStorage()
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+                                         store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
+                                         storageOverride: storage, observer: StaticDownloadNetworkObserver(),
+                                         notificationClient: DownloadNotificationClientStub())
+        defer {
+            downloads.retire()
+            owner.deactivate()
+            try? FileManager.default.removeItem(at: storage.root)
+        }
+        let media = Data("pinned movie".utf8)
+        var record = DownloadedMediaRecord(identity: .sameItemID("film"), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: "film"),
+            localFileName: "saved.mp4", bytesDownloaded: Int64(media.count),
+            snapshot: .init(title: "Coast", kind: .movie, sourceAccountID: owner.account.id, sourceItemID: "film",
+                            sourceUserID: owner.account.userID, artworkFileName: "wide.png"))
+        record.snapshot.posterArtworkFileName = "poster.png"
+        record.snapshot.logoArtworkFileName = "logo.png"
+        let folder = try storage.pinnedFolderURL(forKey: record.identityKey)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = try storage.pinnedFileURL(for: record)
+        try media.write(to: file)
+        for name in ["wide.png", "poster.png", "logo.png"] { try original.write(to: folder.appendingPathComponent(name)) }
+        _ = try await downloads.registry.beginDownload(record)
+        storage.calls.withLock { $0 = (0, 0) }
+        let window = offscreenWindow(size: .init(width: 640, height: 440))
+        defer { window.close() }
+        func mount() -> NSView {
+            let host = NSHostingView(rootView: NavigationStack { MacDownloadsView(downloads: downloads) }
+                .environment(session).environment(\._accessibilityReduceMotion, true))
+            host.sizingOptions = []
+            window.contentView = host
+            window.orderBack(nil)
+            return host
+        }
+        func wait(_ message: String, until ready: () async throws -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try await !ready() {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail(message)
+                    throw AppError.invalidResponse
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        func shows(_ host: NSView, green: Bool) throws -> Bool {
+            let bitmap = try capture(host)
+            let scale = bitmap.pixelsWide / 640
+            for y in stride(from: 90, to: 300, by: 4) {
+                let color = try XCTUnwrap(bitmap.colorAt(x: 66 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                let difference = color.greenComponent - color.redComponent
+                if green ? difference > 0.35 : difference < -0.35 { return true }
+            }
+            return false
+        }
+        let first = mount()
+        try await wait("The pinned thumbnail did not render") { try shows(first, green: false) }
+        XCTAssertEqual(metadata.withLock { $0 }, 0)
+        let lookups = storage.calls.withLock { $0.total }
+        for _ in 0..<100 { XCTAssertNotNil(downloads.artwork(for: record)) }
+        XCTAssertEqual(storage.calls.withLock { $0.total }, lookups)
+        window.contentView = nil
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("wide.png"))
+        try Data("corrupt".utf8).write(to: folder.appendingPathComponent("poster.png"))
+        OfflineMode.shared.setEnabled(true)
+        _ = mount()
+        try await wait("Offline revisit retained invalid artwork") {
+            downloads.artwork(for: record) == nil && downloads.artwork(for: record, role: .poster) == nil
+        }
+        XCTAssertEqual(metadata.withLock { $0 }, 0)
+        window.contentView = nil
+        OfflineMode.shared.setEnabled(false)
+        _ = mount()
+        try await wait("The first online repair was not attempted") { await server.isIdle && metadata.withLock { $0 } == 1 }
+        window.contentView = nil
+        let returned = mount()
+        try await wait("Returning did not repair both images") {
+            guard let current = downloads.records.first else { return false }
+            return downloads.artwork(for: current, role: .poster) != nil && downloads.artwork(for: current) != nil
+        }
+        try await wait("The repaired thumbnail did not replace the old image") { try shows(returned, green: true) }
+        let repaired = try XCTUnwrap(downloads.records.first)
+        XCTAssertEqual(repaired.status, .completed)
+        XCTAssertEqual(repaired.bytesDownloaded, Int64(media.count))
+        XCTAssertEqual(repaired.createdAt, record.createdAt)
+        XCTAssertNil(downloads.artwork(for: record))
+        XCTAssertNotNil(try NSImage(contentsOf: XCTUnwrap(downloads.artwork(for: repaired, role: .poster))))
+        XCTAssertEqual(try Data(contentsOf: file), media)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("logo.png")), original)
+        XCTAssertEqual(repaired.snapshot.logoArtworkFileName, "logo.png")
+        XCTAssertEqual(storage.calls.withLock { $0.main }, 0)
+        let requests = await server.requests
+        XCTAssertEqual(metadata.withLock { $0 }, 2)
+        XCTAssertFalse(requests.contains { $0.target.contains("/Videos/") || $0.target.contains("/Images/Logo") })
+    }
+
+    func testDownloadArtworkWaitsForAllowedNetworkAndRejectsRetiredViewer() async throws {
+        let requested = expectation(description: "Loaded item awaiting its artwork")
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.red.frame(width: 160, height: 90)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("Ids=film") {
+                return .json(#"{"Items":[{"Id":"film","Name":"Coast","Type":"Movie","ImageTags":{"Primary":"one"}}]}"#)
+            }
+            if request.target.hasPrefix("/Items/film/Images/Primary") {
+                requested.fulfill()
+                for await _ in gate.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+            }
+            return .init(status: 404)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try makeSession(try await server.start())
+        let owner = try XCTUnwrap(session.library)
+        let storage = ArtworkStorage()
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+            store: DurableLocalStateStore(secureStore: InMemorySecureStore()), storageOverride: storage,
+            observer: StaticDownloadNetworkObserver(.init(isSatisfied: true, isExpensive: true, isConstrained: false)),
+            notificationClient: DownloadNotificationClientStub())
+        defer {
+            downloads.retire()
+            session.library?.deactivate()
+            try? FileManager.default.removeItem(at: storage.root)
+        }
+        let record = DownloadedMediaRecord(identity: .sameItemID("film"), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: "film"),
+            localFileName: "saved.mp4", snapshot: .init(title: "Coast", kind: .movie, sourceAccountID: owner.account.id,
+                                                       sourceItemID: "film", sourceUserID: owner.account.userID))
+        _ = try await downloads.registry.beginDownload(record)
+        downloads.settings.policy.allowsExpensiveNetwork = false
+        await downloads.refreshArtwork()
+        let blocked = await server.requests
+        XCTAssertTrue(blocked.isEmpty)
+        downloads.settings.policy.allowsExpensiveNetwork = true
+        let refresh = Task { await downloads.refreshArtwork() }
+        await fulfillment(of: [requested], timeout: 5)
+        session.addProfile(named: "Guest")
+        XCTAssertFalse(owner.active)
+        gate.continuation.finish()
+        await refresh.value
+        let saved = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(saved?.snapshot, record.snapshot)
+        XCTAssertEqual(storage.calls.withLock { $0.total }, 0)
+    }
+
+    func testSearchReservesPosterSlotsThenFadesInOnlyTheRequestedImage() async throws {
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 160, height: 240))
+            .nsImage?.tiffRepresentation)
+        let results = AsyncStream.makeStream(of: Void.self)
+        let artwork = AsyncStream.makeStream(of: Void.self)
+        defer { results.continuation.finish(); artwork.continuation.finish() }
+        let searching = expectation(description: "Search started")
+        let fetching = expectation(description: "Poster requested")
+        let server = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/Users/u/Views":
+                return .json(#"{"Items":[{"Id":"films","Name":"Films"}]}"#)
+            case "/Users/u/Items" where request.target.contains("searchTerm=Midnight"):
+                searching.fulfill()
+                for await _ in results.stream { break }
+                return .json(#"{"Items":[{"Id":"sun","Name":"Midnight Sun","Type":"Movie","ImageTags":{"Primary":"one"}}]}"#)
+            case "/Items/sun/Images/Primary":
+                fetching.fulfill()
+                for await _ in artwork.stream { break }
+                return .init(headers: ["Content-Type": "image/tiff"], body: bytes)
+            default:
+                return .json(#"{"Items":[]}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try makeSession(try await server.start())
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        session.viewer?.cards.style = .borderless
+        let search = MacSearchState()
+        search.query = "Midnight"
+        let host = NSHostingView(rootView: MacSearchResults(library: library, search: search, request: search.request(in: library))
+            .environment(session).environment(\.macCardScale, 1).environment(\.colorScheme, .dark)
+            .environment(\._accessibilityReduceMotion, false).background(Color.black))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 560))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+
+        func brightness(_ frame: NSBitmapImageRep, x: Int) throws -> CGFloat {
+            let scale = frame.pixelsWide / 800
+            return try XCTUnwrap(frame.colorAt(x: x * scale, y: 160 * scale)?.usingColorSpace(.sRGB)).brightnessComponent
+        }
+        await fulfillment(of: [searching], timeout: 5)
+        let grid = try capture(host)
+        let first = try brightness(grid, x: 96)
+        XCTAssertGreaterThan(first, 0.04)
+        XCTAssertGreaterThan(try brightness(grid, x: 704), 0.04, "Reserve the entire visible row")
+        results.continuation.finish()
+        await fulfillment(of: [fetching], timeout: 5)
+        let pending = try capture(host)
+        XCTAssertEqual(try brightness(pending, x: 96), first, accuracy: 0.05)
+        XCTAssertLessThan(try brightness(pending, x: 704), 0.04, "Remove unused slots when results arrive")
+        artwork.continuation.finish()
+        var intermediate = false
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            let sample = try brightness(capture(host), x: 96)
+            if sample > 0.96 { break }
+            if sample > first + 0.08 { intermediate = true }
+            guard ContinuousClock.now < deadline else { return XCTFail("Search poster stayed blank") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(intermediate, "The Search poster skipped its first visible fade")
+    }
+
     func testColdPosterFadesOverPlaceholderAndWarmRevisitPaintsImmediately() async throws {
         try await checkReveal(reduceMotion: false)
     }

@@ -4,6 +4,7 @@ import CoreSecureStore
 import FeatureShareOnboarding
 import HomeBrowseKit
 import MetadataKit
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -97,7 +98,7 @@ private struct MacSetupProfiles: View {
                         MacProfileAvatar(profile: profile, size: 72)
                         HStack {
                             Text(verbatim: profile.name).lineLimit(1)
-                            if profile.isLocked {
+                            if profile.showsPINLock {
                                 Image(systemName: "lock.fill").accessibilityHidden(true)
                             }
                         }.font(.headline)
@@ -108,10 +109,27 @@ private struct MacSetupProfiles: View {
                 }
                 .buttonStyle(MacCardButtonStyle())
                 .help(Text(verbatim: profile.name))
-                .accessibilityValue(profile.isLocked ? Text("Locked") : Text(""))
+                .accessibilityValue(Text("Locked"), isEnabled: profile.showsPINLock)
             }
         }
         .frame(maxWidth: CGFloat(profiles.count) * 148)
+    }
+}
+
+private struct MacPendingServers: View {
+    let session: MacSession
+
+    var body: some View {
+        if session.canManageSync, !session.cloud.pending.isEmpty {
+            Menu("Servers to Set Up") {
+                ForEach(session.cloud.pending) { server in
+                    Button { session.signIn(to: server) } label: {
+                        Text(verbatim: "\(server.serverName) · \(server.userName)")
+                    }
+                }
+            }
+            .fixedSize()
+        }
     }
 }
 
@@ -119,6 +137,8 @@ struct MacWelcome: View {
     @Environment(MacSession.self) private var session
     @State private var editingPIN = false
     @State private var removingPIN = false
+    @State private var addingProfile = false
+    @State private var managingProfiles = false
 
     var body: some View {
         MacSetupPage { compact in
@@ -129,25 +149,36 @@ struct MacWelcome: View {
                 MacSetupProfiles()
             } else {
                 if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
-                if let profile = session.roster.first(where: { $0.id == session.profileID }), profile.lock != nil {
+                if session.canManageProfiles, let profile = session.activeProfile, profile.lock != nil {
                     Menu(profile.name, systemImage: "lock.open") {
                         Button("Lock Profile", action: session.lockCurrentProfile)
-                        Button("Change Profile PIN…") { editingPIN = true }
-                        Button("Remove Profile PIN…") { removingPIN = true }
+                        Button { editingPIN = true } label: { Text(ProfileLockCopy.editPIN) }
+                        Button { removingPIN = true } label: { Text(ProfileLockCopy.delete) }
                     }
                 }
-                MacProviderChoices { provider in
-                    session.initialProvider = provider
-                    session.choosingServer = true
+                if session.canManageProfiles {
+                    HStack {
+                        Button("Add Profile") { addingProfile = true }
+                        Button("Manage Profiles") { managingProfiles = true }
+                    }
+                    MacPendingServers(session: session)
+                    MacProviderChoices { provider in
+                        session.initialProvider = provider
+                        session.choosingServer = true
+                    }
+                    Button("Open File", systemImage: "folder") { session.importing = true }
+                        .buttonBorderShape(.capsule)
+                } else {
+                    Text("No libraries available.")
                 }
-                Button("Open File", systemImage: "folder") { session.importing = true }
-                    .buttonBorderShape(.capsule)
             }
         }
         .disabled(session.player != nil)
         .accessibilityHidden(session.player != nil)
         .sheet(isPresented: $editingPIN) { MacProfilePIN(request: nil, editing: true) }
         .sheet(isPresented: $removingPIN) { MacProfilePIN(request: nil, editing: true, removing: true) }
+        .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
+        .sheet(isPresented: $managingProfiles) { MacProfileManagement(session: session) { _, _ in } }
     }
 }
 
@@ -161,7 +192,7 @@ struct MacLogo: View {
 
 struct MacProviderChoices: View {
     let select: (ProviderKind) -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
 
     private static let servers: [ProviderKind] = [.jellyfin, .plex, .emby, .silo]
     private static var otherSources: [ProviderKind] {
@@ -194,7 +225,7 @@ private struct MacSourceGroup: View {
     let providers: [ProviderKind]
     let select: (ProviderKind) -> Void
     @Environment(\.themePalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.macReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .headline) private var minimumTileWidth: CGFloat = 184
 
     var body: some View {
@@ -231,7 +262,7 @@ private struct MacSourceTileLabel: View {
         .joined(separator: ", ")
 
     var body: some View {
-        let subtitle: String? = switch kind {
+        let subtitle: String? = switch kind { // l10n:content — protocol and service names
         case .mediaShare: Self.shareProtocols
         case .iptv: "M3U · Xtream"
         case .subsonic: "Subsonic"
@@ -292,12 +323,23 @@ struct MacProviderMark: View {
 struct MacLibraryChoices: View {
     let library: MacLibrary
     var onboarding = false
+    var canRename = true
+    var rename: ((MacLibrary) -> Void)?
 
     var body: some View {
         ForEach([library] + library.additional, id: \.account.id) { owner in
-            if onboarding && !owner.accountLibraries.isEmpty {
+            if let rename {
+                LabeledContent {
+                    Button("Rename source", systemImage: "pencil") { rename(owner) }
+                        .accessibilityHint(Text(verbatim: owner.sourceLabel))
+                        .disabled(!canRename)
+                } label: {
+                    Text(verbatim: owner.sourceName).font(.headline)
+                    Text(verbatim: "\(owner.account.server.provider.displayName) · \(owner.account.userName)")
+                }
+            } else if onboarding && !owner.accountLibraries.isEmpty {
                 HStack {
-                    Label { Text(verbatim: owner.account.server.name) } icon: { Image(systemName: "server.rack") }
+                    Label { Text(verbatim: owner.sourceName) } icon: { Image(systemName: "server.rack") }
                         .font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text(verbatim: owner.account.server.provider.displayName)
@@ -305,7 +347,7 @@ struct MacLibraryChoices: View {
                 }
                 Divider()
             } else if !library.additional.isEmpty && !owner.accountLibraries.isEmpty {
-                Text(owner.account.server.name).font(.headline)
+                Text(verbatim: owner.sourceLabel).font(.headline)
             }
             ForEach(owner.accountLibraries) { entry in
                 let section = entry.library
@@ -330,35 +372,64 @@ struct MacLibraryChoices: View {
 @MainActor @Observable
 final class MacViewer {
     let profileID: String
+    let sourceProfile: () -> Profile?
     let defaults: UserDefaults
-    var namespace: String? { profileID == ProfileStore.defaultProfileID ? nil : profileID }
+    let namespace: String?
     var step: ProfileSetupCheckpoint?
-    let appearance: ThemeSettingsModel
+    private(set) var appearance: ThemeSettingsModel
+    private(set) var navigation: NavigationStyleSettingsModel
+    private(set) var appLanguage: AppLanguageSettingsModel
+    private(set) var transparency: TransparencyPreferenceModel
+    let nightShift: NightShiftSettingsModel
+    let diagnostics: DiagnosticsSettingsModel
     let playback: PlaybackSettingsModel
-    let audioPolicy: AudioPolicyModel
+    let downloadSettings: MacDownloadSettings
+    var trackers: MacTrackerRuntime?
+    var discovery: MacDiscovery?
+    private(set) var audioPolicy: AudioPolicyModel
+    private(set) var subtitleBehavior: SubtitleBehaviorModel
+    private(set) var subtitlePolicy: SubtitlePolicyModel
     let trackStore: SeriesTrackPreferenceStore
     let versionPreferences: VersionPreferenceStore
     let subtitles: SubtitleStyleModel
-    let home: HomeLibraryVisibilityModel
-    let watchlistBrowse: WatchlistBrowseModel
-    let cards: CardStyleSettingsModel
-    let watchStatus: WatchStatusIndicatorSettingsModel
-    let contentRatings: ContentRatingSettingsModel
+    private(set) var home: HomeLibraryVisibilityModel
+    private(set) var watchlistBrowse: WatchlistBrowseModel
+    private(set) var cards: CardStyleSettingsModel
+    let density: UIDensitySettingsModel
+    private(set) var watchStatus: WatchStatusIndicatorSettingsModel
+    private(set) var contentRatings: ContentRatingSettingsModel
     let hero: HeroSettingsModel
-    let spoilers: SpoilerSettingsModel
-    let detailPage: DetailPageSettingsModel
+    private(set) var heroBackground: HeroBackgroundSettingsModel
+    private(set) var themeMusic: ThemeMusicSettingsModel
+    private(set) var musicPlayer: MusicPlayerSettingsModel
+    private(set) var spoilers: SpoilerSettingsModel
+    private(set) var detailPage: DetailPageSettingsModel
     let related: MacRelatedPreference
     let liveTVSuppression: LiveTVServerEnrollmentSuppressionStore
     let liveTVSources: LiveTVApprovalAwareSourcesStore
     let liveTVPreferences: LiveTVPreferencesStore
 
-    init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil) {
+    init(profileID: String, defaults: UserDefaults = .standard, liveTVStorage: (any SecureStoring)? = nil,
+         ownsRoot: Bool? = nil, sourceProfile: @escaping () -> Profile? = { nil }) {
         self.profileID = profileID
+        self.sourceProfile = sourceProfile
         self.defaults = defaults
-        let namespace = profileID == ProfileStore.defaultProfileID ? nil : profileID
+        let namespace = (ownsRoot ?? (profileID == ProfileStore.defaultProfileID)) ? nil : profileID
+        self.namespace = namespace
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
+        navigation = NavigationStyleSettingsModel(
+            store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
+            layoutStore: NavigationLibraryLayoutStore(defaults: defaults, namespace: namespace)
+        )
+        appLanguage = AppLanguageSettingsModel(store: AppLanguageSettingsStore(defaults: defaults, namespace: namespace))
+        transparency = TransparencyPreferenceModel(store: TransparencyPreferenceStore(defaults: defaults, namespace: namespace))
+        nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults, namespace: namespace))
+        diagnostics = DiagnosticsSettingsModel(store: DiagnosticsSettingsStore(defaults: defaults, namespace: namespace))
         playback = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults, namespace: namespace))
+        downloadSettings = MacDownloadSettings(defaults: defaults, profileID: profileID)
         audioPolicy = AudioPolicyModel(store: AudioPolicyStore(defaults: defaults, namespace: namespace))
+        subtitleBehavior = SubtitleBehaviorModel(store: SubtitleBehaviorStore(defaults: defaults, namespace: namespace))
+        subtitlePolicy = SubtitlePolicyModel(store: SubtitlePolicyStore(defaults: defaults, namespace: namespace))
         trackStore = SeriesTrackPreferenceStore(defaults: defaults, namespace: namespace)
         versionPreferences = VersionPreferenceStore(defaults: defaults, namespace: namespace)
         subtitles = SubtitleStyleModel(store: SubtitleStyleStore(defaults: defaults, namespace: namespace))
@@ -370,11 +441,15 @@ final class MacViewer {
             captionStore: CardCaptionSettingsStore(defaults: defaults, namespace: namespace),
             artworkStore: ArtworkSettingsStore(defaults: defaults, namespace: namespace)
         )
+        density = UIDensitySettingsModel(store: UIDensitySettingsStore(defaults: defaults, namespace: namespace))
         watchStatus = WatchStatusIndicatorSettingsModel(
             store: WatchStatusIndicatorSettingsStore(defaults: defaults, namespace: namespace)
         )
         contentRatings = ContentRatingSettingsModel(store: ContentRatingSettingsStore(defaults: defaults, namespace: namespace))
         hero = HeroSettingsModel(store: HeroSettingsStore(defaults: defaults, namespace: namespace))
+        heroBackground = HeroBackgroundSettingsModel(store: HeroBackgroundSettingsStore(defaults: defaults, namespace: namespace))
+        themeMusic = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults, namespace: namespace))
+        musicPlayer = MusicPlayerSettingsModel(store: MusicPlayerSettingsStore(defaults: defaults, namespace: namespace))
         spoilers = SpoilerSettingsModel(store: SpoilerSettingsStore(defaults: defaults, namespace: namespace))
         detailPage = DetailPageSettingsModel(store: DetailPageSettingsStore(defaults: defaults, namespace: namespace))
         related = MacRelatedPreference(defaults: defaults, namespace: namespace)
@@ -383,8 +458,35 @@ final class MacViewer {
         liveTVSources = LiveTVApprovalAwareSourcesStore(
             underlying: liveTVStorage.map { LiveTVSourcesStore(secureStore: $0, namespace: namespace) }
                 ?? LiveTVSourceStorage.store(namespace: namespace),
-            approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID)
+            approvals: LiveTVSourceApprovalStore(defaults: defaults, profileID: profileID, namespace: namespace)
         )
+    }
+
+    func refreshSyncedSettings() {
+        let fresh = MacViewer(profileID: profileID, defaults: defaults, ownsRoot: namespace == nil)
+        let allowed = hero.allowsDiscovery
+        fresh.navigation.setDiscoveryPolicy { allowed }
+        appearance = fresh.appearance
+        navigation = fresh.navigation
+        appLanguage = fresh.appLanguage
+        transparency = fresh.transparency
+        audioPolicy = fresh.audioPolicy
+        subtitleBehavior = fresh.subtitleBehavior
+        subtitlePolicy = fresh.subtitlePolicy
+        home = fresh.home
+        watchlistBrowse = fresh.watchlistBrowse
+        cards = fresh.cards
+        watchStatus = fresh.watchStatus
+        contentRatings = fresh.contentRatings
+        hero.reloadStoredValues()
+        heroBackground = fresh.heroBackground
+        themeMusic = fresh.themeMusic
+        musicPlayer = fresh.musicPlayer
+        spoilers = fresh.spoilers
+        detailPage = fresh.detailPage
+        // The running player and tracker services hold these two model references.
+        playback.reloadStoredValues()
+        subtitles.reloadStoredValues()
     }
 
     func trackMemory(accountID: String?) -> SeriesTrackMemory {
@@ -394,9 +496,9 @@ final class MacViewer {
     }
 
     func subtitleSelection(for item: MediaItem, remembered: RememberedSubtitleSelection?) -> SubtitleStartupSelection? {
-        guard let remembered, !item.isExtra, !item.isTrailer else { return nil }
-        let behavior = SubtitleBehaviorStore(defaults: defaults, namespace: namespace).load()
-        let policy = SubtitlePolicyStore(defaults: defaults, namespace: namespace).resolvedPolicy(behavior: behavior)
+        guard !item.isExtra, !item.isTrailer else { return nil }
+        let behavior = subtitleBehavior.settings
+        let policy = subtitlePolicy.resolvedPolicy(behavior: behavior)
         return SubtitleStartupSelection(remembered: remembered,
                                         rule: policy.effectiveRule(for: ContentClassifier.subtitleCategory(for: item)),
                                         behavior: behavior)
@@ -414,6 +516,7 @@ struct MacFirstRun: View {
     @Environment(MacSession.self) private var session
     @State private var paused = false
     @State private var creatingPIN = false
+    @State private var connectingSeer = false
 
     private func move(_ step: ProfileSetupCheckpoint?) {
         do { try session.moveSetup(viewer, to: step) }
@@ -433,8 +536,9 @@ struct MacFirstRun: View {
                         .id(profile.id)
                 case .source:
                     MacWelcomeHeader(compact: compact)
+                    MacPendingServers(session: session)
                     if let library = session.library {
-                        Label { Text(verbatim: library.account.server.name) } icon: { Image(systemName: "checkmark.circle") }
+                        Label { Text(verbatim: library.sourceName) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)
                     }
                     MacProviderChoices { provider in
@@ -453,7 +557,7 @@ struct MacFirstRun: View {
                         }
                     }
                 case .libraries:
-                    Text("Choose Libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Choose libraries").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if let library = session.library {
                         if ([library] + library.additional).contains(where: { !$0.libraries.isEmpty }) {
                             VStack(alignment: .leading) { MacLibraryChoices(library: library, onboarding: true) }
@@ -464,6 +568,19 @@ struct MacFirstRun: View {
                             Text(failure)
                             Button("Retry") { library.revision = UUID() }
                         } else if !library.loaded { ProgressView() }
+                        if let discovery = viewer.discovery, discovery.authorized {
+                            if discovery.seer.isConfigured {
+                                Label("Seerr connected", systemImage: "checkmark.circle")
+                            } else if let failure = discovery.seer.storageFailure {
+                                Text(failure)
+                                Button("Try again", action: discovery.retryStorage)
+                            } else {
+                                Button("Connect Seerr") { connectingSeer = true }
+                                    .sheet(isPresented: $connectingSeer) {
+                                        MacSeerSignIn(discovery: discovery, replacing: nil)
+                                    }
+                            }
+                        }
                     }
                     HStack {
                         Button("Back") { move(.source) }.keyboardShortcut("[")
@@ -481,11 +598,11 @@ struct MacFirstRun: View {
                 case .lockOffer:
                     VStack(spacing: 12) {
                         MacProfileAvatar(profile: profile, size: 88)
-                        Label("Profile PIN", systemImage: profile.isLocked ? "lock.fill" : "lock")
+                        Label { Text(ProfileLockCopy.title) } icon: { Image(systemName: profile.isLocked ? "lock.fill" : "lock") }
                             .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                         Text(verbatim: profile.name).font(.headline)
                         if !profile.isLocked {
-                            Text("Require a PIN to open this profile on this Mac.")
+                            Text(ProfileLockCopy.explanation)
                                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                     }
@@ -493,7 +610,7 @@ struct MacFirstRun: View {
                         Button("Back") { move(.theme) }.keyboardShortcut("[")
                         if profile.lock == nil {
                             Button("Not Now") { move(nil) }
-                            Button("Set Profile PIN…") { creatingPIN = true }.macProviderPrimary()
+                            Button { creatingPIN = true } label: { Text(ProfileLockCopy.create) }.macProviderPrimary()
                         } else {
                             Button("Continue") { move(nil) }.macProviderPrimary()
                         }
@@ -564,9 +681,9 @@ struct MacProfileEditor: View {
                         Picker("Picture", selection: Binding(get: {
                             tab == .photos && accounts.isEmpty ? .symbols : tab
                         }, set: { tab = $0 })) {
-                            Text("Symbols").tag(Tab.symbols)
-                            Text("Emoji").tag(Tab.emoji)
-                            if !accounts.isEmpty { Text("Photos").tag(Tab.photos) }
+                            Text(ProfileAvatarCopy.symbols).tag(Tab.symbols)
+                            Text(ProfileAvatarCopy.emoji).tag(Tab.emoji)
+                            if !accounts.isEmpty { Text(ProfileAvatarCopy.photos).tag(Tab.photos) }
                         }.pickerStyle(.segmented).labelsHidden()
                         if tab == .photos && !accounts.isEmpty {
                             MacAvatarPhotos(profile: profile, accounts: accounts, selection: $choice)

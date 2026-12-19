@@ -157,6 +157,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var supportsActivePictureAnalysis: Bool { true }
     public var activePictureSourceID: UUID? { outputLoadGeneration }
     #if DEBUG
+    var playbackEngineForTesting: AetherEngine { engine }
     private var lastPictureTimeForTesting: Double?
     private(set) var pictureSampleCountForTesting = 0
     var picturePeakWorkersForTesting: Int { engine.activePicturePeakWorkersForTesting }
@@ -615,6 +616,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 || (line.contains("[HLSLocalServer]") && line.contains("GET "))
             if handoff,
                line.contains("[TTFF]")
+                || line.contains("[VideoGain]")
                 || line.contains("[disc]")
                 || line.contains("[DisplayCriteria]")
                 || isStallDiag
@@ -825,22 +827,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 activeResolvedSource = admission
-                let baseReader = TransportDiscDirectoryReader(locator: locator, resolver: networkFileResolver)
-                let reader: TransportDiscDirectoryReader
-                if let playlist = request.discPlaylistOverride {
-                    let playlistPath = String(format: "BDMV/PLAYLIST/%05d.mpls", playlist)
-                    guard request.discPlayback == .playVideo, (0...99999).contains(playlist),
-                          baseReader.discFiles.contains(where: {
-                              $0.path.caseInsensitiveCompare(playlistPath) == .orderedSame
-                          }) else {
-                        baseReader.closeAllReaders()
-                        throw MediaTransportError.unsupportedCapability("Invalid disc playlist selection")
-                    }
-                    reader = baseReader.selectingPlaylist(playlist)
-                    baseReader.close()
-                } else {
-                    reader = baseReader
-                }
+                let reader = try TransportDiscDirectoryReader.playbackReader(
+                    for: locator, resolver: networkFileResolver, request: request
+                )
                 activeDiscReader = reader
                 stage = "engine.load"
                 if request.discPlayback == .openMenu {
@@ -1459,18 +1448,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.foldsDolbyVisionFEL = convertsFEL
         options.dolbyVisionHandling = convertsFEL ? .profile7KnownLayers : .profile7MELOnly
         applyVideoUpscaling(videoUpscaling, to: &options)
-        // Aether uses approximately four-second segments and clamps the maximum
-        // to 2,700, retaining its free-space budget and producer backpressure.
-        switch readAhead {
-        case .automatic: options.forwardBufferSegments = nil
-        case .oneMinute: options.forwardBufferSegments = 15
-        case .fiveMinutes: options.forwardBufferSegments = 75
-        case .tenMinutes: options.forwardBufferSegments = 150
-        case .maximumAvailable: options.forwardBufferSegments = 2_700
-        }
-        // Explicit durations may exceed the automatic 2 GiB cap. The engine still
-        // clamps this request to its available-space limit and shared retention ledger.
-        options.sessionCacheByteBudget = readAhead == .automatic ? nil : Int.max
+        options.applyReadAhead(readAhead)
         applyLiveOutputPolicy(outputPolicy, to: &options)
         return options
     }
@@ -1540,16 +1518,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private nonisolated static func applyVideoUpscaling(_ selection: PlaybackVideoUpscaling, to options: inout LoadOptions) {
-        options.upscalesLowResolutionVideo = selection != .off
-        options.upscalesFullHDVideo = selection == .standard || selection == .animation
-        switch selection {
-        case .automatic(let isAnimation):
-            options.limitsUpscalingTo720p = true
-            options.upscaleScaler = isAnimation ? .lineArt : .automatic
-        case .off, .standard, .animation:
-            options.limitsUpscalingTo720p = false
-            options.upscaleScaler = selection == .animation ? .lineArt : .automatic
-        }
+        options.applyUpscaling(selection)
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
@@ -1991,12 +1960,17 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
         boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: boostRoute, apply: applyVolumeBoost)
         restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit(
+            "audio BOOST requested=\(boost.rawValue) spatial=\(replacingSpatialAudio)"
+                + " prompt=\(boostState.prompt != nil) applied=\(boostState.applied.rawValue)"
+        )
     }
 
     public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
         boostState.resolve(prompt, keepOn: keepOn, route: boostRoute)
         restoreVolumeBoostIfReady()
+        HandoffDiagnostics.emit("audio BOOST keepOn=\(keepOn) applied=\(boostState.applied.rawValue)")
     }
 
     private func restoreVolumeBoostIfReady() {
@@ -2007,9 +1981,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } else {
             radioGain.stop()
         }
+        let previous = boostState.applied
         if boostState.refresh(route: boostRoute, apply: applyVolumeBoost, amplitude: {
             radioGain.appliedAmplitude ?? engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
-        }) { onTracksChanged?() }
+        }) {
+            if previous != boostState.applied {
+                HandoffDiagnostics.emit("audio BOOST applied=\(boostState.applied.rawValue) previous=\(previous.rawValue)")
+            }
+            onTracksChanged?()
+        }
     }
 
     private func applyVolumeBoost(_ boost: PlayerVolumeBoost, spatial: Bool = false) -> Bool {
@@ -2557,46 +2537,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
     #endif
 
-    // MARK: - Cue bridging
-
-    /// One Aether text run as plain values. The bridge closures build these
-    /// inline because the engine class shares its module's name, which makes
-    /// Aether's own cue types unnameable in this file.
-    struct AetherRunFacts {
-        var text: String
-        var rgb: (UInt8, UInt8, UInt8)?
-        var isItalic = false
-        var isBold = false
-    }
-
-    /// Maps an Aether text cue into Plozz's model, keeping the colour runs and
-    /// the `\an`/`\pos` placement the renderer can honour (both gated by the
-    /// viewer's style). Whole-cue emphasis is kept when every visible run has it.
-    nonisolated static func bridgedText(
-        _ runs: [AetherRunFacts], alignment: Int?, position: CGPoint?
-    ) -> CoreModels.SubtitleText {
-        let visible = runs.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let layout: SubtitleCueLayout?
-        if alignment != nil || position != nil {
-            layout = SubtitleCueLayout(
-                alignment: alignment.flatMap(SubtitleAlignment.init(rawValue:)) ?? .bottomCenter,
-                anchor: position
-            )
-        } else {
-            layout = nil
-        }
-        return CoreModels.SubtitleText(
-            runs: runs.map { run in
-                CoreModels.SubtitleTextRun(run.text, color: run.rgb.map { rgb in
-                    SubtitleColor(red: Double(rgb.0) / 255, green: Double(rgb.1) / 255, blue: Double(rgb.2) / 255)
-                })
-            },
-            isItalic: !visible.isEmpty && visible.allSatisfy(\.isItalic),
-            isBold: !visible.isEmpty && visible.allSatisfy(\.isBold),
-            layout: layout
-        )
-    }
-
     // MARK: - Engine Observation (Combine)
 
     private func synchronizeNativeSubtitleOutput() {
@@ -2949,44 +2889,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     return
                 }
                 if self.assDocument != nil { self.clearASS() }
-                // Map AetherEngine cues → Plozz's cue model inline so the
-                // element type is inferred (the module and the engine class share
-                // the name `AetherEngine`, so naming `AetherEngine.SubtitleCue`
-                // explicitly is ambiguous here).
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSubtitleCues?(mapped)
+                self.onSubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
 
@@ -2994,45 +2897,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         // second subtitle stream concurrently and publishes it here, so Plozz's
         // overlay can draw a dual line straight from the container — the path that
         // enables dual subtitles for embedded tracks (Plex direct-play) that have
-        // no fetchable sidecar URL. Mapped inline for the same type-inference
-        // reason as the primary above.
+        // no fetchable sidecar URL.
         engine.$secondarySubtitleCues
             .receive(on: DispatchQueue.main)
             .sink { [weak self] cues in
                 guard let self else { return }
-                let mapped: [CoreModels.SubtitleCue] = cues.map { cue in
-                    let body: CoreModels.SubtitleCue.Body
-                    switch cue.body {
-                    case .text(let string):
-                        body = .text(Self.bridgedText(
-                            [AetherRunFacts(text: string)],
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .richText(let runs):
-                        body = .text(Self.bridgedText(
-                            runs.map {
-                                AetherRunFacts(
-                                    text: $0.text, rgb: $0.color.map { ($0.r, $0.g, $0.b) },
-                                    isItalic: $0.isItalic, isBold: $0.isBold
-                                )
-                            },
-                            alignment: cue.placement?.alignment, position: cue.placement?.position
-                        ))
-                    case .image(let image):
-                        body = .image(CoreModels.SubtitleImage(
-                            cgImage: image.cgImage,
-                            normalizedRect: image.position,
-                            canvasSize: image.canvasSize
-                        ))
-                    }
-                    return CoreModels.SubtitleCue(
-                        id: cue.id,
-                        start: cue.startTime,
-                        end: cue.endTime,
-                        body: body
-                    )
-                }
-                self.onSecondarySubtitleCues?(mapped)
+                self.onSecondarySubtitleCues?(cues.map(CoreModels.SubtitleCue.init(decoding:)))
             }
             .store(in: &cancellables)
     }

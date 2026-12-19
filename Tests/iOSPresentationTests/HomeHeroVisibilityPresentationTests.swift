@@ -133,6 +133,73 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
+    func testCompactSeriesPlayStaysPutAsMetadataAndTrailerArrive() async throws {
+        let app = PlozziOSAppModel()
+        let seed = MediaItem(id: "show", title: "Signal", kind: .series, allowsTitleBasedMetadataMatching: false)
+        var partial = seed
+        partial.overview = String(repeating: "An expedition beyond the stars. ", count: 5)
+        partial.productionYear = 2026
+        var show = partial
+        show.officialRating = "PG"
+        let episode = MediaItem(
+            id: "episode", title: "Pilot", kind: .episode, seasonNumber: 1, episodeNumber: 1,
+            mediaInfo: .init(video: .init(width: 1920, height: 1080))
+        )
+        let trailer = MediaItem(id: "trailer", title: "Preview", kind: .video)
+        func foreground(_ item: MediaItem, trailer: MediaItem?) -> some View {
+            let presentation = HeroPresentation(item: item, artworkStyle: .compactPortrait, surface: .detail)
+            return PlozziOSDetailHeroForeground(
+                item: item, rootItem: item, playableItem: episode,
+                sources: [], selectedSourceAccountID: nil, versions: [], selectedVersionID: nil,
+                onSelectSource: { _ in }, onSelectVersion: { _ in },
+                presentation: presentation, fallbackPresentation: presentation,
+                style: .compactPortrait, actionHandler: SizingActions(), onPlay: { _, _ in },
+                trailerItem: trailer, onPlayTrailer: { _ in }
+            )
+            .frame(height: 265, alignment: .top)
+        }
+        let content = VStack(spacing: 0) {
+            foreground(seed, trailer: nil)
+            foreground(partial, trailer: nil)
+            foreground(show, trailer: trailer)
+        }
+        .environment(app)
+        .background(Color.black)
+        .ignoresSafeArea()
+        try await withWindow(content, sizeClass: .compact) { window in
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            // Measure the bright Play capsule itself. OCR substring bounds vary
+            // with neighboring text even when the rendered button is stationary.
+            let width = Int(window.bounds.width), height = Int(window.bounds.height)
+            var pixels = [UInt8](repeating: 0, count: width * height)
+            let source = try XCTUnwrap(image.cgImage)
+            try pixels.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+                ))
+                context.draw(source, in: window.bounds)
+            }
+            let frames = try (0..<3).map { index in
+                let rows = (0..<265).compactMap { y -> CGPoint? in
+                    let start = (index * 265 + y) * width
+                    let row = pixels[start..<(start + width)]
+                    guard let pill = row.split(whereSeparator: { $0 < 200 }).first(where: { $0.count > 100 }) else {
+                        return nil
+                    }
+                    return CGPoint(x: pill.startIndex - start, y: y)
+                }
+                return CGPoint(x: try XCTUnwrap(rows.map(\.x).min()), y: try XCTUnwrap(rows.first).y)
+            }
+            for frame in frames.dropFirst() {
+                XCTAssertEqual(frame.x, frames[0].x, accuracy: 1)
+                XCTAssertEqual(frame.y, frames[0].y, accuracy: 1)
+            }
+        }
+    }
+
     func testCompactDetailBadgesStayCloseToSynopsisAndActions() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID

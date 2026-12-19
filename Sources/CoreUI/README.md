@@ -1,7 +1,9 @@
 # CoreUI
 
 `SharedRendering` owns the portable theme palette, gradient mesh, swatches,
-hero scrim and fade curves, onboarding mark, Home Live TV card layout, Continue Watching presentation
+hero scrim and fade curves, landscape detail height, technical format badges,
+onboarding mark, profile lock and avatar copy,
+Home Live TV card layout, Continue Watching presentation
 preferences, media chrome, resume progress capsule, library collage composition
 title and crew facts (`MediaDetailFact`), and the `MediaRailLayout` /
 `DesktopMediaRailLayout` sizing rules. CoreUI keeps the public
@@ -497,6 +499,8 @@ does not advance in inactive scenes, and fires immediately with Reduce Motion.
 The shell may retain the launch presentation for that intro without delaying
 startup work. Longer loading keeps the existing eight-second expression loop.
 
+`SharedRendering` owns the poster loading surface, missing-art placeholder,
+reveal duration, and width-based placeholder counts used by TV, mobile and Mac.
 Loading placeholders share `shimmering()`. Its static gradient band is rasterized
 before the animated translation, avoiding repeated gradient work without
 rasterizing the placeholder content or changing the sweep, masking, or intensity.
@@ -1470,9 +1474,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   with the existing spoiler-safe title inside the slot if captions are hidden. Loaded art remains
   label-free, visible captions are not duplicated, and loading/failure never
   changes card height. Spoiler blur applies to images, not fallback names.
-  The mobile series episode rail and Episode Info use `EpisodeArtworkSource`.
+  Episode cards, Episode Info and Up Next use `EpisodeArtworkSource`.
   Blur obscures an unstarted episode's still; Placeholder Art selects only show
-  artwork or a neutral placeholder, even after the real still was cached.
+  artwork or a neutral placeholder. Both the initial candidates and asynchronous
+  fallback reject resized copies of the episode still, even if already cached.
   In-progress episodes keep their still, but their title and synopsis remain
   protected until watched. Hiding ratings is a separate profile preference.
 - **Content state** — `ContentStateView` renders the `LoadState`
@@ -1497,6 +1502,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Cast & metadata cards** — `CastRowView` and friends, used by Home /
   detail. Family guidance uses the Common Sense circle/check artwork, with a
   palette-selected light/dark variant shared by the inline age and guidance panel.
+  SharedRendering owns the mark, reader state, pages and review content for
+  TV, mobile and Mac; each platform keeps its native navigation and reading controls.
   The inline mark retains its original 32 points on TV and 24 Dynamic Type-scaled
   points on mobile. TV uses a 1-point optical overlap of the transparent insets,
   keeping the visible mark close to its age; mobile retains its

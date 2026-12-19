@@ -12,6 +12,11 @@
 | Provider-native playback identity and resume | `MediaItem.retargetedForPlayback` owns account/item/file routing and cross-source resume reconciliation. Picker IDs are not provider media IDs. |
 | Live account/locality routing | `AppRuntime.PlaybackSourceSelection` remains outside feature core. A detail resolution neither authorizes playback nor replaces the normal inventory/admission gates. |
 
+If an automatically selected movie ID returns Not Found, detail can retry the
+tapped, validated movie on the same account once. The missing ID stays out of
+that page's source picker and playback choices. Explicit editions, unverified
+discovery IDs, and authorization failures never trigger this fallback.
+
 `Resolution` is a synchronous value, not retained observable state. Recompute it
 from current inputs at activation. Its `playItem` is computed only when needed;
 rendering picker options does not construct a playback item or reconcile resume.
@@ -218,6 +223,21 @@ the artwork; they must not be squeezed into its fixed height. Series seasons
 remain directly below the complete header. Cast & Crew precedes Related. Related
 renders only real results, including short rows, without a speculative skeleton.
 Its request still starts during page entry, not when the row scrolls into view.
+
+Compact series pages reserve the facts, synopsis and badge rows when opened
+from a sparse episode card. The trailer slot participates in action fitting
+before lookup completes. On a portrait-to-landscape player presentation, the
+last portrait frame covers the page's layout change until presentation ends.
+Playback prepares during rotation. Reveal the player only once the scene and
+window agree on its orientation and geometry. The player owns a single Close
+button through loading and transport startup; the transport reserves its space
+and waits for window insets before drawing the adjacent controls.
+
+On phones with a vertical bar, freeze the landscape player before dismissal
+changes the camera-safe corner. Slide that frame over the original portrait
+page until the bar edge and horizontal insets return. Never reuse the page
+across windows, profiles, or authorization changes. Check the entire slide:
+settled Home frames alone cannot detect a temporary change in card width.
 
 The native push is the mobile detail entrance. The title or ready logo, synopsis,
 badges, actions, and rows appear as soon as each is available, without an extra

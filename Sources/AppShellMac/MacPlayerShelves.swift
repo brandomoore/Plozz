@@ -354,7 +354,7 @@ struct MacPlayerShelf: View {
                 if new == nil { face = old?.person.id }
             }
             .environment(session)
-            .environment(\.plozzShowsProgressBars, session.viewer?.watchStatus.showsProgressBars ?? true)
+            .macMediaPreferences(session.viewer)
         }
     }
 }
@@ -474,14 +474,14 @@ struct MacPlayerResumeCard: View {
         MacPlayerResumeSlot(viewport: viewport, aspect: style.macCardAspect) {
             Button(action: play) {
                 MacResumeCardFace(item: item, style: style, details: viewer.home.continueWatchingPlaybackDetails,
-                                  showsCaption: captions, reservesSubtitle: true)
+                                  showsCaption: captions, reservesSubtitle: true, area: .playback)
             }
             .buttonStyle(MacVideoButtonStyle(.artwork, artworkAspect: style.macCardAspect))
             .pointerStyle(.link)
             .accessibilityLabel(title)
             .accessibilityValue(Text(verbatim: value ?? ""))
             .accessibilityHint(item.resumeProgressFraction == nil ? Text("Play") : Text("Resume"))
-            .help(value.map { Text("\(title) · \($0)") } ?? title)
+            .help(value.map { title + Text(verbatim: " · \($0)") } ?? title)
         }
     }
 }
@@ -527,7 +527,7 @@ private struct MacPlaylistSlot: View {
             } else if let failure {
                 Button("Retry") { playlist.retry() }.help(Text(failure.userMessage))
             } else {
-                ProgressView().controlSize(.small)
+                MacPosterSkeleton(style: .landscape, captionView: .playlists, showsSubtitle: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -553,7 +553,7 @@ struct MacPlayerEpisodeCard: View {
     let play: () -> Void
     @Environment(\.plozzShowsProgressBars) private var progressBars
 
-    private var title: String {
+    private var title: String { // l10n:content — playlist position or episode number and media title
         let name = spoilers.title(for: item)
         if let slot { return "\(slot + 1). \(name)" }
         guard let number = item.episodeNumber, !spoilers.shouldHideText(for: item) else { return name }
@@ -562,12 +562,7 @@ struct MacPlayerEpisodeCard: View {
 
     private var artwork: MacEpisodeArtwork {
         let placements: [ArtworkPlacement] = item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero, .poster]
-        for placement in placements {
-            for case let .remote(url) in item.artworkReferences(for: placement) {
-                return MacEpisodeArtwork(item, url: url, spoilers: spoilers)
-            }
-        }
-        return MacEpisodeArtwork(item, url: nil, spoilers: spoilers)
+        return MacEpisodeArtwork(item, candidates: placements.flatMap { item.artworkReferences(for: $0) }, spoilers: spoilers)
     }
 
     var body: some View {
@@ -587,9 +582,10 @@ struct MacPlayerEpisodeCard: View {
             Rectangle().fill(.quaternary)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
-                    MacArtwork(url: art.url, maxPixels: 480, blurred: art.blurred, fadeIn: true) { image in
-                        if let image { image.resizable().scaledToFill() }
-                        else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                    MacPreferredArtwork(item: item, area: .playback,
+                                        placements: item.kind == .episode ? [.episodeThumbnail] : [.landscapeCard, .homeHero],
+                                        local: art.candidates) { candidates in
+                        MacPosterArtwork(candidates: candidates, maxPixels: 480, blurred: art.blurred, symbol: .init(for: item))
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -599,7 +595,7 @@ struct MacPlayerEpisodeCard: View {
                             .shadow(radius: 2).padding(8)
                     }
                 }
-                .clipShape(shape)
+                .macWatchStatus(item, spoilers: spoilers, visible: !playing)
                 .overlay { if playing { shape.strokeBorder(.primary, lineWidth: 2) } }
                 .accessibilityHidden(true)
             Text(verbatim: title).font(.headline)

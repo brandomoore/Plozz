@@ -898,7 +898,10 @@ channels or requesting its visible listings.
 
 Xtream without an explicit XMLTV URL advertises per-channel guide loading.
 Startup discovery and guide preparation warm only the first 12 channels, then
-browsing requests its bounded neighborhood. Preparation counts describe that
+browsing requests its bounded neighborhood. Xtream startup warmup uses the
+grid's half-hour anchor so opening the guide can reuse the same six-hour request.
+After a lineup reload, the grid rechecks visible coverage even if the channel IDs
+did not change. Preparation counts describe that
 sample, not the complete lineup. Explicit XMLTV sources still prepare the complete
 catalog through one shared index; neither mode opens streams during preparation.
 

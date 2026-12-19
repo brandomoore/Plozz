@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import SeerService
 import SharedRendering
 import SwiftUI
 
@@ -14,6 +15,11 @@ final class MacSeriesEpisodes {
 
     var selectedSeason: MediaItem? { seasons.first { $0.id == selectedID } }
     var hasLooseEpisodes: Bool { !loose.isEmpty }
+
+    func requestChildren(for revision: UUID) -> [MediaItem]? {
+        guard catalogRevision == revision else { return nil }
+        return seasons + loose
+    }
 
     func select(_ id: String?) {
         guard id != selectedID else { return }
@@ -116,6 +122,7 @@ final class MacSeriesEpisodes {
                 return nil
             }
             item.seriesID = item.seriesID ?? seriesID
+            if item.libraryID == nil { item.libraryID = LibraryMatchScope.unrestricted.linkedChild(child, of: subject)?.libraryID }
             return seen.insert(item.stablePresentationID).inserted ? item : nil
         }
     }
@@ -137,6 +144,13 @@ struct MacSeriesBrowser<Route: Hashable>: View {
         let request = Request(revision: session.library?.revision, generation: model.generation)
         if session.library?.source(library.account.id) === library, session.profileID == library.profileID {
             VStack(alignment: .leading, spacing: 16) {
+                if subject.kind == .series, !subject.isPersonalVideo, let revision = request.revision,
+                   let children = model.requestChildren(for: revision), let discovery = library.viewer.discovery,
+                   let scope = discovery.audience, scope.accounts.contains(library.account.id),
+                   discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: subject),
+                   library.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID) {
+                    MacRequestPanel(discovery: discovery, item: subject, children: children).id(scope)
+                }
                 HStack {
                     Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
@@ -146,6 +160,9 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                             picker.pickerStyle(.menu).frame(maxWidth: 230)
                         }
                         if let season = model.selectedSeason {
+                            if let downloads = library.downloads, downloads.canSave {
+                                MacDownloadAction(downloads: downloads, item: season, version: nil).id(season.id)
+                            }
                             NavigationLink(value: route(season)) {
                                 Label("Season Details", systemImage: "info.circle")
                             }
@@ -167,10 +184,13 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                 case .loaded(let episodes):
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(episodes, id: \.stablePresentationID) { episode in
-                            MacSeriesEpisodeRow(episode: episode, destination: route(episode), spoilers: session.spoilers) { restart in
-                                guard request.generation == model.generation, request.revision == session.library?.revision,
-                                      session.library?.source(episode.sourceAccountID) === library,
-                                      session.profileID == library.profileID, library.authorized else {
+                            let isCurrent = { @MainActor in
+                                request.generation == model.generation && request.revision == session.library?.revision &&
+                                    session.library?.source(episode.sourceAccountID) === library && session.profileID == library.profileID
+                            }
+                            MacSeriesEpisodeRow(episode: episode, destination: route(episode), spoilers: session.spoilers,
+                                                siblings: episodes, isCurrent: isCurrent) { restart in
+                                guard isCurrent(), library.authorized else {
                                     session.failure = AppError.accessRestricted.userMessage
                                     return
                                 }
@@ -200,6 +220,8 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
     let episode: MediaItem
     let destination: Route
     let spoilers: SpoilerSettings
+    let siblings: [MediaItem]
+    let isCurrent: @MainActor () -> Bool
     let play: (_ restart: Bool) -> Void
 
     var body: some View {
@@ -214,10 +236,6 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
             .buttonStyle(.plain)
             .help(action)
             .accessibilityLabel(action)
-            .contextMenu {
-                Button { play(false) } label: { Label { action } icon: { Image(systemName: "play.fill") } }
-                if resumable { Button("Start Over", systemImage: "arrow.counterclockwise") { play(true) } }
-            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     if let number = episode.seasonEpisodeLabel { Text(verbatim: number) }
@@ -228,9 +246,7 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
                         if episode.cardRuntimeIsRemaining { Text("\(runtime) left") }
                         else { Text(verbatim: runtime) }
                     }
-                    if episode.isPlayed {
-                        Label("Watched", systemImage: "checkmark.circle.fill")
-                    }
+                    if episode.isPlayed { Text("Watched") }
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
                 Text(verbatim: title).font(.headline).lineLimit(2)
@@ -255,9 +271,14 @@ private struct MacSeriesEpisodeRow<Route: Hashable>: View {
             .accessibilityLabel("Details for \(subtitle)")
             .help("Episode Details")
         }
+        .contextMenu {
+            Button { play(false) } label: { Label { action } icon: { Image(systemName: "play.fill") } }
+            if resumable { Button("Start Over", systemImage: "arrow.counterclockwise") { play(true) } }
+            MacProviderActions(item: episode, context: .init(orderedSiblings: siblings), isCurrent: isCurrent)
+        }
     }
 
-    @ViewBuilder private func resumeActions(_ action: Text, subtitle: String) -> some View {
+    @ViewBuilder private func resumeActions(_ action: Text, subtitle: String) -> some View { // l10n:content — episode number and name
         Button("Resume", systemImage: "play.fill") { play(false) }
             .accessibilityLabel(action)
             .help(action)
@@ -271,25 +292,30 @@ private struct MacSeriesThumbnail: View {
     let episode: MediaItem
     let spoilers: SpoilerSettings
     @Environment(\.plozzShowsProgressBars) private var progressBars
+    @Environment(\.macCardScale) private var scale
 
     var body: some View {
-        let url = episode.artworkReferences(for: .episodeThumbnail).compactMap { reference -> URL? in
-            if case .remote(let url) = reference { return url }
-            return nil
-        }.first
-        let art = MacEpisodeArtwork(episode, url: url, spoilers: spoilers)
+        let art = MacEpisodeArtwork(episode, candidates: episode.artworkReferences(for: .episodeThumbnail), spoilers: spoilers)
         Rectangle().fill(.quaternary)
             .aspectRatio(16 / 9, contentMode: .fit)
-            .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25)) }
+            .containerRelativeFrame(.horizontal) { width, _ in min(240, max(112, width * 0.25 * scale)) }
             .overlay {
-                MacArtwork(url: art.url, blurred: art.blurred, fadeIn: true) { image in
-                    if let image { image.resizable().scaledToFill() }
+                MacPreferredArtwork(item: episode, area: .episodes, placements: [.episodeThumbnail],
+                                    local: art.candidates) { candidates in
+                    MacArtwork(candidates: candidates, blurred: art.blurred, fadeIn: true) { image, _, unavailable in
+                        if let image { ArtworkFillImage(Image(decorative: image, scale: 1)) }
+                        else if unavailable && episode.isUpcomingUnaired {
+                            MediaArtworkPlaceholder(symbol: .media, cornerRadius: CardGeometry.radius)
+                        } else { MediaArtworkSkeleton() }
+                    }
                 }
             }
-            .clipShape(CardGeometry.card)
+            .macWatchStatus(episode, spoilers: spoilers)
             .overlay {
-                Image(systemName: "play.circle.fill").font(.largeTitle)
-                    .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)
+                if !episode.isUpcomingUnaired {
+                    Image(systemName: "play.circle.fill").font(.largeTitle)
+                        .foregroundStyle(.white, .black.opacity(0.55)).shadow(radius: 3)
+                }
             }
             .overlay(alignment: .bottom) {
                 if progressBars, let progress = episode.resumeProgressFraction {

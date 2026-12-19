@@ -244,9 +244,10 @@ public actor WatchStateReconciler {
     public func finishLiveSession(
         accountID: String?, itemID: String, mutation: WatchMutation?,
         serverScope: WatchMutationServerScope? = nil,
+        trackerAdmissions: [String: String]? = nil,
         onPersisted: @Sendable () -> Void = {}
     ) async {
-        if let mutation { await enqueue(mutation, onPersisted: onPersisted) }
+        if let mutation { await enqueue(mutation, trackerAdmissions: trackerAdmissions, onPersisted: onPersisted) }
         if let accountID {
             let session = LiveSession(
                 target: WatchMutationTarget(accountID: accountID, itemID: itemID),
@@ -380,6 +381,7 @@ public actor WatchStateReconciler {
     @discardableResult
     public func enqueue(
         _ mutation: WatchMutation,
+        trackerAdmissions: [String: String]? = nil,
         onPersisted: @Sendable () -> Void = {}
     ) async -> Bool {
         defer { scheduleAutomaticRetry() }
@@ -426,9 +428,12 @@ public actor WatchStateReconciler {
         }
 
         if mutation.trakt != nil || mutation.traktProgress != nil {
-            let admissions = TrackerActivationStore.$eventDate.withValue(mutation.capturedAt) {
+            // A delayed player report may narrow this mutation's grants only.
+            // Never install its admission map around a drain of unrelated watches.
+            let current = TrackerActivationStore.$eventDate.withValue(mutation.capturedAt) {
                 applier.trackerPlaybackAdmissions
             }
+            let admissions = current?.filter { trackerAdmissions == nil || trackerAdmissions?[$0.key] == $0.value }
             mutation.trakt?.trackerAdmissions = admissions
             mutation.traktProgress?.trackerAdmissions = admissions
             captureWetrakrWatch(&mutation)

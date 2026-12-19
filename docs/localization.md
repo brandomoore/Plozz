@@ -17,14 +17,20 @@ essentially no copy of their own. That matters because of an asymmetry:
 
 So the app reads from one place, but the toolchain writes to ~46. Plozz resolves
 this by keeping **one app-owned catalog**, `App/Resources/Localizable.xcstrings`,
-referenced by both the tvOS and iOS app targets, and bridging the gap with
+referenced by the tvOS, iOS and native macOS app targets, and bridging the gap with
 `tools/l10n-sync.py`.
 
 Consequences worth internalising:
 
 - A string written in `FeatureSettings` is translated in the **app** catalog. Do not
   add per-module `.xcstrings` files.
-- Both app targets reference the **same** catalog file, so tvOS and iOS cannot drift.
+- Reuse the same resource or exact catalog key on Mac for the same action,
+  including capitalization and punctuation. Use device-neutral wording unless
+  the device matters to the action. For music, use “song”; audio and subtitle
+  selectors still use “track”.
+- The Mac target shares the iOS `InfoPlist.xcstrings` local-network prompt.
+  Its translation is reviewed once under `iOS.NSLocalNetworkUsageDescription`.
+  The Mac plist declares neither the iOS camera nor motion permission.
 - The **Top Shelf extension is a separate bundle and process.** Its strings do *not*
   belong in the app catalog and are excluded by the sync tool.
 
@@ -34,19 +40,20 @@ Consequences worth internalising:
 2. Run `tools/l10n-sync.py`.
 3. Commit the Swift change **and** the updated catalog together.
 
-That is the whole loop. The sync tool builds both platforms with extraction
+The sync tool builds iOS, macOS and tvOS with extraction
 enabled, collects the `.stringsdata`, and hands them to Apple's
 `xcrun xcstringstool sync`, which owns the catalog itself.
 
 ```sh
-tools/l10n-sync.py                 # build both platforms, sync the catalog
+tools/l10n-sync.py                 # build all three platforms, sync the catalog
 tools/l10n-sync.py --check         # fail if the catalog is out of date (CI)
 tools/l10n-sync.py --check --reuse-if-unchanged # reuse proven identical full extraction
 tools/l10n-sync.py --no-build      # reuse the last extraction build (fast iteration)
 tools/l10n-sync.py --platform tvos # faster partial run; never prunes (see below)
+tools/l10n-sync.py --platform macos # native macOS only; never prunes
 ```
 
-`--reuse-if-unchanged` skips only the two extraction builds, never catalog sync or
+`--reuse-if-unchanged` skips only the three extraction builds, never catalog sync or
 validation. A successful full extraction records a local content fingerprint of
 tracked and nonignored inputs, local xcconfigs, generated project settings,
 toolchain/SDKs, package checkout state, and every extraction output.
@@ -92,10 +99,11 @@ catalog; extraction metadata is pure build cost there.
 
 ### Stale strings and platform coverage
 
-A tvOS build cannot see iOS-only copy, and vice versa. If stale marking ran from a
-single-platform build it would prune the other platform's strings. So the tool
-builds **both** platforms by default and only allows stale marking when it has the
-full union; `--platform` forces stale marking off.
+The full build combines `Plozz`, `PlozziOS` and native `PlozzMac` output in
+one catalog sync. Each shell must contribute nonempty localization data.
+An old two-platform receipt cannot authorize stale marking. `--platform`
+reads only that SDK's build output; neither it nor `--no-build` can prune keys
+or record a complete build.
 
 ## Writing strings
 
@@ -197,9 +205,9 @@ and defeats live language switching.
 
 ## Translating
 
-Translators edit `App/Resources/Localizable.xcstrings` directly — in Xcode's String
-Catalog editor, or as JSON. Every entry carries a `comment`; write one for every new
-string, because it is the only context a translator gets.
+Follow the [reviewed translation pipeline](translations.md). Translators work
+on exported batches, not the catalog itself. Include a `comment` for context
+when a new string is ambiguous.
 
 **Do not use `-importLocalizations` with module-generated XLIFF.** Its
 `<file original="Sources/FeatureSettings/…">` entries point at module resources and
@@ -374,8 +382,8 @@ python3 tools/l10n-sync.py --check          # the above, plus proves the catalog
 ```
 
 > **CI runs the guard and `--validate-only`.** It does not run the full
-> `--check`: proving the catalog is in sync means rebuilding **both** platforms
-> with extraction enabled, which roughly doubles CI time. Freshness is a local
+> `--check`: proving the catalog is in sync requires all three platforms
+> with extraction enabled. Freshness is a local
 > obligation — run `tools/l10n-sync.py` and commit the catalog whenever you add
 > or change a string.
 

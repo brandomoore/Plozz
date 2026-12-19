@@ -37,7 +37,8 @@ public enum ManagedProviderRegistry {
     public static func make(
         hybridEngineEnabled: Bool = ManagedProviderRegistry.hybridEngineEnabled,
         siloCredentials: (any RotatingCredentialStoring)? = nil,
-        durableStore: DurableLocalStateStore? = nil
+        durableStore: DurableLocalStateStore? = nil,
+        cellularOnlyPath: @escaping @Sendable () -> Bool = { false }
     ) -> ProviderRegistry {
         let registry = ProviderRegistry()
         registerIPTV(into: registry, durableStore: durableStore)
@@ -71,7 +72,8 @@ public enum ManagedProviderRegistry {
                 durableStore: durableStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: hybridEngineEnabled,
-                connectionRefresh: PlexProvider.connectionRefresh(for: context.session)
+                connectionRefresh: PlexProvider.connectionRefresh(for: context.session),
+                cellularOnlyPath: cellularOnlyPath
             )
         }
         return registry

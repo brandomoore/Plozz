@@ -29,10 +29,10 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date
     /// Local recovery marker when a cloud deletion arrives before its replacement
     /// profile. Retained across restart, but excluded from ProfileSyncDTO.
-    var pendingSyncedDeletion: Bool? = nil
+    package internal(set) var pendingSyncedDeletion: Bool? = nil
     /// Local fence for a profile received while legacy source conversion is
     /// blocked. Its missing membership was never a local household grant.
-    var excludesLegacySourceInheritance: Bool? = nil
+    package internal(set) var excludesLegacySourceInheritance: Bool? = nil
     /// Optional `Account.id` this profile is *backed by* (e.g. a signed-in Plex
     /// or Jellyfin account). Seeds the name/avatar and narrows the active set;
     /// `nil` for a plain app-owned profile.

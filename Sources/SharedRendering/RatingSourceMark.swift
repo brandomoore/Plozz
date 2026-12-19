@@ -24,7 +24,7 @@ package struct RatingSourceMark<Critic: View>: View {
     }
 
     package var body: some View {
-        if let display = rating.providerDisplay, rating.source != .tmdb {
+        if let display = rating.providerDisplay, rating.source != .tmdb, rating.source != .letterboxd {
             Text(verbatim: display.name)
                 .font(.system(size: size * 0.65, weight: .semibold))
                 .lineLimit(1)
@@ -41,6 +41,8 @@ package struct RatingSourceMark<Critic: View>: View {
             Image(systemName: "star.fill")
                 .font(.system(size: size * 0.8, weight: .semibold))
                 .foregroundStyle(Self.starGold)
+        case .letterboxd:
+            ratingArtwork("LetterboxdDots", aspect: 2.7)
         case .anilist:
             // The palette can differ from system appearance, including on a focused tile.
             ratingArtwork(palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark", aspect: 1.309)

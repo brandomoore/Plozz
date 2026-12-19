@@ -172,6 +172,7 @@ struct MacSearchPeople: View {
     let library: MacLibrary
     let people: [SearchPerson]
     let shouldOpen: (SearchPerson) -> Bool
+    @Environment(\.macBrowserPath) private var path
 
     var body: some View {
         MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
@@ -189,7 +190,7 @@ struct MacSearchPeople: View {
                                     Text(verbatim: title).foregroundStyle(.secondary)
                                 }
                                 if !library.additional.isEmpty {
-                                    Text(verbatim: owner.account.server.name).font(.caption).foregroundStyle(.secondary)
+                                    Text(verbatim: owner.sourceName).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.lineLimit(1)
                             Spacer()
@@ -201,6 +202,23 @@ struct MacSearchPeople: View {
                     }
                     .padding(.horizontal, 22)
                     .accessibilityIdentifier("search-person-\(hit.id)")
+                } else if hit.accountID == nil, let scope = library.searchDiscovery?.audience {
+                    Button {
+                        guard let path, library.searchDiscovery?.permits(scope) == true, shouldOpen(hit) else { return }
+                        path.wrappedValue.append(MacDiscoverRoute(scope: scope, content: .person(
+                            hit.person, hit.sources.tmdbID, hit.sources.knownFor
+                        )))
+                    } label: {
+                        HStack(spacing: 14) {
+                            MacPersonPortrait(person: hit.person, size: 54)
+                            Text(verbatim: hit.person.name).font(.headline)
+                            if let credit = hit.distinguishingCredit { Text(verbatim: credit).foregroundStyle(.secondary) }
+                            Spacer()
+                            Image(systemName: "chevron.forward").accessibilityHidden(true)
+                        }.contentShape(.rect)
+                    }
+                    .modifier(MacBrowseCardInteraction())
+                    .padding(.horizontal, 28)
                 }
             }
         }
@@ -243,7 +261,7 @@ struct MacPersonDetail: View {
                     if let failure {
                         MacBrowseFailure(message: failure) { retry += 1 }
                     } else if items == nil {
-                        ProgressView().frame(maxWidth: .infinity)
+                        MacPosterGridLoading(captionView: .filmography)
                     } else if items?.isEmpty == true {
                         ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
                     }

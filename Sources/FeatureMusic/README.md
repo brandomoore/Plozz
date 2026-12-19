@@ -1,11 +1,21 @@
 # FeatureMusic
 
-Music browsing (artists / albums / tracks) on **Apple TV, iPhone and iPad**, with
+Music browsing (artists / albums / songs) on **Apple TV, iPhone and iPad**, with
 an app-scoped audio player that is **independent** of the full-screen video `PlayerViewModel`,
 so audio keeps playing as the user navigates the rest of the app.
 The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
+
+`MusicCopy` in CoreModels shares song labels, counts and playback failure text
+with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
+for the song menu. Each link keeps the source account and requires a nonblank
+provider ID.
+
+`MusicQueueOrder.step` drives transport and queue previews across platforms.
+Previous restarts after three seconds. Repeat One applies to natural ends, not
+manual skips. The player prerolls only a known, distinct queue occurrence;
+shuffled Repeat All chooses the next pass at the boundary.
 
 The mobile Music landing page puts its large title and the shell's shared circular
 profile button in one scrolling header. The header remains available during
@@ -91,7 +101,9 @@ the additional entry is not required to enable it. See
   superseded loads cannot publish/cache their fetch results; re-entering the
   page starts a fresh load even if an old cancelled request is still unwinding.
   Account, credential, profile and library-scope changes replace the retained
-  landing model instead of keeping its original provider context. Disk snapshots
+  landing model instead of keeping its original provider context. A successful
+  refresh with no results clears retained rows and the matching disk snapshot.
+  A failed history read is not confirmation that the library is empty. Disk snapshots
   and prewarming use the same identity, including the Plozz profile, server user,
   Plex Home viewer and visible libraries. Older unscoped snapshots are discarded.
 - **Playlist occurrences are distinct.** Preserve authored order and repeated

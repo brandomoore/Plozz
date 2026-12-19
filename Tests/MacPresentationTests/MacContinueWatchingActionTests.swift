@@ -13,7 +13,11 @@ final class MacContinueWatchingActionTests: XCTestCase {
         let login = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture")
         let store = AccountStore(secureStore: InMemorySecureStore())
         let account = try store.registerAuthenticatedSession(login).account
-        return try MacLibrary(account: account, store: store, http: http, localState: localState)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let viewer = MacViewer(profileID: ProfileStore.defaultProfileID, defaults: defaults)
+        return try MacLibrary(account: account, store: store, http: http, localState: localState, viewer: viewer)
     }
 
     func testExplicitUnwatchedDoesNotInvertAnInProgressMovieToWatched() async throws {
@@ -145,5 +149,73 @@ final class MacContinueWatchingActionTests: XCTestCase {
             XCTFail("The viewer changed during confirmation")
         } catch AppError.accessRestricted {}
         XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
+    func testMetadataRefreshUsesOnlyTheTaggedProviderAndNeverAnExternalTitle() async throws {
+        for kind in [ProviderKind.jellyfin, .emby, .plex] {
+            let http = StubHTTPClient()
+            let root = try library(kind, http: http)
+            defer { root.deactivate() }
+            let item = MediaItem(id: "42", title: "Show", kind: .series, sourceAccountID: root.account.id)
+            let path = kind == .plex ? "/library/metadata/42/refresh" : "/Items/42/Refresh"
+            http.stub(pathSuffix: path, json: "{}")
+            var current = true
+            let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { current })
+            let revision = root.revision
+            XCTAssertEqual(target.actions, [.refreshMetadata])
+            try await target.perform(.refreshMetadata) { true }
+            XCTAssertEqual(root.revision, revision, "Queueing a refresh is not completion")
+            do {
+                try await target.perform(.refreshMetadata) { false }
+                XCTFail("A revoked grant refreshed the title")
+            } catch AppError.accessRestricted {}
+            current = false
+            XCTAssertTrue(target.actions.isEmpty)
+            do {
+                try await target.perform(.refreshMetadata) { true }
+                XCTFail("A retired menu refreshed the title")
+            } catch AppError.accessRestricted {}
+            XCTAssertNil(MacProviderActionTarget(item: item.taggingSource("other"), root: root) { true })
+            var external = item
+            external.locallyValidatedPlayableSource = false
+            XCTAssertNil(MacProviderActionTarget(item: external, root: root) { true })
+            XCTAssertEqual(http.sentPaths, [path])
+            XCTAssertEqual(http.sentMethods, [kind == .plex ? .put : .post])
+        }
+    }
+
+    func testWatchedThroughStopsAtRevocationAndTrackerOnlyDoesNotWriteHistory() async throws {
+        let http = StubHTTPClient()
+        let root = try library(.jellyfin, http: http)
+        defer { root.deactivate() }
+        let episodes = ["a", "b", "c"].map {
+            MediaItem(id: $0, title: $0, kind: .episode, seriesID: "show", seasonID: "season", sourceAccountID: root.account.id)
+        }
+        for episode in episodes { http.stub(pathSuffix: "/PlayedItems/\(episode.id)", json: "{}") }
+        func target(_ rows: [MediaItem]) throws -> MacProviderActionTarget {
+            try XCTUnwrap(MacProviderActionTarget(item: episodes[1], root: root, context: .init(orderedSiblings: rows)) { true })
+        }
+        let menu = try target(episodes)
+        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata])
+        let mixed = try target([episodes[0].taggingSource("other"), episodes[1]])
+        XCTAssertFalse(mixed.actions.contains(.markWatchedUpToHere))
+        let hidden = try XCTUnwrap(MacProviderActionTarget(item: episodes[1].taggingLibrary("visible"), root: root,
+            context: .init(orderedSiblings: [episodes[0].taggingLibrary("hidden"), episodes[1].taggingLibrary("visible")])) { true })
+        root.home.setEnabled(false, for: "\(root.account.id):hidden")
+        XCTAssertEqual(hidden.actions, [.refreshMetadata])
+        root.home.setEnabled(true, for: "\(root.account.id):hidden")
+        root.playback.trackerWatchHistory.setEnabled(true)
+        XCTAssertEqual(menu.actions, [.refreshMetadata])
+        do {
+            try await menu.perform(.markWatchedUpToHere) { true }
+            XCTFail("A stale menu bypassed tracker-only history")
+        } catch AppError.accessRestricted {}
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        root.playback.trackerWatchHistory.setEnabled(false)
+        do {
+            try await menu.perform(.markWatchedUpToHere) { http.sentPaths.isEmpty }
+            XCTFail("A revoked account finished the batch")
+        } catch AppError.accessRestricted {}
+        XCTAssertEqual(http.sentPaths, ["/Users/viewer/PlayedItems/a"])
     }
 }

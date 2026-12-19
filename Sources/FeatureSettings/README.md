@@ -21,6 +21,13 @@ One-time imports and exports, PublicMetaDB watchlists, history management, ratin
 discovery, external-ID tools, and the Last.fm listening-history browser are not v1 destinations.
 The implementation notes for those tools below describe deferred code, not shipping entry points.
 
+`TrackerSettingsUI` owns the shared activation and sync rows, PublicMetaDB
+key entry and the iPad/Mac account controls. `TrackerServices` in `TrackerRuntime`
+registers the service handles, supported history readers, playback receivers
+and Watchlist destinations for all three shells. Settings and search use
+`SettingsSearchPage.trackerPages` for availability and order. Keep platform
+browser callbacks separate from service capability and credential policy.
+
 PublicMetaDB catalog labels load verified title names, retaining the exact TMDB
 ID and child coordinates as a fallback when lookup is unavailable. **Open title
 in Plozz** uses the shell's normal detail route rather than a second playback or
@@ -231,8 +238,8 @@ the delay control. VoiceOver and Switch Control suspend automatic dismissal.
 The delay is local to the device, defaults to 4 seconds and adjusts from 0
 (immediate) to 10 seconds. The mobile slider uses 0.05-second steps, with
 one guide mark per whole second. The TV stepper uses
-quarter-second steps. The delay applies when playback starts or resumes, and
-on pause only when paused controls can also hide.
+quarter-second steps. Video starts with controls hidden regardless of the delay.
+The delay applies on resume, and on pause only when paused controls can also hide.
 The helper shows how long manually opened controls stay up after the last
 input: the selected delay or 4 seconds, whichever is longer.
 Multiview is independent.
@@ -240,9 +247,27 @@ Apple TV's **Player** group also contains **Show and hide controls by tapping th
 independent of Seeking. It applies to the on-demand player.
 
 Playback starts with **Autoplay & Up Next**, **Intros, credits & more**, and
-**Resuming playback** on Apple TV, iPhone and iPad. **Streaming quality** follows on
-mobile only. The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
+**Resuming playback** on Apple TV, iPhone and iPad, followed by **Streaming quality** on mobile only.
+The remaining order is **Seeking**, **Player**, **Audio**, **Video**,
 **Versions**, **Discs**, **Advanced**. External player stays under **Advanced**.
+
+**Settings → Trailers & theme music → Trailers before playback** shows On or Off
+and opens a separate page independent of Home and detail trailers.
+**Play trailers & pre-rolls** defaults to **Server** before movies on supported
+servers. Saved choices, including Off, are preserved. Server never adds library
+picks: Jellyfin and Emby choose their own movie or episode queues, and Plex
+movie queues default to **Pre-roll only** until the viewer requests trailers.
+**Automatic** uses the playing server’s trailers or pre-rolls first. If none
+are available, Plozz picks trailers from the profile’s movie libraries.
+**Plozz** skips server queues and works with network shares and Silo too.
+With no native queue provider, **Play trailers** starts off. Enabling it
+selects Plozz without a one-option menu.
+The count applies to Plozz picks and Plex movies, not to Jellyfin or Emby.
+
+With multiple eligible libraries, Automatic and Plozz link to **Plozz trailer libraries**.
+Reorder or disable libraries here without changing Home, navigation, the playing
+server's queue or the feature itself. A single enabled library needs no editor.
+Both watched filters default on. Kids profiles have no cinema controls.
 
 Playback's **Video** section groups Video upscaling and beta-only Dolby Vision
 conversion in one card, followed by a card for Video buffer
@@ -387,10 +412,14 @@ Only Automatic needs a hint: it enhances 720p and below, using Animation for
 titles identified as anime or tagged as animation. Keep other format limits in the
 [playback reference](../../docs/playback-engines.md), not in the row.
 
-Movie & show details → Trailers & music is the shared destination for trailer
-availability, independent Home autoplay and detail background playback. Home →
-Hero links to the same controls. Off suppresses trailer lookups, manual actions,
-and autoplay without erasing surface preferences or disabling theme music.
+Movie & show details and Home → Hero both link to **Trailers & theme music**.
+Under **Home & details**, **Autoplay in Home hero** controls the carousel's
+background trailers. **Autoplay on detail pages** independently selects
+Trailer, Theme music or Off. Each autoplay control shares a connected card
+with its own **Start muted** switch when trailers are enabled. Theme music
+volume and preview stay with the detail picker. Turning **Trailer sources** off suppresses manual
+trailer actions and background autoplay without erasing surface preferences,
+disabling theme music or changing trailers before playback.
 Server only permits local/server trailers, excluding YouTube links even when
 supplied by a server or already cached. Server + YouTube preserves background
 preparation of manual links; YouTube never autoplays. Each surface retains its
@@ -730,8 +759,17 @@ card and artwork corners. The wordmark, details, and actions share the center
 on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
-On iPhone and iPad, **Rating sources & order** keeps the switches and native
-reorder handles inside one shared Settings card.
+**Rating sources** selects individual header scores for Movies, TV Shows and Anime.
+Home (including Showcase) and detail headers keep separate profile preferences.
+Existing source switches and priority carry forward, but the numeric limit does not.
+On mobile, **Order** retains native reordering for detail scores. Explicit server
+order still wins. Full title information, spoiler protection and age guidance are independent.
+
+Opening the picker samples recent titles from active sources, not the full catalog.
+Each section starts with a preview of its own enabled sources for the chosen category.
+Only partial coverage without an online fallback shows a count, based on distinct
+servers with sampled titles in that category rather than logins or titles.
+Unseen sources stay selectable because missing metadata doesn't prove lack of support.
 
 Movie & show details theme music uses the shared `ThemeMusicVolumeControl` on TV and mobile:
 0–100%, with native touch sliders and the shared remote-adjustable Settings stepper.
@@ -739,7 +777,8 @@ TV shows the current percentage instead of notches, so each 1% Left/Right press
 has visible numeric feedback. This control opts into the shared fast hold-repeat:
 the unchanged 0.45-second initial delay, then one percentage point every 0.03 seconds
 instead of the standard 0.08 seconds. Other controls retain their existing speed.
-Mobile keeps its native slider and 1% precision. Saved values are not changed
+Mobile shows the title and percentage above a full-width native slider with
+1% precision. Play preview uses its own Settings action row. Saved values are not changed
 merely by opening the control.
 New/reset preferences start at 25%; existing saved volumes are not raised.
 There is no explanatory paragraph under the preview action; playback errors
@@ -1344,7 +1383,7 @@ watch history and planning-list behavior are documented in
   changes apply to subsequent work, not seamless migration of an active stream.
   Network-share aliases are a separate feature.
 - `ProfileSettingsCategory` in CoreUI owns the cross-platform profile category
-  order, names, icons, and summaries: Playback, Subtitles, Live TV, Libraries,
+  order, names, icons, and summaries: Playback, Subtitles, Trailers & theme music, Live TV, Libraries,
   Appearance, Screens & Navigation, Trackers, Language. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
@@ -1423,8 +1462,7 @@ watch history and planning-list behavior are documented in
   count, and automatic changes together, shared by TV and mobile. **Ratings** and
   **Trailers** each show their current On/Off state and open their detailed
   controls; neither is hidden behind a generic Appearance label.
-  The shared rating-count picker is visibly labeled **Maximum ratings shown**:
-  it caps available scores rather than promising every title has that many.
+  The shared **Rating sources** picker previews selected badges without a count limit.
   **Hero content sources** is the source-selection page; its link summarizes the
   currently permitted selections using the current app locale for both source
   labels and list formatting. Library, collection, Watchlist variety, and
@@ -1552,7 +1590,7 @@ watch history and planning-list behavior are documented in
   by server like the detail page. It shows up to three, then a "+N more" count.
   These are configured source names, not discovered sections such as Movies or
   Music, so they remain visible before discovery or while a server is offline.
-  Profile categories start with Playback, Subtitles,
+  Profile categories start with Playback, Subtitles, Trailers & theme music,
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.

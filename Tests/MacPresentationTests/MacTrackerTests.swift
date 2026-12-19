@@ -1,0 +1,893 @@
+import AniListService
+import AppKit
+import CoreModels
+import CoreNetworking
+import CoreTrackerAuth
+import FeatureAuthCore
+import LastFmService
+import MALService
+import MediaDownloads
+import PublicMetaDBService
+import SimklService
+import SwiftUI
+import Synchronization
+import TraktService
+import Vision
+import WetrakrService
+import XCTest
+@testable import AppShellMac
+@testable import EnginePlozzigenMac
+@testable import TrackerRuntime
+
+@MainActor
+final class MacTrackerTests: XCTestCase {
+    private final class Keys: PublicMetaDBCredentialStoring {
+        private let credentials = Mutex<[String?: PublicMetaDBCredentials]>([:])
+        func load(namespace: String?) -> PublicMetaDBCredentials? { credentials.withLock { $0[namespace] } }
+        func save(_ value: PublicMetaDBCredentials, namespace: String?) { credentials.withLock { $0[namespace] = value } }
+        func clear(namespace: String?) { credentials.withLock { $0[namespace] = nil } }
+    }
+
+    @MainActor
+    private final class Fixture {
+        let suite = UUID().uuidString
+        let defaults: UserDefaults
+        let http = StubHTTPClient()
+        let simkl = StubHTTPClient()
+        let music = StubHTTPClient()
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let state: DurableLocalStateStore
+        let login: UserSession
+        let simklTokens = InMemorySimklTokenStore(tokens: .init(accessToken: UUID().uuidString))
+        let musicTokens = InMemoryLastFmTokenStore(tokens: .init(sessionKey: UUID().uuidString, username: "Listener"))
+        let traktTokens = InMemoryTrackerTokenStore(tokens: .init(accessToken: "fixture", refreshToken: UUID().uuidString,
+                                                                  expiresAt: .distantFuture))
+
+        init() throws {
+            defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+            let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+                                     provider: .jellyfin)
+            login = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+            http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"Viewer"}}"#)
+            http.stub(pathSuffix: "/lists", json: #"{"items":[],"total":0,"page":1,"perPage":1,"totalPages":0}"#)
+            simkl.stub(pathSuffix: "/users/settings", json: #"{"account":{"id":1},"user":{"name":"Viewer"}}"#)
+            for path in ["/scrobble/start", "/scrobble/pause", "/scrobble/stop", "/sync/history"] {
+                http.stub(pathSuffix: path, json: "{}")
+                simkl.stub(pathSuffix: path, json: "{}")
+            }
+            music.stub(pathSuffix: "/2.0/", json: "{}")
+        }
+
+        func services(_ namespace: String?, weTrakr: Bool = true) -> TrackerServices {
+            TrackerServices(
+                namespace: namespace, music: true,
+                trakt: TraktServiceFactory.make(config: .init(clientID: "fixture"), http: http,
+                                               tokenStore: traktTokens, namespace: namespace),
+                simkl: SimklServiceFactory.make(config: .init(clientID: "fixture"), http: simkl,
+                                               tokenStore: simklTokens, namespace: namespace),
+                wetrakr: WetrakrServiceFactory.make(config: .init(clientID: weTrakr ? "fixture" : nil), http: http,
+                                                   tokenStore: InMemoryTrackerTokenStore(), namespace: namespace),
+                publicMetaDB: PublicMetaDBService(credentials: Keys(), http: http, namespace: namespace,
+                                                  defaults: defaults, watchlistReceiptStore: state),
+                anilist: AniListService(config: .init(clientID: "fixture"), http: http,
+                                        tokenStore: InMemoryAniListTokenStore(), namespace: namespace),
+                mal: MALService(config: .init(clientID: "fixture"), http: http,
+                                tokenStore: InMemoryMALTokenStore(), namespace: namespace),
+                lastfm: LastFmServiceFactory.make(config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: music,
+                                                 tokenStore: musicTokens, namespace: namespace)
+            )
+        }
+
+        func session(weTrakr: Bool = true) throws -> MacSession {
+            let session = MacSession(defaults: defaults, initialVolume: 0, localState: state,
+                                     trackerFactory: { [self] in services($0, weTrakr: weTrakr) })
+            session.restore { store }
+            if session.library == nil {
+                session.choosingServer = true
+                try session.connect(login)
+                let viewer = try XCTUnwrap(session.viewer)
+                try session.moveSetup(viewer, to: .theme)
+                try session.moveSetup(viewer, to: .lockOffer)
+                try session.moveSetup(viewer, to: nil)
+            }
+            return session
+        }
+
+        func close(_ session: MacSession) {
+            session.trackers?.retire()
+            session.library?.deactivate()
+        }
+
+        func videoReporter(in session: MacSession) async throws -> (MacTrackerRuntime, MacPlayer.PlaybackReport) {
+            let runtime = try XCTUnwrap(session.trackers)
+            runtime.playback.settings.trackerOnlyWatchHistory = true
+            await runtime.services.refresh(.trakt)
+            let service = runtime.services.publicMetaDB
+            await service.connect(key: "pm-" + String(repeating: "B", count: 60))
+            _ = try XCTUnwrap(service.playbackConnectionID)
+            let report = runtime.reporter(for: try XCTUnwrap(session.library))
+            // Keep any clock evidence in the isolated outbox for inspection.
+            try service.setTrackerEnabled(false)
+            return (runtime, report)
+        }
+
+        func traktProgress(_ path: String) throws -> Double {
+            struct Body: Decodable { let progress: Double }
+            return try JSONDecoder().decode(Body.self, from: XCTUnwrap(http.sentBodies[path])).progress
+        }
+    }
+
+    private func press(_ label: String, in host: NSView, capture name: String? = nil) async throws {
+        let window = try XCTUnwrap(host.window)
+        var labels: [String] = []
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
+            let rows = request.results ?? []
+            labels = rows.compactMap { $0.topCandidates(1).first?.string }
+            let exact = rows.last { $0.topCandidates(1).first?.string == label }
+            if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
+                if let name { try capture(bitmap, name: name) }
+                let box = row.boundingBox
+                let point = CGPoint(x: box.midX * host.bounds.width,
+                                    y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
+                try click(window, at: host.convert(point, to: nil))
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("Missing rendered control \(label): \(labels)")
+    }
+
+    private func capture(_ bitmap: NSBitmapImageRep, name: String) throws {
+        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                      uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func verifyApprovalCode(in host: NSView, expected: String, name: String) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scan = VNDetectBarcodesRequest()
+            scan.symbologies = [.qr]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
+            if let payload = scan.results?.first?.payloadStringValue {
+                XCTAssertEqual(payload, expected)
+                try capture(bitmap, name: name)
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("Couldn’t decode the mounted \(name) QR code")
+    }
+
+    func testMountedLastFmApprovalDisplaysTheCurrentRequestAndAcceptsBrowserApproval() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        try fixture.musicTokens.clear()
+        fixture.music.stubSequence(pathSuffix: "/2.0/", jsons: [
+            #"{"token":"fixture-approval"}"#, #"{"error":14,"message":"Pending"}"#,
+            #"{"session":{"key":"fixture-session","name":"Listener"}}"#
+        ])
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        for page in runtime.services.pages { await runtime.services.refresh(page) }
+        let service = try XCTUnwrap(runtime.services.lastfm)
+        var browser: URL?
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .trackers)
+            .environment(\.openURL, OpenURLAction { browser = $0; return .handled })
+            .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
+        let panel = offscreenWindow(size: .init(width: 800, height: 840))
+        panel.contentView = host
+        panel.orderFront(nil)
+        defer { panel.close() }
+        try await press("Last.fm", in: host, capture: "Tracker accounts")
+        try await press("Connect Last.fm", in: host, capture: "Last.fm connection")
+        let deadline = ContinuousClock.now + .seconds(8)
+        while case .disconnected = service.phase, ContinuousClock.now < deadline { await Task.yield() }
+        guard case .connecting(let approval, _) = service.phase else { return XCTFail("No active approval") }
+        try await verifyApprovalCode(in: host, expected: approval, name: "Last.fm approval")
+        try await press("Authorize on Last.fm", in: host)
+        XCTAssertEqual(browser?.absoluteString, approval)
+        while service.historyConnectionID == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(service.phase, .connected(username: "Listener"))
+        XCTAssertEqual(fixture.music.sentPaths.count, 3)
+        try await press("Disconnect", in: host, capture: "Last.fm connected")
+        await Task.yield()
+        XCTAssertNil(fixture.musicTokens.load())
+    }
+
+    func testTrackerListPreservesBrandColorsInBothAppearances() throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let panel = offscreenWindow(size: .init(width: 480, height: 650))
+        defer { panel.close() }
+        for scheme in [ColorScheme.light, .dark] {
+            let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(nil))
+                .formStyle(.grouped).tint(.orange).environment(\.colorScheme, scheme)
+                .environment(\.locale, Locale(identifier: "en_US")))
+            host.sizingOptions = []
+            panel.contentView = host
+            panel.orderBack(nil)
+            let frame = try renderedShelf(host)
+            try capture(frame, name: "Tracker-logos-\(scheme)")
+            // Allow for the display profile round trip while checking the original icon colors.
+            let rgb = try XCTUnwrap(frame.converting(to: .sRGB, renderingIntent: .default))
+            let scale = rgb.pixelsWide / 480
+            var missing: [String: (Int, Int, Int)] = [
+                "Trakt": (100, 56, 208), "WeTrakr": (86, 78, 243), "AniList": (0, 170, 255),
+                "MyAnimeList": (47, 82, 162), "Last.fm": (227, 27, 35)
+            ]
+            for y in stride(from: 0, to: rgb.pixelsHigh, by: 2 * scale) {
+                for x in stride(from: 24 * scale, to: 70 * scale, by: 3 * scale) {
+                    let pixel = try XCTUnwrap(rgb.colorAt(x: x, y: y))
+                    let r = Int(pixel.redComponent * 255)
+                    let g = Int(pixel.greenComponent * 255)
+                    let b = Int(pixel.blueComponent * 255)
+                    for (name, color) in missing where max(abs(r - color.0), abs(g - color.1), abs(b - color.2)) <= 8 {
+                        missing[name] = nil
+                    }
+                }
+                if missing.isEmpty { break }
+            }
+            XCTAssertTrue(missing.isEmpty, "Missing original colors in \(scheme): \(missing.keys)")
+        }
+    }
+
+    func testMountedSettingsUseSharedCatalogAndPersistPauseWithoutDisconnecting() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session(weTrakr: false)
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let catalog = MacSettingsCatalog(session: session)
+        XCTAssertNil(catalog.pages["tracker-enabled-wetrakr"])
+        XCTAssertEqual(catalog.pages["tracker-enabled-lastfm"], .trackers)
+        XCTAssertEqual(catalog.pages["tracker-enabled-simkl"], .trackers)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session)
+            .environment(\.locale, Locale(identifier: "en_US")).environment(\._accessibilityReduceMotion, true))
+        let panel = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
+                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.animationBehavior = .none
+        panel.contentView = host
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.close() }
+        func navigate(_ key: String, code: UInt16) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        }
+        func sidebar(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let table = sidebar(in: child) { return table }
+            }
+            return nil
+        }
+        host.layoutSubtreeIfNeeded()
+        let list = try XCTUnwrap(sidebar(in: host))
+        let sidebarPages: [MacPlaybackSettings.Page] = [
+            .playback, .subtitles, .trailersAndMusic, .libraries, .downloads, .appearance,
+            .screensNavigation, .trackers, .language, .profiles, .sync, .metadata, .support
+        ]
+        XCTAssertEqual(list.numberOfRows, sidebarPages.count)
+        XCTAssertEqual(list.selectedRow, sidebarPages.firstIndex(of: .appearance))
+        let trackerRow = try XCTUnwrap(sidebarPages.firstIndex(of: .trackers))
+        list.selectRowIndexes(IndexSet(integer: trackerRow), byExtendingSelection: false)
+        try await press("Simkl", in: host, capture: "Settings-Trackers")
+        XCTAssertEqual(list.selectedRow, trackerRow)
+        try navigate("[", code: 33)
+        await Task.yield()
+        try navigate("]", code: 30)
+        try await press("Use Simkl", in: host)
+        XCTAssertEqual(list.selectedRow, trackerRow)
+        await Task.yield()
+        XCTAssertFalse(runtime.services.simkl.trackerEnabled)
+        XCTAssertNotNil(fixture.simklTokens.load())
+        let relaunched = fixture.services(nil).simkl
+        await relaunched.refreshStatus()
+        XCTAssertFalse(relaunched.trackerEnabled)
+        XCTAssertEqual(relaunched.phase, .connected(username: "Viewer"))
+        try relaunched.setTrackerEnabled(true)
+        try navigate("[", code: 33)
+        try await press("Use only trackers", in: host)
+        await Task.yield()
+        XCTAssertTrue(session.library?.provider.trackerWatchHistory?.enabled == true)
+        XCTAssertNil(MacSettingsCatalog(session: session).pages["cross-server-watch-sync"])
+        session.addProfile(named: "Second")
+        XCTAssertFalse(runtime.authorized)
+        XCTAssertFalse(try XCTUnwrap(session.viewer).playback.trackerWatchHistory.enabled)
+        XCTAssertNil(session.trackers)
+    }
+
+    func testMountedDeviceCodeIsCancelledWhenViewerChanges() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        try fixture.simklTokens.clear()
+        fixture.simkl.stub(pathSuffix: "/oauth/pin", json: """
+            {"user_code":"FIXTURE","verification_url":"https://simkl.com/pin","expires_in":600,"interval":60}
+            """)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.simkl))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        let panel = offscreenWindow(size: .init(width: 560, height: 580))
+        panel.contentView = host
+        panel.orderFront(nil)
+        defer { panel.close() }
+        try await press("Connect Simkl", in: host)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while case .disconnected = runtime.services.simkl.phase, ContinuousClock.now < deadline { await Task.yield() }
+        guard case .connecting = runtime.services.simkl.phase else { return XCTFail("No pending device code") }
+        try await verifyApprovalCode(in: host, expected: "https://simkl.com/pin/FIXTURE", name: "Simkl device code")
+        session.addProfile(named: "Second")
+        XCTAssertFalse(runtime.authorized)
+        XCTAssertEqual(runtime.services.simkl.phase, .disconnected)
+        XCTAssertNil(fixture.simklTokens.load())
+    }
+
+    func testMultipleTrackersRecoverIndependentlyAfterRelaunchAndRejectStaleViewer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        let runtime = try XCTUnwrap(session.trackers)
+        let owner = try XCTUnwrap(session.library)
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        await runtime.services.refresh(.simkl)
+        await runtime.services.refresh(.trakt)
+        XCTAssertTrue(runtime.services.pages.contains(.wetrakr))
+        XCTAssertFalse(runtime.services.historyReaders.contains { $0.historySyncTrackerID == "lastfm" })
+        let destinations = Set(runtime.services.destinations.map(\.id.rawValue))
+        XCTAssertTrue(destinations.isSuperset(of: ["trakt", "simkl", "wetrakr"]))
+        XCTAssertFalse(destinations.contains("publicmetadb"))
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        let report = runtime.reporter(for: owner)
+        let progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 95, isPaused: false, durationSeconds: 100)
+        report(request, progress, .start)
+        await runtime.reports?.value
+        XCTAssertTrue(fixture.http.sentPaths.contains("/scrobble/start"))
+        XCTAssertTrue(fixture.simkl.sentPaths.contains("/scrobble/start"))
+        fixture.simkl.error = .serverUnreachable
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        let pending = await runtime.reconciler.snapshot().pending
+        XCTAssertTrue(try XCTUnwrap(pending.first).targets.isEmpty)
+        XCTAssertEqual(pending.first?.simklPending, true)
+        XCTAssertEqual(pending.first?.traktPending, false)
+        fixture.close(session)
+        fixture.simkl.error = nil
+        let next = try fixture.session()
+        defer { fixture.close(next) }
+        let restored = try XCTUnwrap(next.trackers)
+        await restored.reconciler.drainAndWait()
+        let count = await restored.reconciler.pendingCount
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+        XCTAssertEqual(fixture.simkl.sentPaths.filter { $0 == "/scrobble/stop" }.count, 2)
+        report(request, progress, .pause)
+        await runtime.reports?.value
+        XCTAssertFalse(fixture.simkl.sentPaths.contains("/scrobble/pause"))
+        let stale = restored.reporter(for: try XCTUnwrap(next.library))
+        next.addProfile(named: "Other")
+        stale(request, progress, .start)
+        await restored.reports?.value
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/start" }.count, 1)
+    }
+
+    func testStopRetainsLastMeasuredClockAndDeliversCompletionOnce() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, runtime: 300, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 20, isPaused: false, durationSeconds: 200)
+        report(request, progress, .start)
+        progress.positionSeconds = 50
+        progress.durationSeconds = 100
+        report(request, progress, .pause)
+        progress.positionSeconds = 90
+        progress.durationSeconds = 0
+        report(request, progress, .stop)
+        report(request, progress, .stop)
+        report(request, progress, .unpause)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertEqual(receipts.count, 1)
+        let sample = try XCTUnwrap(receipts.first?.sample)
+        XCTAssertTrue(sample.isFinal && sample.isComplete)
+        XCTAssertEqual(sample.duration, 100)
+        XCTAssertEqual(sample.position, 90)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") },
+                       ["/scrobble/start", "/scrobble/pause", "/scrobble/stop"])
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/start"), 10)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/pause"), 50)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 100)
+    }
+
+    func testMetadataSupportsOrdinaryPercentButNeverSuppliesClockEvidence() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, runtime: 200, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 0, isPaused: false)
+        report(request, progress, .start)
+        progress.positionSeconds = 30
+        progress.durationSeconds = .nan
+        report(request, progress, .progress)
+        progress.positionSeconds = 80
+        progress.durationSeconds = nil
+        report(request, progress, .stop)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertTrue(receipts.isEmpty)
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 40)
+    }
+
+    func testRejectsMismatchedMediaAndInvalidClocksBeforeTheyCanChangeTheViewing() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"])
+        let video = PlaybackRequest(item: item, streamURL: fixture.login.server.baseURL, playSessionID: "viewing")
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: video.playSessionID, positionSeconds: 20,
+                                        isPaused: false, durationSeconds: 100)
+        let owner = try XCTUnwrap(session.library)
+        let detached = try MacLibrary(account: owner.account, store: fixture.store, http: StubHTTPClient(), viewer: owner.viewer)
+        defer { detached.deactivate() }
+        XCTAssertTrue(detached.authorized)
+        runtime.reporter(for: detached)(.video(video), progress, .start)
+        var foreign = video
+        foreign.item = item.taggingSource("another-account")
+        report(.video(foreign), progress, .start)
+        var suppressed = video
+        suppressed.suppressOrdinaryWatchReporting = true
+        report(.video(suppressed), progress, .start)
+        report(.video(video), progress, .stop)
+        XCTAssertNil(runtime.reports)
+
+        report(.video(video), progress, .start)
+        var wrong = progress
+        wrong.durationSeconds = 10
+        wrong.itemID = "other"
+        report(.video(video), wrong, .stop)
+        var other = video
+        other.item = MediaItem(id: wrong.itemID, title: "Other", kind: .movie, providerIDs: ["Tmdb": "456"])
+        report(.video(other), wrong, .start)
+        report(.video(other), wrong, .stop)
+        wrong.itemID = item.id
+        wrong.playSessionID = "replacement"
+        report(.video(video), wrong, .stop)
+        other = video
+        other.playSessionID = wrong.playSessionID
+        report(.video(other), wrong, .stop)
+        wrong.playSessionID = video.playSessionID
+        other = video
+        other.sourceMetadata = .init(sourceRevision: "replacement")
+        report(.video(other), wrong, .stop)
+        wrong.positionSeconds = .infinity
+        report(.video(video), wrong, .progress)
+        progress.durationSeconds = nil
+        report(.video(video), progress, .stop)
+        await runtime.reports?.value
+
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertEqual(receipts.map(\.sample.duration), [100])
+        XCTAssertEqual(receipts.first?.sample.providerIDs, item.providerIDs)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") }, ["/scrobble/start", "/scrobble/stop"])
+        XCTAssertEqual(try fixture.traktProgress("/scrobble/stop"), 20)
+    }
+
+    func testViewerSwitchRejectsQueuedAndLateStopWithRetainedDuration() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let (runtime, report) = try await fixture.videoReporter(in: session)
+        let item = MediaItem(id: "film", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"])
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: fixture.login.server.baseURL))
+        var progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 0, isPaused: false, durationSeconds: 100)
+        report(request, progress, .start)
+        await runtime.reports?.value
+        progress.positionSeconds = 95
+        progress.durationSeconds = nil
+        report(request, progress, .stop)
+        session.addProfile(named: "Other")
+        XCTAssertFalse(runtime.authorized)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+
+        let outbox = await runtime.reconciler.snapshot()
+        XCTAssertTrue(outbox.trackerPlayback.isEmpty && outbox.pending.isEmpty)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0.hasPrefix("/scrobble/") }, ["/scrobble/start"])
+    }
+
+    func testDownloadProgressFollowsTheServerViewerAndRejectsStaleMutations() async throws {
+        let fixture = try Fixture()
+        let session = try fixture.session()
+        defer {
+            fixture.close(session)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        let runtime = try XCTUnwrap(session.trackers)
+        let owner = try XCTUnwrap(session.library)
+        let downloads = try XCTUnwrap(owner.downloads)
+        let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 100,
+                             providerIDs: ["Tmdb": "321"], sourceAccountID: owner.account.id)
+        let record = DownloadedMediaRecord(
+            identity: .sameItemID(item.id), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: item.id),
+            localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: owner.account.userID))
+        _ = try await downloads.registry.beginDownload(record)
+        let scope = runtime.watchMutationServerScope
+        func mutation(_ position: Double) throws -> WatchMutation {
+            try XCTUnwrap(WatchMutationFactory.playbackStop(
+                item: item, position: position, watchedPercent: position, primaryAccountID: owner.account.id,
+                additionalSources: [], crossServerSync: false, capturedAt: Date()
+            ))
+        }
+        await downloads.apply(try mutation(42).bindingServerScope(scope))
+        let first = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(first?.snapshot.resumePosition, 42)
+        var other = owner.account
+        other.userID = "different"
+        let otherScope = WatchMutationServerScope(profile: runtime.historyProfile, accounts: [other])
+        await downloads.apply(try mutation(51).bindingServerScope(otherScope))
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        await downloads.apply(try mutation(62).bindingServerScope(scope))
+        runtime.playback.settings.trackerOnlyWatchHistory = false
+        let unchanged = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(unchanged?.snapshot.resumePosition, 42)
+        session.disconnect()
+        await downloads.apply(try mutation(98).bindingServerScope(scope))
+        let retired = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(retired?.snapshot.resumePosition, 42)
+        XCTAssertFalse(downloads.available)
+    }
+
+    func testDownloadedStopIsDurableOfflineAndDeliveredOnlyToTheOriginalViewer() async throws {
+        let fixture = try Fixture()
+        defer {
+            OfflineMode.shared.setEnabled(false)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+        }
+        let session = try fixture.session()
+        let owner = try XCTUnwrap(session.library)
+        let runtime = try XCTUnwrap(session.trackers)
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        await runtime.services.refresh(.simkl)
+        await runtime.services.refresh(.trakt)
+        session.setOfflineMode(true)
+        XCTAssertTrue(OfflineMode.shared.isEnabled)
+        let item = MediaItem(id: "local", title: "Local", kind: .movie, providerIDs: ["Tmdb": "321"],
+                             sourceAccountID: owner.account.id)
+        let request = MacPlaybackRequest.video(.init(item: item, streamURL: URL(fileURLWithPath: "/fixture.mp4")))
+        let progress = PlaybackProgress(itemID: item.id, playSessionID: nil, positionSeconds: 95,
+                                        isPaused: false, durationSeconds: 100)
+        let report = runtime.reporter(for: owner, downloaded: true)
+        report(request, progress, .start)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        let pending = await runtime.reconciler.snapshot().pending
+        XCTAssertTrue(try XCTUnwrap(pending.first).targets.isEmpty)
+        XCTAssertEqual(pending.first?.serverScope?.profileID, session.profileID)
+        XCTAssertFalse(fixture.http.sentPaths.contains("/scrobble/stop"))
+        XCTAssertFalse(fixture.simkl.sentPaths.contains("/scrobble/stop"))
+        fixture.close(session)
+        let restored = try fixture.session()
+        defer { fixture.close(restored) }
+        XCTAssertTrue(restored.offlineMode)
+        restored.setOfflineMode(false)
+        let current = try XCTUnwrap(restored.trackers)
+        await current.reconciler.drainAndWait()
+        let remaining = await current.reconciler.pendingCount
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+        XCTAssertEqual(fixture.simkl.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        XCTAssertEqual(fixture.http.sentPaths.filter { $0 == "/scrobble/stop" }.count, 1)
+    }
+
+    func testOfflineAutoplaySkipsOtherViewersMissingFilesAndDuplicateVersions() async throws {
+        let fixture = try Fixture()
+        let root = DownloadTestFactory.tempDirectory()
+        let session = try fixture.session()
+        defer {
+            session.closePlayer()
+            fixture.close(session)
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let owner = try XCTUnwrap(session.library)
+        let storage = MacPlaybackTests.TemporaryStorage(root: root)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID, store: fixture.state,
+                                         storageOverride: storage, observer: StaticDownloadNetworkObserver())
+        defer { downloads.retire() }
+        let fixtureURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        func save(_ number: Int, version: String, user: String? = nil, present: Bool = true) async throws -> DownloadedMediaRecord {
+            let item = MediaItem(id: "e\(number)", title: "Episode \(number)", kind: .episode, parentTitle: "Show",
+                                 seasonNumber: number == 4 ? 2 : 1, episodeNumber: number, seriesID: "show",
+                                 sourceAccountID: owner.account.id)
+            let record = DownloadedMediaRecord(
+                identity: .sameItemID(item.id), versionID: version, sourceKind: .managedHTTP, status: .completed,
+                managedHTTPSource: .init(provider: .jellyfin, accountID: owner.account.id, itemID: item.id),
+                localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: user ?? owner.account.userID))
+            if present {
+                let file = try storage.pinnedFileURL(for: record)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: fixtureURL, to: file)
+            }
+            return try await downloads.registry.beginDownload(record)
+        }
+        let first = try await save(1, version: "first")
+        _ = try await save(1, version: "second")
+        _ = try await save(2, version: "first", user: "other")
+        _ = try await save(3, version: "first", present: false)
+        _ = try await save(4, version: "first")
+        owner.playback.settings.autoPlayNextEpisode = true
+        await downloads.play(first, session: session)
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        session.finished(player)
+        let deadline = ContinuousClock.now + .seconds(6)
+        while session.player == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        guard case .video(let next) = session.player?.request else { return XCTFail("No next offline episode") }
+        XCTAssertEqual(next.item.id, "e4")
+        XCTAssertTrue(try XCTUnwrap(next.streamURL).isFileURL)
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        session.closePlayer()
+        downloads.retire()
+        let stale = await downloads.next(after: next.item)
+        XCTAssertNil(stale)
+    }
+
+    func testDownloadResumeUsesCurrentViewerTrackerProgressBeforeRewind() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { session.closePlayer(); fixture.close(session) }
+        let owner = try XCTUnwrap(session.library)
+        let account = owner.account
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(fixture.suite, isDirectory: true)
+        let storage = MacPlaybackTests.TemporaryStorage(root: root)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+                                         store: fixture.state, storageOverride: storage)
+        defer { downloads.retire(); try? FileManager.default.removeItem(at: root) }
+        let item = MediaItem(id: "film", title: "Film", kind: .movie, runtime: 200, resumePosition: 75,
+                             providerIDs: ["Tmdb": "123"], sourceAccountID: account.id)
+        let record = DownloadedMediaRecord(
+            identity: .external(source: "tmdb", value: "123"), sourceKind: .managedHTTP, status: .completed,
+            managedHTTPSource: .init(provider: .jellyfin, accountID: account.id, itemID: item.id, mediaSourceID: nil),
+            localFileName: "media.mp4", snapshot: .init(item: item, sourceUserID: account.userID)
+        )
+        let file = try storage.pinnedFileURL(for: record)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")), to: file)
+        _ = try await downloads.registry.beginDownload(record)
+        owner.playback.settings.resumeRewindInterval = .five
+        func open(resume: Double?, start: Double) async throws {
+            await downloads.play(record, session: session)
+            let player = try XCTUnwrap(session.player)
+            defer { session.closePlayer() }
+            XCTAssertEqual(player.engine.volume, 0)
+            guard case .video(let request) = player.request else { return XCTFail("No local video request") }
+            XCTAssertEqual(request.streamURL, file)
+            XCTAssertEqual(request.item.resumePosition, resume)
+            XCTAssertEqual(request.startPosition, start)
+        }
+        try await open(resume: 75, start: 70)
+        owner.playback.settings.trackerOnlyWatchHistory = true
+        try await open(resume: nil, start: 0)
+        let history = owner.playback.trackerWatchHistory
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "fixture", observations: [
+            .init(recordID: "paused", kind: .movie, identities: [record.identity],
+                  fact: .pausedPercentage(percent: 15, updatedAt: Date()))
+        ], expectedCount: 1)])
+        try await open(resume: 30, start: 25)
+        owner.playback.settings.trackerOnlyWatchHistory = false
+        try await open(resume: 75, start: 70)
+        let saved = await downloads.registry.record(forKey: record.identityKey)
+        XCTAssertEqual(saved?.snapshot.resumePosition, 75)
+
+        session.addProfile(named: "Other")
+        let other = try XCTUnwrap(session.library)
+        XCTAssertEqual(other.account.id, account.id)
+        XCTAssertNotEqual(other.profileID, owner.profileID)
+        XCTAssertFalse(other.playback.trackerWatchHistory === history)
+        await downloads.play(record, session: session)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(downloads.failure)
+    }
+
+    func testApprovedLastFmSessionSurvivesKeychainReopenAndCanDisconnect() async throws {
+        let namespace = UUID().uuidString
+        let serviceID = "com.plozz.fixture.\(UUID().uuidString)"
+        let http = StubHTTPClient()
+        http.stubSequence(pathSuffix: "/2.0/", jsons: [
+            #"{"token":"fixture-approval"}"#,
+            #"{"session":{"name":"Fixture","key":"fixture-session"}}"#
+        ])
+        func connection() -> LastFmService {
+            LastFmService(config: .init(apiKey: "fixture", sharedSecret: "fixture"), http: http,
+                          tokenStore: KeychainLastFmTokenStore(service: serviceID, namespace: namespace), namespace: namespace)
+        }
+        let initial = connection()
+        defer {
+            do {
+                try KeychainLastFmTokenStore(service: serviceID, namespace: namespace).clear()
+                for key in UserDefaults.standard.dictionaryRepresentation().keys
+                    where key.hasPrefix("com.plozz.tracker.activation.lastfm.") && key.hasSuffix(".\(namespace)") {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+            catch { XCTFail("Fixture cleanup: \(error)") }
+        }
+        initial.connect()
+        let deadline = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < deadline {
+            if case .connected = initial.phase { break }
+            if case .error = initial.phase { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(initial.phase, .connected(username: "Fixture"))
+        XCTAssertNil(KeychainLastFmTokenStore(service: serviceID, namespace: "other").load())
+        let restored = connection()
+        await restored.refreshStatus()
+        XCTAssertEqual(restored.phase, .connected(username: "Fixture"))
+        XCTAssertTrue(restored.trackerEnabled)
+        await restored.disconnect()
+        await initial.refreshStatus()
+        XCTAssertEqual(initial.phase, .disconnected)
+        XCTAssertEqual(http.sentPaths.count, 2)
+    }
+
+    func testMusicUsesLastFmOnlyAndStopsOnAccountChange() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        await runtime.services.refresh(.lastfm)
+        let report = runtime.reporter(for: try XCTUnwrap(session.library))
+        let track = MusicTrack(id: "song", title: "Song", artistName: "Artist")
+        let request = MacPlaybackRequest.audio(.init(track: track, playbackSource: .publicURL(try .init(url: fixture.login.server.baseURL))))
+        let progress = PlaybackProgress(itemID: track.id, playSessionID: nil, positionSeconds: 65, isPaused: false, durationSeconds: 100)
+        report(request, progress, .start)
+        report(request, progress, .stop)
+        await runtime.reports?.value
+        XCTAssertEqual(fixture.music.sentPaths, ["/2.0/", "/2.0/"])
+        XCTAssertTrue(String(decoding: try XCTUnwrap(fixture.music.sentBodies["/2.0/"]), as: UTF8.self).contains("method=track.scrobble"))
+        try fixture.musicTokens.save(.init(sessionKey: UUID().uuidString, username: "Replacement"))
+        report(request, progress, .unpause)
+        await runtime.reports?.value
+        XCTAssertEqual(fixture.music.sentPaths.count, 2)
+        XCTAssertTrue(fixture.http.sentPaths.isEmpty && fixture.simkl.sentPaths.isEmpty)
+    }
+
+    func testMountedMutedPlayerReportsToBothServicesWithoutSourceHistory() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let owner = try XCTUnwrap(session.library)
+        runtime.playback.settings.trackerOnlyWatchHistory = true
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let item = MediaItem(id: "feature", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "987"])
+        let video = PlaybackRequest(item: item, streamURL: file)
+        let server = StubHTTPClient()
+        let source = try MacLibrary(account: owner.account, store: fixture.store, http: server, viewer: owner.viewer)
+        defer { source.deactivate() }
+        let player = try MacPlayer(url: file, title: item.title, request: .video(video), provider: source.provider,
+                                   settings: runtime.playback.settings)
+        player.volume = 0
+        player.onPlaybackReport = runtime.reporter(for: owner)
+        let panel = offscreenWindow(size: .init(width: 760, height: 480))
+        panel.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        panel.orderFront(nil)
+        defer { _ = player.stop(); panel.close() }
+        let deadline = ContinuousClock.now + .seconds(12)
+        while !player.engine.hasFirstFrameReadyForDisplay || player.engine.currentTime < 0.2 {
+            guard ContinuousClock.now < deadline else { return XCTFail("Muted player did not advance") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        player.toggle()
+        while player.playing {
+            guard ContinuousClock.now < deadline else { return XCTFail("Player did not pause") }
+            await Task.yield()
+        }
+        await player.stop()?.value
+        await runtime.reports?.value
+        XCTAssertFalse(server.sentPaths.contains { $0.contains("/Sessions/Playing") })
+        for http in [fixture.http, fixture.simkl] {
+            XCTAssertEqual(http.sentPaths.filter { $0.hasPrefix("/scrobble/") },
+                           ["/scrobble/start", "/scrobble/pause", "/scrobble/stop"])
+        }
+    }
+
+    func testUniversalListImportsUnownedTitleAndWithdrawsItOnDisconnect() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let store = ProfileStore(defaults: fixture.defaults)
+        let profiles = ProfilesModel(store: store)
+        let viewer = MacViewer(profileID: profiles.activeProfileID, defaults: fixture.defaults)
+        let runtime = try MacTrackerRuntime(viewer: viewer, root: nil, profiles: profiles,
+                                            services: fixture.services(viewer.namespace), store: fixture.state,
+                                            directory: nil, isCurrent: { true })
+        defer { runtime.retire() }
+        runtime.universalWatchlistAnimeBridge = AnimeIDBridgeStore(directoryURL: nil, fetch: { _ in Data("[]".utf8) })
+        fixture.http.stub(pathSuffix: "/sync/watchlist/movies/added/desc", json: "[]")
+        fixture.http.stub(pathSuffix: "/sync/watchlist/shows/added/desc", json: "[]")
+        fixture.simkl.stub(pathSuffix: "/sync/all-items/movies/plantowatch", json: """
+            {"movies":[{"added_to_watchlist_at":"2026-02-01T00:00:00Z",
+            "movie":{"title":"Fixture movie","year":2021,"ids":{"tmdb":123}}}]}
+            """)
+        fixture.simkl.stub(pathSuffix: "/sync/all-items/shows/plantowatch", json: #"{"shows":[]}"#)
+        await runtime.start()
+        let items = runtime.resolvedUniversalWatchlistItems(candidates: [])
+        XCTAssertEqual(items.map(\.title), ["Fixture movie"])
+        XCTAssertFalse(try XCTUnwrap(items.first).locallyValidatedPlayableSource)
+        XCTAssertTrue(runtime.universalWatchlistMembership(try XCTUnwrap(items.first)))
+        await runtime.services.simkl.disconnect()
+        await runtime.connectionsChanged()
+        XCTAssertTrue(runtime.resolvedUniversalWatchlistItems(candidates: []).isEmpty)
+    }
+
+    func testTrackingKeyCannotAuthorizeAccountToolsOrReplayAfterPause() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let service = runtime.services.publicMetaDB
+        await service.connect(key: "pm-" + String(repeating: "B", count: 60))
+        XCTAssertEqual(service.phase, .connected)
+        XCTAssertThrowsError(try service.makeHistoryExportSession())
+        XCTAssertFalse(service.watchlistDestination.capabilities.write.isWritable)
+        let capture = runtime.services.playbackTargets(namespace: runtime.playback.namespace)
+        XCTAssertFalse(capture.isEmpty)
+        XCTAssertTrue(runtime.services.playbackTargets(namespace: "different").isEmpty)
+        let sample = try TrackerPlaybackSample(sessionID: UUID(), startedAt: Date().addingTimeInterval(-50),
+                                               item: .init(id: "movie", title: "Fixture", kind: .movie, providerIDs: ["Tmdb": "123"]),
+                                               position: 50, duration: 100, isFinal: true)
+        try service.setTrackerEnabled(false)
+        try service.setTrackerEnabled(true)
+        await capture.enqueue(sample, scope: runtime.watchMutationServerScope, on: runtime.reconciler)
+        await runtime.reconciler.drainAndWait()
+        let receipts = await runtime.reconciler.snapshot().trackerPlayback
+        XCTAssertEqual(receipts.map(\.blocked), [true])
+        XCTAssertEqual(fixture.http.sentPaths, ["/api/external/lists"])
+    }
+}

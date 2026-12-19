@@ -4,6 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
+@testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
 import FeatureSettings
@@ -55,7 +56,8 @@ struct PresentationHostApp: App {
         }
         let model: PlozziOSAppModel
         let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
-        if musicNavigation || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
+        let trailerLibraries = ProcessInfo.processInfo.arguments.contains("--trailer-libraries-fixture")
+        if musicNavigation || trailerLibraries || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
             || ProcessInfo.processInfo.arguments.contains("--content-in-more")
             || ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
             || ProcessInfo.processInfo.arguments.contains("--streaming-settings-source") {
@@ -83,6 +85,19 @@ struct PresentationHostApp: App {
             model.profiles.setActiveAccountIDs([account.id], for: model.profiles.activeProfileID)
             model.accountsProviders.tokenResolver = { _ in "fixture" }
             model.accountsProviders.reloadAccounts()
+            if trailerLibraries {
+                let libraries: [MediaLibrary] = [
+                    .init(id: "movies", title: "Movies", kind: .movie),
+                    .init(id: "shows", title: "Shows", kind: .series),
+                    .init(id: "festivals", title: "Festival Picks", kind: .movie)
+                ]
+                model.settings.discoveredLibraries.finishRefresh(with: libraries.map {
+                    AggregatedLibrary(
+                        accountID: account.id, accountName: account.userName, serverName: account.server.name,
+                        providerKind: account.server.provider, library: $0
+                    )
+                })
+            }
         } else {
             model = PlozziOSAppModel()
         }

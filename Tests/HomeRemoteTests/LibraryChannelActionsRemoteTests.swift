@@ -17,6 +17,8 @@ final class LibraryChannelActionsRemoteTests: XCTestCase {
         XCTAssertTrue(app.buttons["Watch channel"].hasFocus)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["Matching on"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["live-channel-reveal-surface"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["library-channel-open-title"].exists)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.staticTexts["Matching off"].waitForExistence(timeout: 5))
     }
@@ -44,6 +46,12 @@ final class LibraryChannelActionsRemoteTests: XCTestCase {
                 add(hierarchy)
             }
             XCTAssertTrue(isFocused(app.buttons["live-tv-channel-channels-1"]))
+            XCUIRemote.shared.press(.select)
+        } else {
+            let surface = app.buttons["live-channel-reveal-surface"]
+            XCTAssertTrue(surface.waitForExistence(timeout: 10))
+            XCTAssertTrue(surface.hasFocus)
+            XCTAssertFalse(app.buttons["library-channel-open-title"].exists)
             XCUIRemote.shared.press(.select)
         }
         let action = guide

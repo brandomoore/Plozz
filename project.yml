@@ -67,12 +67,15 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+      - path: App/Resources/ReleaseNotes.json
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: Sources/CoreUI/Resources/RatingAssets.xcassets
       - path: App/Resources/Fonts
         type: folder
       - path: App/Resources/Localizable.xcstrings
+      # Share the reviewed local-network prompt. Only the Mac plist declares Mac permissions.
+      - path: App/PlozziOS/InfoPlist.xcstrings
     info:
       path: App/PlozzMac/Info.plist
       properties:
@@ -80,16 +83,36 @@ targets:
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
+        CFBundleURLTypes:
+          - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
+            CFBundleURLSchemes:
+              - ${PLOZZ_URL_SCHEME}
+        TraktClientID: "$(TRAKT_CLIENT_ID)"
+        WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        SimklClientID: "$(SIMKL_CLIENT_ID)"
+        AniListClientID: "$(ANILIST_CLIENT_ID)"
+        AniListClientSecret: "$(ANILIST_CLIENT_SECRET)"
+        MALClientID: "$(MAL_CLIENT_ID)"
+        LastFmAPIKey: "$(LASTFM_API_KEY)"
+        LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
-        NSLocalNetworkUsageDescription: "Find and connect to media servers on your local network."
+        NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSBonjourServices:
           - _emby._tcp
+          - _smb._tcp
+          - _nfs._tcp
+          - _webdav._tcp
+          - _webdavs._tcp
+          - _sftp-ssh._tcp
+          - _ftp._tcp
+          - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac
+        CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: ""
@@ -111,9 +134,42 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
+      - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
+      - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
+      - path: Tests/SeerServiceTests/SeerAccountConnectionsTests.swift
+      - path: Tests/SeerServiceTests/SeerBrowseTests.swift
+      - path: Tests/SeerServiceTests/SeerPersonalRequestsTests.swift
+      - path: Tests/AppShellTests/UnifiedAddShareModelTests.swift
+      - path: Tests/SubtitlePresentationSupport/Fixtures/bluray-test-pattern
+        type: folder
+        buildPhase: resources
+      - path: Tests/FeatureHomeCoreTests/FastHeroTrailerResolverTests.swift
+      - path: Tests/FeatureHomeCoreTests/ThemeMusicControllerTests.swift
+      - path: Tests/CoreModelsTests/AudioPolicyTests.swift
+      - path: Tests/CoreModelsTests/SubtitlePolicyTests.swift
+      - path: Tests/CoreModelsTests/StreamingQualityTests.swift
+      - path: Tests/FeaturePlaybackTests/SkipPresentationDecisionTests.swift
+      - path: Tests/CoreModelsTests/HomeRowCustomizationTests.swift
+      - path: Tests/MediaDownloadsTests/DownloadTestSupport.swift
+      - path: Tests/MediaDownloadsTests/OfflineMediaProviderTests.swift
+      - path: Tests/MediaDownloadsTests/OfflineSubtitleStoreTests.swift
+      - path: Tests/MediaDownloadsTests/DownloadQueueTests.swift
+      - path: Tests/MediaDownloadsTests/VersionScopedDownloadTests.swift
+      - path: Tests/CoreModelsTests/TrackerActivationTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryExportTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryFeedTests.swift
+      - path: Tests/CoreModelsTests/TrackerHistoryImportTests.swift
+      - path: Tests/CoreModelsTests/TrackerPlaybackDeliveryTests.swift
+      - path: Tests/CoreModelsTests/TrackerWatchHistoryTests.swift
+      - path: Tests/AppRuntimeTests/TrackerWatchHistoryLoaderTests.swift
+      - path: Tests/FeatureWatchlistCoreTests/WatchlistReconcilerTests.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/ProviderReconciliationTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-hd.mp4
@@ -608,7 +664,7 @@ targets:
           - "Info.plist"
           - "*.entitlements"
       - path: Sources/CoreModels/HomeWidgetSnapshot.swift
-      - path: Sources/CoreUI/ReleaseDayMark.swift
+      - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: App/Resources/Localizable.xcstrings
       - path: App/Privacy/Widgets/PrivacyInfo.xcprivacy
         buildPhase: resources
@@ -753,7 +809,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
-      - path: Sources/CoreUI/ReleaseDayMark.swift
+      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:
           - "PlozzWidgets.swift"
@@ -769,6 +826,7 @@ targets:
       - path: Tests/CoreUITests/DetailInformationPreviewTests.swift
       - path: Tests/CoreUITests/AmbientGradientTests.swift
       - path: Tests/CoreUITests/DetailHeaderMetadataRowTests.swift
+      - path: Tests/CoreUITests/EdgeFadeMaskTests.swift
       - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift

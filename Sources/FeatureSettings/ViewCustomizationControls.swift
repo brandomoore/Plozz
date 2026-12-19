@@ -109,6 +109,7 @@ private struct ViewCustomizationLinkLabel: View {
 struct ViewCustomizationList<Content: View>: View {
     let title: LocalizedStringResource
     let initialRowID: String
+    var backIdentifier = "view-customization-back"
     var focusedHelp: (String) -> ViewCustomizationHelp? = { _ in nil }
     var pinsFocusedHelp = true
     var inlineHelpAfterSection: Int?
@@ -139,7 +140,7 @@ struct ViewCustomizationList<Content: View>: View {
                                     dismiss()
                                 }
                             }
-                            .accessibilityIdentifier("view-customization-back")
+                            .accessibilityIdentifier(backIdentifier)
                             .disabled(!hasEnteredList && searchRequest == nil && initialRowID != "view-customization-back")
                             .modifier(ViewCustomizationRowFocus(id: "view-customization-back"))
                         ))
@@ -174,7 +175,7 @@ struct ViewCustomizationList<Content: View>: View {
                 .focusScope(focusScope)
                 .defaultFocus($focusedRow, initialRowID)
                 .task(id: initialRowID) {
-                    guard searchRequest == nil else { return }
+                    guard searchRequest == nil, !hasEnteredList || focusedRow == nil else { return }
                     focusedRow = initialRowID
                 }
                 .onChange(of: searchRequest?.revealed) { _, revealed in
@@ -219,8 +220,12 @@ struct ViewCustomizationList<Content: View>: View {
         .buttonStyle(SettingsFocusButtonStyle(size: .contained))
         .navigationTitle(Text(verbatim: ""))
         #else
-        SettingsPageList {
-            content()
+        Group {
+            if hasGroupedContent {
+                SettingsPageScroll(content: content)
+            } else {
+                SettingsPageList(content: content)
+            }
         }
         .navigationTitle(Text(title))
         #endif

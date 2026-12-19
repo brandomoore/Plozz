@@ -4,6 +4,46 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+### Trailers before playback
+
+The initial player presentation resolves the feature's source and version
+before asking `CinemaPreviewDiscovery` for a queue. A resume, local download,
+external handoff or in-player transition does not start a new pre-show.
+By default, only the movie's own server can supply previews. An empty queue
+starts the movie without library picks. Plex promotional trailers are opt-in.
+In [Automatic](../FeatureSettings/README.md), an eligible server queue wins,
+including a single custom pre-roll. An empty queue falls back to library
+trailers; an authorization failure or cancellation does not. The managed
+picker interleaves eligible movies in the profile's library order within the
+same discovery deadline. A library disabled for trailers can still play the
+main feature.
+
+`CinemaPreviewSession` plays each existing clip through an isolated player.
+The transport projects clip clocks onto a single segmented timeline; it never
+adds clip time to the feature. Only a finished trailer goes into the
+profile's trailer history. The history tracks the viewer's clip ID, not the
+movie: a later trailer with a different ID is eligible after a teaser. A file
+replaced under the same ID is not distinguished. Each identified movie appears
+at most once per queue. Actions require an identified advertised movie.
+Request uses the profile's [Seerr movie preferences](../SeerService/README.md)
+even before an episode. The trailer pauses for choices and returns to its
+previous playback state on submission or cancellation.
+On iPhone and iPad, Watchlist and Request appear in the portrait playback
+menu or in a separate group of icons beside the landscape track controls.
+Request choices open after the menu closes, anchored to its ellipsis. The
+skip controls share one row with the available Info and Cast tabs and use
+the same untinted glass and reduced-effects fallback as the transport.
+
+**Next Trailer** advances one clip (**Next** for custom pre-rolls or compact
+layouts). **Skip All** starts the selected movie or episode immediately.
+The final or only clip offers just **Skip Trailer** or **Skip** for a custom
+pre-roll. Apple TV keeps focus on the primary action if it or
+the departing **Skip All** button had focus. Seeking back restores both actions.
+
+Skip, failed clips and unavailable catalogs fall through to the next clip or
+feature; leaving playback cancels both. The feature's player isn't created
+until that session has finished.
+
 ### OpenSubtitles during playback
 
 **Use OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a
@@ -160,6 +200,8 @@ bounded language-match/accessibility flags without track titles or URLs.
   - `BorrowedTrailerPlayer` hosts the same TV transport and seek coordinator over
     the hero's existing AVPlayer and persistent video surface. The app shell
     injects this presentation into Home, keeping feature modules independent.
+    Up requests controls with the manual interaction delay; the Trailer button
+    opens the same surface without showing controls.
     It does not resolve a source, start provider reporting, change display mode,
     or stop the borrowed player on dismissal. Only available transport capabilities
     are exposed; the hero owner restores ambient playback and mute state.
@@ -671,7 +713,10 @@ non-seekable sources. Audio-only channels use the same setting without reopening
 progressive native playback amplifies the selected audio track, and software playback
 amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
-picture. The selected soundtrack determines eligibility; alternate tracks need
+picture. For on-demand local remuxes, Boost reads converted, multichannel
+and approved spatial soundtracks from the cached fragments even on OS 27.
+Progressive playback can use each complete
+fragment without waiting for the entire segment. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the
 playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
 On older systems, on-demand and live remuxes decode their cached fragments;
@@ -693,7 +738,7 @@ assets, shared-audio previews, and routes without an eligible audio output
 keep their original audio.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
-controls. Portrait uses one ellipsis. Landscape keeps Audio and Subtitles
+controls. Portrait uses one ellipsis. Landscape keeps Subtitles then Audio
 beside the ellipsis, omitting unavailable controls. In either layout, open
 **… → Playback Speed** to change the rate during supported on-demand playback.
 Quality lists the server-supported presets and marks the current limit. Selecting
@@ -711,7 +756,12 @@ modes apply immediately; Custom Speed, Advanced Quality, Version and supported s
 open their existing editors. Live multiview is another menu action; Go Live
 remains a transport action. A sole audio track stays visible as disabled metadata.
 Opening a menu pins transport controls; playback-clock updates do not rebuild
-its snapshot. `PlayerMenuPresentation` releases editor requests only after native
+its snapshot. In landscape, late changes to More do not dismiss an open
+Audio or Subtitles menu while its control remains available.
+Volume Boost stays open for repeated changes and follows the level the
+player actually applies, even if playback resumes after the menu opens.
+The menu gives way to the spatial audio prompt when consent is required.
+`PlayerMenuPresentation` releases editor requests only after native
 menu dismissal completes. Context changes invalidate pending requests and old
 audio/subtitle/speed/quality/zoom actions, and programme transitions release live controls.
 Each native popup has its own presentation owner, so overlapping dismissal and
@@ -747,8 +797,10 @@ the picker, even alongside a named mix. The original track metadata is unchanged
 For original-file Silo playback, an embedded subtitle's extraction URL and its
 demuxed stream share one row, keyed by the absolute stream index, not the
 inventory position or language. Standalone sidecars remain separate.
-After a quality change that renews sidecar URLs, both subtitle picks restore
-their named track rather than the first track in the same language.
+After a quality change, `PlaybackTrackSnapshot` preserves both subtitle picks
+across Mac, mobile and TV. A delayed decoder inventory is not an Off selection.
+Renewed sidecars match by provider identity or name and role, not language
+alone or a reassigned URL.
 Silo's inventory track ID keeps the selection even when changing quality moves
 the same subtitle between a server sidecar and an embedded stream.
 Colliding subtitle labels first expose known format differences, such as SRT,
@@ -1998,7 +2050,8 @@ travels across servers and versions. The Mac and mobile/TV players share
 `SeriesTrackMemory`, initial track selection and decoder inventory matching.
 Silo's audio ordinals and original MPEG-TS provider indexes can differ from
 the decoder's stream IDs. Match those inventories by unambiguous metadata,
-not overlapping numbers. Rendition changes map back to a provider
+not overlapping numbers. Without a language tag or declared default, transport
+movies start on the first usable program mix. Rendition changes map back to a provider
 row only when the metadata identifies it.
 Regional preferences match the supplied tag
 first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged
@@ -2908,8 +2961,9 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
-The normal transport uses the device's **Auto-hide delay**
-on initial playback and Play/Pause, including in single-channel Live TV.
+Video starts with the transport hidden, including in single-channel Live TV.
+Loading and buffering do not reveal it. The device's **Auto-hide delay**
+applies on resume and, if enabled, on pause.
 Zero hides immediately when eligible. Opening or using the controls gives
 the viewer at least four seconds after the last interaction, or the configured
 delay if longer. On Apple TV, a nonzero delay allows up to one second of grace
@@ -3141,7 +3195,7 @@ shifts the provider's archive URL to emulate seeking.
 
 `LiveChannelTransport.swift` is the expanded live player's chrome, assembled from
 the VOD transport's parts rather than drawn separately: the title block and
-track controls (Audio · Subtitles · More, with Zoom and Multiview under More).
+track controls (Subtitles · Audio · More, with Zoom and Multiview under More).
 The separate Jump to live action precedes them when time-shifted. The player uses
 `PlayerScrubTrackSurface` for the timeline, `PlayerTabButtonStyle`
 tabs, the shared `PlayerOptionsPanel` for track/style menus, and

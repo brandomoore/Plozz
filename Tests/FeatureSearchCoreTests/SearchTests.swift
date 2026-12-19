@@ -120,6 +120,38 @@ final class SearchPolicyTests: XCTestCase {
                        ["film", "partial", outside.id])
     }
 
+    func testBroadTitleSearchPutsPlayableFranchiseMatchesBeforeRequestOnlyNamesakes() {
+        let show = MediaItem(id: "havens", title: "Avatar: Seven Havens", kind: .series)
+        let sequel = MediaItem(id: "sequel", title: "Avatar: The Way of Water", kind: .movie)
+        let film = MediaItem(id: "film", title: "Avatar", kind: .movie, productionYear: 2009)
+        let mention = MediaItem(id: "mention", title: "The King's Avatar", kind: .series)
+        let partial = MediaItem(id: "partial", title: "Avatars", kind: .movie)
+        let episode = MediaItem(id: "episode", title: "Avatar", kind: .episode)
+        let namesakes = (1...5).map { discoveryItem($0, "Avatar", .movie) }
+        let sections = SearchSection.rankedSections(
+            library: [mention, partial, episode, show, sequel, film], discovery: namesakes,
+            query: .init("Avatar"), limit: 40
+        )
+        XCTAssertEqual(sections.first?.items.map(\.id),
+                       [film.id, show.id, sequel.id] + namesakes.map(\.id) + [partial.id, mention.id, episode.id])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .movies).map(\.id),
+                       [film.id, sequel.id] + namesakes.map(\.id) + [partial.id])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .notInLibrary), namesakes)
+    }
+
+    func testSpecificCatalogTitleOrYearStillBeatsLibraryPrefix() {
+        var original = discoveryItem(1, "Avatar", .movie)
+        original.productionYear = 2011
+        let sequel = MediaItem(id: "sequel", title: "Avatar 2011 Special", kind: .movie)
+        let title = discoveryItem(2, "Avatar: Seven Havens", .series)
+        let extra = MediaItem(id: "extra", title: "Avatar: Seven Havens Behind the Scenes", kind: .movie)
+        for (term, match) in [("Avatar 2011", original), ("Avatar Seven Havens", title)] {
+            let sections = SearchSection.rankedSections(library: [sequel, extra], discovery: [original, title],
+                                                        query: .init(term), limit: 40)
+            XCTAssertEqual(sections.first?.items.first?.id, match.id)
+        }
+    }
+
     func testCompactFranchiseSearchPrefersOwnedFilmsButKeepsAnExplicitDiscoveryMatch() {
         let owned = ["The Amazing Spider-Man", "The Amazing Spider-Man 2", "Spider-Man", "Spider-Man 2", "Spider-Man 3"]
             .map { MediaItem(id: $0, title: $0, kind: .movie) }
@@ -383,6 +415,68 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testProgressUsesSharedRankingAndWaitsForOtherOwnersBeforeRecovery() async {
+        for person in [false, true] {
+            let fast = SearchStubProvider(results: [.init(id: "weak", title: "Ironman Triathlon", kind: .series)])
+            let slow = SearchStubProvider(results: [], accountID: "slow")
+            let release = AsyncStream<Void>.makeStream()
+            defer { release.continuation.finish() }
+            slow.onSearch = {
+                for await _ in release.stream {}
+                if person {
+                    return [.init(id: "work", title: "Coast", kind: .movie,
+                                  people: [.init(id: "cast", name: "Alex Ironman")])]
+                }
+                return [.init(id: "exact", title: "Ironman", kind: .movie)]
+            }
+            let model = makeVM(fast, slow)
+            model.query = "ironman"
+            let hint = MediaItem(id: "hint", title: "Iron Man", kind: .movie).taggingSource(fast.accountID)
+            let partial = expectation(description: "Ranked results from first server")
+            let task = Task {
+                await model.search(knownTitles: [hint]) { sections in
+                    XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows])
+                    XCTAssertEqual(sections.first?.items.map(\.id), ["weak"])
+                    partial.fulfill()
+                }
+            }
+            await fulfillment(of: [partial], timeout: 5)
+            release.continuation.finish()
+            await task.value
+            XCTAssertEqual([fast.callCount, slow.callCount], [1, 1])
+            XCTAssertEqual(model.state.value?.first?.items.map(\.id), [person ? "work" : "exact", "weak"])
+            XCTAssertEqual(model.state.value?.first?.people.map(\.person.id), person ? ["cast"] : [])
+        }
+    }
+
+    func testOnlySuccessfulOwnersRetryAndDeniedCorrectionsCannotRejoinThroughTheIndex() async {
+        let failed = SearchStubProvider(results: [], error: .serverUnreachable, accountID: "failed")
+        let forbidden = StudioSearchStub(results: [], accountID: "forbidden")
+        forbidden.beforeLookup = { throw AppError.accessRestricted }
+        let revoked = SearchStubProvider(results: [], accountID: "revoked")
+        revoked.onSearch = {
+            if revoked.lastQuery == "halloween" { throw AppError.accessRestricted }
+            return []
+        }
+        let healthy = SearchStubProvider(results: [], accountID: "healthy")
+        healthy.onSearch = {
+            healthy.lastQuery == "halloween" ? [.init(id: "film", title: "Halloween", kind: .movie)] : []
+        }
+        defer { revoked.onSearch = nil; healthy.onSearch = nil }
+        let accounts = [failed, forbidden, revoked, healthy].map {
+            ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0)
+        }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, identitySources: { _ in
+            accounts.map { MediaSourceRef(accountID: $0.account.id, itemID: "film", libraryID: "films", kind: .movie) }
+        }, spellingCorrection: { _ in "halloween" }, disabledLibraryKeys: { ["forbidden:hidden"] })
+        model.query = "hallwoeen"
+        await model.search()
+        XCTAssertTrue(model.hasSourceFailures)
+        XCTAssertEqual([failed.callCount, forbidden.callCount, revoked.callCount, healthy.callCount], [1, 1, 2, 2])
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["film"])
+        XCTAssertEqual(model.state.value?.first?.items.first?.sources.map(\.accountID), ["healthy"])
+    }
+
     func testDunePublishesOneCombinedRankingAcrossLibraries() async {
         let shows = SearchStubProvider(results: [.init(id: "show", title: "Dune: Prophecy", kind: .series)])
         let films = SearchStubProvider(results: [.init(id: "film", title: "Dune", kind: .movie)], accountID: "films")
@@ -391,6 +485,27 @@ final class SearchViewModelTests: XCTestCase {
         let rankings = await rankedPages(during: model)
         XCTAssertEqual(rankings, [["film", "show"]])
         XCTAssertEqual([shows.callCount, films.callCount], [1, 1])
+    }
+
+    func testBroadSearchPrefersPlayableTitlesEvenWithoutAnExactLibraryHit() async {
+        let examples: [(String, String, MediaItemKind)] = [
+            ("dune", "Dune: Prophecy", .series),
+            ("HALLOWEEN", "Halloween II", .movie),
+            ("Alien", "Alien: Earth", .series),
+            ("ironman", "Iron Man 2", .movie),
+            ("cafe", "Café Society", .movie)
+        ]
+        for (query, title, kind) in examples {
+            let library = SearchStubProvider(results: [.init(id: "playable", title: title, kind: kind)])
+            let other = SearchStubProvider(results: [.init(id: "mention", title: "Making of \(query)", kind: .movie)],
+                                           providerKind: .plex, accountID: "other")
+            let model = makeVM(providers: [other, library], seerSearch: { term in
+                [discoveryItem(1, term, .movie), discoveryItem(2, term, .series)]
+            })
+            model.query = query
+            let pages = await rankedPages(during: model)
+            XCTAssertEqual(pages, [["playable", "seer:1", "seer:2", "mention"]], query)
+        }
     }
 
     func testLocalStudioSearchSkipsNetworkDebounce() async {
@@ -1431,6 +1546,72 @@ private func makeItems(_ count: Int) -> [MediaItem] {
 /// stays nonisolated and is usable inside `@Sendable` search closures.
 private func discoveryItem(_ tmdb: Int, _ title: String, _ kind: MediaItemKind, availability: MediaAvailabilityStatus = .unknown) -> MediaItem {
     MediaItem(id: "seer:\(tmdb)", title: title, kind: kind, providerIDs: ["Tmdb": String(tmdb)], availability: availability)
+}
+
+final class RecentSearchStoreTests: XCTestCase {
+    private func makeDefaults() throws -> UserDefaults {
+        let suite = "RecentSearchTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        return try XCTUnwrap(UserDefaults(suiteName: suite))
+    }
+
+    private func history(_ defaults: UserDefaults, hidden: Set<String> = []) -> RecentSearchStore {
+        RecentSearchStore(namespace: nil, audience: .init(
+            accounts: [], hiddenLibraries: hidden, kids: false, offline: false,
+            discover: true, server: nil, user: nil
+        ), accounts: [], defaults: defaults)
+    }
+
+    func testRequestedTitleBecomesOnePlayableRecentEvenWhenLibraryYearIsMissing() throws {
+        let defaults = try makeDefaults()
+        let store = history(defaults)
+        let request = MediaItem(id: "seer:movie:42", title: "Queen at Sea", kind: .movie, productionYear: 2026,
+                                providerIDs: ["Tmdb": "42"], availability: .pending, locallyValidatedPlayableSource: false)
+        let movie = MediaItem(id: "831", title: request.title, kind: .movie,
+                              providerIDs: ["TMDB": "42", "Imdb": "tt42"], sourceAccountID: "emby")
+        let other = history(defaults, hidden: ["emby:family"])
+        try other.record(.item(request))
+        try store.record(.item(request))
+        try store.record(.item(.init(id: "another", title: "Another", kind: .series)))
+        try store.record(.item(movie))
+        let reopened = try history(defaults).results()
+        XCTAssertEqual(reopened.map(\.id), ["item:account:emby:831", "item:another"])
+        guard case let .item(first) = reopened.first else { return XCTFail("Missing playable title") }
+        XCTAssertTrue(first.hasPlayableLibraryTarget())
+        XCTAssertNil(first.availability)
+        XCTAssertEqual(try other.results().map(\.id), ["item:seer:movie:42"])
+    }
+
+    func testPreviouslySavedDuplicateKeepsLibraryRouteAtMostRecentPosition() throws {
+        let defaults = try makeDefaults()
+        let store = history(defaults)
+        let request = MediaItem(id: "seer:series:7", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"],
+                                availability: .processing, locallyValidatedPlayableSource: false)
+        let show = MediaItem(id: "show", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"], sourceAccountID: "plex")
+        let key = "com.plozz.search.recentSelections"
+        func saved(_ item: MediaItem) throws -> [Any] {
+            store.clear()
+            try store.record(.item(item))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key))) as? [Any])
+        }
+        // Recreate the old on-disk order without going through the new duplicate check.
+        let rows = try saved(request) + saved(.init(id: "other", title: "Other", kind: .movie)) + saved(show)
+        defaults.set(try JSONSerialization.data(withJSONObject: rows), forKey: key)
+        XCTAssertEqual(try store.results().map(\.id), ["item:account:plex:show", "item:other"])
+    }
+
+    func testRecentsKeepNamesakesKindsAndContradictoryCatalogIDsSeparate() throws {
+        let store = history(try makeDefaults())
+        let request = MediaItem(id: "catalog", title: "Time", kind: .movie, providerIDs: ["Tmdb": "7", "Imdb": "tt1"],
+                                availability: .pending, locallyValidatedPlayableSource: false)
+        for item in [request,
+                     MediaItem(id: "series", title: "Time", kind: .series, providerIDs: ["Tmdb": "7"]),
+                     MediaItem(id: "remake", title: "Time", kind: .movie, providerIDs: ["Tmdb": "7", "Imdb": "tt2"]),
+                     MediaItem(id: "unknown", title: "Time", kind: .movie)] {
+            try store.record(.item(item))
+        }
+        XCTAssertEqual(try store.results().map(\.id), ["item:unknown", "item:remake", "item:series", "item:catalog"])
+    }
 }
 
 final class SearchDeduplicatorTests: XCTestCase {

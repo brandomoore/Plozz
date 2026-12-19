@@ -2,6 +2,7 @@ import CoreModels
 import FeatureAuthCore
 import HomeBrowseKit
 import SwiftUI
+import Vision
 import XCTest
 @testable import AppShellMac
 
@@ -33,6 +34,421 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertTrue(MacHomeBrowseRoute.supports(.init(choice: choice, source: .home(row))))
         row.failure = .accessRestricted
         XCTAssertFalse(MacHomeBrowseRoute.supports(.init(choice: choice, source: .home(row))))
+    }
+
+    func testHistoryRenewalKeepsQueryOnlyForSameViewerAndAuthority() throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let history = library.playback.trackerWatchHistory
+        history.setEnabled(true)
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
+        let items = (0..<12).map {
+            MediaItem(id: "\($0)", title: "Film \($0)", kind: .movie).taggingSource(library.account.id)
+        }
+        let row = HomePresentationRow(choice: choice, source: .home(.init(kind: .continueWatching, items: items)))
+        let route = try XCTUnwrap(MacHomeBrowseRoute(row: row, title: Text("Watching"), library: library, session: session))
+        let previous = route.model
+        previous.query.media = .movies
+        history.replace(snapshots: [try TrackerHistorySnapshot(
+            trackerID: "trakt", connectionID: "viewer",
+            observations: [.init(recordID: "entry", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                                 fact: .pausedPercentage(percent: 42, updatedAt: nil))], expectedCount: 1)])
+        route.refreshHistory(in: library)
+        XCTAssertFalse(route.model === previous)
+        XCTAssertEqual(route.model.query.media, .movies)
+        XCTAssertTrue(route.model.scopeIsCurrent)
+        XCTAssertTrue(route.model.items.isEmpty)
+        history.setEnabled(false)
+        route.refreshHistory(in: library)
+        XCTAssertFalse(route.model.scopeIsCurrent)
+    }
+
+    func testUpcomingHomeLayoutsKeepReleaseInformationInTheRightSurface() async throws {
+        let backdrop = try XCTUnwrap(ImageRenderer(content: LinearGradient(
+            colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing
+        ).frame(width: 560, height: 315)).nsImage?.tiffRepresentation)
+        let logo = try XCTUnwrap(ImageRenderer(content: Text(verbatim: "ORBIT")
+            .font(.system(size: 56, weight: .black)).foregroundStyle(.white)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            .init(headers: ["Content-Type": "image/tiff"], body: request.target == "/logo" ? logo : backdrop)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.viewer.cards.style = .borderless
+        root.viewer.cards.captions.setOverride(.show, for: .home)
+        let picture = address.appendingPathComponent("artwork")
+        let wordmark = address.appendingPathComponent("logo")
+        for url in [picture, wordmark] {
+            _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+        }
+        let date = Date.now.addingTimeInterval(35 * 86_400)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: date, regionCode: "US")],
+            for: MediaItem(id: "film", title: "Orbit", kind: .movie, productionYear: 1997,
+                           posterURL: picture, backdropURL: picture, logoURL: wordmark,
+                           allowsTitleBasedMetadataMatching: false),
+            interests: [.watchlist], regionCode: "US"
+        ).first)
+        let locale = Locale(identifier: "en_US")
+        let month = date.formatted(.dateTime.locale(locale).month(.abbreviated))
+        let window = offscreenWindow(size: .init(width: 300, height: 540))
+        window.orderBack(nil)
+        defer { window.close() }
+        for style in [nil, .poster, .landscape, .featured] as [CollectionSection.CardStyle?] {
+            var height: CGFloat = 0
+            let host = NSHostingView(rootView: MacUpcomingCard(release: release, appearance: .init(style: style))
+                .frame(width: 280)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .frame(width: 300, height: 540)
+                .background(Color.black)
+                .environment(\.colorScheme, .dark)
+                .environment(\.locale, locale)
+                .environment(session))
+            host.sizingOptions = []
+            window.contentView = host
+            try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
+            let request = VNRecognizeTextRequest()
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(renderedShelf(host).cgImage)).perform([request])
+            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+            try capture(host, "Upcoming-\(style?.rawValue ?? "default")")
+            let overlay = style == nil || style == .featured
+            XCTAssertTrue(text.contains(overlay ? "ORBIT" : "Orbit"), text)
+            if overlay { XCTAssertFalse(text.contains("Orbit"), text) }
+            XCTAssertTrue(text.localizedCaseInsensitiveContains(month), text)
+            XCTAssertTrue(text.contains("Digital"), text)
+            XCTAssertFalse(text.contains("1997"), text)
+            switch style {
+            case nil: XCTAssertEqual(height, 210, accuracy: 1)
+            case .featured: XCTAssertEqual(height, 315, accuracy: 1)
+            case .poster: XCTAssertGreaterThan(height, 420)
+            case .landscape: XCTAssertGreaterThan(height, 157.5)
+            }
+            if let style, style != .featured {
+                root.viewer.cards.captions.setOverride(.hide, for: .home)
+                try await wait {
+                    host.layoutSubtreeIfNeeded()
+                    return abs(height - 280 / style.macAspect) < 1
+                }
+                root.viewer.cards.captions.setOverride(.show, for: .home)
+            }
+        }
+    }
+
+    func testWideLightUpcomingCardsRejectCachedEpisodeStillsDisguisedAsSeriesArt() async throws {
+        func image(_ color: Color) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: color.frame(width: 560, height: 315)).nsImage?.tiffRepresentation)
+        }
+        let series = try image(.blue)
+        let still = try image(.red)
+        let server = try LoopbackHTTPServer { request in
+            .init(headers: ["Content-Type": "image/tiff"], body: request.target == "/series" ? series : still)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.viewer.appearance.theme = .light
+        root.viewer.cards.style = .borderless
+        root.viewer.cards.captions.setOverride(.show, for: .home)
+        root.viewer.spoilers.settings = .init(isEnabled: true, mode: .placeholder)
+        let original = address.appendingPathComponent("still")
+        let resized = original.appending(queryItems: [.init(name: "maxWidth", value: "400")])
+        let safe = address.appendingPathComponent("series")
+        for url in [resized, safe] {
+            _ = try await root.artwork.image(url: url, maxPixels: 560, library: root)
+        }
+        let date = Date.now.addingTimeInterval(35 * 86_400)
+        let episode = UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "12"),
+                                      seasonNumber: 2, episodeNumber: 3, airDate: date,
+                                      datePrecision: .dateOnly, source: .tvmaze, refreshedAt: .now)
+        let item = MediaItem(id: "episode", title: "Betrayal", kind: .episode, parentTitle: "Orbit",
+                             seasonNumber: 2, episodeNumber: 3, posterURL: original, seriesPosterURL: safe,
+                             backdropURL: original, fallbackArtworkURL: resized,
+                             logoURL: address.appendingPathComponent("logo"), allowsTitleBasedMetadataMatching: false)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.episodes([episode], for: item).first)
+        let styles: [CollectionSection.CardStyle?] = [nil, .poster, .landscape, .featured]
+        let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
+            ForEach(styles, id: \.self) { style in
+                MacUpcomingCard(release: release, appearance: .init(style: style)).frame(width: 280)
+            }
+        }
+        .padding(30).background(Color.white).environment(session).macAppearance(root.viewer.appearance)
+        .environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 1240, height: 560))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let frame = try renderedShelf(host)
+        let scale = frame.pixelsWide / 1240
+        for (index, style) in styles.enumerated() {
+            let pixel = try XCTUnwrap(frame.colorAt(x: (170 + index * 300) * scale, y: 100 * scale)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.blueComponent - pixel.redComponent, 0.4, style?.rawValue ?? "default")
+        }
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(frame.cgImage)).perform([request])
+        let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+        XCTAssertTrue(text.contains("Orbit"), text)
+        XCTAssertFalse(text.localizedCaseInsensitiveContains(item.title), text)
+        let paths = await server.requests.map(\.target)
+        XCTAssertFalse(paths.contains("/still") || paths.contains("/logo"), "\(paths)")
+        try capture(host, "Upcoming-Light-Wide-Protected")
+    }
+
+    func testUpcomingEditorUsesTheReleaseCardAtBothPreviewWidths() async throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let releases = UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: Date.now.addingTimeInterval(86_400), regionCode: "US")],
+            for: MediaItem(id: "film", title: "Orbit", kind: .movie, allowsTitleBasedMetadataMatching: false),
+            interests: [.watchlist], regionCode: "US"
+        )
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: root.viewer.namespace, isCurrent: { true }) {
+            .init(releases: releases)
+        }
+        let window = offscreenWindow(size: .init(width: 460, height: 400))
+        window.orderBack(nil)
+        defer { window.close() }
+        for width: CGFloat in [214, 412] {
+            var height: CGFloat = 0
+            let host = NSHostingView(rootView: MacUpcomingPreview(library: root, categories: [.movies], appearance: .init())
+                .frame(width: width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .environment(session))
+            host.sizingOptions = []
+            window.contentView = host
+            try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
+            let count: CGFloat = width == 214 ? 1 : 2
+            let expected = (width - 12 * (count - 1)) / count
+            XCTAssertEqual(height, expected * 0.75, accuracy: 1)
+        }
+    }
+
+    func testUpcomingHomeAndAgendaMountOffscreenAndRecheckAtTheAirTime() async throws {
+        let session = try session(at: XCTUnwrap(URL(string: "https://fixture.invalid")), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        let now = try XCTUnwrap(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()))
+        let date = now.addingTimeInterval(60)
+        let series = MediaItem(id: "series", title: "Series", kind: .series).taggingSource(root.account.id)
+        let episode = UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "12"),
+                                      seasonNumber: 2, episodeNumber: 2, airDate: date,
+                                      datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: now)
+        let releases = UpcomingReleaseBuilder.episodes([episode], for: series, interests: [.watching])
+        await root.upcoming.refresh(scope: root.releaseScope, namespace: root.viewer.namespace, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: releases)
+        }
+        XCTAssertEqual(root.nextReleaseBoundary(after: now), date)
+        XCTAssertTrue(root.upcoming.homeReleases(now: date).upcoming.isEmpty)
+        XCTAssertEqual(root.upcoming.visibleReleases, releases)
+        let window = offscreenWindow(size: .init(width: 820, height: 560))
+        let host = NSHostingView(rootView: NavigationStack { MacUpcomingPage(library: root) }
+            .environment(session).macAppearance(root.viewer.appearance))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait { host.layoutSubtreeIfNeeded(); return !host.subviews.isEmpty }
+        try capture(host, "Upcoming")
+        XCTAssertNil(session.player)
+    }
+
+    func testRecommendedLibraryUsesOnlyTheSelectedServerAndRetainsRecentTitlesWhenHubsFail() async throws {
+        let server = try LoopbackHTTPServer { request in
+            if request.target.hasPrefix("/Users/west/Items/Latest"), request.target.contains("ParentId=films") {
+                return .json(#"[{"Id":"same","Name":"West Film","Type":"Movie"}]"#)
+            }
+            if request.target.hasPrefix("/Movies/Recommendations") { return .init(status: 503) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["west", "east"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let owner = try XCTUnwrap(([root] + root.additional).first { $0.account.userID == "west" })
+        let section = MediaLibrary(id: "films", title: "Cinema", kind: .movie, sourceAccountID: owner.account.id)
+        let result = try await root.recommendations(in: section, from: owner, retaining: [])
+        let recent = try XCTUnwrap(result.rows.first { $0.id == "recentlyAdded" }?.items.first)
+        XCTAssertEqual(recent.sourceAccountID, owner.account.id)
+        XCTAssertEqual(recent.libraryID, "films")
+        XCTAssertEqual(recent.title, "West Film")
+        let requests = await server.requests
+        XCTAssertFalse(requests.contains { $0.target.contains("east") })
+        XCTAssertNotNil(result.failure)
+        root.home.setEnabled(false, for: "\(owner.account.id):films")
+        do {
+            _ = try await root.recommendations(in: section, from: owner, retaining: result.rows)
+            XCTFail("A hidden library must withdraw its retained titles")
+        } catch AppError.accessRestricted {}
+        let finalCount = await server.requests.count
+        XCTAssertEqual(finalCount, requests.count)
+    }
+
+    func testMatchedHomeLoadsServerOrderAndRestoresItAfterCustomAndCombinedRows() async throws {
+        let server = try LoopbackHTTPServer { request in
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/DisplayPreferences/usersettings":
+                return .json("""
+                {"CustomPrefs":{"homesection0":"latestmedia","homesection1":"resume","homesection2":"librarybuttons",
+                "homesection3":"none","homesection4":"none","homesection5":"none","homesection6":"none"}}
+                """)
+            case "/Users/west/Views":
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            case "/Users/west/Items/Latest" where request.target.contains("ParentId=films"):
+                let movies = (1...24).map { #"{"Id":"m\#($0)","Name":"Film \#($0)","Type":"Movie"}"# }
+                return .json("[\(movies.joined(separator: ","))]")
+            default: return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["west"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.hero.settings.isEnabled = false
+        let window = offscreenWindow(size: .init(width: 960, height: 640))
+        window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        window.orderBack(nil)
+        defer { window.close() }
+        let home = root.home
+        let row = HomeRowID.server(accountID: root.account.id, section: "web:0:latestmedia:films")
+        func enabled() -> [HomeRowID] { home.visibility.rowSections(choices: MacHome.choices(for: root)).enabled }
+        try await wait { root.loaded && root.homePresentations(saved: []).contains { $0.id == row && $0.showsHomeMedia } }
+        XCTAssertEqual(enabled(), [row, .global(.continueWatching), .global(.upcoming), .libraries])
+        let shelf = try XCTUnwrap(root.homePresentations(saved: []).first { $0.id == row })
+        XCTAssertEqual(shelf.choice.title, "Cinema")
+        let route = try XCTUnwrap(MacHomeBrowseRoute(row: shelf, title: Text("Cinema"), library: root, session: session))
+        await route.model.load()
+        XCTAssertEqual(route.model.items.count, 24)
+        XCTAssertTrue(route.model.items.allSatisfy { $0.sourceAccountID == root.account.id && $0.libraryID == "films" })
+        home.setHomeRowName("Premieres", for: row)
+        XCTAssertEqual(home.rowPreset, .matchServer)
+        let choices = MacHome.choices(for: root)
+        var sections = home.visibility.rowSections(choices: choices)
+        sections.enabled.swapAt(0, 1)
+        home.applyRows(sections, choices: choices)
+        XCTAssertEqual(home.rowPreset, .custom)
+        XCTAssertEqual(enabled(), [.global(.continueWatching), row, .global(.upcoming), .libraries])
+        let restored = MacViewer(profileID: root.profileID, defaults: root.viewer.defaults)
+        XCTAssertEqual(restored.home.visibility.rowCustomization?.availableServerRows.first?.id, row)
+        XCTAssertEqual(MacViewer(profileID: "other", defaults: root.viewer.defaults).home.rowPreset, .matchServer)
+        home.useRowDefaults(.combined)
+        try await wait { root.shelves.serverRows.isEmpty && enabled().contains(.global(.recentlyAdded)) }
+        XCTAssertFalse(enabled().contains(row))
+        home.useRowDefaults(.matchServer)
+        try await wait { enabled().first == row && root.shelves.serverRows.first?.items.first?.id == "m1" }
+        XCTAssertEqual(home.visibility.homeRowName(for: row), "Premieres")
+        home.setEnabled(false, for: "\(root.account.id):films")
+        try await wait { !enabled().contains(row) && root.shelves.serverRows.isEmpty }
+        XCTAssertFalse(route.model.scopeIsCurrent)
+        XCTAssertNil(MacHomeBrowseRoute(row: shelf, title: Text("Cinema"), library: root, session: session))
+    }
+
+    func testPartialLayoutFailureKeepsHealthyRowsAndRetriesOnlyInTheActiveProfile() async throws {
+        actor Layout {
+            var available = false
+            func recover() { available = true }
+        }
+        let east = Layout()
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                if request.target.contains("userId=east"), !(await east.available) { return .init(status: 403) }
+                return .json(#"{"CustomPrefs":{"homesection5":"none"}}"#)
+            }
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            }
+            if request.target.contains("/Latest") {
+                return .json(#"[{"Id":"same","Name":"Title","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["east", "west"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let other = try XCTUnwrap(root.additional.first)
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertEqual(Set(root.home.serverMatchFailures.keys), [other.account.id])
+        XCTAssertEqual(root.shelves.serverRows.flatMap(\.items).compactMap(\.sourceAccountID), [root.account.id])
+        await east.recover()
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertFalse(root.serverRowsFailed)
+        let rows = root.homePresentations(saved: []).filter { $0.choice.serverRow != nil }
+        XCTAssertEqual(Set(rows.map(\.id)).count, 2)
+        XCTAssertEqual(Set(rows.compactMap(\.choice.serverRow?.accountID)), [root.account.id, other.account.id])
+    }
+
+    func testServerRowRetainsItsPageOnAnOutageButNotAfterAccessIsDenied() async throws {
+        actor Feed {
+            var status = 200
+            func set(_ value: Int) { status = value }
+        }
+        let feed = Feed()
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                return .json(#"{"CustomPrefs":{"homesection5":"none"}}"#)
+            }
+            if request.target.contains("/Views") {
+                return .json(#"{"Items":[{"Id":"films","Name":"Cinema","CollectionType":"movies"}]}"#)
+            }
+            if request.target.contains("/Latest") {
+                let status = await feed.status
+                if status != 200 { return .init(status: status) }
+                return .json(#"[{"Id":"film","Name":"Title","Type":"Movie"}]"#)
+            }
+            return .json(#"{"Items":[]}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = try session(at: await server.start(), users: ["viewer"])
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        await root.shelves.loadServerRows(for: root)
+        let first = try XCTUnwrap(root.shelves.serverRows.first { !$0.items.isEmpty })
+        await feed.set(503)
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        let retained = try XCTUnwrap(root.shelves.serverRows.first { $0.definition == first.definition })
+        XCTAssertNotNil(retained.failure)
+        XCTAssertEqual(retained.items, first.items)
+        XCTAssertEqual(retained.browseID, first.browseID)
+        XCTAssertEqual(retained.hasMore, first.hasMore)
+        await feed.set(401)
+        root.revision = UUID()
+        await root.shelves.loadServerRows(for: root)
+        XCTAssertTrue(root.shelves.serverRows.flatMap(\.items).isEmpty)
+    }
+
+    func testRetiredHomeCannotAcceptLateServerLayout() async throws {
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let server = try LoopbackHTTPServer { request in
+            if request.target.contains("/DisplayPreferences/") {
+                for await _ in gate.stream { break }
+                return .json(#"{"CustomPrefs":{"homesection0":"latestmedia"}}"#)
+            }
+            return .json(#"{"Items":[{"Id":"films","Name":"Private","CollectionType":"movies"}]}"#)
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["west"])
+        let root = try XCTUnwrap(session.library)
+        let load = Task { await root.shelves.loadServerRows(for: root) }
+        defer { gate.continuation.finish(); load.cancel() }
+        try await wait { await server.requests.contains { $0.target.contains("/DisplayPreferences/") } }
+        root.deactivate()
+        gate.continuation.finish()
+        await load.value
+        XCTAssertNil(root.home.visibility.rowCustomization?.resolvedDefaults)
+        XCTAssertTrue(root.shelves.serverRows.isEmpty)
+        XCTAssertFalse(root.shelves.loadingServerRows)
     }
 
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
@@ -71,7 +487,7 @@ final class MacHomeBrowseTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         try await wait { host.subviews.contains { $0 is NSScrollView || !$0.subviews.isEmpty } }
         try capture(host, "Home-Row")
-        try click(window, at: .init(x: 87, y: host.bounds.height - 36))
+        try click(window, at: .init(x: MacRailLayout.inset + 59, y: host.bounds.height - 36))
         try await wait { path.opened?.model.items.count == 28 }
         XCTAssertEqual(path.opened?.rowID, row)
         XCTAssertEqual(path.opened?.model.title, "Orbit")
@@ -179,7 +595,7 @@ final class MacHomeBrowseTests: XCTestCase {
             try click(window, at: host.convert(.init(x: x, y: host.isFlipped ? top : host.bounds.height - top), to: nil))
         }
         try await wait { root.feeds.watchlist?.count == 14 }
-        try tap(87, 36)
+        try tap(MacRailLayout.inset + 59, 36)
         try await wait { path.opened?.model.items.count == 14 }
         let route = try XCTUnwrap(path.opened)
         route.model.query.sort = .init(field: .name, direction: .ascending)
@@ -194,7 +610,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(186, 244)
+            try tap(198, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }

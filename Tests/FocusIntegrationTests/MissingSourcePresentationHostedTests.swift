@@ -138,6 +138,49 @@ final class MissingSourcePresentationHostedTests: XCTestCase {
         }
     }
 
+    func testCinemaRunsAfterSourceFailoverAndBeforeFeatureCreation() async throws {
+        let first = MediaItem(id: "first-item", title: "Film", kind: .movie, sourceAccountID: "first")
+        let alternate = MediaItem(id: "alternate", title: "Film", kind: .movie, sourceAccountID: "second")
+        let suite = "CinemaSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = VersionPreferenceStore(defaults: defaults)
+        var events: [String] = []
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        try await withWindow(
+            PlayerPresentation(
+                request: PlayRequest(item: first, startPosition: 0, versionPreferences: preferences),
+                playPreviews: { _, prepared, isCurrent in
+                    XCTAssertTrue(isCurrent())
+                    XCTAssertEqual(prepared.item.sourceAccountID, "second")
+                    events.append("previews")
+                    for await _ in gate { break }
+                },
+                make: { request, _, _ in
+                    XCTAssertEqual(request.item.id, alternate.id)
+                    events.append("feature")
+                    throw CancellationError()
+                },
+                makeFailover: { _, _ in alternate },
+                showDiagnostics: false, themePalette: .dark, versionPreferences: preferences,
+                prepareVersion: { _, item in
+                    events.append(item.id)
+                    if item.id == first.id { throw AppError.unauthorized }
+                    return item
+                },
+                versionAuthorizationScope: ["first", "second"],
+                playbackSettings: .init(cinemaPreviews: .init(isEnabled: true))
+            )
+        ) { _ in
+            try await waitUntil { events.contains("previews") }
+            XCTAssertEqual(events, [first.id, alternate.id, "previews"])
+            release.yield(())
+            try await waitUntil { events.contains("feature") }
+            XCTAssertEqual(events, [first.id, alternate.id, "previews", "feature"])
+        }
+    }
+
     func testMissingProviderDuringPlayerConstructionShowsAnErrorInsteadOfLeavingABlackCover() async throws {
         let probe = MissingSourcePresentationProbe()
         let suite = "MissingSourcePresentation.\(UUID())"

@@ -454,7 +454,9 @@ final class SettingsInteractionTests: XCTestCase {
                 ))
         }
         background.tap()
-        XCTAssertTrue(app.navigationBars["Movie & show details"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Trailers & theme music"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["detail-background"].label, "Autoplay on detail pages")
+        XCTAssertEqual(app.switches["hero-trailers"].label, "Autoplay in Home hero")
         if UIDevice.current.userInterfaceIdiom == .phone { app.buttons["BackButton"].tap() }
         if UIDevice.current.userInterfaceIdiom == .phone {
             app.collectionViews["settings-search-results"].swipeDown()
@@ -1470,7 +1472,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Live TV", "Sources", "Downloads", "Appearance",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Sources", "Downloads", "Appearance",
             "Screens & Navigation", "Trackers", "Seerr", "Language"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
@@ -2538,7 +2540,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testSettingsSectionsOpenTheirOwnDestinations() {
         for title in [
-            "Playback", "Subtitles", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
             "Trackers", "Customize Home", "App navigation", "Detail Page", "Theme", "Spoiler Protection", "Circadian Mode",
             "Profiles", "Sources", "Downloads", "Seerr", "Metadata Providers", "Help & Diagnostics", "Attributions"
         ] {
@@ -2547,12 +2549,37 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
-    func testDetailRatingLinkDoesNotOpenItsNeighboringPicker() {
+    func testDetailRatingSourcesToggleDirectly() {
         openSettingsPage("Detail Page")
-        let priority = app.buttons["Rating sources & order"]
+        let priority = app.buttons["Rating sources"]
         XCTAssertTrue(priority.waitForExistence(timeout: 3), app.debugDescription)
         priority.tap()
-        XCTAssertTrue(app.navigationBars["Rating sources & order"].waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Rating sources"].waitForExistence(timeout: 3), app.debugDescription)
+        let categories = app.segmentedControls.firstMatch
+        XCTAssertTrue(categories.buttons["Movies"].isSelected)
+        categories.buttons["TV Shows"].tap()
+        XCTAssertTrue(categories.buttons["TV Shows"].isSelected)
+        categories.buttons["Anime"].tap()
+        XCTAssertTrue(categories.buttons["Anime"].isSelected)
+        categories.buttons["Movies"].tap()
+        XCTAssertFalse(app.staticTexts["Online"].exists)
+        let elements = app.descendants(matching: .any)
+        let other = elements["rating-preview-other"].firstMatch
+        let available = elements["rating-preview-available"].firstMatch
+        let letterboxd = NSPredicate(format: "label BEGINSWITH %@", "Letterboxd rating ")
+        let badge = other.descendants(matching: .any).matching(letterboxd).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(available.descendants(matching: .any).matching(letterboxd).firstMatch.exists)
+        let source = app.switches["Letterboxd"]
+        XCTAssertTrue(source.waitForExistence(timeout: 3), app.debugDescription)
+        reveal(source, fullyVisible: true)
+        let original = source.value as? String
+        source.tap()
+        XCTAssertNotEqual(source.value as? String, original)
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
+        source.tap()
+        XCTAssertEqual(source.value as? String, original)
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
     }
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {
@@ -2606,7 +2633,7 @@ final class SettingsInteractionTests: XCTestCase {
         let delay = player.sliders["auto-hide-delay"]
         XCTAssertTrue(delay.exists)
         XCTAssertEqual(delay.label, "Auto-hide delay")
-        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 4 seconds."].exists)
+        XCTAssertTrue(player.staticTexts["Applies when you resume playback. Controls you open stay visible for 4 seconds."].exists)
         let initialHeight = player.frame.height
         XCTAssertEqual(delay.value as? String, "0.25 seconds")
         capturePlaybackScreen("Playback-short-delay")
@@ -2620,7 +2647,7 @@ final class SettingsInteractionTests: XCTestCase {
         capturePlaybackScreen("Playback-fractional-delay")
         delay.adjust(toNormalizedSliderPosition: 1)
         XCTAssertEqual(delay.value as? String, "10 seconds")
-        XCTAssertTrue(player.staticTexts["Applies when playback starts or resumes. Controls you reopen stay visible for 10 seconds."].exists)
+        XCTAssertTrue(player.staticTexts["Applies when you resume playback. Controls you open stay visible for 10 seconds."].exists)
         XCTAssertEqual(player.frame.height, initialHeight, accuracy: 1)
         XCTAssertTrue(player.staticTexts.matching(NSPredicate(
             format: "label CONTAINS %@ AND label CONTAINS %@", "device’s Settings app", "Start PiP Automatically"
@@ -3233,12 +3260,127 @@ final class SettingsInteractionTests: XCTestCase {
         capture("continue-watching-grouped-controls")
     }
 
+    func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
+        let sources = app.buttons["trailer-sources"]
+        let home = app.switches["hero-trailers"]
+        let homeMute = app.switches["hero-trailers-muted"]
+        let details = app.buttons["detail-background"]
+        let detailMute = app.switches["detail-trailer-muted"]
+        XCTAssertTrue(detailMute.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(homeMute.frame.minY, home.frame.maxY, accuracy: 1)
+        XCTAssertEqual(detailMute.frame.minY, details.frame.maxY, accuracy: 1)
+        let gap = home.frame.minY - sources.frame.maxY
+        XCTAssertGreaterThan(gap, 1)
+        XCTAssertEqual(details.frame.minY - homeMute.frame.maxY, gap, accuracy: 1)
+        capture("trailer-autoplay-groups")
+
+        let homeValue = homeMute.value as? String
+        let detailValue = detailMute.value as? String
+        tapNativeSwitch(homeMute)
+        XCTAssertNotEqual(homeMute.value as? String, homeValue)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+        tapNativeSwitch(home)
+        XCTAssertFalse(homeMute.exists)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
+    }
+
+    func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
+        let playback = app.buttons["cinema-previews"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 5), app.debugDescription)
+        capture("trailers-and-music")
+        playback.tap()
+        let enabled = app.switches["cinema-previews-enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(enabled.value as? String, "1")
+        XCTAssertEqual(enabled.label, "Play trailers & pre-rolls")
+        let source = app.buttons["cinema-previews-source"]
+        XCTAssertEqual(source.value as? String, "Server")
+        XCTAssertEqual(app.buttons["cinema-previews-count"].value as? String, "Pre-roll only")
+        capture("trailers-server-default")
+        selectCustomization(source, expecting: "Automatic")
+        let libraries = app.buttons["cinema-previews-libraries"]
+        reveal(libraries)
+        capture("trailers-automatic")
+        libraries.tap()
+        let editor = app.navigationBars["Plozz trailer libraries"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
+        let festival = app.staticTexts["Festival Picks"]
+        let movies = app.staticTexts["Movies"]
+        XCTAssertTrue(festival.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Shows"].exists)
+        capture("trailer-libraries")
+        festival.press(forDuration: 1)
+        app.buttons["Move Up"].tap()
+        XCTAssertLessThan(festival.frame.minY, movies.frame.minY)
+        movies.press(forDuration: 1)
+        app.buttons["Disable"].tap()
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        XCTAssertGreaterThan(movies.frame.minY, divider.frame.maxY)
+        editor.buttons.firstMatch.tap()
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
+        app.navigationBars["Trailers before playback"].buttons.firstMatch.tap()
+        XCTAssertTrue(playback.waitForExistence(timeout: 5))
+        playback.tap()
+        libraries.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(movies.frame.minY, divider.frame.maxY)
+        movies.press(forDuration: 1)
+        app.buttons["Enable"].tap()
+        XCTAssertLessThan(movies.frame.maxY, divider.frame.minY)
+    }
+
+    func testTrailerSettingsRetainIndependentChoicesWhenChangingSource() {
+        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
+        app.buttons["cinema-previews"].tap()
+        let enabled = app.switches["cinema-previews-enabled"]
+        let source = app.buttons["cinema-previews-source"]
+        let scope = app.buttons["cinema-previews-before"]
+        let count = app.buttons["cinema-previews-count"]
+        let libraries = app.buttons["cinema-previews-libraries"]
+        let movies = app.switches["Hide watched movies"]
+        let trailers = app.switches["Hide watched trailers"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertFalse(libraries.exists)
+        XCTAssertFalse(movies.exists)
+        XCTAssertFalse(trailers.exists)
+        selectCustomization(source, expecting: "Automatic")
+        XCTAssertEqual(count.value as? String, "2")
+        XCTAssertEqual(scope.value as? String, "Movies")
+        tapNativeSwitch(movies)
+        XCTAssertEqual(trailers.value as? String, "1")
+        selectCustomization(scope, expecting: "Episodes")
+        selectCustomization(source, expecting: "Server")
+        XCTAssertFalse(libraries.exists)
+        XCTAssertFalse(scope.exists)
+        selectCustomization(count, expecting: "Pre-roll only")
+        XCTAssertFalse(movies.exists)
+        XCTAssertFalse(trailers.exists)
+        selectCustomization(source, expecting: "Plozz")
+        XCTAssertEqual(count.value as? String, "2")
+        XCTAssertEqual(scope.value as? String, "Movies")
+        XCTAssertEqual(movies.value as? String, "0")
+        tapNativeSwitch(trailers)
+        selectCustomization(scope, expecting: "Both")
+        selectCustomization(count, expecting: "5")
+        tapNativeSwitch(enabled)
+        XCTAssertFalse(source.exists)
+        tapNativeSwitch(enabled)
+        XCTAssertEqual(source.value as? String, "Plozz")
+        XCTAssertEqual(count.value as? String, "5")
+        XCTAssertEqual(scope.value as? String, "Both")
+        XCTAssertEqual(trailers.value as? String, "0")
+        XCTAssertTrue(libraries.exists)
+    }
+
     func testHeroSettingsNavigationKeepsProfileModelsAndEdits() {
         openSettingsPage("Customize Home")
         app.buttons["home-section-hero"].tap()
         for (page, title, setting) in [
             ("ratings", "Ratings", "hero-ratings"),
-            ("trailers", "Trailers", "hero-trailers")
+            ("trailers", "Trailers & theme music", "hero-trailers")
         ] {
             let link = app.buttons["hero-settings-\(page)"]
             reveal(link)
@@ -3253,7 +3395,9 @@ final class SettingsInteractionTests: XCTestCase {
             app.navigationBars[title].buttons.firstMatch.tap()
             XCTAssertTrue(app.navigationBars["Hero"].waitForExistence(timeout: 3))
             reveal(link)
-            XCTAssertTrue(link.label.contains(after == "1" ? "On" : "Off"), link.label)
+            if page == "ratings" {
+                XCTAssertTrue(link.label.contains(after == "1" ? "On" : "Off"), link.label)
+            }
             link.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 3))
             XCTAssertEqual(toggle.value as? String, after, "Reopening must use the same profile model.")
@@ -3746,7 +3890,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     private func categoryButton(_ title: String) -> XCUIElement {
         let identifiers = [
-            "Playback": "playback", "Subtitles": "subtitles", "Live TV": "liveTV",
+            "Playback": "playback", "Subtitles": "subtitles", "Trailers & theme music": "trailersAndMusic", "Live TV": "liveTV",
             "Libraries": "libraries", "Appearance": "appearance",
             "Screens & Navigation": "screensNavigation", "Trackers": "trackers", "Language": "language"
         ]

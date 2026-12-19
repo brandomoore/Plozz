@@ -17,8 +17,8 @@ disable detail theme music.
 
 ## Theme music
 
-Theme audio is owned by `FeatureHomeCore.ThemeMusicController` and the shared
-`themeMusicScope` / `themeMusicPlayback` modifiers on both TV and mobile.
+Theme audio is owned by `SharedRendering.ThemeMusicController` and the shared
+`themeMusicScope` / `themeMusicPlayback` modifiers on TV, mobile and Mac.
 Only the frontmost active detail owns playback. Full video, Live TV, hero trailers,
 and full music playback take precedence. Volume changes update the same player
 without re-resolving or restarting a source. Leaving a detail for Home or a library
@@ -32,7 +32,7 @@ require a new adjustment or Play action. Late resolution cannot revive a stopped
 preview, switch profiles, or bypass current playback suppression.
 Each detail instance owns a separate theme-playback token, even when a repeated
 title has the same account/item ID. Covered pages cannot release another page's
-audio. Both shells re-resolve themes through the currently authorized provider,
+audio. All shells re-resolve themes through the currently authorized provider,
 not a provider retained by an old detail model. Profile/account/effective
 credential changes invalidate playback; live authorization is rechecked after
 theme and authenticated-URL resolution, including for public theme URLs.
@@ -180,8 +180,10 @@ for a covered page, another item's theme, or a settings preview.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
   detail heroes open the same **Requests** sheet with per-season status, Request All
-  Missing, refresh/retry and the active request identity. Unknown/loading status
-  still opens that sheet; failures never enable a whole-series request.
+  Missing, refresh/retry and the active request identity. A disabled placeholder
+  reserves the action while Home checks library ownership and request status.
+  Failed lookups do not offer Request. Detail keeps retry access to the sheet.
+  Only confirmed missing seasons warrant **Request Seasons**.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
   When a catalog season poster is absent or fails, the row can use the show's
@@ -354,8 +356,10 @@ for a covered page, another item's theme, or a settings preview.
   Pinned Sidebar: Top Bar and native Sidebar retain their Up navigation. Detail
   pages allow it with every navigation style and briefly show "Up for playback
   controls" above the hero after two seconds of eligible focus. The hint reuses
-  Showcase's upward chevron and never adds a focus stop. The Trailer button uses
-  the same presentation when that title's ambient trailer is already playing;
+  Showcase's upward chevron and never adds a focus stop. Up gets the same
+  minimum visibility time as manually opening controls during playback.
+  The Trailer button uses the same presentation with controls hidden when
+  that title's ambient trailer is already playing;
   otherwise its existing provider/external-link route remains available.
   The same player, item and decoded video layer are lent to Plozz's shared
   transport UI, with a cross-dissolve instead of a sliding modal. Reduced Motion

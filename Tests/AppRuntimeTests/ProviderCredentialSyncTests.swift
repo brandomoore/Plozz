@@ -5,6 +5,7 @@ import CoreSecureStore
 import FeatureAuthCore
 import ProviderSilo
 @testable import AppRuntime
+@testable import CloudSyncRuntime
 
 @MainActor
 final class ProviderCredentialSyncTests: XCTestCase {

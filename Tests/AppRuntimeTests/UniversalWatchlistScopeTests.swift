@@ -1,5 +1,6 @@
 import XCTest
 @testable import AppRuntime
+@testable import TrackerRuntime
 
 final class UniversalWatchlistScopeTests: XCTestCase {
     /// Token-generation counters are process-local and must never invalidate

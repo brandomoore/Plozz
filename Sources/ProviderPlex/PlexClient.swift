@@ -316,7 +316,7 @@ public struct PlexClient: Sendable {
         do {
             if preservingStatus { return try await client.sendRaw(endpoint, baseURL: base) }
             return try await client.send(endpoint, baseURL: base)
-        } catch AppError.serverUnreachable {
+        } catch AppError.serverUnreachable where endpoint.allowsAutomaticAddressRetry {
             resolver.reportFailure(base)
             let retry = await resolvedBaseURL()
             try Task.checkCancellation()
@@ -746,6 +746,26 @@ public struct PlexClient: Sendable {
             headers: headers
         )
         return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
+    }
+
+    func cinemaQueue(ratingKey: String, trailerCount: Int) async throws -> [PlexMetadata] {
+        guard let serverID, !serverID.isEmpty else { throw AppError.invalidResponse }
+        let uri = "server://\(serverID)/com.plexapp.plugins.library/library/metadata/\(ratingKey)"
+        let endpoint = Endpoint(
+            method: .post,
+            path: "/playQueues",
+            queryItems: [
+                URLQueryItem(name: "type", value: "video"),
+                URLQueryItem(name: "uri", value: uri),
+                // Omitting the count suppresses the server's custom pre-roll too.
+                URLQueryItem(name: "extrasPrefixCount", value: String(max(0, trailerCount)))
+            ],
+            headers: headers,
+            // A lost response can already have created the queue on this server.
+            allowsAutomaticAddressRetry: false
+        )
+        return try await decode(PlexMediaContainerResponse.self, endpoint, using: interactiveHTTP)
+            .MediaContainer.Metadata ?? []
     }
 
     /// `GET /library/metadata/{ratingKey}/extras` — trailers and other extras

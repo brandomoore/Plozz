@@ -190,6 +190,15 @@ final class MusicPlayerPresentationTests: XCTestCase {
             artistName: "Artist", artistID: "artist", sourceAccountID: "account"
         )
         XCTAssertTrue(TrackNavigationButtons.canNavigate(.init(source: source)))
+        XCTAssertEqual(source.linkedAlbum?.sourceAccountID, "account")
+        XCTAssertEqual(source.linkedArtist?.sourceAccountID, "account")
+        var missingLinks = source
+        missingLinks.albumID = " "
+        missingLinks.artistID = ""
+        XCTAssertFalse(TrackNavigationButtons.canNavigate(.init(source: missingLinks)))
+        missingLinks.artistID = "artist"
+        XCTAssertNil(missingLinks.linkedAlbum)
+        XCTAssertTrue(TrackNavigationButtons.canNavigate(.init(source: missingLinks)))
         var noAccount = source
         noAccount.sourceAccountID = nil
         XCTAssertFalse(TrackNavigationButtons.canNavigate(.init(source: noAccount)))

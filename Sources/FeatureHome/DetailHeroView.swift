@@ -721,7 +721,7 @@ struct DetailHeroView: View, Equatable {
     private var heroRatings: [ExternalRating] {
         headerRatingPreferences.headerRatings(
             from: HeroContentPolicy.ratings(focused: focusedPresentation, root: rootPresentation),
-            isAnime: rootPresentation.isAnime,
+            kind: rootPresentation.kind, isAnime: rootPresentation.isAnime,
             hidesRatings: spoilerSettings.shouldHideRatings(for: item)
         )
     }

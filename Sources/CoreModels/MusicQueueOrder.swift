@@ -1,5 +1,35 @@
 import Foundation
 
+public enum MusicRepeatMode: Sendable, CaseIterable {
+    case off, all, one
+
+    package var next: Self {
+        switch self {
+        case .off: .all
+        case .all: .one
+        case .one: .off
+        }
+    }
+
+    package var symbol: String { self == .one ? "repeat.1" : "repeat" }
+
+    package var title: LocalizedStringResource {
+        switch self {
+        case .off: "Repeat off"
+        case .all: "Repeat all"
+        case .one: "Repeat one"
+        }
+    }
+}
+
+public enum MusicTransportCommand: Sendable {
+    case previous, next, ended
+
+    package static func restartsCurrentSong(at elapsed: TimeInterval) -> Bool {
+        elapsed.isFinite && elapsed > 3
+    }
+}
+
 /// Queue-local identities distinguish repeated insertions of even the same playlist entry.
 /// Editing the order never asks a transport to seek, resolve or replace the current song.
 package struct MusicQueueOrder: Sendable {
@@ -9,6 +39,28 @@ package struct MusicQueueOrder: Sendable {
     private var nextID: Int
 
     package var isShuffled: Bool { original != nil }
+
+    package enum Step: Equatable {
+        case restart, play(Int), reshuffle, finish
+    }
+
+    /// A user skip never follows Repeat One. Resolve positions, not provider
+    /// IDs: two identical songs can be different occurrences in this queue.
+    package func step(
+        _ command: MusicTransportCommand, at index: Int, repeatMode: MusicRepeatMode,
+        restartPrevious: Bool = false
+    ) -> Step? {
+        guard tracks.indices.contains(index) else { return nil }
+        if command == .previous {
+            if restartPrevious { return .restart }
+            if index > 0 { return .play(index - 1) }
+            return repeatMode == .all ? .restart : nil
+        }
+        if command == .ended && repeatMode == .one { return .play(index) }
+        if index + 1 < tracks.count { return .play(index + 1) }
+        if repeatMode == .all { return isShuffled && tracks.count > 1 ? .reshuffle : .play(0) }
+        return command == .ended ? .finish : nil
+    }
 
     package init(_ tracks: [MusicTrack] = [], shuffled: Bool = false) {
         self.tracks = tracks

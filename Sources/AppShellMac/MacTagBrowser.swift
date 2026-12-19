@@ -136,7 +136,8 @@ struct MacRowGrid: View {
                     } else if let error = model.error {
                         MacBrowseFailure(message: error.userMessage) { request += 1 }
                     } else if model.isLoading || loaded != load {
-                        ProgressView().frame(maxWidth: .infinity)
+                        if matches.isEmpty { MacPosterGridLoading(landscape: model.style == .landscape) }
+                        else { ProgressView().frame(maxWidth: .infinity) }
                     } else if model.hasMore {
                         Button("Load more") { request += 1 }
                             .frame(maxWidth: .infinity)

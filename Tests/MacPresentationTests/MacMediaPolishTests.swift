@@ -12,6 +12,10 @@ import XCTest
 @MainActor
 final class MacMediaPolishTests: XCTestCase {
     func testDownloadRowContextMenuUsesAvailableActions() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         let size = CGSize(width: 440, height: 140)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -19,7 +23,8 @@ final class MacMediaPolishTests: XCTestCase {
         window.animationBehavior = .none
         defer { window.close() }
         let cases: [(DownloadStatus, [String])] = [
-            (.downloading, ["Remove"]), (.failed, ["Restart", "Remove"]), (.completed, ["Play", "Remove"])
+            (.downloading, ["Pause", "Remove"]), (.paused, ["Resume", "Remove"]),
+            (.failed, ["Retry", "Remove"]), (.completed, ["Play", "Remove"])
         ]
         for (status, actions) in cases {
             let record = DownloadedMediaRecord(
@@ -32,11 +37,13 @@ final class MacMediaPolishTests: XCTestCase {
             var invoked: [String] = []
             let host = NSHostingView(rootView: MacDownloadRow(record: record, label: label) {
                 invoked.append("Play")
+            } pause: {
+                invoked.append("Pause")
             } restart: {
-                invoked.append("Restart")
+                invoked.append(status == .paused ? "Resume" : "Retry")
             } remove: {
                 invoked.append("Remove")
-            })
+            }.environment(session))
             host.sizingOptions = []
             window.contentView = host
             window.orderFront(nil)
@@ -91,10 +98,17 @@ final class MacMediaPolishTests: XCTestCase {
         let song = #"{"Id":"song","Type":"Audio","Name":"Driftwood","Artists":["Echo Grove"],"Album":"Western Coast","RunTimeTicks":1840000000}"#
         let playlist = #"{"Id":"road","Type":"Playlist","Name":"Echoes on the road","ChildCount":2,"RunTimeTicks":3680000000}"#
         let album = #"{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","ProductionYear":2025}"#
+        let refresh = AsyncStream.makeStream(of: Void.self)
+        refresh.continuation.yield(())
+        defer { refresh.continuation.finish() }
         let server = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if request.target.contains("DatePlayed") {
                 if request.target.contains("IncludeItemTypes=Audio") {
+                    if !search {
+                        var pass = refresh.stream.makeAsyncIterator()
+                        _ = await pass.next()
+                    }
                     return .json(#"{"Items":[{"Id":"song","Type":"Audio","Name":"Driftwood","Artists":["Echo Grove"],"UserData":{"LastPlayedDate":"2026-06-03T00:00:00Z"}}]}"#)
                 }
                 if request.target.contains("MusicAlbum") {
@@ -305,6 +319,15 @@ final class MacMediaPolishTests: XCTestCase {
             XCTAssertEqual(session.queue.compactMap(\.sourceAccountID), [library.account.id, library.account.id])
             return
         }
+        let albumsPicker = try XCTUnwrap(picker(in: host))
+        albumsPicker.selectedSegment = 0
+        XCTAssertTrue(albumsPicker.sendAction(albumsPicker.action, to: albumsPicker.target))
+        try await waitFor("Returning to Music did not refresh listening history") {
+            await server.requests.filter { $0.target.contains("DatePlayed") && $0.target.contains("IncludeItemTypes=Audio") }.count == 2
+        }
+        // The second history response is still suspended. Only the retained song can be red.
+        _ = try await rendered("Reopened Music", rows: 100..<270, matches: red)
+        refresh.continuation.finish()
         for index in 1...3 {
             let control = try XCTUnwrap(picker(in: host))
             control.selectedSegment = index + 1

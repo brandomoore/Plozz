@@ -323,12 +323,16 @@ public actor CloudConfigSyncService {
     /// Distribution keeps the existing missing-profile behavior. First-run device
     /// builds require positive proof rather than silently becoming an offline test.
     private lazy var hasCloudKitEntitlement: Bool = {
+        #if os(macOS)
+        return CloudTraktRefreshTransport.isAvailable(containerIdentifier: config.containerIdentifier)
+        #else
         let data = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
             .flatMap { try? Data(contentsOf: $0) }
         return CloudSyncEntitlementPolicy.permits(
             container: config.containerIdentifier, profileData: data,
             requiresProof: config.installation.firstRunCaseID != nil
         )
+        #endif
     }()
     private var engine: CKSyncEngine?
     private var failures = CloudSyncFailures()

@@ -25,17 +25,18 @@ struct MacContentRatingToggle: View {
 
 struct MacHeroCertificate: View {
     let badge: MediaBadge
+    var scale: CGFloat = 1
 
     var body: some View {
         let rating = ContentRatingPresentation(badge.label)
-        HStack(spacing: 4) {
+        HStack(spacing: 4 * scale) {
             Text(verbatim: rating.label).lineLimit(1).frame(maxWidth: 130)
                 .fixedSize(horizontal: true, vertical: false)
             if rating.hasWarning { Image(systemName: "exclamationmark.triangle") }
         }
-        .font(.subheadline.bold())
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineWidth: 1.2).opacity(0.75) }
+        .font(scale == 1 ? .subheadline.bold() : .system(size: 12 * scale, weight: .semibold))
+        .padding(.horizontal, 6 * scale).padding(.vertical, 3 * scale)
+        .overlay { RoundedRectangle(cornerRadius: 6 * scale).strokeBorder(lineWidth: 1.2 * scale).opacity(0.75) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: rating.original))
         .help(rating.original)
@@ -47,15 +48,16 @@ struct MacHeroBadges: View {
     let familyGuidanceAge: Double?
     let formats: [MediaBadge]
     let textSize: HeroTextSize
+    let facts: String
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
-    @Environment(\.locale) private var locale
 
     init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
-         textSize: HeroTextSize = .default) {
+         textSize: HeroTextSize = .default, facts: String = "") {
         self.ratings = Self.visibleRatings(ratings)
         self.familyGuidanceAge = familyGuidanceAge.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.formats = formats
         self.textSize = textSize
+        self.facts = facts
     }
 
     static func visibleRatings(_ ratings: [ExternalRating]) -> [ExternalRating] {
@@ -67,36 +69,42 @@ struct MacHeroBadges: View {
 
     var body: some View {
         let hasScores = !ratings.isEmpty || familyGuidanceAge != nil
-        if hasScores || !formats.isEmpty {
-            let scores = HStack(spacing: 12) {
+        if hasScores || !formats.isEmpty || !facts.isEmpty {
+            let scale = badgeScale * textSize.scale
+            let height = 16 * scale
+            let scoreScale = 14 * scale / RatingSourceMetrics.regularSize
+            let metadata = Text(verbatim: facts).fixedSize().help(facts)
+            let scores = Group {
                 if let age = familyGuidanceAge {
-                    let description = Text("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
-                    HStack(spacing: 4) {
-                        Image(systemName: "figure.2.and.child.holdinghands")
-                        Text(verbatim: age.formatted(.number.locale(locale).precision(.fractionLength(0...1))) + "+")
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(description)
-                    .help(description)
+                    FamilyGuidanceAgeLabel(age: age, size: RatingSourceMetrics.regularSize * scoreScale,
+                                           spacing: RatingSourceMetrics.iconToValue * scoreScale, assets: .main)
+                        .help("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
                 }
-                ForEach(ratings) { MacHeroScore(score: $0, scale: badgeScale * textSize.scale) }
+                ForEach(ratings) { MacHeroScore(score: $0, scale: scoreScale) }
             }
-            let technical = HStack(spacing: 6) {
-                ForEach(formats) { MacHeroFormat(badge: $0) }
+            let technical = ForEach(formats) { badge in
+                MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * height / 18) { size, _ in
+                    .system(size: size, weight: .semibold)
+                }
+                .fixedSize()
+                .compositingGroup()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: badge.accessibilityText))
+                .help(badge.accessibilityText)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) {
-                    if hasScores { scores }
-                    if !formats.isEmpty { technical }
+                HStack(spacing: 9 * scale) {
+                    if !facts.isEmpty { metadata }
+                    scores
+                    technical
                 }
                 .fixedSize()
 
-                // Keep both groups visible in narrow windows, even with every rating source enabled.
-                VStack(alignment: .leading, spacing: 6) {
-                    if hasScores { ScrollView(.horizontal) { scores } }
-                    if !formats.isEmpty { ScrollView(.horizontal) { technical } }
+                WrappingHStackLayout(spacing: 9 * scale, lineSpacing: 6 * scale, balancesLastRow: true) {
+                    if !facts.isEmpty { metadata }
+                    scores
+                    technical
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .fixedSize(horizontal: false, vertical: true)
             }
             .lineLimit(1)
@@ -120,36 +128,8 @@ struct MacHeroScore: View {
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
-        .help("\(score.displayName) \(score.displayValue)")
+        .help(Text(verbatim: "\(score.displayName) \(score.displayValue)"))
     }
 }
 
-private struct MacHeroFormat: View {
-    let badge: MediaBadge
-    @Environment(\.themePalette) private var palette
-
-    var body: some View {
-        let prominent = badge.style == .prominent
-        let shape = RoundedRectangle(cornerRadius: prominent ? 6 : 12, style: .continuous)
-        HStack(spacing: 0) {
-            Text(verbatim: badge.label)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-            if let detail = badge.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(palette.primaryText.opacity(0.12))
-            }
-        }
-        .foregroundStyle(prominent ? palette.backgroundBase : palette.primaryText)
-        .background(prominent ? palette.primaryText : palette.primaryText.opacity(badge.isAudio ? 0 : 0.13))
-        .clipShape(shape)
-        .overlay {
-            if !prominent { shape.strokeBorder(palette.primaryText.opacity(0.7)) }
-        }
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: badge.accessibilityText))
-        .help(badge.accessibilityText)
-    }
-}
 #endif

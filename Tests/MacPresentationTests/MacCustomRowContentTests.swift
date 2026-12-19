@@ -1,6 +1,7 @@
 import AppKit
 import CoreModels
 import FeatureAuthCore
+import HomeBrowseKit
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -25,6 +26,155 @@ final class MacCustomRowContentTests: XCTestCase {
 
     private func source(_ feed: HomeContentSource.Feed, in library: MacLibrary, user: String = "viewer") -> HomeContentSource {
         .init(feed: feed, accountID: library.account.id, serverUserID: user, libraryID: "films", title: "Films")
+    }
+
+    func testUpcomingCopiesAndSavedComingSoonRowsKeepDistinctMembershipAndLayouts() async throws {
+        let (library, http, _) = try fixture()
+        defer { library.deactivate() }
+        let account = library.account.id
+        let date = Date().addingTimeInterval(3600)
+        let movie = UpcomingRelease(id: "digital", titleKey: "film",
+                                    item: MediaItem(id: "film", title: "Film", kind: .movie).taggingSource(account),
+                                    date: date, datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        let show = UpcomingRelease(id: "weekly", titleKey: "show",
+                                   item: MediaItem(id: "show", title: "Show", kind: .series).taggingSource(account),
+                                   date: date, datePrecision: .dateOnly, kind: .episode, interests: [.watching])
+        await library.upcoming.refresh(scope: library.releaseScope, namespace: library.viewer.namespace, isCurrent: { true }) {
+            UpcomingFeedSnapshot(releases: [movie, show])
+        }
+        let home = library.home
+        home.setUpcomingCategories([.otherEpisodes], for: .global(.upcoming))
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [.init(home: .upcoming)]
+        draft.section.name = "  Films  "
+        draft.categories = [.movies]
+        draft.upcomingStyle = .landscape
+        draft.section.titleLogo = .on
+        try draft.save()
+        let copy = try XCTUnwrap(home.visibility.upcomingCopies.first)
+        XCTAssertTrue(home.visibility.collectionSections.isEmpty)
+        XCTAssertTrue(MacHome.choices(for: library).contains { $0.id == copy.id })
+        let rows = library.homePresentations(saved: [])
+        XCTAssertEqual(rows.first { $0.id == .global(.upcoming) }?.source, .releases([show]))
+        XCTAssertEqual(rows.first { $0.id == copy.id }?.source, .releases([movie]))
+        let restored = MacViewer(profileID: library.profileID, defaults: library.viewer.defaults).home.visibility
+        XCTAssertEqual(restored.homeRowName(for: copy.id), "Films")
+        XCTAssertEqual(restored.upcomingCategories(for: copy.id), [.movies])
+        XCTAssertEqual(restored.homeRowAppearance(for: copy.id), .init(style: .landscape, titleLogo: .on))
+        home.setGlobalRowEnabled(false, for: .upcoming)
+        XCTAssertEqual(library.homePresentations(saved: []).filter(\.id.isUpcoming).map(\.id), [copy.id])
+        for (kind, expected) in [(HomeGlobalRow.comingSoon, "film"), (.upcoming, "show")] {
+            let saved = CollectionSection(sources: [.init(home: kind)], cardStyle: .featured)
+            try home.saveCollectionSection(saved, catalog: library.homeCatalog)
+            var edit = MacCustomRowDraft(library: library, section: saved)
+            edit.section.name = expected
+            try edit.save()
+            let result = try await library.customRowPage(for: edit.section, limit: 6)
+            XCTAssertEqual(result.items.map(\.id), [expected])
+            XCTAssertEqual(home.visibility.collectionSections.last?.cardStyle, .featured)
+        }
+        library.upcoming.hide(movie)
+        XCTAssertTrue(library.homeReleases.comingSoon.isEmpty)
+        library.upcoming.undoHide()
+        XCTAssertEqual(library.homeReleases.comingSoon, [movie])
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        library.deactivate()
+        XCTAssertTrue(library.homeReleases.upcoming.isEmpty)
+        XCTAssertFalse(draft.canSave)
+    }
+
+    func testSelectedEmptyAndMissingRowsStayEditableAndDismissalDoesNotHideFailures() async throws {
+        let (library, http, _) = try fixture()
+        defer { library.deactivate() }
+        library.loaded = true
+        let home = library.home
+        let entry = try XCTUnwrap(library.homeLibraries.first)
+        let id = HomeRowID.library(entry.key, kind: .recentlyAdded)
+        home.useRowDefaults(.combined)
+        try home.setHomeSectionVisible(true, id: id, catalog: library.homeCatalog)
+        http.stub(pathSuffix: "/Users/viewer/Items/Latest", json: "[]")
+        await library.shelves.load(library.shelfRequests(discovering: false), for: library)
+        XCTAssertEqual(library.homeIssues.first { $0.id == id }?.reason, .empty)
+        home.setEmptyHomeRowDismissed(true, id: id)
+        XCTAssertFalse(library.homePresentations(saved: []).contains { $0.id == id })
+        XCTAssertTrue(MacHome.choices(for: library).contains { $0.id == id })
+        library.libraries = []
+        XCTAssertEqual(library.homeIssues.first { $0.id == id }?.reason, .sourceUnavailable)
+        XCTAssertTrue(library.homePresentations(saved: []).contains { $0.id == id })
+        XCTAssertTrue(MacHome.choices(for: library).contains { $0.id == id })
+        home.setEnabled(false, for: entry.key)
+        XCTAssertFalse(library.homeIssues.contains { $0.id == id })
+    }
+
+    func testHeroCollectionsRespectViewerAndDisabledLibraryAndKidsCannotEnableDiscovery() async throws {
+        let (library, http, _) = try fixture(.emby)
+        defer { library.deactivate() }
+        let selection = try XCTUnwrap(source(.collection("box"), in: library).collection)
+        library.hero.settings.collections = [selection]
+        library.hero.settings.sources = [.collection]
+        library.hero.settings.setEnabled(.featured, enabled: true)
+        library.hero.setDiscoveryPolicy { false }
+        XCTAssertFalse(library.macFeaturedSources.contains(.featured))
+        XCTAssertFalse(library.hero.effectiveSettings.isEnabled(.featured))
+        XCTAssertFalse(library.awaitingHeroFeeds)
+        http.stub(pathSuffix: "/Users/viewer/Items", requiring: [.init(name: "ParentId", value: "box")],
+                  json: #"{"Items":[{"Id":"film","Name":"Film","Type":"Movie","BackdropImageTags":["wide"]}],"TotalRecordCount":1}"#)
+        let request = try XCTUnwrap(MacHeroSourceRequest(library))
+        let result = await library.heroSourceContent(request) { _, _ in XCTFail("Kids discovery"); return [] }
+        XCTAssertEqual(result?.items.map(\.id), ["film"])
+        XCTAssertEqual(result?.items.first?.sourceAccountID, library.account.id)
+        library.home.setEnabled(false, for: try XCTUnwrap(selection.libraryKey))
+        let stale = await library.heroSourceContent(request)
+        XCTAssertNil(stale)
+        let hidden = await library.heroSourceContent(try XCTUnwrap(MacHeroSourceRequest(library)))
+        XCTAssertTrue(hidden?.items.isEmpty == true)
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testDiscoveryNeverTreatsAnExternalIDAsAProviderItemAndRechecksKidsAfterLoading() async throws {
+        let (library, http, _) = try fixture()
+        defer { library.deactivate() }
+        library.hero.settings.sources = []
+        library.hero.settings.setEnabled(.featured, enabled: true)
+        let request = try XCTUnwrap(MacHeroSourceRequest(library))
+        var title = MediaItem(id: "1", title: "Catalog", kind: .movie, backdropURL: library.account.server.baseURL)
+        title.discoverySources = [.tmdb]
+        let result = await library.heroSourceContent(request) { [title] _, _ in [title] }
+        let item = try XCTUnwrap(result?.items.first)
+        XCTAssertNil(item.sourceAccountID)
+        XCTAssertFalse(item.locallyValidatedPlayableSource)
+        let detail = try await library.detail(for: item)
+        XCTAssertEqual(detail, item)
+        XCTAssertFalse(library.canToggleFavorite(item))
+        let retired = await library.heroSourceContent(request) { [title] _, _ in
+            await MainActor.run { library.hero.setDiscoveryPolicy { false } }
+            return [title]
+        }
+        XCTAssertNil(retired)
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
+    func testExposurePreparationKeepsThisSessionStableAndRotatesNextSessionOnlyInSameProfile() async throws {
+        let (library, _, _) = try fixture()
+        defer { library.deactivate() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        library.feeds.cacheDirectory = directory
+        await library.feeds.prepareExposureHistory(in: library)
+        let item = MediaItem(id: "saved", title: "Saved", kind: .movie).taggingSource(library.account.id)
+        await library.feeds.recordExposure(item)
+        XCTAssertNil(library.feeds.heroFreshness?.history.lastSeenAt(for: item))
+        let seed = library.feeds.heroFreshness?.sessionSeed
+        XCTAssertTrue(library.feeds.heroRefresh.requestIfDue(at: .now.addingTimeInterval(601)))
+        await library.feeds.prepareExposureHistory(in: library)
+        XCTAssertEqual(library.feeds.heroFreshness?.sessionSeed, seed)
+        XCTAssertNotNil(library.feeds.heroFreshness?.history.lastSeenAt(for: item))
+        let next = MacHomeFeeds()
+        next.cacheDirectory = directory
+        await next.prepareExposureHistory(in: library)
+        XCTAssertNotNil(next.heroFreshness?.history.lastSeenAt(for: item))
+        let other = HomeContentStore(namespace: "other", directory: directory)
+        XCTAssertNil(other.loadHeroExposureHistory().lastSeenAt(for: item))
     }
 
     func testHiddenGlobalFeedsLoadForDraftThenShareSavedHomeSnapshots() async throws {
@@ -124,7 +274,10 @@ final class MacCustomRowContentTests: XCTestCase {
         let (library, http, _) = try fixture()
         defer { library.deactivate() }
         let other = source(.library(.movie), in: library, user: "other")
-        let unsupported = CollectionSection(sources: [other, .init(home: .upcoming), .init(home: .comingSoon)])
+        let unsupported = CollectionSection(sources: [other])
+        var unavailable = MacCustomRowDraft(library: library, section: nil)
+        unavailable.section = unsupported
+        XCTAssertFalse(unavailable.canSave)
         XCTAssertThrowsError(try library.customRowPager(for: unsupported))
         XCTAssertTrue(http.sentPaths.isEmpty)
         let missing = source(.playlist("missing"), in: library)

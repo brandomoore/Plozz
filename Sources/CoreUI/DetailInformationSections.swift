@@ -725,9 +725,7 @@ public struct DetailInformationSections: View {
     }
 
     var familyGuidanceSummary: FamilyGuidanceSummary? {
-        guard item.kind == .movie || item.kind == .series,
-              let summary = item.familyGuidance, summary.hasContent else { return nil }
-        return summary
+        item.familyGuidanceSummary
     }
 
     var hasRatings: Bool { !sortedRatings.isEmpty || familyGuidanceSummary != nil }

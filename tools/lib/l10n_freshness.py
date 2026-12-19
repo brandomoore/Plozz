@@ -11,7 +11,22 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from typing import Iterator
+from typing import Iterator, NamedTuple
+
+
+class ExtractionPlatform(NamedTuple):
+    scheme: str
+    destination: str
+    sdk: str
+    shell: str
+
+
+# The compiler, dependency graph and reuse receipt must agree on the same union.
+PLATFORMS = {
+    "ios": ExtractionPlatform("PlozziOS", "generic/platform=iOS Simulator", "iphonesimulator", "AppShelliOS"),
+    "macos": ExtractionPlatform("PlozzMac", "generic/platform=macOS", "macosx", "AppShellMac"),
+    "tvos": ExtractionPlatform("Plozz", "generic/platform=tvOS Simulator", "appletvsimulator", "AppShell"),
+}
 
 
 class FreshnessError(RuntimeError):
@@ -115,7 +130,7 @@ def phase_paths(repo: Path, scope: str) -> tuple[set[str], set[str]]:
         "ios-hosted": scheme_roots("PlozziOSPresentationTests", tests=True),
         "tvos-build": scheme_roots("Plozz"),
         "ios-build": scheme_roots("PlozziOS"),
-        "extraction": scheme_roots("Plozz") | scheme_roots("PlozziOS"),
+        "extraction": set().union(*(scheme_roots(target.scheme) for target in PLATFORMS.values())),
     }
     pending = list(roots[scope])
     visited = set()
@@ -210,7 +225,8 @@ def environment_fingerprint() -> str:
 
 def toolchain_fingerprint(repo: Path) -> str:
     facts = [command(repo, "xcodebuild", "-version")]
-    for sdk in ("iphonesimulator", "appletvsimulator"):
+    for target in PLATFORMS.values():
+        sdk = target.sdk
         facts.append(command(repo, "xcrun", "--sdk", sdk, "--show-sdk-path"))
         facts.append(command(repo, "xcrun", "--sdk", sdk, "--show-sdk-build-version"))
     for tool in ("swiftc", "xcstringstool"):
@@ -305,7 +321,7 @@ class ExtractionReceipt:
             output = output_fingerprint(self.derived, self.arch)
             return (
                 isinstance(recorded, dict) and recorded.get("schemaVersion") == 1
-                and recorded.get("platforms") == ["ios", "tvos"]
+                and recorded.get("platforms") == sorted(PLATFORMS)
                 and recorded.get("inputs") == inputs
                 and recorded.get("packages") == package_workspace_fingerprint(self.repo, self.workspace)
                 and output is not None and recorded.get("output") == output
@@ -320,7 +336,7 @@ class ExtractionReceipt:
         if output is None:
             raise FreshnessError("No extraction output to record")
         value = {
-            "schemaVersion": 1, "platforms": ["ios", "tvos"], "inputs": inputs,
+            "schemaVersion": 1, "platforms": sorted(PLATFORMS), "inputs": inputs,
             "catalog": digest(read_stable(self.catalog)), "output": output,
             "packages": package_workspace_fingerprint(self.repo, self.workspace),
         }

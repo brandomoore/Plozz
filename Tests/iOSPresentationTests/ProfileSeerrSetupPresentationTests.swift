@@ -97,23 +97,44 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
     }
 
     func testRequestAccountChoiceCanPresentAboveAnExistingDetailSheet() async throws {
-        for language in ["en", "fr"] {
+        for (language, style) in [("en", UIModalPresentationStyle.automatic), ("fr", .automatic), ("en", .fullScreen)] {
             let locale = Locale(identifier: language)
             try await render(size: .init(width: 390, height: 844), locale: locale) { window, _, service in
                 let root = try XCTUnwrap(window.rootViewController)
-                let sheet = UIHostingController(rootView: Text("Title details"))
+                let trigger = RequestTrigger()
+                let sheet = UIHostingController(rootView: Group {
+                    if style == .fullScreen {
+                        Color.black
+                            .overlay(alignment: .topTrailing) { self.requestButton(service, trigger: trigger) }
+                            .seerRequestDestination(service)
+                    } else {
+                        Text("Title details")
+                    }
+                }.environment(\.locale, locale))
+                sheet.modalPresentationStyle = style
                 root.present(sheet, animated: false)
                 defer { sheet.dismiss(animated: false) }
                 try await Task.sleep(for: .milliseconds(150))
                 try await self.addSecondAccount(service)
-                let request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
+                let request: Task<SeerRequestOutcome, Never>
+                if style == .fullScreen {
+                    try XCTUnwrap(trigger.press)()
+                    request = try XCTUnwrap(trigger.request)
+                } else {
+                    request = Task { await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie)) }
+                }
                 defer { request.cancel(); service.chooseDestination(nil) }
                 let deadline = ContinuousClock.now + .seconds(3)
                 while sheet.presentedViewController == nil, ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 let host = try XCTUnwrap(sheet.presentedViewController as? UIHostingController<SeerChoicePopover>,
-                                          "Request choice must not be hidden behind the detail sheet")
+                                          "Request choice must appear above the detail sheet or full-screen player")
+                if style == .fullScreen {
+                    let source = try XCTUnwrap(host.popoverPresentationController?.sourceView)
+                    XCTAssertTrue(source.isDescendant(of: sheet.view))
+                    XCTAssertEqual(source.bounds.size, CGSize(width: 160, height: 48))
+                }
                 let choice = host.rootView.step
                 XCTAssertEqual(String(localized: choice.heading), String(localized: LocalizedStringResource("Request as", locale: locale)))
                 if language == "fr" { XCTAssertNotEqual(String(localized: choice.heading), "Request as") }
@@ -203,6 +224,17 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
     private final class RequestTrigger {
         var press: (() -> Void)?
         var request: Task<SeerRequestOutcome, Never>?
+    }
+
+    private func requestButton(_ service: SeerService, trigger: RequestTrigger) -> some View {
+        MediaRequestButton(isSubmitting: false) {
+            trigger.request = Task {
+                await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie))
+            }
+        } label: { _ in
+            Text("Request").frame(width: 160, height: 48)
+        }
+        .buttonStyle(TriggerStyle(trigger: trigger))
     }
 
     private struct TriggerStyle: PrimitiveButtonStyle {
@@ -746,14 +778,7 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
         }
         .overlay(alignment: .topLeading) {
             if let trigger {
-                MediaRequestButton(isSubmitting: false) {
-                    trigger.request = Task {
-                        await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie))
-                    }
-                } label: { _ in
-                    Text("Request").frame(width: 160, height: 48)
-                }
-                .buttonStyle(TriggerStyle(trigger: trigger))
+                requestButton(service, trigger: trigger)
             }
         }
         .seerRequestDestination(service)

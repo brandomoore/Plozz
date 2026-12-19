@@ -136,7 +136,7 @@ struct MacAvatarPhotos: View {
                             MacProfileAvatar(profile: preview(choice), size: 40)
                             VStack(alignment: .leading) {
                                 Text(verbatim: photo.account.userName).font(.headline)
-                                Text(verbatim: photo.account.server.name).foregroundStyle(.secondary)
+                                Text(verbatim: profile.sourceDisplayName(for: photo.account)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if active { Image(systemName: "checkmark") }

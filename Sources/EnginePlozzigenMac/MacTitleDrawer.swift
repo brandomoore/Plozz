@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import CoreModels
 import SwiftUI
 
@@ -8,7 +9,6 @@ struct MacTitleDrawer: View {
     @State private var selected: PlayerOptionalTab?
     @State private var chapters: [MediaChapter] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var selection
 
     private var tabs: [PlayerOptionalTab] {
         PlayerOptionalTab.allCases.filter { tab in
@@ -21,35 +21,30 @@ struct MacTitleDrawer: View {
     var body: some View {
         let available = tabs
         VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 2) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 2) {
-                        tabButton(nil, title: "Info")
-                        ForEach(available, id: \.self) { tab in
-                            tabButton(tab, title: tab.title)
+            HStack(spacing: 8) {
+                if available.isEmpty {
+                    Text("Info").font(.headline).accessibilityAddTraits(.isHeader)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        DrawerTabs(player: player, tabs: available, selected: $selected).fixedSize()
+                        Picker("Player tabs", selection: $selected) {
+                            Text("Info").tag(nil as PlayerOptionalTab?)
+                            ForEach(available, id: \.self) { tab in
+                                Text(tab.title).tag(Optional(tab))
+                            }
                         }
+                        .labelsHidden().pickerStyle(.menu).buttonStyle(.borderless)
                     }
                 }
-                .scrollIndicators(.hidden)
-                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
                 DrawerCloseButton(player: player)
             }
             ZStack(alignment: .topLeading) {
-                if let selected, available.contains(selected) {
-                    if selected == .chapters {
-                        MacPlayerChapters(player: player, chapters: chapters,
-                                          hideSpoilers: player.panelContent?.hideSpoilers == true) {
-                            player.dismissPanel()
-                        }
-                    } else {
-                        player.panelContent?.shelf(selected)
-                    }
-                } else {
-                    PlayerInfoCard(player: player, info: info)
-                }
+                shelf(available)
+                    .id(selected)
+                    .transition(.opacity)
             }
-            .id(selected)
-            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selected)
         }
         .padding(16)
         .frame(maxWidth: 706)
@@ -61,27 +56,106 @@ struct MacTitleDrawer: View {
         .task { await player.panelContent?.load() }
     }
 
-    private func tabButton(_ tab: PlayerOptionalTab?, title: LocalizedStringResource) -> some View {
-        func select() {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { selected = tab }
-        }
-        return Button(action: select) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 11)
-                .frame(minHeight: 28)
-                .background {
-                    if selected == tab {
-                        Capsule().fill(.primary.opacity(0.22))
-                            .matchedGeometryEffect(id: "activeTab", in: selection)
-                    }
+    @ViewBuilder private func shelf(_ available: [PlayerOptionalTab]) -> some View {
+        if let selected, available.contains(selected) {
+            if selected == .chapters {
+                MacPlayerChapters(player: player, chapters: chapters,
+                                  hideSpoilers: player.panelContent?.hideSpoilers == true) {
+                    player.dismissPanel()
                 }
+            } else {
+                player.panelContent?.shelf(selected)
+            }
+        } else {
+            PlayerInfoCard(player: player, info: info)
         }
-        .buttonStyle(MacVideoButtonStyle(.pill))
-        .focusable(true, interactions: .edit)
-        .focusEffectDisabled()
-        .onKeyPress(.return, phases: .down) { _ in select(); return .handled }
-        .accessibilityAddTraits(selected == tab ? .isSelected : [])
+    }
+}
+
+private struct DrawerTabs: View {
+    let player: MacPlayer
+    let tabs: [PlayerOptionalTab]
+    @Binding var selected: PlayerOptionalTab?
+    @Environment(\.layoutDirection) private var layoutDirection
+    @FocusState private var focused: Int?
+    @State private var keyboardFocus = false
+
+    var body: some View {
+        let choices: [PlayerOptionalTab?] = [nil] + tabs
+        HStack(spacing: 2) {
+            ForEach(Array(choices.enumerated()), id: \.element) { index, tab in
+                let identifier = "player-tab-\(tab.map { String(describing: $0) } ?? "info")"
+                Button {
+                    selected = tab
+                    // Return and Space are handled below without releasing keyboard focus.
+                    keyboardFocus = false
+                    focused = nil
+                } label: {
+                    Text(tab?.title ?? LocalizedStringResource("Info"))
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 11).frame(minHeight: 32)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(DrawerTabStyle(selected: tab == selected, identifier: identifier))
+                .contentShape(.focusEffect, .capsule)
+                .focusable(true, interactions: .edit)
+                .focused($focused, equals: index)
+                .focusEffectDisabled(!keyboardFocus)
+                .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                    keyboardFocus = true
+                    selected = tab
+                    return .handled
+                }
+                .accessibilityAddTraits(selected == tab ? .isSelected : [])
+                .accessibilityIdentifier(identifier)
+            }
+        }
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard let focused, press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else { return .ignored }
+            keyboardFocus = true
+            let forward = (press.key == .rightArrow) == (layoutDirection == .leftToRight)
+            let next = focused + (forward ? 1 : -1)
+            if choices.indices.contains(next) {
+                self.focused = next
+                selected = choices[next]
+            }
+            return .handled
+        }
+        .onChange(of: focused) {
+            player.drawerTabsFocused = focused != nil
+            keyboardFocus = focused != nil && NSApp.currentEvent?.type == .keyDown
+        }
+        .onDisappear { player.drawerTabsFocused = false }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Player tabs")
+    }
+}
+
+private struct DrawerTabStyle: ButtonStyle {
+    let selected: Bool
+    let identifier: String
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed && !selected
+        let opacity = selected ? 0.22 : down ? 0.20 : hovered ? 0.16 : 0
+        let scale = down ? CGSize(width: 0.97, height: 0.91)
+            : selected || hovered ? CGSize(width: 1, height: 1) : CGSize(width: 0.96, height: 0.90)
+        let release = Animation.timingCurve(0.23, 0.78, 0.25, 1, duration: 0.135)
+        let fade = Animation.easeOut(duration: selected ? 0.065 : down ? 0.045 : hovered ? 0.12 : 0.08)
+        return configuration.label
+            .background {
+                Capsule().fill(scheme == .dark ? Color.white : Color.black)
+                    .opacity(opacity)
+                    .animation(reduceMotion ? nil : fade, value: opacity)
+                    .scaleEffect(reduceMotion ? CGSize(width: 1, height: 1) : scale)
+                    .animation(reduceMotion ? nil : selected ? release : .easeOut(duration: down ? 0.055 : 0.09), value: scale)
+                    .padding(.vertical, 2)
+                    .allowsHitTesting(false)
+            }
+            .background { MacPlayerTrackingArea(hovered: $hovered, identifier: identifier).accessibilityHidden(true) }
     }
 }
 

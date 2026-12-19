@@ -1,4 +1,5 @@
 #if os(iOS)
+import AppRuntime
 import Foundation
 import CoreModels
 import CoreNetworking
@@ -46,29 +47,9 @@ extension PlozziOSAppModel {
     /// `secretsProvider` (which runs during init, before `self` is usable, so it can
     /// only capture already-initialized properties — not call an instance method).
     nonisolated static func buildSecretsBundle(accounts: [Account], accountStore: AccountPersisting) -> SyncSecretsBundle {
-        var accts: [AccountSecret] = []
-        var shares: [ShareSecret] = []
-        for account in accounts {
-            guard account.server.provider.permitsCredentialTransfer else { continue }
-            if account.server.provider == .mediaShare {
-                if let envelope = try? accountStore.mediaShareCredential(for: account.id) {
-                    if case .generatedKey = envelope.authentication {
-                        // The SSH key lives in THIS device's Keychain and never
-                        // travels; the paired device re-adds this share (own key).
-                        PlozzLog.auth.info("KeychainSync: skipping generated-key share \(account.id)")
-                    } else if let encoded = try? MediaShareCredentialCodec.encode(envelope) {
-                        shares.append(ShareSecret(accountID: account.id, credentialEnvelope: encoded))
-                    }
-                }
-                continue
-            }
-            guard let token = accountStore.token(for: account.id) else { continue }
-            accts.append(AccountSecret(
-                accountID: account.id, provider: account.server.provider, token: token,
-                deviceID: account.deviceID,
-                trustedOrigin: LocalAuthorization.origin(of: account.server.baseURL)))
-        }
-        return SyncSecretsBundle(accounts: accts, shares: shares, seerrProfiles: currentSeerrProfiles())
+        var bundle = SyncSecretsBundle.portable(accounts: accounts, store: accountStore)
+        bundle.seerrProfiles = currentSeerrProfiles()
+        return bundle
     }
 
     // MARK: - Shared household Seerr connection
