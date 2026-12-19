@@ -4541,6 +4541,102 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertFalse(remaining.contains { $0.target.hasPrefix("/Videos/film/") })
     }
 
+    func testCompletedDetailDownloadConfirmsOnlyTheSelectedCopyForTheCurrentViewer() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        let storage = MacPlaybackTests.TemporaryStorage(root: directory)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Library", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "viewer", userName: "Viewer", deviceID: suite, accessToken: "fixture"))
+        let owner = try XCTUnwrap(session.library)
+        let downloads = try MacDownloads(library: owner, profileID: session.profileID,
+                                         store: DurableLocalStateStore(secureStore: InMemorySecureStore()),
+                                         storageOverride: storage, observer: StaticDownloadNetworkObserver(.unsatisfied),
+                                         notificationClient: DownloadNotificationClientStub())
+        defer { downloads.retire(); session.library?.deactivate() }
+        let account = owner.account
+        let movie = MediaItem(id: "movie", title: "Crossing", kind: .movie, sourceAccountID: account.id)
+        let version = MediaVersion(id: "4k", sourceItemID: "alternate", sourceAccountID: account.id)
+        func saved(_ id: String) throws -> DownloadedMediaRecord {
+            let record = DownloadedMediaRecord(
+                identity: .sameItemID("alternate"), versionID: id, versionLabel: id, sourceKind: .managedHTTP,
+                status: .completed, managedHTTPSource: .init(provider: .jellyfin, accountID: account.id,
+                                                            itemID: "alternate", mediaSourceID: id),
+                localFileName: "saved.mp4", snapshot: .init(title: movie.title, kind: .movie, sourceAccountID: account.id,
+                                                           sourceItemID: "alternate", sourceUserID: account.userID))
+            try FileManager.default.createDirectory(at: storage.pinnedFolderURL(forKey: record.identityKey),
+                                                    withIntermediateDirectories: true)
+            try Data(id.utf8).write(to: storage.pinnedFileURL(for: record))
+            return record
+        }
+        let other = try saved("hd")
+        let selected = try saved("4k")
+        _ = try await downloads.registry.beginDownloads([other, selected])
+        await downloads.reload()
+        let alternate = MediaItem(id: "alternate", title: movie.title, kind: .movie, sourceAccountID: account.id)
+        XCTAssertNil(downloads.detailRecord(for: alternate, version: nil))
+        XCTAssertEqual(downloads.detailRecord(for: alternate.selectingVersion("hd"), version: nil)?.identityKey, other.identityKey)
+        XCTAssertNil(downloads.detailRecord(for: alternate.selectingVersion("missing"), version: nil))
+        let window = offscreenWindow(size: .init(width: 540, height: 320))
+        defer { window.close() }
+        func action(_ version: MediaVersion) -> some View {
+            MacDownloadAction(downloads: downloads, item: movie, version: version)
+                .id(version.id)
+                .environment(session).environment(\.macHeroControlSize, .extraLarge)
+                .environment(\.locale, Locale(identifier: "en_US"))
+        }
+        let host = NSHostingView(rootView: action(version))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        func requestRemoval() async throws -> NSWindow {
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            let frame = host.convert(host.bounds, to: nil)
+            try await choose("Remove Download", inspect: { menu in
+                XCTAssertNotNil(menu.item(withTitle: "Play Download"))
+                XCTAssertNotNil(menu.item(withTitle: "Download Options"))
+            }) { try click(window, at: .init(x: frame.midX, y: frame.midY)) }
+            try await waitFor("Missing download removal confirmation") { window.attachedSheet != nil }
+            return try XCTUnwrap(window.attachedSheet)
+        }
+        func removeButton(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Remove" { return button }
+            return view.subviews.lazy.compactMap { removeButton($0) }.first
+        }
+        let cancel = try await requestRemoval()
+        cancel.cancelOperation(nil)
+        try await waitFor("Cancel did not close the confirmation") { window.attachedSheet == nil }
+        XCTAssertEqual(downloads.records.count, 2)
+        XCTAssertEqual(try Data(contentsOf: storage.pinnedFileURL(for: selected)), Data("4k".utf8))
+        let confirm = try await requestRemoval()
+        try XCTUnwrap(removeButton(XCTUnwrap(confirm.contentView))).performClick(nil)
+        try await waitFor("Only the chosen file should be removed") {
+            window.attachedSheet == nil && downloads.records.map(\.identityKey) == [other.identityKey]
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try storage.pinnedFileURL(for: selected).path))
+        host.rootView = action(.init(id: "qualified", sourceItemID: "alternate",
+                                     sourceAccountID: account.id, providerMediaSourceID: "hd"))
+        let stale = try await requestRemoval()
+        let remove = try XCTUnwrap(removeButton(XCTUnwrap(stale.contentView)))
+        session.addProfile(named: "Guest")
+        XCTAssertNotEqual(session.profileID, owner.profileID)
+        XCTAssertFalse(downloads.available)
+        remove.performClick(nil)
+        try await waitFor("Stale confirmation did not close") { window.attachedSheet == nil }
+        let remaining = await downloads.registry.all()
+        XCTAssertEqual(remaining.map(\.identityKey), [other.identityKey])
+        XCTAssertEqual(try Data(contentsOf: storage.pinnedFileURL(for: other)), Data("hd".utf8))
+    }
+
     func testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

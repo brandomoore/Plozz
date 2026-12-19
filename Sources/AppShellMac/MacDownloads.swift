@@ -98,6 +98,33 @@ struct MacDownloadsView: View {
     }
 }
 
+struct MacDownloadRemovalConfirmation: ViewModifier {
+    let downloads: MacDownloads
+    @Binding var removal: [DownloadedMediaRecord]
+    var onConfirm: () -> Void = {}
+    @Environment(MacSession.self) private var session
+
+    func body(content: Content) -> some View {
+        let title: LocalizedStringKey = removal.count == 1 ? "Remove this download from this device?" : "Remove downloads?"
+        content
+            .confirmationDialog(title, isPresented: Binding(get: { !removal.isEmpty }, set: { if !$0 { removal = [] } }),
+                                titleVisibility: .visible, presenting: removal) { items in
+                Button("Remove", role: .destructive) {
+                    guard let owner = downloads.owner, session.library?.source(owner.account.id) === owner,
+                          session.viewer === owner.viewer, !session.switchingProfile else { return }
+                    onConfirm()
+                    Task { for item in items { await downloads.remove(item) } }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { items in
+                if items.count == 1, let record = items.first {
+                    Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
+                } else { Text("\(items.count) downloads will be removed from this Mac.") }
+            }
+            .onChange(of: downloads.generation) { removal = [] }
+    }
+}
+
 private struct MacDownloadSection: View {
     let downloads: MacDownloads
     let multiple: Bool
@@ -132,18 +159,7 @@ private struct MacDownloadSection: View {
             }
         }
         .padding(.top, DownloadLayout.sectionInset)
-        .confirmationDialog("Remove downloads?", isPresented: Binding(get: { !removal.isEmpty },
-                                                                     set: { if !$0 { removal = [] } }),
-                            titleVisibility: .visible, presenting: removal) { items in
-            Button("Remove", role: .destructive) {
-                selected.removeAll()
-                Task { for item in items { await downloads.remove(item) } }
-            }
-        } message: { items in
-            if items.count == 1, let record = items.first {
-                Text(verbatim: MacDownloadLabel(record, spoilers: session.spoilers).summary)
-            } else { Text("\(items.count) downloads will be removed from this Mac.") }
-        }
+        .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal) { selected.removeAll() })
     }
 
     private var libraryContents: some View {

@@ -12,6 +12,10 @@ import XCTest
 @MainActor
 final class MacMediaPolishTests: XCTestCase {
     func testDownloadRowContextMenuUsesAvailableActions() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
         let size = CGSize(width: 440, height: 140)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -39,7 +43,7 @@ final class MacMediaPolishTests: XCTestCase {
                 invoked.append(status == .paused ? "Resume" : "Retry")
             } remove: {
                 invoked.append("Remove")
-            })
+            }.environment(session))
             host.sizingOptions = []
             window.contentView = host
             window.orderFront(nil)

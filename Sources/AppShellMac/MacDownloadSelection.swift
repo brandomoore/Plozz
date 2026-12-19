@@ -9,6 +9,23 @@ import ProviderSilo
 import SwiftUI
 
 extension MacDownloads {
+    func detailRecord(for item: MediaItem, version: MediaVersion?) -> DownloadedMediaRecord? {
+        let version = version ?? item.selectedVersion
+        guard !records.isEmpty, eligible(item, version: version) else { return nil }
+        let sourceID = version?.sourceItemID ?? item.id
+        let candidates = records.filter { $0.snapshot.kind == item.kind && $0.snapshot.sourceItemID == sourceID }
+        let versionID = version?.id ?? item.selectedVersionID
+        let exact = candidates.filter { $0.versionID == versionID }
+        if !exact.isEmpty { return exact.count == 1 ? exact.first : nil }
+        // A qualified version ID can differ from the provider ID saved with an older copy.
+        // Never choose between multiple saved files by registry iteration order.
+        if let mediaID = version?.playbackMediaSourceID ?? versionID {
+            let matches = candidates.filter { $0.managedHTTPSource?.mediaSourceID == mediaID }
+            return matches.count == 1 ? matches.first : nil
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     func eligible(_ item: MediaItem, version: MediaVersion?) -> Bool {
         canSave && [.movie, .episode].contains(item.kind) && !item.id.isEmpty &&
             item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode &&
@@ -156,16 +173,13 @@ struct MacDownloadAction: View {
     @State private var qualities: [DownloadQuality] = []
     @State private var quality: DownloadQuality = .original
     @State private var showing = false
+    @State private var removal: [DownloadedMediaRecord] = []
     @Environment(MacSession.self) private var session
 
     private var batch: DownloadBatchKind? { item.kind == .series ? .show : item.kind == .season ? .season : nil }
 
     var body: some View {
-        let existing = downloads.records.first {
-            $0.snapshot.sourceItemID == (version?.sourceItemID ?? item.id) &&
-            (version == nil || $0.versionID == version?.id ||
-             (version?.playbackMediaSourceID != nil && $0.managedHTTPSource?.mediaSourceID == version?.playbackMediaSourceID))
-        }
+        let existing = downloads.detailRecord(for: item, version: version)
         Group {
             if let existing {
                 Menu {
@@ -178,6 +192,13 @@ struct MacDownloadAction: View {
                         Button("Pause") { Task { await downloads.pause(existing) } }
                     }
                     Button("Download Options") { preparing = true }
+                    if existing.status == .completed {
+                        Divider()
+                        let action = MediaItemAction.removeDownload
+                        Button(role: .destructive) { removal = [existing] } label: {
+                            Label { Text(action.title) } icon: { Image(systemName: action.systemImage) }
+                        }
+                    }
                 } label: {
                     Label("Download Options", systemImage: existing.status == .completed ? "checkmark.circle.fill" : "arrow.down.circle")
                 }.menuIndicator(.hidden)
@@ -186,6 +207,7 @@ struct MacDownloadAction: View {
             }
         }
             .labelStyle(.iconOnly).modifier(MacHeroButton(existing == nil ? .icon : .menu))
+            .modifier(MacDownloadRemovalConfirmation(downloads: downloads, removal: $removal))
             .help("Download").disabled(preparing)
             .overlay { if preparing { ProgressView().controlSize(.small) } }
             .task(id: preparing) {
