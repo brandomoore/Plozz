@@ -168,6 +168,7 @@ targets:
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift
       - path: Tests/PerformancePresentationSupport/ProviderReconciliationTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
       - path: Tests/ProviderJellyfinTests/StubHTTPClient.swift
@@ -825,6 +826,7 @@ targets:
       - path: Tests/CoreUITests/DetailInformationPreviewTests.swift
       - path: Tests/CoreUITests/AmbientGradientTests.swift
       - path: Tests/CoreUITests/DetailHeaderMetadataRowTests.swift
+      - path: Tests/CoreUITests/EdgeFadeMaskTests.swift
       - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift

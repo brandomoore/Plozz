@@ -8,6 +8,7 @@ import DownloadRuntime
 import EnginePlozzigenMac
 import FeatureAuthCore
 import FeatureLiveTVCore
+import FeatureMusicCore
 import FeatureSearchCore
 import HeroKit
 import HomeBrowseKit
@@ -121,6 +122,18 @@ final class MacLibrary {
     let resolver = ManagedAuthenticatedHTTPResolver()
     let artwork: MacArtworkCache
     var musicHistoryRevision = 0
+    @ObservationIgnored private var lastMusicLanding: (key: String, model: MusicLandingViewModel)?
+
+    func musicLanding(for section: MediaLibrary) -> MusicLandingViewModel {
+        let context = MusicContext(accounts: [resolvedAccount], visibleLibraryIDs: [account.id: [section.id]],
+                                   profileID: profileID)
+        if let lastMusicLanding, lastMusicLanding.key == context.landingCacheKey { return lastMusicLanding.model }
+        // Keep only this viewer's latest landing in memory: cover URLs can contain server credentials.
+        let model = MusicLandingViewModel(context: context)
+        lastMusicLanding = (context.landingCacheKey, model)
+        return model
+    }
+
     var libraries: [MediaLibrary] = []
     var liveTV: ServerLiveTVAvailability? {
         didSet {
@@ -482,6 +495,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        lastMusicLanding = nil
         feeds.retire()
         upcoming.retire()
         liveTV = nil

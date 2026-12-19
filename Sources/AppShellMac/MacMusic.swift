@@ -920,9 +920,7 @@ private struct MacMusicHome: View {
         _lastReport = State(initialValue: scope.owner.musicHistoryRevision)
         let viewer = scope.owner.viewer
         sections = MusicLandingLayoutStore(defaults: viewer.defaults, namespace: viewer.namespace).load().visibleSections
-        let context = MusicContext(accounts: [.init(account: scope.owner.account, provider: scope.owner.provider)],
-                                   visibleLibraryIDs: [scope.accountID: [scope.section.id]], profileID: scope.owner.profileID)
-        _model = State(initialValue: MusicLandingViewModel(context: context))
+        _model = State(initialValue: scope.owner.musicLanding(for: scope.section))
     }
 
     var body: some View {

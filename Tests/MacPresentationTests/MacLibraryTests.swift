@@ -578,6 +578,12 @@ final class MacLibraryTests: XCTestCase {
         try session.connect(.init(server: server, userID: "owner", userName: "Owner", deviceID: "test", accessToken: "owner-fixture"))
         let source = try XCTUnwrap(session.accounts.first)
         let owner = try XCTUnwrap(session.library)
+        let albums = MediaLibrary(id: "albums", title: "Albums", kind: .folder, isMusic: true)
+        owner.libraries = [albums]
+        let music = MacMusicScope(owner: owner, provider: try XCTUnwrap(owner.provider as? any MusicProvider), section: albums)
+        XCTAssertTrue(music.isCurrent(in: session))
+        let ownerLanding = { [weak model = owner.musicLanding(for: albums)] in model }
+        XCTAssertNotNil(ownerLanding())
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"uuid":"kid","title":"Kid","restricted":true,"protected":true}]}"#)
         http.stub(pathSuffix: "/api/v2/home/users/kid/switch", json: #"{"authToken":"cloud-fixture"}"#)
@@ -601,6 +607,10 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertNil(done)
         let child = try XCTUnwrap(session.library)
         XCTAssertFalse(owner.active)
+        XCTAssertFalse(music.isCurrent(in: session))
+        XCTAssertNil(ownerLanding())
+        child.libraries = [albums]
+        XCTAssertNil(child.musicLanding(for: albums).state.value)
         XCTAssertEqual(child.resolvedAccount.plexHomeUserID, "kid")
         XCTAssertNil(child.downloads)
         XCTAssertEqual(child.provider.session.userID, "kid")

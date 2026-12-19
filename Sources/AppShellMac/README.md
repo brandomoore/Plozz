@@ -578,6 +578,9 @@ Each music library opens on **Home**. Recently Played combines songs, albums
 and playlists in listening order, newest first, when the server supplies
 history. Click a song to play it or an album or playlist to browse its tracks.
 The shared Music landing model also loads Playlists, Albums and Artists.
+Reopening the last music library for an active account shows its previous
+rows while they refresh. This snapshot stays in memory and is dropped when
+the viewer changes or the account is retired.
 The other tabs open the full catalog, and Search stays scoped to this library.
 
 The music player floats above the bottom of the content pane, clear of the
