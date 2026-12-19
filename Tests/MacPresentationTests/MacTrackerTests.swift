@@ -7,6 +7,7 @@ import FeatureAuthCore
 import LastFmService
 import MALService
 import MediaDownloads
+@testable import MetadataKit
 import PublicMetaDBService
 import SimklService
 import SwiftUI
@@ -79,9 +80,10 @@ final class MacTrackerTests: XCTestCase {
             )
         }
 
-        func session(weTrakr: Bool = true) throws -> MacSession {
+        func session(weTrakr: Bool = true, metadata: MacMetadataRuntime? = nil, directory: URL? = nil) throws -> MacSession {
             let session = MacSession(defaults: defaults, initialVolume: 0, localState: state,
-                                     trackerFactory: { [self] in services($0, weTrakr: weTrakr) })
+                                     trackerDirectory: directory, trackerFactory: { [self] in services($0, weTrakr: weTrakr) },
+                                     metadata: metadata)
             session.restore { store }
             if session.library == nil {
                 session.choosingServer = true
@@ -116,6 +118,76 @@ final class MacTrackerTests: XCTestCase {
             struct Body: Decodable { let progress: Double }
             return try JSONDecoder().decode(Body.self, from: XCTUnwrap(http.sentBodies[path])).progress
         }
+    }
+
+    func testWatchlistPostersResolveWithoutGrantingPlaybackForCatalogOnlySeries() async throws {
+        let fixture = try Fixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: fixture.defaults, diskCache: cache,
+                                         baseline: .init(order: [.tvmaze], priority: .init(rules: [])),
+                                         acceptsOnlineLookups: true)
+        let session = try fixture.session(metadata: runtime, directory: directory)
+        defer { fixture.close(session) }
+        let tracker = try XCTUnwrap(session.trackers)
+        let profile = session.profileID
+        try await tracker.mediaAliasLedger.activate(profileID: profile)
+        try tracker.universalWatchlist.activate(profileID: profile)
+        for item in [MediaItem(id: "one", title: "First Light", kind: .series, productionYear: 2025,
+                               providerIDs: ["AniList": "1234", "Tvdb": "5678"], locallyValidatedPlayableSource: false),
+                     MediaItem(id: "two", title: "Golden Hour", kind: .series, productionYear: 1932,
+                               locallyValidatedPlayableSource: false)] {
+            let evidence = try XCTUnwrap(MediaAliasEvidence(item: item))
+            let id = try await tracker.mediaAliasLedger.resolveOrCreate(profileID: profile, evidence: evidence)
+            try tracker.universalWatchlist.add(profileID: profile, aliasID: id, kind: item.kind, presentation: evidence.presentation)
+        }
+        let items = tracker.resolvedUniversalWatchlistItems(candidates: [])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.filter(\.providerIDs.isEmpty).count, 1)
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.green.frame(width: 120, height: 180)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { _ in .init(headers: ["Content-Type": "image/tiff"], body: bytes) }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        for item in items {
+            XCTAssertFalse(item.locallyValidatedPlayableSource)
+            XCTAssertNil(item.sourceAccountID)
+            XCTAssertNil(item.posterURL)
+            XCTAssertFalse(runtime.mayEnrich(item, in: session))
+            let key = ArtworkRouter.providerCacheKey(query: MetadataQuery(item), kind: .poster, source: .tvmaze)
+            await cache.store(base.appendingPathComponent(item.id), for: key)
+        }
+        let window = offscreenWindow(size: .init(width: 320, height: 260))
+        let host = NSHostingView(rootView: HStack(spacing: 0) {
+            ForEach(items, id: \.stablePresentationID) { item in
+                MacPoster(item: item, captionView: .watchlist).frame(width: 160)
+            }
+        }.environment(session).environment(\._accessibilityReduceMotion, true))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let bitmap = try renderedShelf(host)
+            let colors = [1, 3].compactMap { bitmap.colorAt(x: bitmap.pixelsWide * $0 / 4, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB) }
+            if colors.count == 2, colors.allSatisfy({ $0.greenComponent > $0.redComponent + 0.3 }) { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Catalog-only Watchlist posters stayed blank") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let requests = await server.requests
+        XCTAssertEqual(requests.count, 2)
+        let removed = try XCTUnwrap(items.last)
+        try tracker.universalWatchlist.remove(profileID: profile, aliasID: XCTUnwrap(removed.watchlistAliasID), kind: removed.kind)
+        let revoked = await runtime.onlineArtwork(for: removed, placements: [.poster], language: "en", session: session)
+        XCTAssertNil(revoked)
+        let previous = try XCTUnwrap(items.first)
+        session.addProfile(named: "Other")
+        XCTAssertNotEqual(session.profileID, profile)
+        let stale = await runtime.onlineArtwork(for: previous, placements: [.poster], language: "en", session: session)
+        XCTAssertNil(stale)
     }
 
     private func press(_ label: String, in host: NSView, capture name: String? = nil) async throws {

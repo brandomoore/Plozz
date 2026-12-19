@@ -527,6 +527,8 @@ Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, See All grid and sidebar share the viewer's live list.
+When a saved movie or series has no artwork, Mac can look up a poster by
+catalog ID or title and year. The binoculars still mean no library copy was found.
 Returning from Details refreshes the grid after a confirmed change without
 resetting its sort or filters. The list and hero actions share one request
 per account until refresh. When both Watchlist sources are off, non-Plex heroes use
