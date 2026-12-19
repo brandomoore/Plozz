@@ -46,6 +46,7 @@ private struct MDBListPickerContent: View {
     @State private var liked: [MDBListCatalogEntry]?
     @State private var nextOffset: Int?
     @State private var link = ""
+    @State private var linkMatches: [MDBListCatalogEntry]?
     @State private var filter = ""
     @State private var ownRead = MDBListCatalogOperation()
     @State private var likedRead = MDBListCatalogOperation()
@@ -60,22 +61,32 @@ private struct MDBListPickerContent: View {
             TextField("MDBList URL", text: $link)
                 .settingsSignInFields()
                 .autocorrectionDisabled()
+                .onChange(of: link) { _, _ in
+                    lookup.cancel()
+                    linkMatches = nil
+                }
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 #endif
             Button("Use link") {
                 let input = link
+                linkMatches = nil
                 lookup.run(service, connection: connection) { client in
-                    try await client.publicList(link: input)
+                    try await client.publicLists(link: input)
                 } apply: { result in
                     guard link == input else { return }
-                    link = ""
-                    onSelect(result)
+                    if result.count == 1, let entry = result.first {
+                        link = ""
+                        onSelect(entry.reference)
+                    } else {
+                        linkMatches = result
+                    }
                 }
             }
             .settingsActionRow()
             .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || lookup.running)
+            rows(linkMatches, source: .link)
             MDBListCatalogStatus(operation: lookup)
         }
         .onAppear {
@@ -96,7 +107,7 @@ private struct MDBListPickerContent: View {
                 Button("Search") { searchPublicLists(offset: 0) }
                     .settingsActionRow()
                     .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || search.running)
-                rows(results, fromSearch: true)
+                rows(results, source: .search)
                 MDBListCatalogStatus(operation: search)
                 if let nextSearchOffset {
                     Button("Load more") { searchPublicLists(offset: nextSearchOffset) }
@@ -127,21 +138,29 @@ private struct MDBListPickerContent: View {
         }
     }
 
-    @ViewBuilder private func rows(_ lists: [MDBListCatalogEntry]?, fromSearch: Bool = false) -> some View {
+    private enum Source { case account, link, search }
+
+    @ViewBuilder private func rows(_ lists: [MDBListCatalogEntry]?, source: Source = .account) -> some View {
         if let lists {
-            let matches = lists.filter { fromSearch || filter.isEmpty || $0.name.localizedStandardContains(filter) }
-            if matches.isEmpty { Text(!fromSearch && filter.isEmpty ? "No lists" : "No matching lists") }
+            let matches = lists.filter { source != .account || filter.isEmpty || $0.name.localizedStandardContains(filter) }
+            if matches.isEmpty { Text(source == .account && filter.isEmpty ? "No lists" : "No matching lists") }
             ForEach(matches) { entry in
                 Button {
                     guard service.connectionID == connection, service.permitsTracking(),
-                          !fromSearch || allowsDiscovery else { return }
+                          source != .search || allowsDiscovery else { return }
                     onSelect(entry.reference)
                 } label: {
                     SettingsDisclosureLabel {
                         Text(verbatim: entry.name)
                     } value: {
                         if entry.isPrivate == true { Image(systemName: "lock").accessibilityLabel("Private") }
-                        if let owner = entry.owner { Text(verbatim: owner) }
+                        if source == .link, entry.mediaType == "movie" {
+                            Text("Movies")
+                        } else if source == .link, entry.mediaType == "show" {
+                            Text("TV Shows")
+                        } else if let owner = entry.owner {
+                            Text(verbatim: owner)
+                        }
                     }
                 }
                 .settingsActionRow()

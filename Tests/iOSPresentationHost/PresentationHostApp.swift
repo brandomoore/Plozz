@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 import CoreModels
+import CoreNetworking
+import CoreTrackerAuth
+import MDBListService
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
@@ -8,6 +11,47 @@ import FeatureAuth
 import FeatureLiveTVCore
 @testable import FeatureSettings
 @testable import AppShelliOS
+
+private struct MDBListLinkFixture: View {
+    struct Client: HTTPClient {
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let body: String
+            switch endpoint.path {
+            case "/user": body = #"{"username":"fixture"}"#
+            case "/lists/user": body = "[]"
+            case "/lists/liked": body = #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#
+            case "/lists/linaspurinis/top-watched-movies-of-the-week":
+                body = #"[{"id":14,"name":"Top Watched Movies of The Week / >60","mediatype":"movie","private":false}]"#
+            case "/lists/viewer/both":
+                body = #"[{"id":2,"name":"Both","mediatype":"movie","private":false},{"id":3,"name":"Both","mediatype":"show","private":false}]"#
+            default: throw AppError.notFound
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @State private var service = MDBListService(
+        config: .init(deviceClientID: "fixture"), http: Client(),
+        tokenStore: InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture, clientID: "fixture"
+        )), coordinator: .init()
+    )
+    @State private var selected: MDBListReference?
+
+    var body: some View {
+        NavigationStack {
+            if let selected {
+                Text(verbatim: "\(selected.id): \(selected.title)")
+            } else if service.connectionID != nil {
+                MDBListPickerView(service: service, allowsDiscovery: true) { selected = $0 }
+            } else {
+                ProgressView()
+            }
+        }
+        .environment(\.mdbListService, service)
+        .task { await service.refreshStatus() }
+    }
+}
 
 private struct MDBListWatchlistFixture: View {
     @State private var enabled = false
@@ -308,7 +352,9 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
+            if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+                MDBListLinkFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
                 MDBListWatchlistFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()

@@ -616,8 +616,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   trailers. Home shrinks into the editor and expands back on **Done**.
   Continue Watching stays editable when empty. Its empty message stays visible
   through reorder refreshes until a live result supplies titles or reports a failure.
-  The top-left **Add row** menu opens **Custom row** or **Existing row** directly
-  and can restore a hidden Hero. The editor scrolls to the new row as the sheet
+  The top-left **Add row** menu is text-only: **Custom row**, **Existing row**
+  when available, and **Hero** when disabled. If only **Custom row** is available,
+  it opens directly. The editor scrolls to the new row as the sheet
   closes, then the card settles into its slot. Reduce Motion skips the
   rocking, arrival animation and zoom. **Home options** lets you shuffle rows,
   show or hide the Hero and hide watched content without opening another page.

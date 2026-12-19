@@ -54,8 +54,10 @@ Only profiles allowed to discover titles can search public lists. Search require
 nonempty query; there are no suggestions. `/lists/search` returns an array,
 with `X-Has-More` or `X-Total-Items` for pagination. Without either header,
 a full page offers another request. Public `https://mdblist.com/lists/owner/slug`
-links resolve through the API's single metadata object. Private lists must be
-chosen from the account; shared tokens and credentials in links are rejected.
+links accept a metadata object or an array. A single public list opens directly;
+if the same link has separate movie and TV lists, the picker offers both.
+Private lists must be chosen from the account; shared tokens and credentials
+in links are rejected.
 
 Plozz reads existing lists in MDBList order. Create, edit and reorder lists
 and their contents on mdblist.com. Changing a Home row does not change the

@@ -1426,6 +1426,27 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(crossServer.value as? String, previous)
     }
 
+    func testMDBListPublicLinkSelection() {
+        app.launchArguments = ["--mdblist-link-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let field = app.textFields["MDBList URL"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        field.tap()
+        field.typeText("https://mdblist.com/lists/linaspurinis/top-watched-movies-of-the-week")
+        app.buttons["Use link"].tap()
+        XCTAssertTrue(app.staticTexts["14: Top Watched Movies of The Week / >60"].waitForExistence(timeout: 5), app.debugDescription)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("https://mdblist.com/lists/viewer/both")
+        app.buttons["Use link"].tap()
+        let shows = app.buttons.matching(NSPredicate(format: "label CONTAINS 'TV Shows'")).firstMatch
+        XCTAssertTrue(shows.waitForExistence(timeout: 5), app.debugDescription)
+        shows.tap()
+        XCTAssertTrue(app.staticTexts["3: Both"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testMDBListWatchlistRequiresConfirmationBeforeWritingAndDisablesImmediately() {
         app.launchArguments = ["--mdblist-watchlist-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

@@ -138,14 +138,14 @@ struct PlozziOSHomeEditor: View {
                 Group {
                     if hasExisting || !hero.settings.isEnabled {
                         Menu {
-                            Button("Custom row", systemImage: "rectangle.split.3x1") { sheet = .add(.custom) }
+                            Button("Custom row") { sheet = .add(.custom) }
                                 .accessibilityIdentifier("home-add-collection")
                             if hasExisting {
-                                Button("Existing row", systemImage: "list.bullet") { sheet = .add(.existing) }
+                                Button("Existing row") { sheet = .add(.existing) }
                                     .accessibilityIdentifier("home-add-existing")
                             }
                             if !hero.settings.isEnabled {
-                                Button("Hero", systemImage: "plus") {
+                                Button("Hero") {
                                     withAnimation(reduceMotion ? nil : .spring(duration: 0.48, bounce: 0.1)) {
                                         hero.settings.isEnabled = true
                                     }

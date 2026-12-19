@@ -38,6 +38,50 @@ final class MDBListListTests: XCTestCase {
         ])
     }
 
+    func testPublicMovieListLinkResolvesWrappedMetadataWithoutSearching() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/linaspurinis/top-watched-movies-of-the-week"
+        http.stub(pathSuffix: path, json: """
+        [{"id":14,"name":"Top Watched Movies of The Week / >60","private":false,
+          "user_name":"linaspurinis","slug":"top-watched-movies-of-the-week","mediatype":"movie"}]
+        """)
+        let reference = try await client.publicList(link: "https://mdblist.com\(path)")
+        XCTAssertEqual(reference, MDBListReference(id: 14, title: "Top Watched Movies of The Week / >60"))
+        XCTAssertEqual(http.sentPaths, [path])
+    }
+
+    func testPairedPublicLinkKeepsBothChoicesAndExcludesNonpublicMetadata() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/viewer/both"
+        http.stub(pathSuffix: path, json: """
+        [{"id":2,"name":"Both","mediatype":"movie","private":false},
+         {"id":3,"name":"Both","mediatype":"show","private":false},
+         {"id":4,"name":"Private","private":true},{"id":5,"name":"Unknown"}]
+        """)
+        let entries = try await client.publicLists(link: "https://mdblist.com\(path)")
+        XCTAssertEqual(entries.map(\.id), [2, 3])
+        XCTAssertEqual(entries.compactMap(\.mediaType), ["movie", "show"])
+    }
+
+    func testEmptyOrPrivateLinkResultsNeverBecomeAHomeSource() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let path = "/lists/viewer/hidden"
+        http.stub(pathSuffix: path, json: "[]")
+        http.stub(pathSuffix: path, json: #"[{"id":1,"name":"Private","private":true}]"#)
+        let link = "https://mdblist.com\(path)"
+        do {
+            _ = try await client.publicLists(link: link)
+            XCTFail("An empty response is not a list")
+        } catch AppError.notFound {}
+        do {
+            _ = try await client.publicLists(link: link)
+            XCTFail("Private lists must be selected from the account")
+        } catch MDBListCatalogError.privateList {}
+    }
+
     func testOnlyPublicWebsiteListLinksResolveAndNeverForwardSecrets() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")

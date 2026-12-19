@@ -7,13 +7,30 @@ public struct MDBListCatalogEntry: Decodable, Sendable, Identifiable {
     public let name: String
     public let owner: String?
     public let isPrivate: Bool?
+    public let mediaType: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name
         case owner = "user_name", isPrivate = "private"
+        case mediaType = "mediatype"
     }
 
     public var reference: MDBListReference { MDBListReference(id: id, title: name) }
+}
+
+private struct MDBListLinkResponse: Decodable, Sendable {
+    let lists: [MDBListCatalogEntry]
+
+    init(from decoder: Decoder) throws {
+        // The by-name API can return separate movie and show lists for the same slug.
+        if var array = try? decoder.unkeyedContainer() {
+            var entries: [MDBListCatalogEntry] = []
+            while !array.isAtEnd { entries.append(try array.decode(MDBListCatalogEntry.self)) }
+            lists = entries
+        } else {
+            lists = [try MDBListCatalogEntry(from: decoder)]
+        }
+    }
 }
 
 public enum MDBListCatalogError: Error, Sendable {
@@ -136,10 +153,19 @@ public extension MDBListClient {
     }
 
     func publicList(link: String) async throws -> MDBListReference {
-        let route = try MDBListCatalogLink(link)
-        let entry: MDBListCatalogEntry = try await get(route.path)
-        guard entry.isPrivate == false else { throw MDBListCatalogError.privateList }
-        guard entry.id > 0, !entry.name.isEmpty else { throw AppError.invalidResponse }
+        let lists = try await publicLists(link: link)
+        guard lists.count == 1, let entry = lists.first else { throw AppError.invalidResponse }
         return entry.reference
+    }
+
+    func publicLists(link: String) async throws -> [MDBListCatalogEntry] {
+        let route = try MDBListCatalogLink(link)
+        let response: MDBListLinkResponse = try await get(route.path)
+        guard !response.lists.isEmpty else { throw AppError.notFound }
+        let entries = response.lists.filter { $0.isPrivate == false }
+        guard !entries.isEmpty else { throw MDBListCatalogError.privateList }
+        guard entries.allSatisfy({ $0.id > 0 && !$0.reference.title.isEmpty }),
+              Set(entries.map(\.id)).count == entries.count else { throw AppError.invalidResponse }
+        return entries
     }
 }
