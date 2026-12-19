@@ -28,6 +28,70 @@ covers observation and capture only.
   screenshot and screen recording is unavailable on current iPhones. Use
   in-app telemetry for timing questions and screenshots only for appearance.
 
+## Warm UI sessions
+
+Use `tools/ui-probe.py` for several interactions with **one running fixture**.
+It runs one Debug test through `tools/xcbuild.sh`, not one build, app launch
+or XCTest process per action. It does not attach to an installed Plozz app.
+Use an explicitly owned, booted simulator UUID (never `booted` or a physical
+device), or the unhosted Mac test. Mac renders the native theme controls in
+an invisible, nonactivating panel. `press` invokes the control's accessibility
+action in process. It never moves the pointer, types into the desktop, launches
+the Mac app or captures the screen. This does not test real pointer hit testing,
+hover, keyboard focus or composited glass.
+
+```bash
+# Use --regen once if the generated project predates the probe targets.
+tools/ui-probe.py start --regen --sim-id "$TV" tv \
+  'focus handoff-page-home' left 'focus Home' down down 'focus Settings' \
+  select 'focus handoff-page-settings' shot
+tools/ui-probe.py start --sim-id "$PHONE" iphone 'tap settings-category-appearance' 'wait Cards' shot
+tools/ui-probe.py start --sim-id "$PAD" ipad 'tap settings-category-appearance' 'wait Cards' shot
+tools/ui-probe.py start mac 'read gradient-backgrounds' 'press gradient-backgrounds' 'read gradient-backgrounds' shot
+```
+
+Supply `--fixture NAME` before the platform to switch scenarios:
+
+| Platform | Fixtures (default first) | Input and focus |
+| --- | --- | --- |
+| `tv` | `navigation`, `rails`, `detail` | `left`, `right`, `up`, `down`, `select`, `menu`, `focus`, `focus NAME` |
+| `iphone`, `ipad` | `settings`, `navigation`, `detail` | `tap NAME`, `swipe up/down/left/right` |
+| `mac` | `settings` (theme controls) | `press NAME` |
+
+All support `tree` (accessibility hierarchy), `read NAME` (one control's
+state), `wait NAME` (existence), and `shot` (fixture PNG). Prefer a unique
+accessibility identifier to an exact label or title. A press reports the
+observed TV focus; `focus NAME` waits for
+a particular handoff. Use explicit postconditions, not sleeps or a successful
+input dispatch, to prove an interaction worked.
+
+For exploration, leave the first command running with **no actions**. After
+the `ready` JSON line, use its `session` value in another shell in this checkout:
+
+```bash
+tools/ui-probe.py start --sim-id "$TV" tv
+# Second shell:
+tools/ui-probe.py send "$SESSION" tree focus
+tools/ui-probe.py send "$SESSION" left 'focus Home' shot
+tools/ui-probe.py send "$SESSION" quit
+```
+
+Batches quit automatically. The owner reports `passed` only after XCTest
+finishes. A failed command ends the test; never replay an uncertain input.
+Limits: two minutes idle, ten minutes after readiness, 500 commands including
+`quit`. The session holds the normal checkout/SDK build lane and reserves
+only its own probe destination. Other worktrees can use different simulators.
+The caller still owns simulator shutdown and disposal.
+
+`startup_ms` includes build and test setup; `launch_ms` measures fixture
+launch through readiness inside XCTest. `elapsed_ms` is the command round
+trip between the controller and test, including XCTest synchronization.
+Interactive `client_ms` also includes the handoff to the running controller.
+Neither measures frame latency. Local logs,
+commands, responses and requested captures stay in `.build/ui-probes/<session>/`;
+`build.log` names the retained `.xcresult`. Inspect captures before sharing.
+Use the [performance lab](performance-lab.md) for application benchmarks.
+
 ## Simulator lanes
 
 Simulators give continuous video and full logs, and cost nothing on the device.

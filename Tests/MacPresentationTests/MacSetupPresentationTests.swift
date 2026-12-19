@@ -99,20 +99,6 @@ extension XCTestCase {
         add(attachment)
     }
 
-    /// Keep the window ordered so SwiftUI runs its normal appearance and layout
-    /// lifecycle, but don't take focus or show the fixture on any display.
-    func offscreenWindow(size: CGSize) -> NSPanel {
-        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.animationBehavior = .none
-        panel.alphaValue = 0
-        let edge = NSScreen.screens.map(\.frame.maxX).max() ?? 0
-        panel.setFrameOrigin(.init(x: edge + 100, y: 0))
-        return panel
-    }
-
     func queueClick(_ window: NSWindow, at point: CGPoint) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],

@@ -62,6 +62,19 @@ packages:
   Plozz:
     path: .
 
+targetTemplates:
+  UIProbe:
+    type: bundle.ui-testing
+    sources:
+      - path: Tests/UIProbe
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.${target_name}
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ${host}
+    dependencies:
+      - target: ${host}
+
 targets:
   PlozzMac:
     type: application
@@ -144,12 +157,45 @@ targets:
       - target: PlozzMacWidgets
         embed: true
 
+  PlozzMacOffscreenTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Tests/UIProbe
+      - path: Tests/MacPresentationSupport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.MacOffscreenTests
+        TARGETED_DEVICE_FAMILY: ""
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../Frameworks"
+    dependencies:
+      - package: Plozz
+        product: AppShellMac
+
+  PlozzTVProbeTests:
+    templates: [UIProbe]
+    templateAttributes:
+      host: PlozzFocusHost
+    platform: tvOS
+
+  PlozziOSProbeTests:
+    templates: [UIProbe]
+    templateAttributes:
+      host: PlozziOSPresentationHost
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+
   PlozzMacTests:
     type: bundle.unit-test
     platform: macOS
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Tests/MacPresentationSupport
       - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:
@@ -1077,6 +1123,37 @@ schemes:
       config: Debug
       targets:
         - PlozzMacTests
+
+  PlozzMacOffscreenTests:
+    build:
+      targets:
+        PlozzMacOffscreenTests: [test]
+    test:
+      config: Debug
+      targets:
+        - PlozzMacOffscreenTests
+
+  PlozzTVProbeTests:
+    build:
+      targets:
+        PlozzFocusHost: all
+        PlozzTVProbeTests: [test]
+    test:
+      config: Debug
+      captureScreenshotsAutomatically: false
+      targets:
+        - PlozzTVProbeTests
+
+  PlozziOSProbeTests:
+    build:
+      targets:
+        PlozziOSPresentationHost: all
+        PlozziOSProbeTests: [test]
+    test:
+      config: Debug
+      captureScreenshotsAutomatically: false
+      targets:
+        - PlozziOSProbeTests
 
   PlozzTrackerConnectionTests:
     build:

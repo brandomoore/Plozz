@@ -10,15 +10,6 @@ import XCTest
 @testable import PlozzMac
 
 @MainActor
-func renderedShelf(_ view: NSView) throws -> NSBitmapImageRep {
-    view.layoutSubtreeIfNeeded()
-    view.window?.displayIfNeeded()
-    let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-    view.cacheDisplay(in: view.bounds, to: bitmap)
-    return bitmap
-}
-
-@MainActor
 func compositedFixture(_ window: NSWindow) async throws -> NSBitmapImageRep {
     // Only the app's synthetic fixture window. cacheDisplay omits system glass and hardware layers.
     let content: SCShareableContent
