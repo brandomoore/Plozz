@@ -260,6 +260,11 @@ Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
 before confirming changes. Switching profiles retires the open account and its lists.
 
+Choose **MDBList** from a title’s context menu or **More actions** to rate an
+identified movie, show or episode. Movies and shows also support direct MDBList
+Watchlist changes without enabling sync. **Show ratings** uses this profile’s
+selected sources and spoiler settings.
+
 Mac tracker rows and account headers use the services' own icons without
 system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
 [Simkl](https://simkl.com/apple-touch-icon.png),

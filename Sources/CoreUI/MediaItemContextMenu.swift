@@ -34,31 +34,7 @@ private struct MediaPersonSourceNavigatorKey: EnvironmentKey {
     static let defaultValue: ((MediaPerson, String?) -> Void)? = nil
 }
 
-/// A feature-owned destination shared by the native poster and touch menus.
-public struct MediaTitleAction {
-    let scope: String
-    let title: LocalizedStringResource
-    let symbol: String
-    let perform: @MainActor () -> Void
-
-    public init(
-        scope: String, title: LocalizedStringResource, symbol: String, perform: @escaping @MainActor () -> Void
-    ) {
-        self.scope = scope
-        self.title = title
-        self.symbol = symbol
-        self.perform = perform
-    }
-}
-
-@MainActor
-public protocol MediaTitleActionProviding: AnyObject {
-    func action(for item: MediaItem) -> MediaTitleAction?
-}
-
 public extension EnvironmentValues {
-    @Entry var mediaTitleActions: (any MediaTitleActionProviding)? = nil
-
     /// The app-supplied handler that builds and performs context-menu actions.
     /// `nil` (the default) disables the menu — e.g. in previews and tests.
     var mediaItemActionHandler: (any MediaItemActionHandling)? {

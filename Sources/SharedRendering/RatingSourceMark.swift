@@ -7,6 +7,32 @@ package enum RatingSourceMetrics {
     package static let iconToValue: CGFloat = 4
 }
 
+#if os(macOS)
+package struct MacHeroScore: View {
+    let score: ExternalRating
+    let scale: CGFloat
+    @Environment(\.themePalette) private var palette
+
+    package init(score: ExternalRating, scale: CGFloat) {
+        self.score = score
+        self.scale = scale
+    }
+
+    package var body: some View {
+        HStack(spacing: RatingSourceMetrics.iconToValue * scale) {
+            RatingSourceMark(rating: score, size: RatingSourceMetrics.regularSize * scale, assets: .main) {
+                $0.foregroundStyle(palette.secondaryText)
+            }
+            Text(verbatim: score.displayValue)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(score.displayName) rating \(score.displayValue)")
+        .help(Text(verbatim: "\(score.displayName) \(score.displayValue)"))
+    }
+}
+#endif
+
 /// The app and CoreUI package ship the same rating catalog in different bundles.
 /// Only the generic critic glyph needs the host's focus-aware foreground style.
 package struct RatingSourceMark<Critic: View>: View {

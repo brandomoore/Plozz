@@ -1,6 +1,10 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import MDBListService
 import Observation
 import SwiftUI
@@ -15,6 +19,7 @@ private struct MDBListTitleSelection: Identifiable {
     let item: MediaItem
     let title: MDBListTitleIdentity
     let connection: String
+    let revision: UInt64
     var id: String { item.id }
 }
 
@@ -26,14 +31,15 @@ private final class MDBListTitlePresenter: MediaTitleActionProviding {
     weak var service: MDBListService?
 
     func action(for item: MediaItem) -> MediaTitleAction? {
-        guard let connection, let title = MDBListTitleIdentity(item) else { return nil }
+        guard let connection, let service, let revision = service.validatedConnectionRevision,
+              let title = MDBListTitleIdentity(item) else { return nil }
         return MediaTitleAction(
             scope: "\(connection):\(title.kind.rawValue):\(title.tmdbID)",
             title: "MDBList", symbol: "list.star"
-        ) { [weak self] in
-            guard let self, self.connection == connection, service?.connectionID == connection,
-                  service?.permitsTracking() == true else { return }
-            selection = MDBListTitleSelection(item: item, title: title, connection: connection)
+        ) { [weak self, weak service] in
+            guard let self, let service, self.service === service, service.connectionRevision == revision,
+                  self.connection == connection, service.connectionID == connection, service.permitsTracking() else { return }
+            selection = MDBListTitleSelection(item: item, title: title, connection: connection, revision: revision)
         }
     }
 }
@@ -63,11 +69,17 @@ private struct MDBListTitleModifier: ViewModifier {
                 presenter.connection = service?.connectionID
             }
             .sheet(item: $presenter.selection) { selection in
-                if let service, service.connectionID == selection.connection {
+                if let service, presenter.service === service, service.connectionRevision == selection.revision,
+                   service.connectionID == selection.connection, service.permitsTracking() {
+                    #if os(macOS)
+                    MDBListTitleView(service: service, selection: selection)
+                        .tint(palette.primaryText)
+                    #else
                     NavigationStack {
                         MDBListTitleView(service: service, selection: selection)
                     }
                     .tint(palette.primaryText)
+                    #endif
                 }
             }
     }
@@ -77,16 +89,44 @@ private struct MDBListTitleView: View {
     let service: MDBListService
     let selection: MDBListTitleSelection
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @Environment(SpoilerSettingsModel.self) private var spoilers: SpoilerSettingsModel?
+    #endif
 
     var body: some View {
-        GroupedSettingsPage(verbatim: selection.item.title, backIdentifier: "mdblist.title.back") {
-            MDBListPersonalRatingSection(service: service, selection: selection)
-            if selection.title.kind != .episode {
-                MDBListSourceRatingsSection(service: service, selection: selection)
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack {
+                let settings = spoilers?.settings ?? SpoilerSettingsStore(namespace: service.namespace).load()
+                Group {
+                    if settings.shouldHideText(for: selection.item) {
+                        Text(settings.maskedTitle(for: selection.item))
+                    } else {
+                        Text(verbatim: selection.item.title)
+                    }
+                }
+                .font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
+            .padding()
+            Form { sections }.formStyle(.grouped)
+        }
+        .frame(minWidth: 400, idealWidth: 460, minHeight: 280, idealHeight: 340)
+        #else
+        GroupedSettingsPage(verbatim: selection.item.title, backIdentifier: "mdblist.title.back") {
+            sections
             SettingsSectionGroup {
                 Button("Done") { dismiss() }.settingsActionRow()
             }
+        }
+        #endif
+    }
+
+    @ViewBuilder private var sections: some View {
+        MDBListPersonalRatingSection(service: service, selection: selection)
+        if selection.title.kind != .episode {
+            MDBListSourceRatingsSection(service: service, selection: selection)
         }
     }
 }
@@ -100,22 +140,18 @@ private struct MDBListPersonalRatingSection: View {
     var body: some View {
         SettingsSectionGroup("MDBList") {
             if let state {
-                SettingsMenuRow(title: "Your rating", value: score(state.personalRating), icon: "star") {
-                    ForEach(2...20, id: \.self) { step in
-                        let rating = Double(step) / 2
-                        Button { setRating(rating) } label: {
-                            if state.personalRating == rating {
-                                Label { score(rating) } icon: { Image(systemName: "checkmark") }
-                            } else {
-                                score(rating)
-                            }
-                        }
-                        .disabled(state.personalRating == rating)
-                    }
-                    if state.personalRating != nil {
-                        Button("Remove rating", role: .destructive) { setRating(nil) }
-                    }
+                #if os(macOS)
+                LabeledContent("Your rating") {
+                    Menu { ratingChoices(state) } label: { score(state.personalRating) }
+                        .fixedSize()
+                        .accessibilityLabel("Your rating")
+                        .accessibilityValue(score(state.personalRating))
                 }
+                #else
+                SettingsMenuRow(title: "Your rating", value: score(state.personalRating), icon: "star") {
+                    ratingChoices(state)
+                }
+                #endif
                 if let included = state.watchlist, selection.title.kind != .episode {
                     Button(included ? "Remove from MDBList watchlist" : "Add to MDBList watchlist") {
                         toggleWatchlist(included)
@@ -131,6 +167,23 @@ private struct MDBListPersonalRatingSection: View {
         .disabled(operation.running)
         .onAppear { load() }
         .onDisappear { operation.cancel() }
+    }
+
+    @ViewBuilder private func ratingChoices(_ state: MDBListTitleState) -> some View {
+        ForEach(2...20, id: \.self) { step in
+            let rating = Double(step) / 2
+            Button { setRating(rating) } label: {
+                if state.personalRating == rating {
+                    Label { score(rating) } icon: { Image(systemName: "checkmark") }
+                } else {
+                    score(rating)
+                }
+            }
+            .disabled(state.personalRating == rating)
+        }
+        if state.personalRating != nil {
+            Button("Remove rating", role: .destructive) { setRating(nil) }
+        }
     }
 
     private func score(_ rating: Double?) -> Text {
@@ -167,7 +220,11 @@ private struct MDBListPersonalRatingSection: View {
 private struct MDBListSourceRatingsSection: View {
     let service: MDBListService
     let selection: MDBListTitleSelection
+    #if os(macOS)
+    @Environment(DetailPageSettingsModel.self) private var detailSettings: DetailPageSettingsModel?
+    #else
     @Environment(\.detailHeaderSettings) private var detailSettings
+    #endif
     @Environment(SpoilerSettingsModel.self) private var spoilerSettings: SpoilerSettingsModel?
     @State private var operation = MDBListCatalogOperation()
     @State private var ratings: [ExternalRating]?
@@ -183,7 +240,15 @@ private struct MDBListSourceRatingsSection: View {
                 if let ratings {
                     let visible = visibility.visibleScores(ratings)
                     if visible.isEmpty { Text("No ratings from your selected sources.") }
-                    else { RatingsBadgeRow(ratings: visible) }
+                    else {
+                        #if os(macOS)
+                        WrappingHStackLayout(spacing: 12, lineSpacing: 8) {
+                            ForEach(visible) { MacHeroScore(score: $0, scale: 1) }
+                        }
+                        #else
+                        RatingsBadgeRow(ratings: visible)
+                        #endif
+                    }
                 } else {
                     Button("Show ratings") {
                         operation.run(service, connection: selection.connection) {

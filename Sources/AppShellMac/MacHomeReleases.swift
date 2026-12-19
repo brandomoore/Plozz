@@ -257,6 +257,9 @@ struct MacUpcomingLink: View {
         }
         .modifier(MacBrowseCardInteraction())
         .contextMenu {
+            MacTitleMenuAction(item: release.item) {
+                library.active && library.upcoming.scopeKey == library.releaseScope
+            }
             Button("Hide title", systemImage: "eye.slash") {
                 guard library.active, library.upcoming.scopeKey == library.releaseScope else { return }
                 library.upcoming.hide(release)

@@ -1,6 +1,6 @@
 # MDBList
 
-Optional, profile-scoped MDBList access for Apple TV, iPhone and iPad.
+Optional, profile-scoped MDBList access for Apple TV, iPhone, iPad and Mac.
 Connecting or reconnecting starts playback tracking for that profile and grant.
 Restoring or refreshing credentials preserves the tracking choice. Watchlist sync
 requires separate confirmation. Disabling and re-enabling either creates a new
@@ -13,7 +13,7 @@ Register separate **Device Code** and **Public PKCE** apps at
 `Config/Secrets.local.xcconfig` as `MDBLIST_DEVICE_CLIENT_ID` and
 `MDBLIST_PKCE_CLIENT_ID`. Do not supply a personal API key or a client secret.
 
-Apple TV uses device authorization. The browser flow uses S256 PKCE, a random
+Apple TV and native Mac use device authorization. The browser flow uses S256 PKCE, a random
 state and the exact callback `https://plozz.app/auth/mdblist/callback`. Register
 this URL on the Public PKCE app. Mobile builds without the verified
 `webcredentials:plozz.app` association can use the device flow instead.
@@ -113,7 +113,7 @@ pending writes for its old admission.
 
 | Area | Plozz behavior | Limit or remaining check |
 | --- | --- | --- |
-| Account | Device code on TV, PKCE on mobile, refresh and disconnect | Verify both registrations, callback handling and revocation with a live account before distribution. |
+| Account | Device code on TV and Mac, PKCE on mobile, refresh and disconnect | Verify both registrations, callback handling and revocation with a live account before distribution. |
 | Discovery | Search, public links, owned and liked lists, including authorized private lists | No shared-token links, social feed or dynamic rule editor. Public search requires discovery access. |
 | Lists and scores | Read-only movie/show lists, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. |
 | Library matching | [Home, preview and See All](../../docs/feature-home/library-browsing.md#mdblist-rows) validate playable matches for the active viewer. | Test Jellyfin and Plex separately, including restricted viewers. Silo and network shares depend on indexed identities. |

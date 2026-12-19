@@ -3422,6 +3422,7 @@ struct MacDetailActions: View {
     let update: (MediaItem, Bool) -> Void
     @State private var editing: StreamingQuality?
     @Environment(MacSession.self) private var session
+    @Environment(\.mediaTitleActions) private var titleActions
 
     var body: some View {
         let canPlay = item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
@@ -3469,19 +3470,21 @@ struct MacDetailActions: View {
         }
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
             ? MacExternalPlayer.playWithOptions(session.externalPlayer.settings) : []
-        if video, !players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0 {
+        let titleAction = session.titleAction(for: item, provider: titleActions)
+        let hasPlaybackOptions = video && (!players.isEmpty || versions.count > 1 || checksVersions || support != nil || (item.resumePosition ?? 0) > 0)
+        if hasPlaybackOptions || titleAction != nil {
             Menu {
                 MacExternalPlayerActions(players: players) { player in
                     session.play(item.requestingExternalPlayer(player), version: versions.first { $0.id == versionID },
                                  quality: quality, playlistOrigin: playlistOrigin)
                 }
-                if (item.resumePosition ?? 0) > 0 {
+                if video, (item.resumePosition ?? 0) > 0 {
                     Button("Start Over", systemImage: "arrow.counterclockwise") {
                         session.play(item, version: versions.first { $0.id == versionID }, quality: quality, restart: true,
                                      playlistOrigin: playlistOrigin)
                     }
                 }
-                if versions.count > 1 {
+                if video, versions.count > 1 {
                     Picker("Version", selection: $versionID) {
                         if let mode = library.playback.settings.versionSelectionMode {
                             Text(mode.title).tag(String?.none)
@@ -3496,15 +3499,18 @@ struct MacDetailActions: View {
                             }
                         }
                     }
-                } else if checksVersions {
+                } else if video, checksVersions {
                     if checkedVersions {
                         Text("One version available")
                     } else {
                         Button("Check Versions") { loadingVersions = true }.disabled(loadingVersions)
                     }
                 }
-                if let support {
+                if video, let support {
                     Menu("Quality") { MacQualityChoices(support: support, selection: $quality, editing: $editing) }
+                }
+                if let titleAction {
+                    Button(action: titleAction.perform) { Label(titleAction.title, systemImage: titleAction.symbol) }
                 }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 14, height: 14)

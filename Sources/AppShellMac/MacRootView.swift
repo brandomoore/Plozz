@@ -28,6 +28,7 @@ import SharedRendering
 import ShareRuntimeCore
 import SwiftUI
 import TrackerRuntime
+import TrackerSettingsUI
 import UniformTypeIdentifiers
 
 @MainActor
@@ -2660,6 +2661,17 @@ public final class MacSession {
     }
 }
 
+struct MacTitleActions: ViewModifier {
+    @Environment(MacSession.self) private var session
+
+    func body(content: Content) -> some View {
+        content
+            .mdbListTitleActions(service: session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
+            .environment(session.viewer?.detailPage)
+            .environment(session.viewer?.spoilers)
+    }
+}
+
 extension View {
     func macMediaPreferences(_ viewer: MacViewer?) -> some View {
         let watch = viewer?.watchStatus
@@ -2760,6 +2772,7 @@ public struct MacRootView: View {
             }
             MacMediaLinkPresentation(session: session)
         }
+        .modifier(MacTitleActions())
         .environment(session)
         .safeAreaInset(edge: .top) {
             if session.offlineMode && (session.library == nil || session.needsSetup) {
