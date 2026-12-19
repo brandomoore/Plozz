@@ -1039,7 +1039,10 @@ struct MacHome: View {
         let presentations = Dictionary(library.homePresentations(saved: saved ?? [], issues: issues).map { ($0.id, $0) },
                                        uniquingKeysWith: { first, _ in first })
         let heroRequest = MacHeroSourceRequest(library)
-        let refreshHero = settings.isActive && !obscured && !customizing && session.player == nil && phase == .active
+        let visible = !obscured && !customizing && phase == .active
+        let refreshHero = settings.isActive && visible && session.player == nil
+        let listDeadline = visible && session.player?.isMusic != false && session.musicPanel == nil
+            && session.unlockRequest == nil && !session.switchingProfile ? library.feeds.nextMDBListRefresh : nil
         let external = heroRequest.flatMap { request in
             curated?.request.hasSameAccessAndContent(as: request) == true ? curated?.result : nil
         }
@@ -1186,6 +1189,13 @@ struct MacHome: View {
         }
         .task(id: refreshHero) {
             if refreshHero { await library.feeds.heroRefresh.runWhileVisible() }
+        }
+        .task(id: listDeadline) {
+            guard let listDeadline else { return }
+            do { try await Task.sleep(for: .seconds(max(0, listDeadline.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled, session.library === library, library.activeMDBList != nil else { return }
+            library.feeds.refreshMDBListsIfDue(at: listDeadline)
         }
         .task(id: library.feeds.heroRefresh.revision) {
             if settings.isActive, settings.watchlistDiscoveryEnabled, settings.isEnabled(.watchlist) {

@@ -92,13 +92,19 @@ final class MDBListAuthorizationTests: XCTestCase {
     }
 
     func testNetworkInterruptionKeepsTheIssuedCodeAndBacksOffUntilApproval() async throws {
+        for failure in [AppError.serverUnreachable, .cancelled] {
+            try await checkInterruptedPoll(failure)
+        }
+    }
+
+    private func checkInterruptedPoll(_ failure: AppError) async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/oauth/device-authorization/", json: deviceReply)
         http.stub(pathSuffix: "/oauth/token/", json: tokenReply)
         let clock = DeviceClock()
         let auth = MDBListAuthService(config: config, http: http, now: { clock.now }, sleep: { interval in
             clock.advance(interval)
-            http.error = clock.sleeps.count == 1 ? .serverUnreachable : nil
+            http.error = clock.sleeps.count == 1 ? failure : nil
         })
         let code = try await auth.beginDeviceCode()
         let grant = try await auth.awaitToken(for: code, expiresAt: clock.now.addingTimeInterval(code.expiresIn))
@@ -106,6 +112,36 @@ final class MDBListAuthorizationTests: XCTestCase {
         XCTAssertEqual(clock.sleeps, [5, 10])
         XCTAssertEqual(http.sentPaths, ["/oauth/device-authorization/", "/oauth/token/", "/oauth/token/"])
         XCTAssertEqual(http.sent[1].body, http.sent[2].body)
+    }
+
+    @MainActor
+    func testRepeatedConnectKeepsActiveRequestAndCancelRetiresIt() async throws {
+        let http = RecordingHTTPClient()
+        let service = MDBListService(config: config, http: http, tokenStore: InMemoryTrackerTokenStore(), coordinator: .init())
+        service.connect()
+        let task = try XCTUnwrap(service.connectTask)
+        service.connect()
+        XCTAssertEqual(service.connectTask, task)
+        service.cancelConnect()
+        await task.value
+        XCTAssertTrue(task.isCancelled)
+        XCTAssertEqual(service.phase, .disconnected)
+        XCTAssertNil(service.verificationURLComplete)
+        XCTAssertTrue(http.sent.isEmpty)
+    }
+
+    func testReadOnlyApprovalCannotEnableTracking() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/oauth/device-authorization/", json: deviceReply)
+        http.stub(pathSuffix: "/oauth/token/", json: tokenReply.replacingOccurrences(of: "write", with: "read"))
+        let clock = DeviceClock()
+        let auth = MDBListAuthService(config: config, http: http, now: { clock.now }, sleep: { clock.advance($0) })
+        let code = try await auth.beginDeviceCode()
+        do {
+            _ = try await auth.awaitToken(for: code, expiresAt: clock.now.addingTimeInterval(code.expiresIn))
+            XCTFail("A read-only grant cannot support tracking or sync")
+        } catch MDBListAuthorizationError.insufficientScope {}
+        XCTAssertEqual(http.sentPaths, ["/oauth/device-authorization/", "/oauth/token/"])
     }
 
     @MainActor

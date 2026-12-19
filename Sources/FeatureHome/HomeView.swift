@@ -992,7 +992,7 @@ public struct HomeView: View {
                 navigationActivity: navigationActivity
             )
         )
-        .refreshHomeAtEpisodeRelease(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
+        .refreshHomeAtContentBoundaries(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
         .contentRefreshSurface(
             id: ContentRefreshSurfaceID(kind: .home),
             isVisible: heroIsFrontmost

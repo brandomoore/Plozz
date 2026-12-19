@@ -1,11 +1,14 @@
 # AppShell
 
-Mobile Downloads and Music use a large leading title beside their
+Mobile Downloads, Music and pinned libraries use a large leading title beside their
 circular page actions. This single header row scrolls with the content. More
 navigation and the regular-width sidebar toggle retain their native bar.
 Profiles, the Downloads gear and Discover filter share
 [CoreUI's page-action geometry](../CoreUI/README.md). Header owners do not add
 separate page-specific top or horizontal padding.
+When the system provides a vertical toolbar (including iPhone Duo), the
+profile action stays pinned to the rail instead of appearing in the scrolling
+header. The toolbar edge, not the device name or screen width, selects this layout.
 
 Search uses the same header and action geometry, including its editing Cancel
 button. Its field, section headings, and artwork share the header's horizontal
@@ -171,12 +174,11 @@ Home mapping cannot opt into unavailable catalog titles.
   both Upcoming feeds send the selected display language (for example `pt-BR`)
   without the device's date and number formatting overrides.
 
-- **Mobile Settings does not require an inherited language model.** The mobile
-  app model owns the existing app-wide language preference and passes that same
-  instance to the root `AppLanguageScope` and every Settings language picker,
-  including search destinations. A detached Settings presentation cannot trap
-  on a missing observable environment object or create a second preference model.
-  The existing mobile persistence key and tvOS profile-scoped behavior are unchanged.
+- **Mobile Settings does not require an inherited language model.** The active
+  profile's settings supply the same model to `AppLanguageScope`, Settings,
+  search destinations and download artwork. Switching profiles replaces the
+  model without recreating the root. The primary profile keeps the original
+  key; existing mobile profiles inherit the former shared choice once.
 
 - **Returning from Settings restores pinned-page focus.** Settings is hosted
   outside the navigation rail. Its Back action uses the same destination
@@ -680,6 +682,11 @@ enabled video libraries as native tab/sidebar destinations. Its navigation
 editor uses the same inventory and profile-scoped hide/order preferences.
 Library routes keep account-qualified identity and use the existing library
 browser; long lists use native overflow rather than dropping destinations.
+Direct library tabs share the scrolling page header with Downloads. More and
+pushed libraries keep their inline title and Back action. On an editable library
+tab, including one under More, the profile menu offers **Edit library** and
+**Settings**. A library pushed from another page keeps its own edit action
+without inheriting the tab's profile menu.
 Mobile Libraries settings and navigation refresh through the same scoped
 discovery path, using `FeatureHomeCore.NavigationLibraryDiscovery` for the
 same supersession/cancellation protection as Apple TV. Disabled or removed

@@ -121,6 +121,31 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         try await waitUntil { checked() == ["300%"] }
         state.controls.volumeBoost = .off
         try await waitUntil { checked() == ["Off"] }
+        // A late track selection can change the action's guard without changing the level.
+        func halfBoost() -> UIAction? {
+            audio.presentedMenu?.children.compactMap { $0 as? UIMenu }
+                .first { $0.title == "Volume Boost" }?.children.compactMap { $0 as? UIAction }
+                .first { $0.title == "50%" }
+        }
+        let previousTrackAction = try XCTUnwrap(halfBoost())
+        state.controls.audioOptions = state.controls.audioOptions.map { option in
+            var updated = option
+            updated.isSelected = option.id == 42
+            return updated
+        }
+        try await waitUntil { halfBoost() !== previousTrackAction }
+        perform(previousTrackAction)
+        XCTAssertTrue(state.boostSelections.isEmpty)
+        let currentAction = try XCTUnwrap(halfBoost())
+        perform(currentAction)
+        XCTAssertEqual(state.boostSelections, [.half])
+        state.controls.engineCapabilities.insert(.surroundVolumeBoost)
+        try await waitUntil { halfBoost() !== currentAction }
+        perform(currentAction)
+        XCTAssertEqual(state.boostSelections, [.half])
+        perform(try XCTUnwrap(halfBoost()))
+        XCTAssertEqual(state.boostSelections, [.half, .half])
+        XCTAssertTrue(state.replacingSpatial)
         XCTAssertTrue(state.presentation.isPresented)
         audio.presentationInteraction?.dismissMenu()
         try await waitUntil { !state.presentation.isPresented }
@@ -909,6 +934,8 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         let presentation = PlayerMenuPresentation()
         var sheet: PlayerMenuDestination?
         var audioSelections: [Int] = []
+        var boostSelections: [PlayerVolumeBoost] = []
+        var replacingSpatial = false
         var qualitySelections: [StreamingQuality] = []
         var support: StreamingQualitySupport = .standard
         var layout = PlayerMenuLayout.consolidated
@@ -923,6 +950,10 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
             var actions = PlayerMoreMenuActions()
             actions.cinema = state.cinema
             actions.selectAudio = { state.audioSelections.append($0) }
+            actions.setVolumeBoost = { level, spatial in
+                state.boostSelections.append(level)
+                state.replacingSpatial = spatial
+            }
             actions.setQuality = { state.qualitySelections.append($0) }
             return PlayerMoreMenuButton(
                 model: state.controls, availability: .init(

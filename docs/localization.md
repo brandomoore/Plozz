@@ -216,18 +216,19 @@ first, export only the app-owned catalog, then import that export unchanged.
 
 ## Choosing a language in the app
 
-Settings › Appearance › Language (both shells). The option list is built from
+Settings › Personalization › Language (both shells). The option list is built from
 `AppLanguage.available()`, which reads `Bundle.main.localizations` — so a newly
 translated language appears on its own, and a language can never be offered that
 has no strings behind it.
 
-It is applied by `CoreUI.AppLanguageScope`, which wraps each app's root view and
+It is applied by `CoreUI.AppLanguageScope`, which takes the active profile's model and
 injects `\.locale`. That re-renders live, with no relaunch — unlike changing the
 system language, which kills and restarts the process.
 
 The setting is stored **per profile** (`AppLanguageSettingsStore`, scoped exactly
 like every other settings store), so one household member can read Plozz in
-Spanish while another keeps English on the same Apple TV.
+Spanish while another keeps English on the same device. Existing mobile profiles
+start with the previously shared choice. New profiles follow System until changed.
 
 ### What it deliberately does not change
 

@@ -15,7 +15,7 @@ private struct HomeListReader: MDBListReading {
     let items: [MDBListTitle]
     var didRead: @MainActor @Sendable () -> Void = {}
 
-    func listItems(id: Int, offset: Int, limit: Int) async throws -> MDBListPage {
+    func listItems(id: MDBListReference.ID, offset: Int, limit: Int) async throws -> MDBListPage {
         await didRead()
         let page = Array(items.dropFirst(offset).prefix(limit))
         let end = offset + page.count
@@ -61,7 +61,8 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
             accounts: [jellyfin.account, plex.account], visibility: .init(disabledKeys: ["j:private"]),
             cachesPages: true, mdbListHome: context
         ) { _ in throw AppError.notFound }
-        var source = HomeContentSource(mdbList: .init(id: 10, title: "List"))
+        let path = try XCTUnwrap(MDBListPublicPath(rawValue: "viewer/list"))
+        var source = HomeContentSource(mdbList: .init(id: .publicLink(path, listID: nil), title: "List"))
         source.includesUnavailableTitles = false
         let available = try await session.load(source, start: 0, limit: 20)
         XCTAssertEqual(available.items.map(\.kind), [.series, .movie])

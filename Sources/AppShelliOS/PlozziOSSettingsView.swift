@@ -270,27 +270,18 @@ struct PlozziOSProfileSettingsSection<Header: View, Row: View, Management: View>
             header()
                 .settingsActionRow()
             management()
-            PlozziOSSettingsLanguagePicker(appLanguage: appLanguage)
-                .settingsSearchAnchor("language")
         }
-        SettingsSectionGroup("Watching") {
-            row(.playback)
-            row(.subtitles)
-            row(.trailersAndMusic)
-            row(.liveTV)
-            if !isKidsProfile { row(.downloads) }
-        }
-        SettingsSectionGroup("Personalization") {
-            row(.appearance)
-            row(.editHome)
-            row(.navigation)
-            row(.detail)
-            row(.ratingsAndSpoilers)
-        }
-        SettingsSectionGroup("Connections") {
-            if !showsParentalControls { row(.libraries) }
-            row(.trackers)
-            if !isKidsProfile { row(.seerr) }
+        ForEach(ProfileSettingsCategory.Section.allCases) { section in
+            SettingsSectionGroup(section.title) {
+                ForEach(section.categories(isKids: isKidsProfile, showsParentalControls: showsParentalControls)) { category in
+                    if category == .language {
+                        PlozziOSSettingsLanguagePicker(appLanguage: appLanguage)
+                            .settingsSearchAnchor("language")
+                    } else {
+                        row(category)
+                    }
+                }
+            }
         }
     }
 }
@@ -1625,14 +1616,8 @@ private struct PlozziOSProfilesView: View {
     var onClose: () -> Void = {}
     /// Hands a requested switch to the shell, applied once Settings is gone.
     var onSwitchTo: (String) -> Void = { _ in }
-    /// Whether this list is editing profiles rather than switching between them.
-    ///
-    /// One screen for both, like the tvOS picker: the rows are the same rows, so
-    /// sending editing to its own page duplicated the list and cost a tap. The
-    /// toggle is a full-size ROW at the bottom rather than a control in the
-    /// section header — that header is footnote-sized uppercase, so anything in
-    /// it is tiny by construction.
-    @State private var isEditingProfiles = false
+    @State private var editMode: EditMode = .inactive
+    private var isEditingProfiles: Bool { editMode.isEditing }
 
     private var orderedProfiles: [Profile] { appModel.profiles.profilesByRecency }
 
@@ -1720,22 +1705,18 @@ private struct PlozziOSProfilesView: View {
                     showingAddProfile = true
                 }
                 .settingsActionRow()
-                // Full-size row, so the control is as prominent as what it acts
-                // on. Long-press already reaches editing; this is the version
-                // someone can find without knowing to try.
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { isEditingProfiles.toggle() }
-                } label: {
-                    Label(
-                        isEditingProfiles ? "Done Editing" : "Edit Profiles",
-                        systemImage: isEditingProfiles ? "checkmark.circle" : "pencil"
-                    )
-                }
-                .settingsActionRow()
             }
         }
         .settingsPageSurface()
         .navigationTitle("Profiles")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                EditButton()
+                    .environment(\.editMode, $editMode)
+                    .tint(palette.primaryText)
+                    .accessibilityIdentifier("settings-profiles-edit")
+            }
+        }
         // One typed value, one push. Closure-based destinations inside this
         // ForEach were all being activated by the containing split/stack,
         // producing a back-stack containing every profile in list order.

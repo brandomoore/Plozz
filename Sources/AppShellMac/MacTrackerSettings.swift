@@ -63,10 +63,6 @@ struct MacTrackerSettings: View {
         }
         .toggleStyle(MacSettingsSwitchStyle())
         .disabled(!runtime.authorized)
-        .onChange(of: selected) { previous, _ in
-            if previous == .mdbList { runtime.services.mdbList.cancelConnect() }
-        }
-        .onDisappear { if selected == .mdbList { runtime.services.mdbList.cancelConnect() } }
         .task(id: selected) {
             guard runtime.authorized, let selected, pages.contains(selected) else { return }
             await runtime.services.refreshAccount(selected)

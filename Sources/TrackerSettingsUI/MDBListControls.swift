@@ -81,6 +81,8 @@ package struct MDBListRefreshSettings: View {
             Button("Refresh lists") {
                 refresh.run(service, connection: connection) { client in
                     try await client.refreshLists()
+                    guard service.connectionID == connection, service.permitsTracking() else { throw CancellationError() }
+                    await service.expirePublicLists()
                 } apply: { _ in
                     NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
                 }
@@ -91,7 +93,7 @@ package struct MDBListRefreshSettings: View {
             .disabled(refresh.running)
             MDBListCatalogStatus(operation: refresh)
         } footer: {
-            Text("Home reuses list data for up to a day. Refresh to check for changes now.")
+            Text("Home refreshes lists every 12 hours.")
         }
         .onDisappear { refresh.cancel() }
     }

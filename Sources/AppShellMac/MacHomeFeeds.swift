@@ -29,6 +29,22 @@ final class MacHomeFeeds {
     private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     private(set) var snapshotRevision = UUID()
     var releaseRevision = UUID()
+    private(set) var mdbListRevision = UUID()
+    private(set) var nextMDBListRefresh: Date?
+
+    func noteMDBListLoad(now: Date = Date()) {
+        // Reopening Home can reuse cached pages. Don't extend their deadline.
+        if nextMDBListRefresh == nil {
+            nextMDBListRefresh = now.addingTimeInterval(MDBListHomeContext.refreshInterval)
+        }
+    }
+
+    func refreshMDBListsIfDue(at deadline: Date, now: Date = Date()) {
+        guard deadline == nextMDBListRefresh, deadline <= now else { return }
+        nextMDBListRefresh = nil
+        mdbListRevision = UUID()
+    }
+
     private(set) var loadingRows = Set<HomeRowKind>()
     private(set) var heroMutations: [MediaItemMutation] = []
     private(set) var heroFreshness: HeroFreshnessSnapshot?
@@ -77,6 +93,7 @@ final class MacHomeFeeds {
     }
 
     func retire() {
+        nextMDBListRefresh = nil
         confirmedHistory = nil
         generation = nil
         exposureStore = nil

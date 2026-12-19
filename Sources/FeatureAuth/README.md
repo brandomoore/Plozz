@@ -90,8 +90,9 @@ account/session persistence.
   flow on both platforms, without listing saved usernames.
   `ServerOnboardingPage` keeps mobile discovery, Quick Connect, password, and
   cloud account links scrollable and width-capped on iPhone and iPad. Plex setup
-  and reconnect render the same link page. Emby Connect shares the browser
-  action, manual code, and waiting status; only Plex shows a countdown. On TV
+  and reconnect render the same link page. Plex and MDBList share CoreUI's
+  mobile browser action, manual address, code, countdown and waiting status.
+  Emby Connect uses the same layout without the countdown. On TV
   both use the same side-by-side QR and manual code layout. Plex's QR opens its
   hosted link, while Emby's opens a page that still requires the displayed code.
   In Plex setup, no servers start checked, even if only one is

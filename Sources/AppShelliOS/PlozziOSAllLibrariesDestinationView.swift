@@ -1,11 +1,17 @@
 #if os(iOS)
 import CoreModels
+import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
 struct PlozziOSAllLibrariesDestinationView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
+    @Environment(\.hasVisibleSettingsNavigationEntry) private var hasVisibleSettingsNavigationEntry
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let appModel: PlozziOSAppModel
+    let onShowSettings: () -> Void
 
     private var title: String { // l10n:content - locale-scoped resource for the shared grid's String API
         if let name = appModel.settings.navigation.libraryLayout.customNames[NavigationLibraryLayout.allLibrariesKey] {
@@ -39,22 +45,39 @@ struct PlozziOSAllLibrariesDestinationView: View {
                     provider: provider,
                     settings: appModel.settings,
                     scanStatus: appModel.shareScanStatus,
-                    isCombinedLibrary: true
+                    isCombinedLibrary: true,
+                    onShowSettings: onShowSettings
                 )
             } else {
-                ContentUnavailableView {
-                    Label {
-                        Text(AllLibrariesBrowse.emptyTitle)
-                    } icon: {
-                        Image(systemName: "square.stack.3d.up.slash")
+                ScrollView {
+                    if !isOverflowDestination {
+                        PlozziOSPageHeader(Text(verbatim: title)) {
+                            if !usesVerticalToolbar && !hasVisibleSettingsNavigationEntry {
+                                PlozziOSSettingsAvatarButton(action: onShowSettings)
+                            }
+                        }
                     }
-                } description: {
-                    Text(AllLibrariesBrowse.emptyMessage)
+                    ContentUnavailableView {
+                        Label {
+                            Text(AllLibrariesBrowse.emptyTitle)
+                        } icon: {
+                            Image(systemName: "square.stack.3d.up.slash")
+                        }
+                    } description: {
+                        Text(AllLibrariesBrowse.emptyMessage)
+                    }
+                }
+                .navigationTitle(Text(verbatim: isOverflowDestination ? title : ""))
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar(horizontalSizeClass == .compact && !usesVerticalToolbar && !isOverflowDestination ? .hidden : .visible,
+                         for: .navigationBar)
+                .toolbar {
+                    if usesVerticalToolbar || (isOverflowDestination && !hasVisibleSettingsNavigationEntry) {
+                        PlozziOSSettingsToolbarItem(horizontalPlacement: .primaryAction, action: onShowSettings)
+                    }
                 }
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 #endif

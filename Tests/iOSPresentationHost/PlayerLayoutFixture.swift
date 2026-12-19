@@ -373,17 +373,22 @@ struct PlayerLayoutFixture: View {
         static let captions: [MediaTrack] = [.init(id: 2, kind: .subtitle, displayTitle: "English", language: "en", codec: "srt")]
         var status = VideoEngineStatus.ready
         var isPaused = false
-        let capabilities: PlayerEngineCapabilities = ProcessInfo.processInfo.arguments.contains("--boost-menu")
-            ? [.videoZoom, .volumeBoost, .surroundVolumeBoost] : [.videoZoom]
+        var capabilities: PlayerEngineCapabilities = ProcessInfo.processInfo.arguments.contains("--boost-menu")
+            ? [.videoZoom, .volumeBoost] : [.videoZoom]
         var volumeBoost = PlayerVolumeBoost.off
         var spatialBoostPrompt: SpatialBoostPrompt?
         func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
+            // Discover the spatial requirement while the submenu is open and still reads Off.
+            if boost == .quarter {
+                capabilities.insert(.surroundVolumeBoost)
+                onTracksChanged?()
+                return
+            }
+            guard replacingSpatialAudio == capabilities.contains(.surroundVolumeBoost) else { return }
             if boost == .double, replacingSpatialAudio {
                 spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: boost)
                 return
             }
-            // Leave one request unapplied to exercise the native menu during preroll.
-            guard boost != .quarter else { return }
             Task { @MainActor [weak self] in
                 self?.volumeBoost = boost
                 self?.onTracksChanged?()

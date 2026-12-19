@@ -622,6 +622,9 @@ final class LibraryPresentationTests: XCTestCase {
                 let initialOffset = page.contentOffset.y + page.adjustedContentInset.top
                 XCTAssertEqual(initialOffset, 0, accuracy: 0.5)
                 let bar = try XCTUnwrap(self.navigationBar(in: window))
+                XCTAssertEqual(bar.backItem?.title, "Home")
+                XCTAssertEqual(bar.topItem?.largeTitleDisplayMode, .never,
+                               "A pushed library keeps its inline title and native Back button.")
                 let borderY = bar.convert(bar.bounds, to: window).maxY
                 _ = try self.captureImage(window, name: "header-\(sizeClass)-\(light)-initial")
                 let initialBorder = try self.headerPixels(y: borderY)
@@ -813,7 +816,8 @@ final class LibraryPresentationTests: XCTestCase {
 
     private func headerPixels(y: CGFloat) throws -> Data {
         let image = try XCTUnwrap(capturedImage)
-        let rect = CGRect(x: 0, y: y - 2, width: CGFloat(image.width), height: 4).integral
+        // Sample directly under "Cinema", outside the native Back and query button shadows.
+        let rect = CGRect(x: CGFloat(image.width) / 2 - 32, y: y - 2, width: 64, height: 4).integral
         return try imagePixels(in: rect)
     }
 

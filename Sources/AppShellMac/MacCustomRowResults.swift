@@ -99,6 +99,9 @@ struct MacCustomRowResults: View {
                 let result = try await traversal.loadNext(limit: expanded ? PageRequest.defaultLimit : 20,
                                                           retry: request == .retry)
                 guard !Task.isCancelled, library.active else { return }
+                if !expanded, section.sources.contains(where: \.isMDBList) {
+                    library.feeds.noteMDBListLoad()
+                }
                 items = result.items
                 more = result.hasMore
                 partial = result.partial

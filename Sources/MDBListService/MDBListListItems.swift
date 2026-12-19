@@ -1,7 +1,7 @@
 import CoreModels
 import Foundation
 
-extension MDBListClient: MDBListReading {
+extension MDBListClient {
     public func listItems(id: Int, offset: Int, limit: Int) async throws -> MDBListPage {
         guard id > 0, offset >= 0, (1...1000).contains(limit) else { throw MDBListCatalogError.invalidPage }
         try await validateConnection()
@@ -33,7 +33,6 @@ actor MDBListListCache {
 
     private var entries: [Key: Entry] = [:]
     private var revisions = [Int: Int]()
-    private static let lifetime: TimeInterval = 24 * 60 * 60
     private static let capacity = 128
 
     private func invalidate(id: Int) {
@@ -46,14 +45,14 @@ actor MDBListListCache {
         for key in entries.keys { entries[key]?.expires = .distantPast }
     }
 
-    func read(id: Int, offset: Int, limit: Int, client: MDBListClient) async throws -> MDBListPage {
+    func read(id: Int, offset: Int, limit: Int, client: MDBListClient, now: Date = Date()) async throws -> MDBListPage {
         let key = Key(id: id, offset: offset, limit: limit)
         let prior = entries[key]
-        if let prior, prior.expires > Date() { return prior.page }
+        if let prior, prior.expires > now { return prior.page }
         let token = revisions[id, default: 0]
         revisions[id] = token
         let cursor = entries.first {
-            $0.key.id == id && $0.key.limit == limit && $0.value.page.nextOffset == offset
+            $0.key.id == id && $0.key.limit == limit && $0.value.page.nextOffset == offset && $0.value.expires > now
         }?.value.cursor
         var query = [
             URLQueryItem(name: "unified", value: "true"),
@@ -102,7 +101,7 @@ actor MDBListListCache {
         if entries.count >= Self.capacity, let oldest = entries.min(by: { $0.value.expires < $1.value.expires }) {
             entries.removeValue(forKey: oldest.key)
         }
-        entries[key] = Entry(page: page, cursor: next, expires: Date().addingTimeInterval(Self.lifetime))
+        entries[key] = Entry(page: page, cursor: next, expires: now.addingTimeInterval(MDBListHomeContext.refreshInterval))
         return page
     }
 }
@@ -164,6 +163,7 @@ struct MDBListItemsResponse: Decodable, Sendable {
         let ids: IDs?
         let imdb_id: String?
         let tvdb_id: Int?
+        let tvdbid: Int?
         let adult: Int?
 
         var titleValue: MDBListTitle? {
@@ -171,7 +171,7 @@ struct MDBListItemsResponse: Decodable, Sendable {
                   (adult ?? 0) == 0 else { return nil }
             return MDBListTitle(
                 title: title, year: release_year, tmdbID: ids?.tmdb ?? id,
-                imdbID: ids?.imdb ?? imdb_id, tvdbID: ids?.tvdb ?? tvdb_id,
+                imdbID: ids?.imdb ?? imdb_id, tvdbID: ids?.tvdb ?? tvdb_id ?? tvdbid,
                 isMovie: mediatype == "movie"
             )
         }

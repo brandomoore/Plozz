@@ -64,7 +64,7 @@ struct HomeContentPickerView: View {
             }
             HomeRowSearchField(prompt: "Search sources", query: $search)
             SettingsSectionGroup {
-                if let mdbList, mdbList.connectionID != nil {
+                if let mdbList {
                     SettingsPageLink {
                         nestedPicker { select in
                             MDBListPickerView(

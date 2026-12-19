@@ -604,10 +604,10 @@ struct LiveChannelOverlay: View {
 
     private var menuCapabilities: PlayerEngineCapabilities {
         #if os(tvOS)
-        let capabilities = tracks.engine.capabilities.subtracting(.playbackSpeed)
+        let capabilities = tracks.trackCapabilities.subtracting(.playbackSpeed)
         return tracks.continuesExternally ? capabilities.subtracting(.videoZoom) : capabilities
         #else
-        return tracks.engine.capabilities
+        return tracks.trackCapabilities
         #endif
     }
 

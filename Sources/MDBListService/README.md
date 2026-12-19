@@ -8,24 +8,21 @@ admission, so work from before the pause cannot be sent under the new permission
 
 ## Registration
 
-Register separate **Device Code** and **Public PKCE** apps at
-<https://mdblist.com/developer/>. Put their public identifiers in the ignored
-`Config/Secrets.local.xcconfig` as `MDBLIST_DEVICE_CLIENT_ID` and
-`MDBLIST_PKCE_CLIENT_ID`. Do not supply a personal API key or a client secret.
+Register a **Device Code** app at <https://mdblist.com/developer/>. Put its public
+identifier in the ignored `Config/Secrets.local.xcconfig` as `MDBLIST_DEVICE_CLIENT_ID`.
+Do not supply a personal API key or a client secret.
 
-Apple TV and native Mac use device authorization. The browser flow uses S256 PKCE, a random
-state and the exact callback `https://plozz.app/auth/mdblist/callback`. Register
-this URL on the Public PKCE app. Mobile builds without the verified
-`webcredentials:plozz.app` association can use the device flow instead.
-The fallback in [pairing-links](../../web/pairing-links) never exchanges or
-displays callback parameters. A new Worker route requires deployment separately.
+All platforms use device authorization. Mobile displays the code and opens
+the prefilled approval link in the default browser on request. New connections
+do not use the former in-app browser flow, which could return read-only access
+despite requesting `write`. Existing grants retain their issuing client ID.
 
 An interrupted approval poll backs off and reuses the same device code until
-its original expiry. The initial request and browser code exchange are not
-replayed. Explicit diagnostic submissions distinguish the device request,
-approval polling and browser exchange without including codes or tokens.
+its original expiry. Rebuilding or dismissing Settings does not cancel the
+profile's approval. Explicit cancellation, disconnect and profile changes
+retire it. The initial device request is never replayed automatically.
 
-MDBList requires `write` scope even to browse. It grants access to profile,
+The authenticated MDBList API requires `write` scope even to browse. It grants access to profile,
 lists, Watchlist, ratings, collection and playback information. The service
 uses bearer authentication, decodes only the username from `/user` and never
 puts credentials in a URL. See the [authentication contract](https://api.mdblist.com/docs/authentication/).
@@ -46,16 +43,23 @@ render key nor a previous successful status lookup authorizes a new request.
 
 ## Lists and title ratings
 
-The Home picker reads the connected account's own and liked lists. If it cannot
+The Home picker accepts public `https://mdblist.com/lists/owner/slug` links
+without signing in. It reads the website's `/json` feed without cookies or
+credentials, suggests a row name from the slug, and keeps up to eight feed
+snapshots in memory for 12 hours per profile activation. No tracking or sync
+is enabled. A feed can only show the entries the website publishes.
+
+The connected picker also reads the account's own and liked lists. If it cannot
 decode the ranked, combined My Lists response, it requests the original lists
 once without those options. Only an empty array means no lists. A second
 failure offers Retry and retains redacted response facts for Send Diagnostics.
 Only profiles allowed to discover titles can search public lists. Search requires an explicit
 nonempty query; there are no suggestions. `/lists/search` returns an array,
 with `X-Has-More` or `X-Total-Items` for pagination. Without either header,
-a full page offers another request. Public `https://mdblist.com/lists/owner/slug`
-links accept a metadata object or an array. A single public list opens directly;
-if the same link has separate movie and TV lists, the picker offers both.
+a full page offers another request. Connected link lookups accept a metadata
+object or an array. A single public list opens directly and retains its public
+path for use after disconnecting. If the same link has separate movie and TV
+lists, the picker offers both and saves the selected numeric ID only.
 Private lists must be chosen from the account; shared tokens and credentials
 in links are rejected.
 
@@ -63,8 +67,8 @@ Plozz reads existing lists in MDBList order. Create, edit and reorder lists
 and their contents on mdblist.com. Changing a Home row does not change the
 source list. The personal Watchlist is separate and remains editable in Plozz.
 
-Home keeps up to 128 list pages in memory per connection for 24 hours.
-**Trackers → MDBList → Refresh lists** expires those pages and requests a Home
+Home keeps up to 128 API pages in memory per connection for 12 hours.
+**Trackers → MDBList → Refresh lists** expires both caches and requests a Home
 reload. A network outage can reuse an expired page; denied or missing lists cannot.
 
 Title actions require an unambiguous, item-level TMDb ID. Personal ratings
@@ -113,12 +117,12 @@ pending writes for its old admission.
 
 | Area | Plozz behavior | Limit or remaining check |
 | --- | --- | --- |
-| Account | Device code on TV and Mac, PKCE on mobile, refresh and disconnect | Verify both registrations, callback handling and revocation with a live account before distribution. |
+| Account | Device code on TV, mobile and Mac, refresh and disconnect | Verify approval, browser return and revocation with a live account before distribution. |
 | Discovery | Search, public links, owned and liked lists, including authorized private lists | No shared-token links, social feed or dynamic rule editor. Public search requires discovery access. |
 | Lists and scores | Read-only movie/show lists, personal ratings and attributed scores | Test mixed and large live lists, ordering and account limits. |
 | Library matching | [Home, preview and See All](../../docs/feature-home/library-browsing.md#mdblist-rows) validate playable matches for the active viewer. | Test Jellyfin and Plex separately, including restricted viewers. Silo and network shares depend on indexed identities. |
 | Watch history | Reporting on connection, reviewed transfers and tracker-based progress using existing rows | Test resuming on another device and duplicate reporting with a server plugin. Ongoing two-way import is limited to eligible media shares. |
-| Profile sync | Home preferences transfer list IDs, titles, filters, rotation, pins and manual order. Credentials use separate coordinated storage. | Verify actual iCloud convergence and account switches on two devices, including older clients. |
+| Profile sync | Home preferences transfer list IDs, public owner/slug pairs, titles, filters, rotation, pins and manual order. Credentials use separate coordinated storage. | Verify actual iCloud convergence and account switches on two devices, including older clients. |
 | Reliability | Scoped retries for playback and Watchlist, journal fallback, bounded list cache | Measure the shared account quota under real use. A cached page is not an offline copy of a list. |
 
 Library inventory export and a separate dropped-shows view are not included.

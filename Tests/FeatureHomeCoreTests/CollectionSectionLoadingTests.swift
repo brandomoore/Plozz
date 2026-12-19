@@ -37,6 +37,29 @@ final class CollectionSectionLoadingTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testVisibleMDBListRefreshSurvivesWarmHomeLoadsAndFiresOnceWhenDue() async throws {
+        let provider = SectionProvider()
+        let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+        let settings = visibility(.init(sources: [.init(mdbList: .init(id: 42, title: "Films"))]))
+        let reads = expectation(description: "Initial, warm and scheduled Home reads")
+        reads.expectedFulfillmentCount = 3
+        let context = MDBListHomeContext(isCurrent: { true }, allowsDiscovery: { true }) { _, _, _, _, _ in
+            reads.fulfill()
+            return HomeRowPage(items: [], nextOffset: nil)
+        }
+        let model = HomeViewModel(accounts: [account], mdbListHome: context, currentVisibility: { settings })
+        defer { model.invalidate() }
+        await model.load()
+        let deadline = try XCTUnwrap(model.nextMDBListRefresh)
+        await model.load(showLoadingState: false)
+        model.refreshMDBListsIfDue(at: deadline, now: deadline.addingTimeInterval(-1))
+        XCTAssertEqual(model.nextMDBListRefresh, deadline)
+        model.refreshMDBListsIfDue(at: deadline, now: deadline)
+        model.refreshMDBListsIfDue(at: deadline, now: deadline)
+        await fulfillment(of: [reads], timeout: 5)
+    }
+
     func testBothProvidersKeepCollectionOrderAndBoundRequests() async throws {
         for kind in [ProviderKind.plex, .jellyfin] {
             let provider = SectionProvider(kind: kind)

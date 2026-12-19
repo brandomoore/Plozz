@@ -269,6 +269,7 @@ iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
 Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
 
+Closing Settings does not cancel a pending MDBList approval.
 MDBList list browsing and refresh work independently of playback tracking and
 Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
@@ -472,7 +473,9 @@ libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
 playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
-Recently Added and connected MDBList lists. Where discovery is allowed, choose
+Recently Added and MDBList lists. Paste a public MDBList link without connecting
+an account. Connect for My Lists, Liked Lists and public search where permitted.
+Home refreshes list rows every 12 hours while visible. Where discovery is allowed, choose
 **All titles** or **In my libraries** for MDBList. A catalog match alone never
 grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the

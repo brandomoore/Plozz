@@ -50,6 +50,18 @@ private struct HomeEntranceReadiness: ViewModifier {
     }
 }
 
+/// The outgoing feed stays mounted during the crossfade. Its scrolling
+/// controls must disappear before the editor toolbar takes the same space.
+private struct HomePageActionVisibility: ViewModifier {
+    @Binding var session: PlozziOSHomeEditSession?
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(session == nil ? 1 : 0)
+            .transaction(value: session != nil) { $0.animation = nil }
+    }
+}
+
 private struct HomeSignInOverlay: ViewModifier {
     let appModel: PlozziOSAppModel
     let isVisible: Bool
@@ -435,13 +447,26 @@ struct PlozziOSHomeView: View {
     private var editHomeAction: (() -> Void)? {
         guard let scope = homeEditScope else { return nil }
         return {
-            guard scope == homeEditScope else { return }
+            guard scope == homeEditScope, homeEditSession == nil else { return }
             viewModel.noteHomeNavigationInteraction()
-            let session = PlozziOSHomeEditSession(
-                scope: scope, settings: appModel.settings, accounts: appModel.accountsProviders.resolvedActiveAccounts,
-                initialRow: homeViewport.anchor
-            )
-            withAnimation(homeEditAnimation) { homeEditSession = session }
+            // Commit the native menu dismissal before building the editor's first cards.
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [settings = appModel.settings] in
+                guard scope == homeEditScope, settings === appModel.settings, homePageIsVisible,
+                      homeIsFrontmost, homeEditSession == nil else { return }
+                let entrance = reduceMotion ? nil : UUID()
+                let session = PlozziOSHomeEditSession(
+                    scope: scope, settings: settings, accounts: appModel.accountsProviders.resolvedActiveAccounts,
+                    initialRow: homeViewport.anchor, entrance: entrance
+                )
+                var transaction = Transaction()
+                transaction.addAnimationCompletion {
+                    guard let entrance, homeEditSession?.entrance == entrance else { return }
+                    homeEditSession?.entrance = nil
+                }
+                withTransaction(transaction) { homeEditSession = session }
+            }
+            CATransaction.commit()
         }
     }
 
@@ -657,7 +682,7 @@ struct PlozziOSHomeView: View {
                 for: appModel.settings.homeVisibility.visibility
             )
         }
-        .refreshHomeAtEpisodeRelease(
+        .refreshHomeAtContentBoundaries(
             viewModel, visibility: appModel.settings.homeVisibility.visibility,
             isVisible: scenePhase == .active && homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
                 && playbackRequest == nil && pendingResumeRequest == nil
@@ -1105,6 +1130,7 @@ struct PlozziOSHomeView: View {
                 isMuted: trailerController.isMuted,
                 onToggleMute: toggleTrailerMute, onEditHome: editHomeAction, onShowSettings: onShowSettings
             )
+            .modifier(HomePageActionVisibility(session: $homeEditSession))
         }
         let feed = scroll
             .id(ObjectIdentifier(viewModel))
@@ -1157,7 +1183,7 @@ struct PlozziOSHomeView: View {
                     presentations: presentationRows, heroItem: heroSlotState == .content ? selectedHero : nil
                 ) { row in
                     homeViewport.restore(row)
-                    withAnimation(homeEditAnimation) { homeEditSession = nil }
+                    homeEditSession = nil
                 }
                 .id(ObjectIdentifier(visibility))
                 .transition(.scale(scale: 1.08, anchor: .top).combined(with: .opacity))
@@ -1166,6 +1192,8 @@ struct PlozziOSHomeView: View {
                     .transition(.scale(scale: 0.92, anchor: .top).combined(with: .opacity))
             }
         }
+        // Let the native toolbar swap controls without morphing the profile glass into Done.
+        .animation(homeEditAnimation, value: editSession != nil)
     }
 
     /// Fast cadence while a title is requested but not yet downloading — the

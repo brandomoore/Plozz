@@ -59,7 +59,6 @@ struct PlozziOSTrackerAccountPage: View {
     let page: SettingsSearchPage
     let appModel: PlozziOSAppModel
     @Environment(\.mdbListService) private var mdbList
-    @State private var browser = TrackerBrowserAuthorization()
 
     var body: some View {
         if let account = page.trackerAccount, appModel.trackers.pages.contains(page), page != .mdbList || mdbList != nil {
@@ -69,11 +68,7 @@ struct PlozziOSTrackerAccountPage: View {
                         MDBListSettingsContent(service: mdbList, history: MDBListHistoryActions(
                             makeEnrollment: appModel.makeMDBListHistoryImport,
                             makeTransfer: appModel.makeMDBListHistoryTransfer
-                        )) {
-                            if mdbList.usesBrowserSignIn {
-                                mdbList.connect { url, callback in try await browser.authorize(url: url, callback: callback) }
-                            } else { mdbList.connect() }
-                        }
+                        ))
                     } else {
                         TrackerAccountContent(page: page, services: appModel.trackers, makeSession: appModel.makeTrackerHistoryImport)
                     }

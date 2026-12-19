@@ -216,6 +216,23 @@ public final class AppLanguageSettingsStore: AppLanguageSettingsStoring, @unchec
         self.key = SettingsKey.scoped("com.plozz.appLanguage", namespace: namespace)
     }
 
+    #if os(iOS)
+    /// Existing profiles shared one choice on mobile. New profiles start on System.
+    @MainActor
+    package static func migrateSharedLanguage(for profiles: ProfilesModel, defaults: UserDefaults = .standard) {
+        let marker = "com.plozz.appLanguage.migratedMobileProfiles"
+        guard !defaults.bool(forKey: marker) else { return }
+        let shared = AppLanguageSettingsStore(defaults: defaults).load()
+        if shared != .system {
+            for profile in profiles.profiles where !profiles.isDefault(profile) {
+                let store = AppLanguageSettingsStore(defaults: defaults, namespace: profile.id)
+                if defaults.object(forKey: store.key) == nil { store.save(shared) }
+            }
+        }
+        defaults.set(true, forKey: marker)
+    }
+    #endif
+
     public func load() -> AppLanguage {
         AppLanguage(storageValue: defaults.string(forKey: key) ?? "")
     }

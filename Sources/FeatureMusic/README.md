@@ -24,7 +24,8 @@ manual skips. The player prerolls only a known, distinct queue occurrence;
 shuffled Repeat All chooses the next pass at the boundary.
 
 The mobile Music landing page puts its large title and the shell's shared circular
-profile button in one scrolling header. The header remains available during
+profile button in one scrolling header, unless the native vertical toolbar
+pins the profile to the rail. The header remains available during
 loading, empty, and failed states. Pushed music pages retain their own native
 navigation and actions.
 Header insets, action sizing and spacing come from

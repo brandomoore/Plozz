@@ -62,7 +62,7 @@ package struct TrackerServices {
 
     package var pages: [SettingsSearchPage] {
         SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: lastfm != nil,
-                                        mdbList: mdbList.supportsDeviceAuthorization || mdbList.usesBrowserSignIn)
+                                        mdbList: mdbList.supportsDeviceAuthorization)
     }
 
     package var historyReaders: [any TrackerHistorySyncReading] {

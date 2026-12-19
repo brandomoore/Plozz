@@ -363,7 +363,7 @@ public enum HomeContentPageLoader {
                 accountID: account.account.id, startIndex: start, limit: limit, trackerExclusions: excluded,
                 traversal: trackerFeeds[account.account.id] ?? TrackerHistoryFeed(provider: provider, accountID: account.account.id)
             )
-        case .home, .mdbList:
+        case .home, .mdbList, .publicMDBList:
             throw AppError.invalidResponse
         }
         return try await admit(page, source: source, start: start, account: account, visibility: visibility)

@@ -12,6 +12,26 @@ import XCTest
 
 @MainActor
 final class LiveTVSourcesPresentationTests: XCTestCase {
+    func testLiveTVSourceObservationRequiresARealActiveProfile() throws {
+        let suite = "LiveTVSourceProfile.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        defaults.set(Data("unreadable roster".utf8), forKey: "com.plozz.profiles.v1")
+        let unavailable = ProfilesModel(store: store)
+        XCTAssertTrue(unavailable.profiles.isEmpty)
+        let id = unavailable.activeProfileID
+        XCTAssertNil(PlozziOSLiveTVDestination.sourceApprovalContext(profiles: unavailable, profileID: id))
+
+        store.saveProfiles([Profile(id: id, name: "Viewer")])
+        let profiles = ProfilesModel(store: store)
+        let context = try XCTUnwrap(PlozziOSLiveTVDestination.sourceApprovalContext(profiles: profiles, profileID: id))
+        XCTAssertEqual(context, LiveTVSourceApprovalContext(profiles: profiles))
+        let other = profiles.add(name: "Other", isAwaitingSetup: false)
+        profiles.select(other.id)
+        XCTAssertNil(PlozziOSLiveTVDestination.sourceApprovalContext(profiles: profiles, profileID: id))
+    }
+
     func testToastClearsSearchOnFirstNavigationReturn() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)

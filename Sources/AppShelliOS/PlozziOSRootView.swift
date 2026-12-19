@@ -37,10 +37,10 @@ extension PlozziOSAppModel {
     }
 
     func makeMDBListHome() -> MDBListHomeContext? {
-        guard let service = activeMDBListService, let client = service.client else { return nil }
+        guard let service = activeMDBListService else { return nil }
         let modelKey = homeModelKey
         return MDBListHomeRuntime.make(
-            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
             isCurrent: { [weak self] in self?.homeModelKey == modelKey },
             allowsDiscovery: { [weak self] in
                 guard let self, homeModelKey == modelKey else { return false }
@@ -1864,29 +1864,20 @@ struct PlozziOSTabShell: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .background { AppBackground(palette: palette) }
         case .allLibraries:
-            PlozziOSAllLibrariesDestinationView(appModel: appModel)
+            PlozziOSAllLibrariesDestinationView(appModel: appModel, onShowSettings: showSettings)
                 .id(homeContentIdentity + "|" + allLibrariesSourceSignature(appModel.visibleNavigationLibraries))
                 .plozziOSItemNavigation(appModel: appModel)
                 .plozziOSLibraryDestination(appModel: appModel)
-                .toolbar {
-                    if usesVerticalToolbar || !hasVisibleSettingsNavigationEntry {
-                        PlozziOSSettingsToolbarItem(horizontalPlacement: .primaryAction, action: showSettings)
-                    }
-                }
                 .background { AppBackground(palette: palette) }
         case let .library(key):
             if let library = appModel.visibleNavigationLibraries.first(where: { $0.key == key }) {
                 PlozziOSLibraryDestinationView(
                     appModel: appModel,
-                    route: PlozziOSLibraryRoute(library: library.library, accountID: library.accountID)
+                    route: PlozziOSLibraryRoute(library: library.library, accountID: library.accountID),
+                    onShowSettings: showSettings
                 )
                 .id(homeContentIdentity)
                 .plozziOSItemNavigation(appModel: appModel)
-                .toolbar {
-                    if usesVerticalToolbar || !hasVisibleSettingsNavigationEntry {
-                        PlozziOSSettingsToolbarItem(horizontalPlacement: .primaryAction, action: showSettings)
-                    }
-                }
                 .background { AppBackground(palette: palette) }
             }
         case .settings:

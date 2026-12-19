@@ -466,18 +466,21 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                PlozziOSDetailAudioMuteControl(
+                let mute = PlozziOSDetailAudioMuteControl(
                     trailer: trailerController, themeMusic: themeMusicController,
                     itemID: viewModel.state.value?.item.id,
                     themePlaybackID: viewModel.themeMusicPlaybackID,
                     isActive: isPageVisible && playbackRequest == nil
                 )
+                if !usesVerticalToolbar { mute }
 
                 if let detail = viewModel.state.value {
                     if detail.item.kind == .series {
                         let presentation = seriesDownloadPresentation(for: detail)
-                        if seasonToolbarReady || reduceMotion || openingKind != .series,
-                           presentation.canRequestSeasons, !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil) {
+                        let showsRequests = (seasonToolbarReady || reduceMotion || openingKind != .series)
+                            && presentation.canRequestSeasons
+                            && !presentation.showsHeroRequest(hasPlayAction: seriesPlayTarget != nil)
+                        if !usesVerticalToolbar, showsRequests {
                             seasonRequestToolbarButton(for: detail)
                         }
                         Button {
@@ -486,6 +489,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
                             Image(systemName: "arrow.down.circle")
                         }
                         .accessibilityLabel("Downloads")
+                        if usesVerticalToolbar, showsRequests {
+                            seasonRequestToolbarButton(for: detail)
+                        }
                     }
                     if let downloadItem = detailPlayableItem(for: detail.item), !downloadItem.opensExternalSource {
                         let options = detailPlaybackOptions(for: detail.item)
@@ -507,6 +513,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 } else if openingKind == .movie || openingKind == .series {
                     Button("Downloads", systemImage: "arrow.down.circle") {}.disabled(true)
                 }
+                if usesVerticalToolbar { mute }
             }
         }
         .plozzSheet(item: $seasonSheet) { mode in
@@ -1014,7 +1021,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 seasonSheet = .requests
             } label: {
                 SeasonRequestToolbarIcon(
-                    symbol: status.symbol, progress: availability.downloadProgress, animateEntrance: isPageVisible
+                    symbol: status.symbol, progress: availability.downloadProgress,
+                    animateEntrance: isPageVisible && !usesVerticalToolbar
                 )
             }
             .accessibilityLabel("Season Requests")
