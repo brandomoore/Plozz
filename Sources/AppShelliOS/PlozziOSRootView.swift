@@ -36,10 +36,10 @@ extension PlozziOSAppModel {
     }
 
     func makeMDBListHome() -> MDBListHomeContext? {
-        guard let service = activeMDBListService, let client = service.client else { return nil }
+        guard let service = activeMDBListService else { return nil }
         let modelKey = homeModelKey
         return MDBListHomeRuntime.make(
-            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
             isCurrent: { [weak self] in self?.homeModelKey == modelKey },
             allowsDiscovery: { [weak self] in
                 guard let self, homeModelKey == modelKey else { return false }

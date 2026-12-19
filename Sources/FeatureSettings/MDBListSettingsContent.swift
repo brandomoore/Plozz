@@ -140,6 +140,7 @@ private struct MDBListConnectedSettings: View {
             Button("Refresh lists") {
                 refresh.run(service, connection: connection) { client in
                     try await client.refreshLists()
+                    await service.expirePublicLists()
                 } apply: { _ in
                     NotificationCenter.default.post(name: .mdbListCatalogDidChange, object: nil)
                 }

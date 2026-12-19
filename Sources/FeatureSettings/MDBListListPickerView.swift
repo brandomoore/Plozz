@@ -10,7 +10,7 @@ public struct MDBListPickerView: View {
     private let onSelect: (MDBListReference) -> Void
     @Environment(\.themePalette) private var palette
     @Environment(\.mdbListService) private var activeService
-    @State private var originalConnection: String?
+    @State private var originalRevision: UInt64
 
     public init(
         service: MDBListService, allowsDiscovery: Bool = false,
@@ -19,18 +19,18 @@ public struct MDBListPickerView: View {
         self.service = service
         self.allowsDiscovery = allowsDiscovery
         self.onSelect = onSelect
-        _originalConnection = State(initialValue: service.connectionID)
+        _originalRevision = State(initialValue: service.connectionRevision)
     }
 
     public var body: some View {
         GroupedSettingsPage(title: "MDBList", backIdentifier: "mdblist.picker.back") {
-            if activeService === service, let connection = originalConnection, connection == service.connectionID {
+            if activeService === service, originalRevision == service.connectionRevision {
                 MDBListPickerContent(
-                    service: service, connection: connection, allowsDiscovery: allowsDiscovery, onSelect: onSelect
+                    service: service, connection: service.connectionID, allowsDiscovery: allowsDiscovery, onSelect: onSelect
                 )
-                    .id(connection)
+                .id(service.connectionID)
             } else {
-                Text("Connect MDBList in Settings and reopen the list picker.")
+                ContentUnavailableView("Setting unavailable", systemImage: "link")
             }
         }
         .tint(palette.primaryText)
@@ -39,7 +39,7 @@ public struct MDBListPickerView: View {
 
 private struct MDBListPickerContent: View {
     let service: MDBListService
-    let connection: String
+    let connection: String?
     let allowsDiscovery: Bool
     let onSelect: (MDBListReference) -> Void
     @State private var owned: [MDBListCatalogEntry]?
@@ -72,15 +72,14 @@ private struct MDBListPickerContent: View {
             Button("Use link") {
                 let input = link
                 linkMatches = nil
-                lookup.run(service, connection: connection) { client in
-                    try await client.publicLists(link: input)
-                } apply: { result in
+                lookup.resolveLink(input, service: service, connection: connection) { result in
                     guard link == input else { return }
-                    if result.count == 1, let entry = result.first {
+                    switch result {
+                    case let .single(reference):
                         link = ""
-                        onSelect(entry.reference)
-                    } else {
-                        linkMatches = result
+                        onSelect(reference)
+                    case let .choices(entries):
+                        linkMatches = entries
                     }
                 }
             }
@@ -89,17 +88,13 @@ private struct MDBListPickerContent: View {
             rows(linkMatches, source: .link)
             MDBListCatalogStatus(operation: lookup)
         }
-        .onAppear {
-            if owned == nil { readOwned() }
-            if liked == nil { readLiked(offset: 0) }
-        }
         .onDisappear {
             lookup.cancel()
             ownRead.cancel()
             likedRead.cancel()
             search.cancel()
         }
-        if allowsDiscovery {
+        if connection != nil, allowsDiscovery {
             SettingsSectionGroup("Search public lists") {
                 TextField("List name", text: $query)
                     .settingsSignInFields()
@@ -117,23 +112,29 @@ private struct MDBListPickerContent: View {
             }
             .onDisappear { resetSearch() }
         }
-        SettingsSectionGroup {
-            TextField("Filter lists", text: $filter).settingsSignInFields()
-        }
-        SettingsSectionGroup("My Lists") {
-            rows(owned)
-            MDBListCatalogStatus(operation: ownRead)
-            if ownRead.failure != nil {
-                Button("Retry") { readOwned() }.settingsActionRow()
+        if let connection {
+            SettingsSectionGroup {
+                TextField("Filter lists", text: $filter).settingsSignInFields()
             }
-        }
-        SettingsSectionGroup("Liked Lists") {
-            rows(liked)
-            MDBListCatalogStatus(operation: likedRead)
-            if nextOffset != nil || likedRead.failure != nil {
-                Button(likedRead.failure == nil ? "Load more" : "Retry") { readLiked(offset: nextOffset ?? 0) }
-                    .settingsActionRow()
-                    .disabled(likedRead.running)
+            .onAppear {
+                if owned == nil { readOwned(connection) }
+                if liked == nil { readLiked(connection, offset: 0) }
+            }
+            SettingsSectionGroup("My Lists") {
+                rows(owned)
+                MDBListCatalogStatus(operation: ownRead)
+                if ownRead.failure != nil {
+                    Button("Retry") { readOwned(connection) }.settingsActionRow()
+                }
+            }
+            SettingsSectionGroup("Liked Lists") {
+                rows(liked)
+                MDBListCatalogStatus(operation: likedRead)
+                if nextOffset != nil || likedRead.failure != nil {
+                    Button(likedRead.failure == nil ? "Load more" : "Retry") { readLiked(connection, offset: nextOffset ?? 0) }
+                        .settingsActionRow()
+                        .disabled(likedRead.running)
+                }
             }
         }
     }
@@ -176,7 +177,7 @@ private struct MDBListPickerContent: View {
     }
 
     private func searchPublicLists(offset: Int) {
-        guard allowsDiscovery else { return }
+        guard let connection, allowsDiscovery else { return }
         let input = query
         search.run(service, connection: connection) { client in
             try await client.searchPublicLists(query: input, offset: offset, allowsDiscovery: allowsDiscovery)
@@ -189,11 +190,11 @@ private struct MDBListPickerContent: View {
         }
     }
 
-    private func readOwned() {
+    private func readOwned(_ connection: String) {
         ownRead.run(service, connection: connection) { try await $0.ownedLists() } apply: { owned = $0 }
     }
 
-    private func readLiked(offset: Int) {
+    private func readLiked(_ connection: String, offset: Int) {
         likedRead.run(service, connection: connection) { try await $0.likedLists(offset: offset) } apply: { page in
             var seen = Set((liked ?? []).map(\.id))
             liked = (liked ?? []) + page.lists.filter { seen.insert($0.id).inserted }

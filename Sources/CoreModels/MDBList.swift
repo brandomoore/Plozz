@@ -1,11 +1,34 @@
 import Foundation
 
-/// The resolved list, never the submitted URL, share token or account credential.
+/// Only the public owner/slug survives a paste or Home settings sync.
+public struct MDBListPublicPath: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init?(rawValue: String) {
+        let parts = rawValue.components(separatedBy: "/")
+        guard parts.count == 2, !["user", "share", "official", "recommended"].contains(parts[0].lowercased()),
+              parts.allSatisfy({ component in
+                  !component.isEmpty && component.utf8.count <= 255 && component != "." && component != ".."
+                      && component.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+              }) else { return nil }
+        self.rawValue = rawValue
+    }
+}
+
 public struct MDBListReference: Codable, Hashable, Sendable, Identifiable {
-    public let id: Int
+    public enum ID: Codable, Hashable, Sendable {
+        case list(Int)
+        case publicLink(MDBListPublicPath, listID: Int?)
+    }
+
+    public let id: ID
     public let title: String // l10n:content — list name supplied by MDBList
 
     public init(id: Int, title: String) {
+        self.init(id: .list(id), title: title)
+    }
+
+    public init(id: ID, title: String) {
         self.id = id
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = name.contains("://") || name.localizedCaseInsensitiveContains("mdblist.com/") ? "MDBList" : name
@@ -45,7 +68,7 @@ public struct MDBListPage: Codable, Equatable, Sendable {
 }
 
 public protocol MDBListReading: Sendable {
-    func listItems(id: Int, offset: Int, limit: Int) async throws -> MDBListPage
+    func listItems(id: MDBListReference.ID, offset: Int, limit: Int) async throws -> MDBListPage
 }
 
 public extension Profile {

@@ -24,6 +24,9 @@ private struct MDBListLinkFixture: View {
                 body = #"[{"id":14,"name":"Top Watched Movies of The Week / >60","mediatype":"movie","private":false}]"#
             case "/lists/viewer/both":
                 body = #"[{"id":2,"name":"Both","mediatype":"movie","private":false},{"id":3,"name":"Both","mediatype":"show","private":false}]"#
+            case "/lists/viewer/latest-tv-shows/json":
+                guard baseURL.host == "mdblist.com", endpoint.headers["Authorization"] == nil else { throw AppError.unauthorized }
+                body = #"[{"id":42,"title":"Show","mediatype":"show"}]"#
             default: throw AppError.notFound
             }
             return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -41,15 +44,26 @@ private struct MDBListLinkFixture: View {
     var body: some View {
         NavigationStack {
             if let selected {
-                Text(verbatim: "\(selected.id): \(selected.title)")
-            } else if service.connectionID != nil {
+                switch selected.id {
+                case let .list(id), let .publicLink(_, id?):
+                    Text(verbatim: "\(id): \(selected.title)")
+                case .publicLink(_, nil):
+                    Text(verbatim: selected.title)
+                }
+            } else if service.connectionID != nil || service.phase == .disconnected {
                 MDBListPickerView(service: service, allowsDiscovery: true) { selected = $0 }
             } else {
                 ProgressView()
             }
         }
         .environment(\.mdbListService, service)
-        .task { await service.refreshStatus() }
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("--mdblist-disconnected") {
+                service = MDBListService(config: .init(deviceClientID: "fixture"), http: Client(),
+                                         tokenStore: InMemoryTrackerTokenStore(), coordinator: .init())
+            }
+            await service.refreshStatus()
+        }
     }
 }
 

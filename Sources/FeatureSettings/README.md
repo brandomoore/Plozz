@@ -1222,7 +1222,8 @@ watch history and planning-list behavior are documented in
   immediately, with its name as the default. **Sources** reopens the picker to
   combine collections, video playlists, video libraries, recommendation feeds,
   Watchlist, Continue Watching, Recently Added, and [MDBList](../MDBListService)
-  lists for a connected profile. MDBList defaults to **All titles** where discovery
+  lists. Paste a public list link without connecting an account. Search, My Lists
+  and Liked Lists require a connection. MDBList defaults to **All titles** where discovery
   is allowed; **In my libraries** limits the row to verified matches.
   Multiple sources can instead **Rotate daily**;
   previewing another source never changes the rotation or the stored order.

@@ -25,8 +25,8 @@ package extension MDBListService {
     }
 
     func homeModelKey(scope: String) -> String {
-        guard let validatedConnectionRevision else { return scope }
-        return "\(scope)#mdblist:\(validatedConnectionRevision)"
+        // A public-only reader must replace a model built before profile authorization.
+        "\(scope)#mdblist:\(connectionRevision)"
     }
 }
 

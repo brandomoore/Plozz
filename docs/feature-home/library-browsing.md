@@ -282,9 +282,12 @@ are destination-local and do not change the Home row's settings or order.
 
 ### MDBList rows
 
-Pinned lists store the numeric list ID, display name and per-row availability
-choice in the profile's Home settings, not a pasted URL or credential. The
-editor, Home and See all share the same 20-entry cursor pages. Paging advances
+Public links work without connecting an MDBList account. Home saves the validated
+owner and slug for a public feed, the numeric ID for an account list, or both
+for a single public link resolved while connected. The profile's Home settings
+also store the display name and availability choice, never a pasted URL or
+credential. The editor, Home and See all share 20-entry pages, sliced from a
+public feed or loaded by cursor from the API. Paging advances
 by raw list position, not by the number of visible cards. The first occurrence
 of a movie or show wins across duplicate IDs; a movie and a show can share a
 TMDb number. The ordinary Home preview bounds the number of entries inspected.

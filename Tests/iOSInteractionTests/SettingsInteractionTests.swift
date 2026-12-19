@@ -1435,6 +1435,19 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(crossServer.value as? String, previous)
     }
 
+    func testMDBListLinkWithoutConnecting() {
+        app.launchArguments = ["--mdblist-link-fixture", "--mdblist-disconnected", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let field = app.textFields["MDBList URL"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.textFields["Filter lists"].exists)
+        XCTAssertFalse(app.textFields["List name"].exists)
+        field.tap()
+        field.typeText("https://mdblist.com/lists/viewer/latest-tv-shows")
+        app.buttons["Use link"].tap()
+        XCTAssertTrue(app.staticTexts["Latest TV Shows"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testMDBListPublicLinkSelection() {
         app.launchArguments = ["--mdblist-link-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

@@ -11,6 +11,15 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case server(ServerHomeSection)
         case home(HomeGlobalRow)
         case mdbList(Int)
+        case publicMDBList(MDBListPublicPath, listID: Int?)
+
+        fileprivate var mdbListID: MDBListReference.ID? {
+            switch self {
+            case let .mdbList(id): .list(id)
+            case let .publicMDBList(path, id): .publicLink(path, listID: id)
+            default: nil
+            }
+        }
     }
 
     public struct ID: Hashable, Sendable {
@@ -32,10 +41,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case allTitles = "includesUnavailableTitles"
     }
 
-    package var isMDBList: Bool {
-        if case .mdbList = feed { return true }
-        return false
-    }
+    package var isMDBList: Bool { feed.mdbListID != nil }
 
     public var includesUnavailableTitles: Bool {
         get { isMDBList && (allTitles ?? true) }
@@ -46,7 +52,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     var inventoryPageLimit: Int {
         switch feed {
         case .library, .collection, .playlist: return 200
-        case .recommendation, .server, .home, .mdbList: return PageRequest.defaultLimit
+        case .recommendation, .server, .home, .mdbList, .publicMDBList: return PageRequest.defaultLimit
         }
     }
 
@@ -58,11 +64,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         self.accountID = accountID
         self.serverUserID = serverUserID
         self.libraryID = libraryID
-        if case let .mdbList(id) = feed {
-            self.title = MDBListReference(id: id, title: title).title
-        } else {
-            self.title = title
-        }
+        self.title = feed.mdbListID.map { MDBListReference(id: $0, title: title).title } ?? title
     }
 
     public init(collection: HeroCollectionSelection) {
@@ -77,12 +79,14 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     }
 
     public init(mdbList: MDBListReference) {
-        self.init(feed: .mdbList(mdbList.id), title: mdbList.title)
+        switch mdbList.id {
+        case let .list(id): self.init(feed: .mdbList(id), title: mdbList.title)
+        case let .publicLink(path, id): self.init(feed: .publicMDBList(path, listID: id), title: mdbList.title)
+        }
     }
 
     public var mdbList: MDBListReference? {
-        guard case let .mdbList(id) = feed else { return nil }
-        return MDBListReference(id: id, title: title)
+        feed.mdbListID.map { MDBListReference(id: $0, title: title) }
     }
 
     public var id: ID {
@@ -95,6 +99,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case let .server(section): key = "server:\(section.id)"
         case let .home(kind): key = "home:\(kind.rawValue)"
         case let .mdbList(id): key = "mdblist:\(id)"
+        case let .publicMDBList(path, _): key = "mdblist:public:\(path.rawValue)"
         }
         return ID(accountID: accountID, serverUserID: serverUserID, libraryID: libraryID, key: key)
     }
@@ -166,8 +171,12 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     public var isValid: Bool {
         if case .home = feed { return accountID == nil && serverUserID == nil && libraryID == nil }
         if let mdbList {
-            return accountID == nil && serverUserID == nil && libraryID == nil
-                && mdbList.id > 0 && !mdbList.title.isEmpty && mdbList.title == title
+            guard accountID == nil, serverUserID == nil, libraryID == nil,
+                  !title.isEmpty, mdbList.title == title else { return false }
+            switch mdbList.id {
+            case let .list(id): return id > 0
+            case let .publicLink(_, id): return id.map { $0 > 0 } ?? true
+            }
         }
         guard accountID?.isEmpty == false, serverUserID?.isEmpty == false,
               libraryID?.isEmpty != true, !title.isEmpty else { return false }
@@ -176,7 +185,7 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         case .library: return libraryID != nil
         case let .recommendation(id, _): return libraryID != nil && !id.isEmpty
         case let .server(section): return !section.id.isEmpty && section.libraryID == libraryID
-        case .home, .mdbList: return false
+        case .home, .mdbList, .publicMDBList: return false
         }
     }
 

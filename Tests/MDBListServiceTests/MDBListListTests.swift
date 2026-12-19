@@ -1,11 +1,78 @@
 import CoreModels
 import CoreNetworking
+import CoreTrackerAuth
 import Foundation
 @testable import MDBListService
 @testable import TestSupportNetworking
 import XCTest
 
 final class MDBListListTests: XCTestCase {
+    @MainActor
+    func testAnonymousLinkSurvivesHomeSyncAndPagesWithoutAnAccount() async throws {
+        let http = RecordingHTTPClient()
+        let service = MDBListService(config: .init(deviceClientID: "fixture"), http: http,
+                                     tokenStore: InMemoryTrackerTokenStore(), coordinator: .init())
+        let path = "/lists/viewer/latest-tv-shows/json"
+        http.stub(pathSuffix: path, json: """
+        [{"id":7,"title":"First","mediatype":"show","tvdbid":31,"imdb_id":"tt123","release_year":2025},
+         {"id":8,"title":"Hidden","mediatype":"movie","adult":1},
+         {"id":9,"title":"Last","mediatype":"movie"}]
+        """)
+        let selection = try await service.resolveListLink(" https://www.mdblist.com\(path)/ ")
+        guard case let .single(reference) = selection else { return XCTFail("Expected a public feed") }
+        XCTAssertEqual(reference.title, "Latest TV Shows")
+        let source = HomeContentSource(mdbList: reference)
+        let data = try JSONEncoder().encode(source)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("mdblist.com"))
+        let saved = try JSONDecoder().decode(HomeContentSource.self, from: data)
+        XCTAssertTrue(saved.isValid)
+        XCTAssertEqual(saved.mdbList, reference)
+        let id = try XCTUnwrap(saved.mdbList?.id)
+        let first = try await service.homeReader.listItems(id: id, offset: 0, limit: 2)
+        XCTAssertEqual(first.items, [.init(title: "First", year: 2025, tmdbID: 7, imdbID: "tt123", tvdbID: 31, isMovie: false)])
+        XCTAssertEqual(first.nextOffset, 2)
+        let last = try await service.homeReader.listItems(id: id, offset: 2, limit: 2)
+        XCTAssertEqual(last.items, [.init(title: "Last", tmdbID: 9, isMovie: true)])
+        XCTAssertNil(last.nextOffset)
+        XCTAssertEqual(http.sentPaths, [path])
+        await service.expirePublicLists()
+        http.error = .notFound
+        do {
+            _ = try await service.homeReader.listItems(id: id, offset: 0, limit: 2)
+            XCTFail("Removed feeds must not replay an expired snapshot")
+        } catch AppError.notFound {}
+        XCTAssertEqual(http.sentPaths, [path, path])
+        XCTAssertTrue(http.sent.allSatisfy {
+            $0.baseURL.host == "mdblist.com" && $0.queryItems.isEmpty && $0.headers["Authorization"] == nil
+        })
+        XCTAssertNil(service.connectionID)
+        XCTAssertFalse(service.isTrackingEnabled)
+        XCTAssertFalse(service.isWatchlistEnabled)
+    }
+
+    @MainActor
+    func testAnonymousReaderRejectsAccountSourcesUnsafeLinksAndMalformedFeeds() async throws {
+        let http = RecordingHTTPClient()
+        let service = MDBListService(config: .init(deviceClientID: "fixture"), http: http,
+                                     tokenStore: InMemoryTrackerTokenStore(), coordinator: .init())
+        do {
+            _ = try await service.homeReader.listItems(id: .list(14), offset: 0, limit: 20)
+            XCTFail("Account-only IDs must not be treated as public links")
+        } catch AppError.unauthorized {}
+        let link = "https://mdblist.com/lists/viewer/films"
+        do {
+            _ = try await service.resolveListLink(link + "/json?apikey=private")
+            XCTFail("Credentials must never reach the public feed")
+        } catch MDBListCatalogError.invalidLink {}
+        XCTAssertTrue(http.sent.isEmpty)
+        http.stub(pathSuffix: "/films/json", json: #"[{"error":"not public"}]"#)
+        do {
+            _ = try await service.resolveListLink(link)
+            XCTFail("Invalid feed must not be saved as a list")
+        } catch AppError.invalidResponse {}
+        XCTAssertThrowsError(try JSONDecoder().decode(MDBListPublicPath.self, from: Data(#""share/token""#.utf8)))
+    }
+
     func testSearchRequiresDiscoveryAndExplicitQueryAndPagesByRawResults() async throws {
         let http = RecordingHTTPClient()
         let client = MDBListClient(http: http, accessToken: "fixture")

@@ -28,6 +28,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     @ObservationIgnored public var resolveTrackingEpisode: (@MainActor @Sendable (Int, Int, Int) async throws -> MediaItem?)?
     @ObservationIgnored var watchlistCache: MDBListWatchlistDestination?
     @ObservationIgnored let historyReader = MDBListHistoryReader()
+    @ObservationIgnored private(set) var publicFeeds: MDBListPublicFeeds
     @ObservationIgnored private let auth: MDBListAuthService
     @ObservationIgnored private let tokenStore: any TrackerTokenStoring
     @ObservationIgnored private let coordinator: TrackerTokenCoordinator
@@ -66,6 +67,7 @@ public final class MDBListService: TrackerHistorySyncReading {
         self.tokenStore = tokenStore
         self.coordinator = coordinator
         auth = MDBListAuthService(config: config, http: http)
+        publicFeeds = MDBListPublicFeeds(http: http)
         tracking = TrackerActivationStore("mdblist", namespace: namespace, defaults: defaults, defaultEnabled: false)
         watchlist = TrackerActivationStore("mdblist.watchlist", namespace: namespace, defaults: defaults, defaultEnabled: false)
         phase = config.isConfigured ? .unknown : .unavailable
@@ -83,6 +85,12 @@ public final class MDBListService: TrackerHistorySyncReading {
     }
     public var connectionID: String? { currentConnection?.id }
     public var client: MDBListClient? { currentConnection?.client }
+    package var homeReader: any MDBListReading {
+        MDBListHomeReader(client: client, publicFeeds: publicFeeds)
+    }
+    package func expirePublicLists() async {
+        await publicFeeds.expire()
+    }
     public var trackingAdmissionID: String? { tracking.observedAdmission(for: connectionID) }
     public var watchlistAdmissionID: String? { watchlist.observedAdmission(for: connectionID) }
     public var isTrackingEnabled: Bool { trackingAdmissionID != nil }
@@ -116,6 +124,7 @@ public final class MDBListService: TrackerHistorySyncReading {
     public func setActiveProfile(namespace: String?) async {
         if self.namespace != namespace {
             self.namespace = namespace
+            publicFeeds = MDBListPublicFeeds(http: auth.http)
             disconnecting = false
             invalidate()
             tracking.setNamespace(namespace) { tokenStore.setNamespace(namespace) }

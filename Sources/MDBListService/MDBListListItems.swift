@@ -1,7 +1,7 @@
 import CoreModels
 import Foundation
 
-extension MDBListClient: MDBListReading {
+extension MDBListClient {
     public func listItems(id: Int, offset: Int, limit: Int) async throws -> MDBListPage {
         guard id > 0, offset >= 0, (1...1000).contains(limit) else { throw MDBListCatalogError.invalidPage }
         try await validateConnection()
@@ -164,6 +164,7 @@ struct MDBListItemsResponse: Decodable, Sendable {
         let ids: IDs?
         let imdb_id: String?
         let tvdb_id: Int?
+        let tvdbid: Int?
         let adult: Int?
 
         var titleValue: MDBListTitle? {
@@ -171,7 +172,7 @@ struct MDBListItemsResponse: Decodable, Sendable {
                   (adult ?? 0) == 0 else { return nil }
             return MDBListTitle(
                 title: title, year: release_year, tmdbID: ids?.tmdb ?? id,
-                imdbID: ids?.imdb ?? imdb_id, tvdbID: ids?.tvdb ?? tvdb_id,
+                imdbID: ids?.imdb ?? imdb_id, tvdbID: ids?.tvdb ?? tvdb_id ?? tvdbid,
                 isMovie: mediatype == "movie"
             )
         }

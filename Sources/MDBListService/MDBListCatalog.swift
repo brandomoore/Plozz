@@ -58,7 +58,9 @@ extension MDBListService {
 }
 
 struct MDBListCatalogLink {
-    let path: String
+    let publicPath: MDBListPublicPath
+    let slug: String
+    var path: String { "/lists/\(publicPath.rawValue)" }
 
     init(_ input: String) throws {
         guard let url = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -68,14 +70,41 @@ struct MDBListCatalogLink {
         else { throw MDBListCatalogError.invalidLink }
         var parts = url.percentEncodedPath.components(separatedBy: "/")
         if parts.last == "" { parts.removeLast() }
+        if parts.count == 5, parts.last == "json" { parts.removeLast() }
         guard parts.count == 4, parts[0] == "", parts[1] == "lists",
-              !["user", "share", "official", "recommended"].contains(parts[2].lowercased()),
-              parts[2...].allSatisfy({ component in
-                  !component.isEmpty && component.utf8.count <= 255 && component != "." && component != ".."
-                      && component.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
-              })
+              let publicPath = MDBListPublicPath(rawValue: parts[2...].joined(separator: "/"))
         else { throw MDBListCatalogError.invalidLink }
-        path = "/lists/\(parts[2])/\(parts[3])"
+        self.publicPath = publicPath
+        slug = parts[3]
+    }
+}
+
+package enum MDBListLinkSelection: Sendable {
+    case single(MDBListReference)
+    case choices([MDBListCatalogEntry])
+}
+
+extension MDBListService {
+    package func resolveListLink(_ input: String) async throws -> MDBListLinkSelection {
+        let route = try MDBListCatalogLink(input)
+        guard permitsTracking() else { throw CancellationError() }
+        if let connectionID {
+            let lists = try await withCatalogClient(connection: connectionID) { client in
+                try await client.publicLists(route: route)
+            }
+            // A single website feed cannot identify which half of a pair was selected.
+            guard lists.count == 1, let list = lists.first else { return .choices(lists) }
+            return .single(.init(id: .publicLink(route.publicPath, listID: list.id), title: list.name))
+        }
+        let revision = connectionRevision
+        _ = try await publicFeeds.page(route.publicPath, offset: 0, limit: 1)
+        try Task.checkCancellation()
+        guard connectionRevision == revision, permitsTracking() else { throw CancellationError() }
+        // The anonymous feed contains titles, not the list's display name.
+        let name = route.slug.split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .map { $0.lowercased() == "tv" ? "TV" : $0.capitalized }
+            .joined(separator: " ")
+        return .single(.init(id: .publicLink(route.publicPath, listID: nil), title: name.isEmpty ? route.slug : name))
     }
 }
 
@@ -159,7 +188,12 @@ public extension MDBListClient {
     }
 
     func publicLists(link: String) async throws -> [MDBListCatalogEntry] {
-        let route = try MDBListCatalogLink(link)
+        try await publicLists(route: MDBListCatalogLink(link))
+    }
+}
+
+extension MDBListClient {
+    fileprivate func publicLists(route: MDBListCatalogLink) async throws -> [MDBListCatalogEntry] {
         let response: MDBListLinkResponse = try await get(route.path)
         guard !response.lists.isEmpty else { throw AppError.notFound }
         let entries = response.lists.filter { $0.isPrivate == false }
