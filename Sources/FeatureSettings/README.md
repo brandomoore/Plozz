@@ -731,8 +731,8 @@ profiles on that device, not synced to other audio setups. Off selects the
 ordinary compatibility-surround bridge. Height-channel conversion is disabled.
 
 On Apple TV, **HDMI audio passthrough (Experimental)** is a separate device-local
-choice in Playback → Audio. It defaults to **Off**. Selecting **Standard** from
-Off or switching to **Include lossless formats** requires confirmation; cancelling
+choice in Playback → Audio. It defaults to **Off**. The picker lists formats
+for each option. Enabling passthrough or adding TrueHD and DTS-HD requires confirmation; cancelling
 keeps the previous choice. The setting applies to the next on-demand playback.
 It never changes the decoded fallback or syncs to another receiver.
 The menu stays editable on all outputs. Passthrough requires HDMI as the only audio output.

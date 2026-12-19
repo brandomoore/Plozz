@@ -202,15 +202,22 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         XCTAssertTrue(waitUntil { self.hasFocus(row) })
         XCTAssertTrue(row.isEnabled, "The saved preference must be editable without an HDMI receiver.")
         XCTAssertEqual(row.value as? String, "Off")
+        let standard = "Standard (AC-3, E-AC-3, DTS core)"
         for (option, accept, expected) in [
-            ("Standard", false, "Off"), ("Standard", true, "Standard"),
-            ("Include lossless formats", true, "Include lossless formats"), ("Off", false, "Off")
+            (standard, false, "Off"), (standard, true, "Standard"),
+            ("Standard + TrueHD & DTS-HD", true, "Standard + lossless"), ("Off", false, "Off")
         ] {
             XCUIRemote.shared.press(.select)
             let choice = app.cells.containing(.any, identifier: option).firstMatch
             XCTAssertTrue(choice.waitForExistence(timeout: 5))
             for _ in 0..<3 where !choice.hasFocus { XCUIRemote.shared.press(option == "Off" ? .up : .down) }
             XCTAssertTrue(waitUntil { choice.hasFocus })
+            if option == standard && !accept {
+                let menu = XCTAttachment(screenshot: app.screenshot())
+                menu.name = "HDMI format choices"
+                menu.lifetime = .keepAlways
+                add(menu)
+            }
             XCUIRemote.shared.press(.select)
             if option != "Off" {
                 let alert = app.alerts.firstMatch

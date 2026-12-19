@@ -12,7 +12,15 @@ public enum HDMIAudioPassthrough: String, CaseIterable, Sendable {
         switch self {
         case .off: "Off"
         case .standard: "Standard"
-        case .includeLossless: "Include lossless formats"
+        case .includeLossless: "Standard + lossless"
+        }
+    }
+
+    public var menuTitle: LocalizedStringResource {
+        switch self {
+        case .off: title
+        case .standard: "Standard (AC-3, E-AC-3, DTS core)"
+        case .includeLossless: "Standard + TrueHD & DTS-HD"
         }
     }
 

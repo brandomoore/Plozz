@@ -39,14 +39,14 @@ struct HDMIAudioPassthroughControl: View {
             SettingsMenuRow(title: "HDMI audio passthrough (Experimental)", value: Text(mode.title)) {
                 Picker("HDMI audio passthrough", selection: selection) {
                     ForEach(HDMIAudioPassthrough.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
+                        Text(option.menuTitle).tag(option)
                     }
                 }
             }
             .accessibilityIdentifier("hdmi-audio-passthrough")
             .focused($menuFocused)
         } description: {
-            Text("On Apple TV, go to Settings → Video and Audio → Audio Format. Continuous Audio Connection must be off, and HDMI must be the only audio output.\nStandard: AC-3, E-AC-3 and DTS core. The lossless option also tries TrueHD and DTS-HD.")
+            Text("HDMI only. Turn off Continuous Audio Connection in Apple TV Settings → Video and Audio → Audio Format.")
         }
         .alert("Enable experimental passthrough?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -55,9 +55,9 @@ struct HDMIAudioPassthroughControl: View {
             Button("Enable") { mode = choice }
         } message: { choice in
             if choice == .includeLossless {
-                Text("Connect Apple TV directly to a compatible receiver. TrueHD and DTS-HD may produce loud static or no sound. Lower the receiver volume before playing.")
+                Text("Lower the volume first. Incompatible equipment may produce loud static or no sound. Connect Apple TV directly to a compatible receiver for TrueHD and DTS-HD.")
             } else {
-                Text("An incompatible HDMI receiver may produce loud static or no sound. Lower the receiver volume before playing.")
+                Text("Lower the volume first. An incompatible TV or receiver may produce loud static or no sound.")
             }
         }
         .onChange(of: pending) { _, choice in

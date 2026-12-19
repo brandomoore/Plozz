@@ -583,12 +583,12 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(400))
         let text = try visibleText(in: window, attachment: "Playback-audio-output-group")
         for label in ["Prefer lossless audio", "regular HDMI ARC", "compressed audio",
-                      "HDMI audio passthrough", "Experimental", "DTS core", "TrueHD", "DTS-HD",
-                      "Video and Audio", "Audio Format", "Continuous Audio Connection", "must be off", "only audio output"] {
+                      "HDMI audio passthrough", "Experimental", "HDMI only", "Turn off Continuous Audio Connection",
+                      "Apple TV Settings", "Video and Audio", "Audio Format"] {
             XCTAssertTrue(text.contains(label), text)
         }
         for label in ["Spatial audio", "height channel support", "TrueHD Atmos",
-                      "DTS:X", "Rendering layout"] {
+                      "DTS:X", "Rendering layout", "DTS core", "DTS-HD"] {
             XCTAssertFalse(text.contains(label), text)
         }
     }
