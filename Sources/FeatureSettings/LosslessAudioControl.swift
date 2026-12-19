@@ -50,7 +50,7 @@ struct HDMIAudioPassthroughControl: View {
             .accessibilityIdentifier("hdmi-audio-passthrough")
             .focused($menuFocused)
         } description: {
-            Text("HDMI only. Turn off Continuous Audio Connection in Apple TV Settings → Video and Audio → Audio Format.")
+            Text("HDMI only. In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.")
         }
         .alert(Text(confirmationTitle), isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }

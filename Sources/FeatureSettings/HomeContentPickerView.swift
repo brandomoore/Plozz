@@ -17,6 +17,7 @@ struct HomeContentPickerView: View {
     let libraries: [AggregatedLibrary]
     let accounts: [ResolvedAccount]
     @Environment(\.homeContentSnapshot) private var homeSnapshot
+    @Environment(\.locale) private var locale
     @Environment(\.mdbListService) private var mdbList
     var allowsEmpty = true
     var creation: Creation?
@@ -133,7 +134,7 @@ struct HomeContentPickerView: View {
 
     private func matchesSearch(_ source: HomeContentSource) -> Bool {
         search.isEmpty || [
-            source.localizedTitle.map { String(localized: $0) }, source.title,
+            source.localizedTitle.map { SettingsSearchLabel.localized($0).resolved(locale: locale) }, source.title,
             accounts.first(where: source.matches)?.account.server.name,
             libraries.first { $0.key == source.libraryKey }?.library.title
         ].compactMap { $0 }.contains { $0.localizedStandardContains(search) }

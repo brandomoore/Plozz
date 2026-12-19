@@ -398,10 +398,9 @@ private struct NavigationTabPicker: View {
 
     private func matchesSearch(_ key: String, title: LocalizedStringResource?, content: [String]) -> Bool {
         guard !search.isEmpty else { return true }
-        var title = title
-        title?.locale = locale
+        let localizedTitle = title.map { SettingsSearchLabel.localized($0).resolved(locale: locale) }
         let alias = navigation.libraryLayout.customName(for: key, homeVisibility: visibility.visibility)
-        let text = (content + [title.map { String(localized: $0) }, alias].compactMap { $0 }).joined(separator: " ")
+        let text = (content + [localizedTitle, alias].compactMap { $0 }).joined(separator: " ")
         return search.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains(String($0)) }
     }
 

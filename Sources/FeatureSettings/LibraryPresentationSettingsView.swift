@@ -83,6 +83,7 @@ public struct LibraryPresentationSettingsView: View {
     private var libraryPicker: some View {
         SettingsPageScroll {
             HomeRowSearchField(prompt: "Search libraries or sources", query: $query)
+                .settingsSearchAnchor("edit-library")
             libraryChoices
         }
         .navigationTitle("Choose library")
@@ -418,6 +419,7 @@ struct LibraryDisplaySettingsView: View {
                         )
                     }
                     .settingsActionRow()
+                    .settingsSearchAnchor("edit-library")
                     .accessibilityIdentifier("edit-library-choose")
                 }
             }

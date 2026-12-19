@@ -719,7 +719,8 @@
       "kind": "input",
       "reason": "Reusable input renderer; configured call sites must carry coverage. The renderer's exact internal controls are separately checked.",
       "controls": {
-        "Sources/CoreUI/CollectionCoverLayoutPicker.swift|CollectionCoverLayoutPicker|body|Picker|Text(title)": 1
+        "Sources/CoreUI/CollectionCoverLayoutPicker.swift|CollectionCoverLayoutPicker|body|SettingsControlMenu|title": 1,
+        "Sources/CoreUI/CollectionCoverLayoutPicker.swift|CollectionCoverLayoutPicker|picker|Picker|Text(title)": 1
       }
     },
     "PlaybackVersionPreferencePicker": {
@@ -1303,6 +1304,331 @@
     "entry.anchorID": "Live TV subtitle variants reuse the ordinary style anchors; exhaustive CoreModels tests verify the mapping and exclude dual subtitles."
   },
   "exclusions": {
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|PlozziOSSettingsCategoryLabel( category: category, accounts: appModel.accounts, isAccountIncluded: { appModel.activeAccountIDs( for: appModel.profiles.activeProfileID ).contains($0) }, isSealed: category == .editHome && isParentalSealed )": {
+      "count": 1,
+      "reason": "Category navigation; search opens the individual setting rather than a category button.",
+      "covered_by": []
+    },
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsSplitView|body|Button|PlozziOSSettingsCategoryLabel( category: category, accounts: appModel.accounts, isAccountIncluded: { appModel.activeAccountIDs( for: appModel.profiles.activeProfileID ).contains($0) }, isSealed: category == .editHome && isParentalSealed )": {
+      "count": 1,
+      "reason": "Category navigation; search opens the individual setting rather than a category button.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|if draft.sources.count == 1 { let choice = HomeRowChoice(collectionSection: draft) HomeEditorRowLabel( title: Text(\"Sources\"), subtitle: sourceDescription(choice), value: draft.sources.first?.mdbList == nil ? nil : Text(verbatim: \"MDBList\"), subtitleProvider: choice.homeEditorProvider(in: accounts) ) } else { SettingsDisclosureLabel { Text(\"Sources\") } value: { if !draft.sources.isEmpty { Text(\"\\(draft.sources.count) selected\") } } }": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|listVisibility|Picker|\"Show\"": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|listVisibility|SettingsMenuRow|\"Show\"": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|Button|HomeEditorRowLabel( title: Text(\"Preview next source\"), value: Text(\"\\(index + 1) of \\(eligible.count)\"), accessory: \"arrow.clockwise\" )": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|Picker|\"Display\"": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|sourceDisplay|SettingsMenuRow|\"Display\"": {
+      "count": 1,
+      "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
+      "covered_by": ["home-row-arrangement"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|SettingsPageLink|HomeEditorRowLabel(title: Text(\"MDBList\"))": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|SettingsPageLink|HomeEditorRowLabel(title: Text(\"Selected\"), value: Text(selections.count, format: .number))": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|choice|Button|HomeEditorRowLabel( title: title, subtitle: subtitle, accessory: nil, selectionNumber: index.map { $0 + 1 }, subtitleProvider: account?.provider.kind )": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|choice|SettingsPageLink|HomeEditorRowLabel(title: title, subtitle: subtitle, subtitleProvider: account?.provider.kind)": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|containers|SettingsPageLink|HomeEditorRowLabel(title: playlists ? Text(\"Playlists\") : Text(\"Collections\"))": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentSelectionSummary|body|Button|HomeEditorRowLabel( title: title, subtitle: subtitle(for: source), accessory: \"minus.circle\", subtitleProvider: accounts.first(where: source.matches)?.provider.kind )": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Continue Watching settings\") }": {
+      "count": 1,
+      "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
+      "covered_by": ["continue-action"]
+    },
+    "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Customize hero\") }": {
+      "count": 1,
+      "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
+      "covered_by": ["hero-enabled"]
+    },
+    "Sources/FeatureSettings/HomeOptionsView.swift|HomeOptionsView|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Pinned rows\") }": {
+      "count": 1,
+      "reason": "Shortcut from Home options to an existing setting or its dependent editor.",
+      "covered_by": ["home-row-order"]
+    },
+    "Sources/FeatureSettings/HomeRowChoices.swift|HomeExistingRowsView|body|Button|HomeSectionChoiceLabel( choice: choice, accessory: \"plus\", accounts: accounts, visibility: settings )": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeRowChoices.swift|HomeRowSearchField|body|TextField|<dynamic>": {
+      "count": 1,
+      "reason": "Filters the currently presented row or library picker, not a stored preference.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/HomeRowOrderView.swift|HomeRowPins|body|Toggle|<dynamic>": {
+      "count": 1,
+      "reason": "Shuffle is anchored at its call site. Pinning requires choosing one of the current profile’s rows.",
+      "covered_by": ["home-row-order"]
+    },
+    "Sources/FeatureSettings/HomeRowOrderView.swift|HomeShuffleToggle|body|Toggle|<dynamic>": {
+      "count": 1,
+      "reason": "Shuffle is anchored at its call site. Pinning requires choosing one of the current profile’s rows.",
+      "covered_by": ["home-row-order"]
+    },
+    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|addSectionButton|Button|addSectionLabel": {
+      "count": 1,
+      "reason": "The shared Add row group anchors both platform-specific actions.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|addSectionButton|SettingsPageLink|addSectionLabel": {
+      "count": 1,
+      "reason": "The shared Add row group anchors both platform-specific actions.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|editor|Button|\"Pin row\"": {
+      "count": 1,
+      "reason": "Pinning is a contextual action for the selected Home row.",
+      "covered_by": ["home-row-order"]
+    },
+    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|editor|Button|\"Unpin row\"": {
+      "count": 1,
+      "reason": "Pinning is a contextual action for the selected Home row.",
+      "covered_by": ["home-row-order"]
+    },
+    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeAddSectionView|body|SettingsPageLink|HomeExistingRowLabel(choices: choices, accounts: accounts, settings: visibility.visibility) .padding(.horizontal, 20) .padding(.vertical, 16) #if os(iOS) .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius) #endif .contentShape(Rectangle())": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeAddSectionView|body|SettingsPageLink|HomeRowFanLabel(visibility: visibility.visibility)": {
+      "count": 1,
+      "reason": "Chooses or removes sources in the Add row flow; a row or library must be selected first.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeRowPresetPicker|control|SettingsMenuRow|\"Row preset\"": {
+      "count": 1,
+      "reason": "The inline and page presentations share the preset search destination.",
+      "covered_by": ["home-row-preset"]
+    },
+    "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryCoverPreview|body|Button|\"Retry\"": {
+      "count": 1,
+      "reason": "Retry reloads preview artwork for the selected library.",
+      "covered_by": ["library-covers"]
+    },
+    "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryDisplaySettingsView|rowEditor|Button|\"Reset\"": {
+      "count": 1,
+      "reason": "Reset applies to the selected library’s Recommended rows.",
+      "covered_by": ["recommended-row-layout"]
+    },
+    "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryPresentationSettingsView|body|Button|\"Close\"": {
+      "count": 1,
+      "reason": "Chooses a library or dismisses its chooser before editing it.",
+      "covered_by": ["edit-library"]
+    },
+    "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryPresentationSettingsView|libraryChoices|Button|HomeEditorRowLabel( title: library.library.displayName, subtitle: Text(verbatim: library.serverName), subtitleProvider: library.providerKind )": {
+      "count": 1,
+      "reason": "Chooses a library or dismisses its chooser before editing it.",
+      "covered_by": ["edit-library"]
+    },
+    "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryTabControls|body|Button|\"Reset\"": {
+      "count": 1,
+      "reason": "Reset acts on the library tabs group.",
+      "covered_by": ["library-tab-layout"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Load more\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Retry\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Search\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|\"Use link\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|Button|likedRead.failure == nil ? \"Load more\" : \"Retry\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"Filter lists\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"List name\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|body|TextField|\"MDBList URL\"": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListListPickerView.swift|MDBListPickerContent|rows|Button|SettingsDisclosureLabel { Text(verbatim: entry.name) } value: { if entry.isPrivate == true { Image(systemName: \"lock\").accessibilityLabel(\"Private\") } if source == .link, entry.mediaType == \"movie\" { Text(\"Movies\") } else if source == .link, entry.mediaType == \"show\" { Text(\"TV Shows\") } else if let owner = entry.owner { Text(verbatim: owner) } }": {
+      "count": 1,
+      "reason": "List lookup, filtering, pagination and selection belong to the MDBList source picker for a Home row.",
+      "covered_by": ["home-row-add"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Cancel\"": {
+      "count": 2,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Disconnect\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Open MDBList\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body|Button|\"Reconnect MDBList\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|cancelButton|Button|\"Cancel\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|disconnectButton|Button|\"Disconnect\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|recoveryRows|Button|\"Reconnect MDBList\"": {
+      "count": 1,
+      "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListConnectedSettings|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Compare watch history\") }": {
+      "count": 1,
+      "reason": "History comparison and export require a connected account and an explicit review.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListConnectedSettings|body|SettingsPageLink|SettingsDisclosureLabel { Text(\"Export server history\") }": {
+      "count": 1,
+      "reason": "History comparison and export require a connected account and an explicit review.",
+      "covered_by": ["mdblist-account"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListWatchlistSettings|body|Button|\"Cancel\"": {
+      "count": 1,
+      "reason": "Confirms or cancels the anchored watchlist toggle.",
+      "covered_by": ["mdblist-watchlist"]
+    },
+    "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListWatchlistSettings|body|Button|\"Enable sync\"": {
+      "count": 1,
+      "reason": "Confirms or cancels the anchored watchlist toggle.",
+      "covered_by": ["mdblist-watchlist"]
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|\"Refresh\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|\"Remove rating\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|if state.personalRating == rating { Label { score(rating) } icon: { Image(systemName: \"checkmark\") } } else { score(rating) }": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|Button|included ? \"Remove from MDBList watchlist\" : \"Add to MDBList watchlist\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListPersonalRatingSection|body|SettingsMenuRow|\"Your rating\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListSourceRatingsSection|body|Button|\"Show ratings\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/MDBListTitleActions.swift|MDBListTitleView|body|Button|\"Done\"": {
+      "count": 1,
+      "reason": "Rating and watchlist actions belong to the current media title, not global Settings.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationLibrariesDetailView|content|Button|\"Reset app tabs\"": {
+      "count": 1,
+      "reason": "Reset applies to the app navigation order.",
+      "covered_by": ["navigation-order"]
+    },
+    "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|body|Button|\"Close\"": {
+      "count": 1,
+      "reason": "Tab selection and dismissal are part of the Add tab picker.",
+      "covered_by": ["navigation-add-tab"]
+    },
+    "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|body|Button|\"Done\"": {
+      "count": 1,
+      "reason": "Tab selection and dismissal are part of the Add tab picker.",
+      "covered_by": ["navigation-add-tab"]
+    },
+    "Sources/FeatureSettings/NavigationLibrariesDetailView.swift|NavigationTabPicker|choice|Button|HStack(spacing: 12) { if let symbol = row.symbolName { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) } row.title Spacer() Image(systemName: included ? \"checkmark\" : \"plus.circle\").accessibilityHidden(true) }": {
+      "count": 1,
+      "reason": "Tab selection and dismissal are part of the Add tab picker.",
+      "covered_by": ["navigation-add-tab"]
+    },
+    "Sources/FeatureSettings/TrackerHistorySyncSettingsView.swift|TrackerHistorySyncNavigationRow|body|SettingsPageLink|SettingsDisclosureLabel { ExperimentalSettingsLabel(title: Text(\"2-way sync\")) }": {
+      "count": 1,
+      "reason": "Opens the current connection’s sync details in the history review flow.",
+      "covered_by": []
+    },
     "Sources/AppShelliOS/AddServerView.swift|AddServerView|body|Button|\"Cancel\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
@@ -1693,26 +2019,6 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSScreensNavigationSettingsView|body|Button|SettingsDisclosureLabel { Text(Page.navigation.title) }": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSScreensNavigationSettingsView|body|Button|SettingsDisclosureLabel { Text(Page.allScreens.title) }": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSScreensNavigationSettingsView|body|Button|SettingsDisclosureLabel { Text(page.title) }": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|PlozziOSSettingsCategoryLabel( category: category, accounts: appModel.accounts, isAccountIncluded: { appModel.activeAccountIDs( for: appModel.profiles.activeProfileID ).contains($0) } )": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|Label(KidsProfileCopy.nameAndAvatar, systemImage: \"person.crop.circle\")": {
       "count": 1,
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
@@ -1791,11 +2097,6 @@
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsSearchDestination|authorizationPrompt|Button|Text(KidsProfileCopy.parentalPIN)": {
       "count": 1,
       "reason": "Reopens the normal parental-PIN authorization sheet after cancellation; not a preference input.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsSplitView|body|Button|PlozziOSSettingsCategoryLabel( category: category, accounts: appModel.accounts, isAccountIncluded: { appModel.activeAccountIDs( for: appModel.profiles.activeProfileID ).contains($0) } )": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsSplitView|body|Button|Label(\"Profiles\", systemImage: \"person.2\") .frame( maxWidth: .infinity, alignment: .leading ) .contentShape(Rectangle())": {
@@ -2820,11 +3121,6 @@
         "card-label-view-episodes"
       ]
     },
-    "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|let choice = HomeRowChoice(collectionSection: draft) HomeEditorRowLabel( title: Text(\"Content\"), subtitle: draft.sources.isEmpty ? nil : choice.homeEditorSource(in: accounts), subtitleProvider: choice.homeEditorProvider(in: accounts) )": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|SettingsMenuRow|\"Sort\"": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
@@ -3042,27 +3338,7 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|Button|HomeEditorRowLabel(title: Text(\"Collections\"))": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|Button|HomeEditorRowLabel(title: Text(\"Playlists\"))": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|body|Button|\"Retry\"": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentPickerView|choice|SettingsCheckableRow|source.localizedTitle.map(Text.init) ?? Text(verbatim: source.title)": {
-      "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/HomeContentPickerView.swift|HomeContentSelectionSummary|body|Button|Label(\"Remove\", systemImage: \"xmark\") .labelStyle(.iconOnly) .settingsControlTarget()": {
       "count": 1,
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
@@ -3094,11 +3370,6 @@
         "home-row-arrangement"
       ]
     },
-    "Sources/FeatureSettings/HomeRowsSettingsView.swift|HomeSectionsSettingsView|addSectionButton|SettingsPageLink|Label(\"Add row\", systemImage: \"plus\") .font(.body.weight(.semibold)) .frame(maxWidth: .infinity, minHeight: 44)": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|ContinueWatchingActionControl|body|ViewCustomizationMenu|LocalizedStringResource( \"Tap action\", comment: \"Short label for the Continue Watching setting on iPhone and iPad that chooses whether tapping a movie or episode plays it or opens its detail page.\" )": {
       "count": 1,
       "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
@@ -3125,13 +3396,6 @@
       "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
       "covered_by": [
         "continue-playback-details"
-      ]
-    },
-    "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeAddSectionView|body|Button|HomeSectionChoiceLabel( choice: choice, accessory: \"plus\", accounts: accounts, visibility: visibility.visibility )": {
-      "count": 1,
-      "reason": "Existing choice/confirmation within an indexed editor. Search reaches the editor without selecting a runtime value or bypassing confirmation.",
-      "covered_by": [
-        "home-row-arrangement"
       ]
     },
     "Sources/FeatureSettings/HomeSectionSettingsViews.swift|HomeEditorSaveAction|body|Button|<dynamic>": {

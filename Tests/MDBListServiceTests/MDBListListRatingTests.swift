@@ -5,10 +5,10 @@ import Foundation
 import XCTest
 
 final class MDBListListRatingTests: XCTestCase {
-    func testAggregateVisibilityRespectsSpoilersSourceOrderAndCount() {
+    func testAggregateVisibilityRespectsSpoilersAndSelectedSourceOrder() {
         var item = MediaItem(id: "movie", title: "Film", kind: .movie)
         var settings = DetailPageSettings(
-            maxHeaderRatings: 1, ratingSourceOrder: [.imdb, .tmdb, .metacritic],
+            ratingSourceOrder: [.imdb, .tmdb, .metacritic],
             enabledRatingSources: [.tmdb, .metacritic]
         )
         let scores = [
@@ -23,11 +23,23 @@ final class MDBListListRatingTests: XCTestCase {
         item.isPlayed = true
         visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: spoilers)
         XCTAssertTrue(visibility.allowsScores)
-        XCTAssertEqual(visibility.visibleScores(scores).map(\.source), [.tmdb])
+        XCTAssertEqual(visibility.visibleScores(scores).map(\.source), [.tmdb, .metacritic])
         settings.showsHeaderRatings = false
         visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: spoilers)
         XCTAssertFalse(visibility.allowsScores)
         XCTAssertTrue(visibility.visibleScores(scores).isEmpty)
+    }
+
+    func testAggregateRatingsFollowCategoryOverridesEvenWhenLegacySelectionIsEmpty() {
+        var settings = DetailPageSettings(enabledRatingSources: [])
+        settings.setEnabled(true, provider: .init(.tmdb), for: .shows)
+        let score = ExternalRating(source: .tmdb, value: 7.4, scale: .outOfTen)
+        for kind: MediaItemKind in [.movie, .series] {
+            let item = MediaItem(id: "item", title: "Title", kind: kind)
+            let visibility = MDBListRatingVisibility(item: item, settings: settings, spoilers: .default)
+            XCTAssertEqual(visibility.allowsScores, kind == .series)
+            XCTAssertEqual(visibility.visibleScores([score]), kind == .series ? [score] : [])
+        }
     }
 
     func testRatingIsPreciseAndWritesAndRemovalUseEpisodeIDOnly() async throws {

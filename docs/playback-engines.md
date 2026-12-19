@@ -1579,8 +1579,9 @@ retention assertions; they do not establish physical-device frame pacing.
 Apple TV only, off by default. In Settings → Playback → Audio, **Standard**
 requests AC-3, E-AC-3 and DTS core. **Standard + lossless** additionally
 requests DTS-HD and TrueHD. Connect Apple TV directly to a compatible receiver
-for these formats. Turn off Continuous Audio Connection in Apple TV's Video
-and Audio → Audio Format settings. Lower the receiver volume first: incompatible
+for these formats. In Apple TV Settings → Video and Audio, turn off Enhance Dialogue
+and Reduce Loud Sounds. Under Audio Format, turn off Continuous Audio Connection
+and turn on Dolby Atmos. Start playback at low volume: incompatible
 equipment can produce loud static or silence even if tvOS accepts the output.
 App volume adjustments cannot safely scale the encoded signal.
 

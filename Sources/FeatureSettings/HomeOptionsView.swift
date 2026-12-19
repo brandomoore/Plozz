@@ -59,6 +59,7 @@ public struct HomeOptionsView: View {
             }
             SettingsSectionGroup("Appearance") {
                 Toggle("Show hero", isOn: $hero.settings.isEnabled)
+                    .settingsSearchAnchor("hero-enabled")
                     .accessibilityIdentifier("hero-enabled")
                 if hero.settings.isEnabled {
                     SettingsPageLink {
@@ -75,6 +76,7 @@ public struct HomeOptionsView: View {
                     SettingsDisclosureLabel { Text("Card labels") }
                 }
                 .settingsActionRow()
+                .settingsSearchAnchor("home-labels")
                 .accessibilityIdentifier("home-options-labels")
             }
             HomeHideWatchedControls(visibility: visibility)

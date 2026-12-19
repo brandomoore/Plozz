@@ -70,7 +70,7 @@ reload. A network outage can reuse an expired page; denied or missing lists cann
 Title actions require an unambiguous, item-level TMDb ID. Personal ratings
 use half steps from 1 to 10 for movies, shows and individual episodes. Movies
 and shows can also display attributed aggregate scores on request, respecting
-the profile's rating visibility, spoiler protection, source order and count.
+the profile's rating visibility, spoiler protection, source order and per-category selections.
 These scores never replace server metadata. Rating and Watchlist changes from
 the title's MDBList menu require a live connection.
 

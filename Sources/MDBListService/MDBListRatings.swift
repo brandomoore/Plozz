@@ -3,21 +3,25 @@ import Foundation
 
 package struct MDBListRatingVisibility {
     private let settings: DetailPageSettings
+    private let kind: MediaItemKind
     private let isAnime: Bool
     private let hidden: Bool
 
     package init(item: MediaItem, settings: DetailPageSettings, spoilers: SpoilerSettings) {
         self.settings = settings
-        isAnime = item.isLikelyAnime
+        kind = item.kind
+        isAnime = item.isAnimeForPresentation
         hidden = spoilers.shouldHideRatings(for: item)
     }
 
     package var allowsScores: Bool {
-        settings.showsHeaderRatings && !hidden && !settings.enabledRatingSources.isEmpty
+        guard settings.showsHeaderRatings, !hidden else { return false }
+        let category = RatingCategory(kind: kind, isAnime: isAnime)
+        return MDBListRating.sources.values.contains { settings.isEnabled(.init($0.0), for: category) }
     }
 
     package func visibleScores(_ ratings: [ExternalRating]) -> [ExternalRating] {
-        settings.headerRatings(from: ratings, isAnime: isAnime, hidesRatings: hidden)
+        settings.headerRatings(from: ratings, kind: kind, isAnime: isAnime, hidesRatings: hidden)
     }
 }
 
@@ -85,23 +89,21 @@ public extension MDBListClient {
 }
 
 private struct MDBListRating: Decodable, Sendable {
+    static let sources: [String: (RatingSource, RatingScale)] = [
+        "imdb": (.imdb, .outOfTen),
+        "tmdb": (.tmdb, .outOfTen),
+        "tomatoes": (.rottenTomatoes, .percent),
+        "popcorn": (.rottenTomatoesAudience, .percent),
+        "metacritic": (.metacritic, .outOfHundred),
+        "letterboxd": (.letterboxd, .outOfFive)
+    ]
+
     let source: String
     let value: Double?
     let votes: Int?
 
     var external: ExternalRating? {
-        let origin: RatingSource
-        let scale: RatingScale
-        switch source {
-        case "imdb": (origin, scale) = (.imdb, .outOfTen)
-        case "tmdb": (origin, scale) = (.tmdb, .outOfTen)
-        case "tomatoes": (origin, scale) = (.rottenTomatoes, .percent)
-        case "popcorn": (origin, scale) = (.rottenTomatoesAudience, .percent)
-        case "metacritic": (origin, scale) = (.metacritic, .outOfHundred)
-        case "letterboxd": (origin, scale) = (.letterboxd, .outOfFive)
-        default: return nil
-        }
-        guard let value, (0...scale.maximum).contains(value) else { return nil }
+        guard let (origin, scale) = Self.sources[source], let value, (0...scale.maximum).contains(value) else { return nil }
         return ExternalRating(source: origin, value: value, scale: scale, ratingCount: votes)
     }
 }

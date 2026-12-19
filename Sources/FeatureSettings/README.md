@@ -736,7 +736,8 @@ for each option. Enabling passthrough or choosing **Standard + lossless** requir
 keeps the previous choice. The setting applies to the next on-demand playback.
 It never changes the decoded fallback or syncs to another receiver.
 The menu stays editable on all outputs. Passthrough requires HDMI as the only audio output.
-Continuous Audio Connection must be off in Apple TV Settings → Video and Audio → Audio Format.
+In Apple TV Settings → Video and Audio, turn off Enhance Dialogue and Reduce Loud Sounds.
+Under Audio Format, turn off Continuous Audio Connection and turn on Dolby Atmos.
 Returning to HDMI alone lets a reloadable title retry the selected format.
 See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
 

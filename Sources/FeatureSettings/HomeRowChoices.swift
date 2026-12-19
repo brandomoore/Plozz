@@ -232,6 +232,7 @@ struct HomeExistingRowsView: View {
     let accounts: [ResolvedAccount]
     let onAdded: (HomeRowID) -> Void
     @Environment(\.homeContentSnapshot) private var snapshot
+    @Environment(\.locale) private var locale
     @State private var failed = false
     @State private var search = ""
     @State private var revision = 0
@@ -241,7 +242,8 @@ struct HomeExistingRowsView: View {
         let settings = visibility.visibility
         let choices = catalog.rowsToAdd(in: settings).filter { choice in
             search.isEmpty || [
-                settings.homeRowName(for: choice.id), choice.localizedTitle.map { String(localized: $0) },
+                settings.homeRowName(for: choice.id),
+                choice.localizedTitle.map { SettingsSearchLabel.localized($0).resolved(locale: locale) },
                 choice.title, choice.library?.library.title, choice.library?.serverName, choice.serverRow?.serverName
             ].compactMap { $0 }.contains { $0.localizedStandardContains(search) }
         }

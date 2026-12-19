@@ -108,6 +108,7 @@ public struct ProfileSourcesView: View {
                             SettingsDisclosureLabel { Label("Edit library", systemImage: "pencil") }
                         }
                         .settingsActionRow()
+                        .settingsSearchAnchor("edit-library")
                         .accessibilityIdentifier("sources-edit-library")
                     }
                     Button {
