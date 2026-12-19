@@ -109,6 +109,8 @@ trap 'apple_build_lease_signal_exit 129' HUP
 trap 'apple_build_lease_signal_exit 130' INT
 trap 'apple_build_lease_signal_exit 143' TERM
 trap cleanup_deploy_ios EXIT
+source tools/lib/local-build.sh
+lock_plozz_build deploy-ios write
 
 # --- Opt-in per-branch app (--branded) ---------------------------------------
 # Installs a SEPARATE app `com.thatcube.Plozz.<slug>` named "Plozz <slug>" so this

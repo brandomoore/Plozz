@@ -39,13 +39,12 @@ release_apple_build_lease() { :; }
 abandon_apple_build_lease() { :; }
 apple_build_lease_signal_exit() { exit "$1"; }
 """)
-            (tools / "lib/swift-package-storage.sh").write_text(
-                'configure_plozz_package_resolution() { PACKAGE_RESOLUTION_ARGS=(-skipPackageUpdates); }\n'
-            )
+            for helper in ["swift-package-storage.sh", "local-build.sh"]:
+                shutil.copyfile(ROOT / "tools/lib" / helper, tools / "lib" / helper)
             (tools / "run-bounded.py").write_text(
                 'import subprocess,sys\nsys.exit(subprocess.call(sys.argv[sys.argv.index("--")+1:]))\n'
             )
-            for helper in ["generate-project.sh", "l10n-prune-stale-products.sh"]:
+            for helper in ["generate-project.sh", "l10n-prune-stale-products.sh", "prepare-frame-ass-engine.sh"]:
                 path = tools / helper
                 path.write_text("#!/bin/bash\nexit 0\n")
                 path.chmod(0o755)
@@ -111,6 +110,9 @@ else:
         for args in self.run_wrapper("deploy-tv.sh", ["--sim-build"]):
             self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-Onone", args)
             self.assertIn("platform=tvOS Simulator,id=fixture-simulator", args)
+            derived = Path(args[args.index("-derivedDataPath") + 1])
+            self.assertEqual(derived.parts[-3:], (".build", "xcbuild", "tvos-debug"))
+            self.assertEqual(Path(args[args.index("-clonedSourcePackagesDirPath") + 1]), derived / "SourcePackages")
 
 
 if __name__ == "__main__":

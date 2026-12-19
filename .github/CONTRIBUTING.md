@@ -193,6 +193,31 @@ For the experimental native desktop build, run **PlozzMac** on My Mac
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
 
+For local command-line builds, use `tools/xcbuild.sh` instead of choosing a
+new DerivedData or package folder for each task:
+
+```bash
+tools/xcbuild.sh macos
+tools/xcbuild.sh ios --regen
+tools/xcbuild.sh tvos
+PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test \
+  -only-testing:PlozziOSPresentationTests/LibraryNavigationTests
+```
+
+The wrapper generates a missing project. Pass `--regen` after project inputs
+or source paths change. Debug app and hosted test builds reuse
+`.build/xcbuild/<platform>-debug` inside this checkout, including the private
+SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
+run gets its own `.build/xcresults` directory. Xcode still checks inputs and
+rebuilds changed code; the wrapper never installs a previous binary.
+
+Builds using the same folder wait automatically. Independent worktrees can
+build in parallel. Within a worktree, regenerating or moving `Plozz.xcodeproj`
+also waits for other participating builds. Keep manual Xcode runs, standalone
+generation and specialized workflows that don't take these locks separate.
+Use the existing package, focus, device, Preview and archive runners for those
+purposes; don't point custom overrides at another writer's folders.
+
 Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
 and in its provisioning profile. The iPhone app declares `LongFormVideo` as its

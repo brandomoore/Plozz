@@ -32,17 +32,14 @@ covers observation and capture only.
 
 Simulators give continuous video and full logs, and cost nothing on the device.
 
-**Build the presentation host** (UI harness, no signing):
+**Build the presentation host** (UI harness):
 
 ```bash
-tools/generate-project.sh                     # project.yml is the source of truth
-xcodebuild build -project Plozz.xcodeproj -scheme PlozziOSPresentationHost \
-  -destination 'platform=iOS Simulator,id=<UDID>' \
-  -derivedDataPath <owned derived data> CODE_SIGNING_ALLOWED=NO
+PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationHost
 ```
 
-Prefer an owned `-derivedDataPath` per lane; never reuse a path across concurrent
-runs (`build.db is locked` failures come from that, not from broken code).
+Use the [incremental build wrapper](../.github/CONTRIBUTING.md#building--running)
+for local simulator and Mac builds. Do not allocate per-task output folders.
 
 **Install and launch:**
 
@@ -173,13 +170,12 @@ another build/capture cycle.
 
 ## Automated checks without a user
 
-- **Unit/logic:** `swift test` for the affected package targets.
-- **UI:** `xcodebuild test -scheme <hosted scheme> -destination
-  'platform=iOS Simulator,id=<UDID>'`. Hosted flows that need `XCUIRemote` or a
+- **Unit/logic:** use the [package runner](../.github/CONTRIBUTING.md#tests) for the affected targets.
+- **UI:** `PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test`.
+  Hosted flows that need `XCUIRemote` or a
   tvOS simulator ≥ 18 cannot run on every host; say so instead of calling a
   focused run a full pass.
-- **tvOS compile:** `-destination 'generic/platform=tvOS Simulator'
-  CODE_SIGNING_ALLOWED=NO` — a compile check only, not a hosted test pass.
+- **tvOS compile:** `tools/xcbuild.sh tvos` — a compile check only, not a hosted test pass.
 - **Package resolution:** a pin that is only a branch tip upstream cannot be
   fetched by SHA. Fetch the branch and check the package workspace out at the
   commit, or SwiftPM fails with `Couldn't check out revision …`.
