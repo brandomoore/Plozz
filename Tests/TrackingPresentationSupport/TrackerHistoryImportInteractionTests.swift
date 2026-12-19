@@ -81,7 +81,7 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
     func testExportChangedTrackerStateRejectsDelivery() {
         launchExport("Jellyfin", arguments: ["--history-change-on-recheck"])
         confirmExport()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "changed after the comparison"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Watch history changed."))
             .firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         assertExportReport(writes: 0)
     }
@@ -309,7 +309,7 @@ final class TrackerHistoryImportInteractionTests: XCTestCase {
         launch(["--history-change-on-recheck"])
         select("jellyfin")
         confirm()
-        assertFailure(containing: "changed after the comparison")
+        assertFailure(containing: "Watch history changed.")
     }
 
     func testScopeChangesDuringRecheckRejectAllWrites() {
