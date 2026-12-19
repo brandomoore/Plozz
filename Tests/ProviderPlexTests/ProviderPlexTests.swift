@@ -2679,6 +2679,27 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertFalse(String(describing: locator).contains("TOKEN"))
     }
 
+    func testRecentMusicKeepsHealthySectionsButDoesNotReportAnOutageAsEmpty() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/library/sections", json: """
+        {"MediaContainer":{"Directory":[{"key":"1","type":"artist","title":"First"},
+        {"key":"2","type":"artist","title":"Second"}]}}
+        """)
+        stub.stub(pathSuffix: "/library/sections/1/all", json: "{}", status: 503)
+        stub.stub(pathSuffix: "/library/sections/2/all", json: """
+        {"MediaContainer":{"Metadata":[{"type":"album","ratingKey":"album","title":"Coast","lastViewedAt":100,"viewCount":1}]}}
+        """)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let albums = try await provider.recentlyPlayed(limit: 18)
+        XCTAssertEqual(albums.map(\.id), ["album"])
+        do {
+            _ = try await provider.recentlyPlayedTracks(limit: 18, libraryIDs: ["1"])
+            XCTFail("An unavailable music section is not empty history")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
     func testAudioPlaybackInfoReturnsCredentialFreeSource() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/library/metadata/song1", json: """

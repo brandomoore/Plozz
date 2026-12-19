@@ -11,13 +11,98 @@ import FeatureAuthCore
 
 @MainActor
 final class MusicLandingComparisonTests: XCTestCase {
+    private func makeSession() throws -> UserSession {
+        let server = MediaServer(id: "music", name: "Music", baseURL: try XCTUnwrap(URL(string: "https://music.invalid")),
+                                 provider: .jellyfin)
+        return UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture")
+    }
+
+    private func cancelPendingRefresh(_ model: MusicLandingViewModel, http: LandingHTTP) async {
+        let pending = expectation(description: "Refreshing history")
+        let gate = AsyncStream.makeStream(of: Void.self)
+        await http.holdHistory {
+            pending.fulfill()
+            var iterator = gate.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let refresh = Task { await model.load(retryDelays: []) }
+        await fulfillment(of: [pending], timeout: 3)
+        refresh.cancel()
+        gate.continuation.finish()
+        await refresh.value
+        XCTAssertTrue(model.hasPlaylists)
+    }
+
+    func testOnlySuccessfulEmptyRefreshClearsMusicAndItsSnapshot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = MusicLandingCache(directory: directory)
+        let session = try makeSession()
+        let http = LandingHTTP(visit: 0)
+        let context = MusicContext(accounts: [.init(account: Account(id: "account", from: session),
+                                                    provider: JellyfinProvider(session: session, http: http))])
+        let key = context.landingCacheKey
+        let initial = MusicLandingViewModel(context: context, cache: disk)
+        await initial.load(retryDelays: [])
+        let saved = await disk.snapshot(for: key)
+        XCTAssertEqual(saved?.albums.count, 18)
+        await http.respond(.failedHistory)
+        let reopened = MusicLandingViewModel(context: context, cache: disk)
+        await reopened.load(retryDelays: [])
+        XCTAssertTrue(reopened.hasPlaylists)
+        let afterFailure = await disk.snapshot(for: key)
+        XCTAssertEqual(afterFailure, saved)
+        await http.respond(.empty)
+        await cancelPendingRefresh(reopened, http: http)
+        let afterCancel = await disk.snapshot(for: key)
+        XCTAssertEqual(afterCancel, saved)
+        await reopened.load(retryDelays: [])
+        XCTAssertEqual(reopened.state, .empty)
+        let afterEmpty = await disk.snapshot(for: key)
+        XCTAssertNil(afterEmpty)
+        await http.respond(.failedHistory)
+        let fresh = MusicLandingViewModel(context: context, cache: disk)
+        await fresh.load(retryDelays: [])
+        XCTAssertEqual(fresh.state, .failed(.serverUnreachable))
+
+        let snapshot = try XCTUnwrap(saved)
+        await disk.store(snapshot, for: key)
+        await fresh.prefetch()
+        let afterFailedPrefetch = await disk.snapshot(for: key)
+        XCTAssertEqual(afterFailedPrefetch, saved)
+        await http.respond(.empty)
+        await fresh.prefetch()
+        let afterEmptyPrefetch = await disk.snapshot(for: key)
+        XCTAssertNil(afterEmptyPrefetch)
+    }
+
+    #if os(macOS)
+    func testRetainedMacLandingSurvivesCancellationButNotConfirmedEmptyRefresh() async throws {
+        let session = try makeSession()
+        let http = LandingHTTP(visit: 0)
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let owner = try MacLibrary(account: store.registerAuthenticatedSession(session).account, store: store, http: http)
+        defer { owner.deactivate() }
+        let section = MediaLibrary(id: "shelf", title: "Shelf", kind: .folder, isMusic: true)
+        owner.libraries = [section]
+        let model = owner.musicLanding(for: section)
+        await model.load(retryDelays: [])
+        XCTAssertTrue(model.hasPlaylists)
+        await http.respond(.failedHistory)
+        await model.load(retryDelays: [])
+        XCTAssertTrue(owner.musicLanding(for: section).hasPlaylists)
+        await http.respond(.empty)
+        await cancelPendingRefresh(model, http: http)
+        await model.load(retryDelays: [])
+        XCTAssertEqual(owner.musicLanding(for: section).state, .empty)
+    }
+    #endif
+
     func testReopeningMusicPublishesOnlyTheMatchingSnapshotWhileRefreshingAllRails() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let disk = MusicLandingCache(directory: directory)
-        let server = MediaServer(id: "music", name: "Music", baseURL: try XCTUnwrap(URL(string: "https://music.invalid")),
-                                 provider: .jellyfin)
-        let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture")
+        let session = try makeSession()
         let account = Account(id: "account", from: session)
         for iteration in 0...5 {
             let profile = "profile-\(iteration)"
@@ -75,10 +160,20 @@ final class MusicLandingComparisonTests: XCTestCase {
     }
 
     private actor LandingHTTP: HTTPClient {
+        enum Response { case populated, empty, failedHistory }
+        private var responseMode = Response.populated
+        private var historyGate: (@Sendable () async -> Void)?
         private var visit: Int
         private(set) var reads = 0
 
         init(visit: Int) { self.visit = visit }
+
+        func holdHistory(_ gate: @escaping @Sendable () async -> Void) { historyGate = gate }
+
+        func respond(_ mode: Response) {
+            responseMode = mode
+            reads = 0
+        }
 
         func start(visit: Int) {
             self.visit = visit
@@ -92,6 +187,14 @@ final class MusicLandingComparisonTests: XCTestCase {
                   let response = HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)
             else { throw AppError.invalidResponse }
             reads += 1
+            if type == "Audio", let gate = historyGate {
+                historyGate = nil
+                await gate()
+            }
+            if responseMode == .failedHistory, type == "Audio" { throw AppError.serverUnreachable }
+            if responseMode != .populated {
+                return (Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8), response)
+            }
             try await Task.sleep(for: .milliseconds(60))
             let name = type == "MusicAlbum" ? "Album" : type
             let items = (0..<18).map { index in

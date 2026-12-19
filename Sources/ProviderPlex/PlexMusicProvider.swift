@@ -144,14 +144,12 @@ extension PlexProvider: MusicProvider {
         // Pull each section's most-recent albums, then merge-sort by real play
         // recency and take the head. Never-played albums (no `lastViewedAt`) are
         // dropped — Plex sorts them last but still returns them.
-        var albums: [MusicAlbum] = []
-        for sectionID in sections {
-            let metas = (try? await client.recentlyViewedAlbums(
+        let albums = try await musicHistory(in: sections) { sectionID in
+            try await client.recentlyViewedAlbums(
                 sectionID: sectionID,
                 type: PlexMusicType.album,
                 limit: limit
-            )) ?? []
-            albums += metas
+            )
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }
                 .map(mapAlbum(_:))
         }
@@ -175,14 +173,12 @@ extension PlexProvider: MusicProvider {
         let sections = try await musicSectionDirectories(sectionFilter: sectionFilter).compactMap(\.key)
         guard !sections.isEmpty else { return [] }
 
-        var tracks: [MusicTrack] = []
-        for sectionID in sections {
-            let metas = (try? await client.recentlyViewedAlbums(
+        let tracks = try await musicHistory(in: sections) { sectionID in
+            try await client.recentlyViewedAlbums(
                 sectionID: sectionID,
                 type: PlexMusicType.track,
                 limit: limit
-            )) ?? []
-            tracks += metas
+            )
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }
                 .map(mapTrack(_:))
         }
@@ -208,7 +204,7 @@ extension PlexProvider: MusicProvider {
         // library scope doesn't apply. Plex stamps a playlist's `lastViewedAt` /
         // `viewCount` when it's played, so keep only played playlists and sort by
         // real recency — the same rule the album/track rails use.
-        let playlists = (try? await client.audioPlaylists()) ?? []
+        let playlists = try await client.audioPlaylists()
         return Array(
             playlists
                 .filter { ($0.viewCount ?? 0) >= 1 && ($0.lastViewedAt ?? 0) > 0 }

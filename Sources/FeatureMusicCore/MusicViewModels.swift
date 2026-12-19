@@ -121,6 +121,9 @@ public final class MusicLandingViewModel {
                     continue
                 }
                 if !isLoaded { state = .failed(error) }
+            } else if canConfirmEmpty {
+                state = .empty
+                await cache.remove(for: key)
             } else if !isLoaded {
                 state = .empty
             }
@@ -132,10 +135,18 @@ public final class MusicLandingViewModel {
     /// ready before the user ever opens the tab. Called as soon as music is
     /// detected.
     public func prefetch() async {
+        let revision = loadRevision
         let result = await fetchContent()
-        guard !Task.isCancelled, !result.content.isEmpty else { return }
-        await cache.store(result.content.snapshot, for: context.landingCacheKey)
+        guard !Task.isCancelled, revision == loadRevision else { return }
+        if !result.content.isEmpty {
+            await cache.store(result.content.snapshot, for: context.landingCacheKey)
+        } else if result.errors.isEmpty, canConfirmEmpty {
+            await cache.remove(for: context.landingCacheKey)
+        }
     }
+
+    // A cache-only presentation with no provider requests cannot confirm deletion.
+    private var canConfirmEmpty: Bool { sampleSize > 0 && !context.musicAccounts.isEmpty }
 
     /// Fetches every (account × kind) request — plus each account's recently
     /// played albums — concurrently, then collapses cross-server duplicates
