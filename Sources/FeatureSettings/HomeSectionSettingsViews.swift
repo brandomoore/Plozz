@@ -999,6 +999,7 @@ struct HomeCatalogStatus: View {
 
 struct HomeRowPresetPicker: View {
     let visibility: HomeLibraryVisibilityModel
+    var inline = false
     @State private var resetDefaults: HomeRowCustomization.Defaults?
 
     private var current: HomeRowCustomization.Defaults {
@@ -1010,27 +1011,7 @@ struct HomeRowPresetPicker: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                presetLabel
-                #if os(iOS)
-                Spacer(minLength: 12)
-                #endif
-                picker
-                    #if os(iOS)
-                    .fixedSize()
-                    #endif
-            }
-                #if !os(iOS)
-                .fixedSize(horizontal: true, vertical: false)
-                #endif
-            VStack(alignment: .leading, spacing: 4) {
-                presetLabel
-                picker.fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(minHeight: 44)
-        .confirmationDialog(
+        control.confirmationDialog(
             "Replace your row arrangement?",
             isPresented: Binding(
                 get: { resetDefaults != nil },
@@ -1052,6 +1033,40 @@ struct HomeRowPresetPicker: View {
             if resetDefaults == .matchServer { Text("Follow your servers' Home rows.") }
             else { Text("Start with rows across all libraries.") }
         }
+    }
+
+    @ViewBuilder private var control: some View {
+        if inline {
+            SettingsMenuRow(title: "Row preset", value: currentTitle) {
+                selectionPicker.labelsHidden()
+            }
+            .accessibilityIdentifier("home-row-preset")
+        } else {
+            standaloneControl
+        }
+    }
+
+    private var standaloneControl: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                presetLabel
+                #if os(iOS)
+                Spacer(minLength: 12)
+                #endif
+                picker
+                    #if os(iOS)
+                    .fixedSize()
+                    #endif
+            }
+                #if !os(iOS)
+                .fixedSize(horizontal: true, vertical: false)
+                #endif
+            VStack(alignment: .leading, spacing: 4) {
+                presetLabel
+                picker.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(minHeight: 44)
     }
 
     private var presetTitle: Text {

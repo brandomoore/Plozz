@@ -211,6 +211,24 @@ final class HomeScrollGestureTests: XCTestCase {
         let shuffle = app.switches["home-row-shuffle-daily"]
         XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
         XCTAssertEqual(shuffle.label, "Shuffle rows")
+        XCTAssertFalse(app.buttons["home-options-manage"].exists)
+        let preset = app.buttons["home-row-preset"]
+        XCTAssertEqual(preset.value as? String, "Match server")
+        let options = XCTAttachment(screenshot: app.screenshot())
+        options.name = "Home options with row preset"
+        options.lifetime = .keepAlways
+        add(options)
+        preset.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5)).tap()
+        tap("Combined rows")
+        let confirmation = app.staticTexts["Replace your row arrangement?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        if app.buttons["Cancel"].exists {
+            tap("Cancel")
+        } else {
+            app.otherElements["PopoverDismissRegion"].coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.95)).tap()
+        }
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(preset.value as? String, "Match server")
         XCTAssertTrue(app.switches["home-hide-watched-recently-added"].exists)
         XCTAssertTrue(app.switches["hero-hide-watched"].exists)
         XCTAssertFalse(app.buttons["home-options-pins"].exists)

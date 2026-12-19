@@ -11,33 +11,23 @@ public struct HomeOptionsView: View {
     private let visibility: HomeLibraryVisibilityModel
     private let libraries: [AggregatedLibrary]
     private let accounts: [ResolvedAccount]
-    private let spoilerSettings: SpoilerSettings
 
     public init(
         inventory: HomeSectionCatalogModel, visibility: HomeLibraryVisibilityModel,
-        libraries: [AggregatedLibrary], accounts: [ResolvedAccount], spoilerSettings: SpoilerSettings
+        libraries: [AggregatedLibrary], accounts: [ResolvedAccount]
     ) {
         self.inventory = inventory
         self.visibility = visibility
         self.libraries = libraries
         self.accounts = accounts
-        self.spoilerSettings = spoilerSettings
     }
 
     public var body: some View {
         @Bindable var hero = hero
         SettingsPageScroll {
             SettingsSectionGroup("Rows") {
-                SettingsPageLink {
-                    HomeSectionsSettingsView(
-                        libraries: libraries, accounts: accounts, visibility: visibility,
-                        inventory: inventory, spoilerSettings: spoilerSettings
-                    )
-                } label: {
-                    SettingsDisclosureLabel { Text("Manage rows") }
-                }
-                .settingsActionRow()
-                .accessibilityIdentifier("home-options-manage")
+                HomeRowPresetPicker(visibility: visibility, inline: true)
+                    .id(ObjectIdentifier(visibility))
                 HomeShuffleToggle(visibility: visibility, title: "Shuffle rows")
                 if visibility.visibility.shufflesRowsDaily {
                     SettingsPageLink {
@@ -51,8 +41,6 @@ public struct HomeOptionsView: View {
                     .settingsActionRow()
                     .accessibilityIdentifier("home-options-pins")
                 }
-            } footer: {
-                Text("Unpinned rows shuffle daily.")
             }
             SettingsSectionGroup("Appearance") {
                 Toggle("Show hero", isOn: $hero.settings.isEnabled)

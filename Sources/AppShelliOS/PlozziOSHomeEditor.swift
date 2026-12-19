@@ -394,8 +394,7 @@ struct PlozziOSHomeEditor: View {
     ) -> some View {
         switch destination {
         case .options:
-            HomeOptionsView(inventory: inventory, visibility: visibility, libraries: libraries,
-                            accounts: accounts, spoilerSettings: spoilers)
+            HomeOptionsView(inventory: inventory, visibility: visibility, libraries: libraries, accounts: accounts)
         case let .add(kind):
             HomeAddRowDestination(
                 kind, inventory: inventory, visibility: visibility, libraries: libraries,

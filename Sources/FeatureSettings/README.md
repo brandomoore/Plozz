@@ -1202,7 +1202,7 @@ watch history and planning-list behavior are documented in
   previewing another source never changes the rotation or the stored order.
   **Shuffle rows** changes the order daily, independently of source rotation.
   Pinned rows retain their positions, and switching shuffle off restores manual
-  order. On mobile, **Home options** exposes shuffle, Hero visibility and both
+  order. On mobile, **Home options** exposes the row preset, shuffle, Hero visibility and both
   hide-watched switches directly. **Pinned rows** appears when shuffle is on.
   Selection order determines the interleave; duplicate titles retain their
   existing cross-source identity and playback references. Unavailable saved

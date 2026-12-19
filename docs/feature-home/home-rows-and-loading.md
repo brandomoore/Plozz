@@ -623,9 +623,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   The editor keeps the saved preview until Home publishes the row, including
   an empty or failed result, or its source or viewer changes. The sample never
   enters the persisted Home snapshot. Reduce Motion skips the
-  rocking, arrival animation and zoom. **Home options** lets you shuffle rows,
-  show or hide the Hero and hide watched content without opening another page.
-  **Pinned rows** appears when shuffle is on. **Manage rows** includes presets;
+  rocking, arrival animation and zoom. **Home options** lets you choose a row
+  preset, shuffle rows, show or hide the Hero and hide watched content without
+  opening another page. **Pinned rows** appears when shuffle is on.
   **Customize hero** and **Card labels** open their detailed settings.
   Editing uses the saved order even when Home shuffles daily. **Done** returns
   to the same row when it has content.
