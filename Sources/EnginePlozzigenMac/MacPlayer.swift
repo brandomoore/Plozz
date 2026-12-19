@@ -723,6 +723,7 @@ package final class MacPlayer {
                     }
                     if case .url(let url) = input, !url.isFileURL, !video.suppressOrdinaryWatchReporting {
                         options.applyReadAhead(PlaybackReadAheadStore(defaults: deviceDefaults).load())
+                        options.applyRemoteMatroskaStartup(for: video, url: url)
                     }
                 } else {
                     options.applyUpscaling(PlaybackVideoUpscaling(settings.videoUpscaling))

@@ -878,6 +878,34 @@ final class MacPlaybackTests: XCTestCase {
         return .init(status: 206, headers: headers, body: media.subdata(in: start..<(last + 1)))
     }
 
+    func testRemoteMatroskaResumeBoundsTheOpeningReadAndPlaysFromTheSavedPosition() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "song-performance", withExtension: "mkv"))
+        let media = try Data(contentsOf: fixture)
+        let server = try LoopbackHTTPServer {
+            Self.mediaResponse($0, media: media, type: "video/x-matroska", etag: "\"fixture\"")
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("videos/42/stream")
+        let request = PlaybackRequest(
+            item: MediaItem(id: "42", title: "Orbit", kind: .movie), streamURL: url, startPosition: 15,
+            sourceMetadata: .init(container: "mkv", video: .init(codec: "h264"))
+        )
+        let player = try MacPlayer(url: url, title: request.item.title, request: .video(request))
+        player.volume = 0
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        defer { player.stop(); window.close() }
+        window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
+        window.orderBack(nil)
+        try await eventually("The resumed MKV did not advance from the saved position") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay
+                && player.engine.currentTime > request.startPosition + 0.5
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        let requests = await server.requests
+        let head = requests.first { $0.method == "GET" && $0.headers["range"]?.hasPrefix("bytes=0-") == true }
+        XCTAssertEqual(head?.headers["range"], "bytes=0-4194303")
+    }
+
     func testWebDAVPersonalVideoPlaybackAndProfileResumeIsolation() async throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
         let files = MacShareFixture(files: [

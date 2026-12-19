@@ -941,8 +941,8 @@ spatial scaling requires tvOS 27.2; earlier systems retain their existing fallba
 The fork also backports the [software VOD read-ahead fix](https://github.com/superuser404notfound/AetherEngine/commit/f9db2e897a1e762af56034d5f15b5229f1e8bf50):
 when video packets are stored far ahead of audio in a file, the decoder can read
 on to reach the audio without repeatedly buffering. Live playback keeps its packet cap.
-Plozz opts out of the engine's new progressive-segment default except for the
-existing eligible remote-file route; read-ahead and live buffering remain unchanged.
+On iOS and tvOS, Plozz opts out of progressive segments except for eligible
+remote HEVC files. Native macOS retains the engine's progressive VOD default.
 Plozz keeps reading embedded fonts at open so the overlay and frame renderer
 both have the authored typefaces for the first subtitle.
 VC-1 and WMV3 software decoding now uses frame threads. The fork retains
@@ -1306,7 +1306,20 @@ code, including MEL metadata conversion. Open-source licensing and Apple API ava
 are not a substitute for reviewing the actual shipped implementation and applicable
 third-party rights.
 
-## Remote HEVC Matroska startup
+## Remote Matroska startup
+
+On iOS, iPadOS, tvOS and native macOS, `EngineTransport` configures startup
+after resolving the source and applying the viewer's buffer preference. For
+original HTTP(S) H.264 and HEVC Matroska files, Aether requests the first
+4 MiB instead of 32 MiB on resume. Large headers may require another request.
+Starting from zero and later range reads keep their normal sizes.
+
+With **Video buffer** set to **Automatic** and a declared video bitrate of at
+least 16 Mbps, the native remux targets one-second segments instead of four.
+Keyframe spacing limits the actual cuts. Aether scales the automatic window
+to retain roughly 40 seconds; shorter cuts cost more temporary files and local
+requests. Explicit buffer presets retain their cuts and counts. The software
+decoder does not use this segment plan.
 
 When playing an original HTTP(S) file identified as HEVC in Matroska,
 Plozzigen lets AVPlayer read fragments of each local HLS segment as they are

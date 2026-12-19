@@ -210,6 +210,8 @@ targets:
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/caption-changes.mkv
         buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/song-performance.mkv
+        buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/embedded.mp4
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/anamorphic.mp4
