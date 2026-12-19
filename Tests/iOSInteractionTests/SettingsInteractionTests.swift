@@ -1030,7 +1030,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["All Libraries"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.tabBars.buttons["More"].exists)
         app.buttons["All Libraries"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["All Libraries"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.scrollViews["library-page"].staticTexts["All Libraries"].waitForExistence(timeout: 5), app.debugDescription)
         capture("five-explicit-pages")
     }
 

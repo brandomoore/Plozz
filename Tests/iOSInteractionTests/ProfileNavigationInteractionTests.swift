@@ -64,20 +64,27 @@ final class ProfileNavigationInteractionTests: XCTestCase {
         let profiles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings for "))
         XCTAssertTrue(profiles.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
         let homeFrame = profiles.firstMatch.frame
+        select("Downloads")
+        let downloads = app.staticTexts["Downloads"].firstMatch
+        XCTAssertTrue(downloads.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let reference = downloads.frame
+        capture("downloads-header-\(layout.label)")
         movies.tap()
         let profile = app.buttons["library-profile-menu"]
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
         XCTAssertEqual(profiles.count, 1)
         XCTAssertFalse(app.buttons["library-edit"].exists)
         XCTAssertFalse(app.buttons["BackButton"].exists)
+        let title = app.scrollViews["library-page"].staticTexts["Movies"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(title.frame.minX, reference.minX, accuracy: 1)
+        XCTAssertEqual(title.frame.midY, reference.midY, accuracy: 1)
+        XCTAssertEqual(title.frame.height, reference.height, accuracy: 1)
         if layout.label == "vertical" {
             XCTAssertEqual(profile.frame.midX, homeFrame.midX, accuracy: 2)
             XCTAssertEqual(profile.frame.midY, homeFrame.midY, accuracy: 2)
         } else {
-            let title = app.navigationBars["Movies"].staticTexts["Movies"].firstMatch
-            XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
-            XCTAssertGreaterThan(title.frame.height, 30)
-            XCTAssertLessThan(title.frame.midX, app.frame.midX)
+            XCTAssertEqual(title.frame.midY, profile.frame.midY, accuracy: 1)
         }
         capture("pinned-library-\(layout.label)")
         profile.tap()
@@ -93,6 +100,8 @@ final class ProfileNavigationInteractionTests: XCTestCase {
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
         app.buttons["library-mode-titles"].tap()
         XCTAssertTrue(app.staticTexts["Navigation item 01"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.frame.midY, reference.midY, accuracy: 1)
+        capture("pinned-library-browse-\(layout.label)")
         if layout.label == "vertical" {
             XCTAssertEqual(profile.frame.midX, homeFrame.midX, accuracy: 2)
             XCTAssertEqual(profile.frame.midY, homeFrame.midY, accuracy: 2)

@@ -352,8 +352,9 @@ struct PresentationHostApp: App {
             if ProcessInfo.processInfo.arguments.contains("--default-navigation") {
                 model.settings.navigation.resetLibraryLayout()
             } else if ProcessInfo.processInfo.arguments.contains("--five-navigation-pages") {
-                let five = NavigationDestinationDefaults.iOSDefaultVisibleKeys
-                    + [NavigationLibraryLayout.allLibrariesKey, "navigation-library:movies"]
+                let five = [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.downloadsKey,
+                            NavigationLibraryLayout.searchKey, NavigationLibraryLayout.allLibrariesKey,
+                            "navigation-library:movies"]
                 model.settings.navigation.applyLibrarySections(
                     .init(enabled: five, disabled: available.filter { !five.contains($0) }),
                     available: available,

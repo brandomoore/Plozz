@@ -1,6 +1,6 @@
 # AppShell
 
-Mobile Downloads and Music use a large leading title beside their
+Mobile Downloads, Music and pinned libraries use a large leading title beside their
 circular page actions. This single header row scrolls with the content. More
 navigation and the regular-width sidebar toggle retain their native bar.
 Profiles, the Downloads gear and Discover filter share
@@ -678,8 +678,8 @@ enabled video libraries as native tab/sidebar destinations. Its navigation
 editor uses the same inventory and profile-scoped hide/order preferences.
 Library routes keep account-qualified identity and use the existing library
 browser; long lists use native overflow rather than dropping destinations.
-Direct library tabs use Watchlist's native large title. More and pushed
-libraries keep their inline title and Back action. On an editable library
+Direct library tabs share the scrolling page header with Downloads. More and
+pushed libraries keep their inline title and Back action. On an editable library
 tab, including one under More, the profile menu offers **Edit library** and
 **Settings**. A library pushed from another page keeps its own edit action
 without inheriting the tab's profile menu.
