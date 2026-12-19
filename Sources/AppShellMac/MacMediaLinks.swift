@@ -39,6 +39,11 @@ final class MacMediaLinks {
             if MediaDeepLink.hasReservedRoute(url) { cancel(); session.failure = "Title unavailable" }
             return
         }
+        receive(link, in: session)
+    }
+
+    func receive(_ link: MediaDeepLink, in session: MacSession) {
+        guard session.mediaLinks === self else { return }
         cancel()
         inbox.receive(link, context: session.linkContext)
         update(in: session)
@@ -124,6 +129,7 @@ final class MacMediaLinks {
         let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: request.scope.hiddenLibraries)
         func current() -> Bool {
             !Task.isCancelled && isCurrent() && self.request === request && session.library === root &&
+                (request.link.videoAction == nil || !session.offlineMode) &&
                 outgoing === session.player &&
                 session.linkContext.scope == request.scope && session.linkContext.ready &&
                 session.authorizesLinks(to: root) && accounts.allSatisfy { root.source($0.account.id)?.authorized == true }
@@ -156,7 +162,35 @@ final class MacMediaLinks {
             }
             let item = match.pinningMediaLinkSource(id)
             let playback: Playback?
-            if request.link.play {
+            if request.link.videoAction == .addToWatchlist || request.link.videoAction == .removeFromWatchlist {
+                let target = try await owner.heroWatchlistItem(item)
+                guard current(), target.id == item.id, target.kind == item.kind,
+                      target.sourceAccountID == id, owner.canToggleFavorite(target),
+                      scope.allows(accountID: id, libraryID: target.libraryID ?? item.libraryID) else {
+                    throw AppError.accessRestricted
+                }
+                if target.isFavorite != (request.link.videoAction == .addToWatchlist) {
+                    try await owner.toggle(target, favorite: true)
+                }
+                return
+            } else if request.link.videoAction == .trailer {
+                let settings = root.viewer.heroBackground
+                guard settings.settings.trailerSources.allowsServerTrailers,
+                      !session.spoilers.shouldHideText(for: item) else { throw AppError.accessRestricted }
+                let extras = try await owner.provider.extras(for: item.id)
+                guard current(), !session.spoilers.shouldHideText(for: item) else { return }
+                let trailers = MediaExtra.ordered(extras).filter { $0.kind == .trailer }.map(\.playbackItem)
+                guard let trailer = trailers.first(where: {
+                    settings.settings.trailerSources.allows($0) && $0.sourceAccountID.map { $0 == id } != false &&
+                        scope.allows(accountID: id, libraryID: $0.libraryID ?? item.libraryID) &&
+                        ($0.youTubeTrailerWatchURL != nil || ($0.locallyValidatedPlayableSource && !$0.opensExternalSource))
+                }) else { throw AppError.notFound }
+                if let url = trailer.youTubeTrailerWatchURL {
+                    guard NSWorkspace.shared.open(url) else { throw AppError.notFound }
+                    return
+                }
+                playback = Playback(request: request, item: trailer.taggingSource(id), version: nil)
+            } else if request.link.play {
                 let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: item, provider: owner.provider, scope: scope)
                 guard current() else { return }
                 guard target.sourceAccountID == id, !target.opensExternalSource else { throw AppError.notFound }
@@ -180,7 +214,7 @@ final class MacMediaLinks {
             guard let playback, self.request === request, authorized(playback, in: session),
                   session.linkContext.ready, outgoing === session.player else { return }
             let settings = root.playback.settings
-            if playback.item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu,
+            if !playback.item.isTrailer, playback.item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu,
                settings.shouldAskBeforeResuming(at: playback.item.resumePosition) {
                 resume = playback
             } else {

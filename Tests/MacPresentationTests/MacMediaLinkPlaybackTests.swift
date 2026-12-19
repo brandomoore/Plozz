@@ -8,9 +8,111 @@ import Vision
 import XCTest
 @testable import AppShellMac
 @testable import EnginePlozzigenMac
+@testable import PlozzMac
 
 @MainActor
 final class MacMediaLinkPlaybackTests: XCTestCase {
+    func testSpokenSearchOpensTheBrowserAndSubmitsTheTerm() async throws {
+        let searched = expectation(description: "Search reached the active server")
+        searched.assertForOverFulfill = false
+        let session = try await makeSession(searched: searched)
+        MacVoice.current = session
+        defer { MacVoice.current = nil }
+        let intent = SearchPlozz()
+        intent.query = "  coastline  "
+        _ = try await intent.perform()
+        let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.setContentSize(.init(width: 960, height: 540))
+        window.orderBack(nil)
+        defer { window.close() }
+        await fulfillment(of: [searched], timeout: 8)
+        XCTAssertNil(session.voice.search)
+        XCTAssertNil(session.player)
+    }
+
+    func testSpokenVideoUsesResumeChoicesAndRejectsLockedViewers() async throws {
+        let session = try await makeSession()
+        MacVoice.current = session
+        defer { MacVoice.current = nil }
+        let play = PlayPlozzVideoIntent()
+        play.term = "  resume  "
+        _ = try await play.perform()
+        let links = session.mediaLinks
+        await links.resolve(in: session) { XCTAssertEqual($0.id, "resume") }
+        XCTAssertEqual(links.resume?.item.id, "resume")
+        XCTAssertNil(session.player)
+        links.cancel()
+        try await session.setProfilePIN("4567")
+        session.lockCurrentProfile()
+        do {
+            _ = try await play.perform()
+            XCTFail("A locked viewer must not receive a Siri request")
+        } catch let failure as MacVoiceFailure {
+            XCTAssertEqual(failure.error, .accessRestricted)
+        }
+        XCTAssertFalse(links.active)
+    }
+
+    func testSpokenTrailerUsesAllowedExtraInsteadOfPlayingTheMovie() async throws {
+        let session = try await makeSession()
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.heroBackground.settings.trailerSources = .off
+        try session.openSpokenVideo("direct", action: .trailer)
+        await session.mediaLinks.resolve(in: session) { _ in XCTFail("Trailers are off") }
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(session.failure)
+        session.failure = nil
+        viewer.heroBackground.settings.trailerSources = .serverOnly
+        try session.openSpokenVideo("direct", action: .trailer)
+        await session.mediaLinks.resolve(in: session) { XCTAssertEqual($0.id, "direct") }
+        try await wait("Trailer preparation didn't finish") { !session.busy }
+        guard case .video(let video) = session.player?.request else { return XCTFail("Missing trailer") }
+        XCTAssertEqual(video.item.id, "intro")
+        XCTAssertEqual(video.startPosition, 0)
+        XCTAssertTrue(video.suppressOrdinaryWatchReporting)
+        XCTAssertEqual(session.player?.engine.volume, 0)
+    }
+
+    func testSpokenLiveChannelRejectsAmbiguousAndHiddenMatches() async throws {
+        let session = try await makeSession(live: true)
+        let root = try XCTUnwrap(session.library)
+        do {
+            try await session.tuneSpokenChannel("7")
+            XCTFail("Duplicate channel numbers must not select the first match")
+        } catch AppError.conflict {}
+        XCTAssertNil(session.player)
+        let model = root.liveCatalog.model
+        let station = try XCTUnwrap(model.unhiddenCatalogChannels.first { $0.name == "Coast" })
+        XCTAssertTrue(model.hideChannel(station))
+        do {
+            try await session.tuneSpokenChannel("Coast")
+            XCTFail("A hidden channel must not tune")
+        } catch AppError.notFound {}
+        XCTAssertNil(session.player)
+        try await session.tuneSpokenChannel("7", source: "Cinema")
+        try await wait("Station preparation didn't finish") { !session.busy }
+        XCTAssertTrue(session.player?.isLive == true)
+        XCTAssertEqual(session.player?.title, "Nature")
+        XCTAssertEqual(session.player?.engine.volume, 0)
+        XCTAssertThrowsError(try session.seekFromVoice(20))
+    }
+
+    func testSpokenWatchlistSetsMembershipWithoutOpeningOrPlaying() async throws {
+        let session = try await makeSession()
+        let library = try XCTUnwrap(session.library)
+        for adding in [true, true, false, false] {
+            try session.openSpokenVideo("advertised", action: adding ? .addToWatchlist : .removeFromWatchlist)
+            await session.mediaLinks.resolve(in: session) { _ in XCTFail("Unexpected navigation") }
+            XCTAssertNil(session.failure)
+            let saved = try await library.savedItems()
+            XCTAssertEqual(saved.map(\.id), adding ? ["advertised"] : [])
+        }
+        XCTAssertNil(session.player)
+    }
+
     func testMountedVideoReplacedByLatestLinkAndSameTitleCanPlayAgain() async throws {
         let session = try await makeSession()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
@@ -374,15 +476,36 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertEqual(engine.volume, 0)
     }
 
-    private func makeSession(previews: Bool = false, advertised: Bool = false) async throws -> MacSession {
+    private func makeSession(previews: Bool = false, advertised: Bool = false, live: Bool = false,
+                             searched: XCTestExpectation? = nil) async throws -> MacSession {
         actor Watchlist {
             private(set) var saved = false
-            func save() { saved = true }
+            func change(to value: Bool) -> Bool {
+                guard saved != value else { return false }
+                saved = value
+                return true
+            }
         }
         let watchlist = Watchlist()
         let movie = try Data(contentsOf: movieURL())
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
+            if request.target.contains("searchTerm=coastline") { searched?.fulfill() }
+            if live {
+                switch path {
+                case "/LiveTv/Info": return .json(#"{"IsEnabled":true}"#)
+                case "/LiveTv/Channels":
+                    return .json(#"{"Items":[{"Id":"1","Name":"Coast","ChannelNumber":"7"},{"Id":"2","Name":"Nature","ChannelNumber":"7"}]}"#)
+                case "/Items/2/PlaybackInfo":
+                    return .json(#"{"PlaySessionId":"watch","MediaSources":[{"Id":"station","LiveStreamId":"live","Container":"ts","SupportsDirectStream":true}]}"#)
+                case "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+                default: break
+                }
+            }
+            if path == "/Users/viewer/Items/direct/LocalTrailers" {
+                return .json(#"[{"Id":"intro","Type":"Trailer","Name":"Preview"}]"#)
+            }
+            if path == "/Users/viewer/Items/direct/SpecialFeatures" { return .json("[]") }
             if previews, path == "/Items/direct/Intros" {
                 if advertised {
                     return .json("""
@@ -393,8 +516,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
                 return .json(#"{"Items":[{"Id":"intro","Type":"Video","Name":"Opening"},{"Id":"studio","Type":"Video","Name":"Studio"}]}"#)
             }
             if path.hasPrefix("/Users/viewer/FavoriteItems/") {
-                guard path == "/Users/viewer/FavoriteItems/advertised", request.method == "POST" else { return .init(status: 403) }
-                await watchlist.save()
+                guard path == "/Users/viewer/FavoriteItems/advertised", ["POST", "DELETE"].contains(request.method),
+                      await watchlist.change(to: request.method == "POST") else { return .init(status: 403) }
                 return .init(status: 204)
             }
             if path == "/Users/viewer/Items", request.target.contains("IsFavorite"), await watchlist.saved {
@@ -405,7 +528,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
                 {"Id":"\(id)","Type":"\(id == "intro" || id == "studio" ? "Video" : "Movie")","Name":"\(id)","RunTimeTicks":350000000,
                  "UserData":{"PlaybackPositionTicks":\(id == "resume" ? 150000000 : 0)}}
                 """
-                if path == "/Users/viewer/Items", request.target.contains("Ids=\(id)") {
+                if path == "/Users/viewer/Items",
+                   request.target.contains("Ids=\(id)") || request.target.contains("searchTerm=\(id)") {
                     return .json(#"{"Items":[\#(item)],"TotalRecordCount":1}"#)
                 }
                 if path == "/Users/viewer/Items/\(id)" { return .json(item) }
@@ -427,7 +551,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
         addTeardownBlock {
             await MainActor.run {
                 session.mediaLinks.cancel()

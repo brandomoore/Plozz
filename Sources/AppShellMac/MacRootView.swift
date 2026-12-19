@@ -809,6 +809,7 @@ public final class MacSession {
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
+    let voice = MacVoiceRequests()
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
     let cloud: MacCloudSync
@@ -858,6 +859,7 @@ public final class MacSession {
     }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
+    @ObservationIgnored private var playbackOwner: (accountID: String, activation: String)?
     let versionChoice = PlaybackVersionChoiceModel()
     let cinema = MacCinemaPreviews()
     let resumeChoice = MacResumeChoice()
@@ -2366,6 +2368,14 @@ public final class MacSession {
         playVideo(item, quality: quality, playlist: nil, replacing: current)
     }
 
+    func acceptsPlaybackCommands(for player: MacPlayer) -> Bool {
+        guard self.player === player, !busy, !switchingProfile else { return false }
+        if player.isMusic && !musicLibrariesAvailable { return false }
+        guard let playbackOwner else { return true }
+        guard let owner = library?.source(playbackOwner.accountID) else { return false }
+        return owner.contextID == playbackOwner.activation && owner.authorized && profileID == owner.profileID
+    }
+
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
         if let trackers, let owner {
             player.onPlaybackReport = trackers.reporter(for: owner)
@@ -2415,13 +2425,11 @@ public final class MacSession {
                 owner.musicHistoryRevision &+= 1
             }
         }
+        playbackOwner = owner.map { ($0.account.id, $0.contextID) }
         if publishesSystemPlayback {
-            let requiresOwner = owner != nil
-            player.enableSystemPlayback { [weak self, weak player, weak owner] in
-                guard let self, let player, self.player === player, !self.busy, self.unlockRequest == nil else { return false }
-                if player.isMusic && !self.musicLibrariesAvailable { return false }
-                guard let owner else { return !requiresOwner }
-                return self.library?.source(owner.account.id) === owner && owner.authorized && self.profileID == owner.profileID
+            player.enableSystemPlayback { [weak self, weak player] in
+                guard let player else { return false }
+                return self?.acceptsPlaybackCommands(for: player) == true
             }
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
@@ -2613,6 +2621,7 @@ public final class MacSession {
         closing = player.stop()
         closingMusicReports = player.isMusic
         self.player = nil
+        playbackOwner = nil
     }
 }
 

@@ -78,6 +78,11 @@ public protocol MusicProvider: Sendable {
     /// method.
     func recentlyPlayedPlaylists(limit: Int, libraryIDs: [String]?) async throws -> [MusicPlaylist]
 
+    /// Search a visible music library without enumerating the whole collection.
+    /// Playlists may be account-wide. The caller must still check exact names.
+    func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage
+    func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack]
+
     /// Full detail for a single artist.
     func artist(id: String) async throws -> MusicArtist
 
@@ -149,6 +154,29 @@ public extension MediaProvider {
 // (e.g. browse before playback) without breaking the build, exactly like the
 // optional subtitle defaults on `MediaProvider`.
 public extension MusicProvider {
+    func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        throw AppError.notFound
+    }
+
+    /// Backends whose artist IDs belong to a single library expose albums as children.
+    func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack] {
+        guard !artistID.isEmpty, !libraryID.isEmpty else { throw AppError.accessRestricted }
+        var songs: [MusicTrack] = []
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            let albums = try await musicItems(in: artistID, kind: .album,
+                                              page: .init(startIndex: seen.count, limit: 100), libraryIDs: [libraryID])
+            for album in albums.albums {
+                try Task.checkCancellation()
+                guard !album.id.isEmpty, seen.insert(album.id).inserted else { throw AppError.invalidResponse }
+                songs += try await tracks(in: album.id)
+            }
+            if !albums.hasMore { return songs }
+            guard !albums.albums.isEmpty else { throw AppError.invalidResponse }
+        }
+    }
+
     func artist(id: String) async throws -> MusicArtist {
         MusicArtist(id: id, name: "")
     }

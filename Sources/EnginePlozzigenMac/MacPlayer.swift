@@ -1042,16 +1042,31 @@ package final class MacPlayer {
             (state == .playing || state == .paused) && panelSettings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
+    private var canToggle: Bool {
+        !stopped && previewTimeline?.interacting != true && (state == .playing || state == .paused)
+    }
+
+    package func setPlaying(_ play: Bool) throws {
+        guard canToggle else { throw AppError.accessRestricted }
+        guard (state == .playing) != play else { return }
+        previewTimeline?.paused = !play
+        if play { engine.play() } else { engine.pause() }
+        reveal(after: .playPause)
+    }
+
     package func toggle() {
-        guard !stopped, previewTimeline?.interacting != true, state == .playing || state == .paused else { return }
+        guard canToggle else { return }
         previewTimeline?.paused = state == .playing
         engine.togglePlayPause()
         reveal(after: .playPause)
     }
 
-    package func skip(_ offset: Double) { seek(previewOffset + (pendingPosition ?? engine.currentTime) + offset) }
-    package func skipBackward() { skip(-backward.seconds) }
-    package func skipForward() { skip(forward.seconds) }
+    @discardableResult
+    package func skip(_ offset: Double) -> Bool {
+        seek(previewOffset + (pendingPosition ?? engine.currentTime) + offset) != nil
+    }
+    @discardableResult package func skipBackward() -> Bool { skip(-backward.seconds) }
+    @discardableResult package func skipForward() -> Bool { skip(forward.seconds) }
 
     @discardableResult
     package func seek(_ time: Double) -> Task<Void, Never>? {

@@ -118,6 +118,34 @@ public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityRep
         return [MediaLibrary(id: "music", title: session.server.name, kind: .folder, isMusic: true)]
     }
 
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard libraryID == "music", !term.isEmpty else { throw AppError.accessRestricted }
+        guard page.startIndex >= 0, page.startIndex < Int.max - 501, page.limit > 0 else { throw AppError.invalidResponse }
+        if kind == .playlist {
+            return try await musicItems(in: "", kind: kind, page: page, libraryIDs: [libraryID])
+        }
+        guard kind != .genre else { throw AppError.notFound }
+        let limit = min(page.limit, 500)
+        let field = kind == .track ? "song" : kind.rawValue
+        let result = try await client.request("search3", [
+            .init(name: "query", value: term),
+            .init(name: "artistCount", value: kind == .artist ? String(limit) : "0"),
+            .init(name: "albumCount", value: kind == .album ? String(limit) : "0"),
+            .init(name: "songCount", value: kind == .track ? String(limit) : "0"),
+            .init(name: "\(field)Offset", value: String(page.startIndex))
+        ])
+        guard let result = result.searchResult3 else { throw AppError.invalidResponse }
+        var hits = MusicPage(startIndex: page.startIndex)
+        switch kind {
+        case .artist: hits.artists = (result.artist ?? []).map(mapArtist)
+        case .album: hits.albums = (result.album ?? []).map(mapAlbum)
+        case .track: hits.tracks = (result.song ?? []).map(mapTrack)
+        default: throw AppError.invalidResponse
+        }
+        hits.totalCount = hits.endIndex + (hits.count == limit ? 1 : 0)
+        return hits
+    }
+
     public func musicItems(
         in containerID: String, kind: MusicItemKind, page: PageRequest, libraryIDs: [String]?
     ) async throws -> MusicPage {

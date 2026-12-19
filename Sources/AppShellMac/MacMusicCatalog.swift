@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import FeatureMusicCore
 import Foundation
 import Observation
 
@@ -42,10 +43,41 @@ struct MacMusicScope {
         guard isCurrent(in: session) else { return }
         session.playTracks(tracks, startingAt: index, shuffled: shuffled, from: self)
     }
+
+    func tracks(in id: String, playlist: Bool, session: MacSession) async throws -> [MusicTrack] {
+        guard !id.isEmpty, isCurrent(in: session) else { throw AppError.accessRestricted }
+        let songs = try await provider.tracks(in: id)
+        try Task.checkCancellation()
+        guard isCurrent(in: session), songs.allSatisfy({
+            !$0.id.isEmpty && ($0.sourceAccountID == nil || $0.sourceAccountID == accountID)
+        }) else { throw AppError.accessRestricted }
+        return songs.enumerated().map { index, song in
+            var entry = song.taggingSource(accountID)
+            if playlist, entry.playlistEntryID == nil { entry.playlistEntryID = "\(id):\(index)" }
+            return entry
+        }
+    }
+
+    func songs(for match: SpokenMusicMatch, session: MacSession,
+               check: @MainActor () throws -> Void) async throws -> [MusicTrack] {
+        switch match {
+        case .song(let song): return [song]
+        case .album(let album): return try await tracks(in: album.id, playlist: false, session: session)
+        case .playlist(let playlist): return try await tracks(in: playlist.id, playlist: true, session: session)
+        case .artist(let artist):
+            guard isCurrent(in: session) else { throw AppError.accessRestricted }
+            let songs = try await provider.tracks(by: artist.id, in: section.id)
+            try check()
+            guard isCurrent(in: session), songs.allSatisfy({
+                !$0.id.isEmpty && ($0.sourceAccountID == nil || $0.sourceAccountID == accountID)
+            }) else { throw AppError.accessRestricted }
+            return songs.map { $0.taggingSource(accountID) }
+        }
+    }
 }
 
-/// MusicProvider exposes scoped pages, not a text endpoint. Keep the pages
-/// only while searching this library, so refining a query doesn't fetch them again.
+/// Keep browsable pages only while searching this library so refining a
+/// partial query doesn't fetch them again. Voice uses exact lookup instead.
 @MainActor @Observable
 final class MacMusicCatalog {
     private var items = MusicPage()

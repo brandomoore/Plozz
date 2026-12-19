@@ -391,6 +391,15 @@ struct MacBrowser: View {
             }
         }
         .onChange(of: stackID) { session.mediaLinks.cancel() }
+        .onChange(of: session.voice.search?.id, initial: true) { _, _ in
+            guard let request = session.voice.search else { return }
+            session.voice.search = nil
+            guard session.library === library, session.authorizesLinks(to: library),
+                  request.scope == session.linkContext.scope, session.linkContext.ready else { return }
+            paths[.search] = nil
+            search.query = request.term
+            page.wrappedValue = .search
+        }
         .task(id: session.downloadPresentationID) {
             guard !Task.isCancelled, !session.offlineMode, let id = session.claimDownloadTab(in: library) else { return }
             paths[.downloads] = nil

@@ -12,8 +12,10 @@ import FeatureLiveTVCore
 import MediaDownloads
 import MediaPlayer
 import ProviderIPTV
+import ProviderJellyfin
 import ProviderPlex
 import ProviderSilo
+import ProviderSubsonic
 import SharedRendering
 import SwiftUI
 import XCTest
@@ -895,6 +897,159 @@ final class MacSetupPresentationTests: XCTestCase {
         try await waitFor("Timeline didn't collapse after losing focus") {
             elapsed.alphaValue == 0 && abs(filledHeight() - 2) < 0.5
         }
+    }
+
+    func testSpokenMusicProviderQueriesStayInTheSelectedLibrary() async throws {
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch path {
+            case "/library/sections/8/all" where request.target.contains("type=9") && request.target.contains("title=Coast"):
+                return .json(#"{"MediaContainer":{"librarySectionID":8,"Metadata":[{"ratingKey":"5","title":"Coast","type":"album"}]}}"#)
+            case "/rest/search3.view" where request.target.contains("query=Coast") && request.target.contains("artistCount=100"):
+                return .json(#"{"subsonic-response":{"status":"ok","searchResult3":{"artist":[{"id":"5","name":"Coast"}]}}}"#)
+            case "/Users/u/Items" where request.target.contains("ArtistIds=5") && request.target.contains("ParentId=8"):
+                return .json(#"{"Items":[{"Id":"one","Type":"Audio","Name":"Daybreak"}],"TotalRecordCount":1}"#)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start()
+        func login(_ kind: ProviderKind) -> UserSession {
+            UserSession(server: .init(id: "catalog", name: "Music", baseURL: url, provider: kind),
+                        userID: "u", userName: "Viewer", deviceID: "test",
+                        accessToken: kind == .subsonic ? #"{"username":"u","apiKey":"fixture"}"# : "fixture")
+        }
+        let plex = PlexProvider(session: login(.plex))
+        let albums = try await plex.searchMusic("Coast", in: "8", kind: .album, page: .init(limit: 100))
+        XCTAssertEqual(albums.albums.map(\.title), ["Coast"])
+        let subsonic = try SubsonicProvider(context: .init(session: login(.subsonic), accountID: "music", credentialRevision: .init()))
+        let artists = try await subsonic.searchMusic("Coast", in: "music", kind: .artist, page: .init(limit: 100))
+        XCTAssertEqual(artists.artists.map(\.name), ["Coast"])
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let songs = try await JellyfinProvider(session: login(kind)).tracks(by: "5", in: "8")
+            XCTAssertEqual(songs.map(\.title), ["Daybreak"])
+        }
+    }
+
+    func testMusicIntentsResolveExactVisibleSongsAndDriveMutedQueue() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let media = try silentWave()
+        let song = #"{"Id":"one","Name":"Daybreak","Artists":["June Vale"],"Type":"Audio","Container":"wav"}"#
+        let other = #"{"Id":"two","Name":"Daybreak","Artists":["West"],"Type":"Audio","Container":"wav"}"#
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            if path.hasSuffix("/Views") {
+                return .json(#"{"Items":[{"Id":"records","Name":"Records","CollectionType":"music"}]}"#)
+            }
+            if path == "/Users/u/Items", request.target.contains("ParentId=records"),
+               request.target.contains("IncludeItemTypes=Audio"), request.target.contains("SearchTerm=") {
+                let hit = request.target.contains("StartIndex=1") ? other : song
+                return .json(#"{"Items":[\#(hit)],"TotalRecordCount":2}"#)
+            }
+            if path == "/Users/u/Items/one" { return .json(song) }
+            if path.hasPrefix("/Audio/") {
+                return MacPlaybackTests.mediaResponse(request, media: media, type: "audio/wav", etag: "\"audio\"")
+            }
+            if path.hasPrefix("/Sessions/") { return .init(status: 204) }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        defer {
+            MacVoice.current = nil
+            session.cancelPreparation()
+            session.closePlayer()
+            session.library?.deactivate()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "music", name: "Concerts", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(UserSession(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        MacVoice.current = session
+        let library = try XCTUnwrap(session.library)
+        let partial = try await session.musicSelections(matching: "Day", kind: .track)
+        XCTAssertTrue(partial.isEmpty)
+        let intent = PlayPlozzMusic()
+        intent.kind = .song
+        intent.placement = .play
+        intent.name = "Daybreak"
+        do {
+            try await session.playSpokenMusic("Daybreak", kind: .track)
+            XCTFail("Must not guess which artist to play")
+        } catch AppError.conflict {}
+        do {
+            try await session.playSpokenMusic("Daybreak", kind: .track) { choices in
+                let choice = try XCTUnwrap(choices.first { $0.contains("West") })
+                library.home.setEnabled(false, for: "\(library.account.id):records")
+                return choice
+            }
+            XCTFail("A visibility change during disambiguation must invalidate the result")
+        } catch AppError.cancelled {}
+        library.home.setEnabled(true, for: "\(library.account.id):records")
+        XCTAssertTrue(session.queue.isEmpty)
+        intent.artist = "June Vale"
+        _ = try await intent.perform()
+        try await waitFor("No music player") { session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.engine.volume, 0)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 110),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.contentView = NSHostingView(rootView: MacMiniPlayer(player: player).environment(session))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("No muted playback") { player.state == .playing }
+        XCTAssertEqual(session.playingTrack?.id, "one")
+        let control = ControlPlozzPlayback()
+        control.command = .pause
+        _ = try await control.perform()
+        try await waitFor("Siri didn't pause") { player.musicPaused }
+        _ = try await control.perform()
+        XCTAssertTrue(player.musicPaused)
+        XCTAssertThrowsError(try session.setVoiceVolume(101))
+        XCTAssertThrowsError(try session.seekFromVoice(.nan))
+        let selections = try await session.musicSelections(matching: "Daybreak", kind: .track)
+        let id = try XCTUnwrap(selections.first { $0.performer == "West" }?.id)
+        #if canImport(MediaIntents) && compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            let songs = try await PlozzSong.defaultQuery.entities(for: [id])
+            let action = PlayPlozzAudio()
+            action.audioEntity = .song(try XCTUnwrap(songs.first))
+            action.queueLocation = .next
+            action.playbackAttributes = []
+            _ = try await action.perform()
+        } else {
+            try await session.playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
+        }
+        #else
+        try await session.playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
+        #endif
+        XCTAssertEqual(session.queue.map(\.id), ["one", "two"])
+        XCTAssertTrue(session.player === player && player.musicPaused)
+        try session.controlPlayback(.repeatAll)
+        XCTAssertEqual(session.repeatMode, .all)
+        try session.controlPlayback(.shuffle)
+        XCTAssertTrue(session.queueShuffled)
+        try session.controlPlayback(.unshuffle)
+        XCTAssertEqual(session.queue.map(\.id), ["one", "two"])
+        try session.controlPlayback(.queue)
+        XCTAssertEqual(session.musicPanel, .queue)
+        try session.controlPlayback(.minimize)
+        XCTAssertNil(session.musicPanel)
+        try session.controlPlayback(.resume)
+        try await waitFor("Siri didn't resume") { player.state == .playing }
+        library.home.setEnabled(false, for: "\(library.account.id):records")
+        let hidden = try await session.musicSelections(for: [id], kind: .track)
+        XCTAssertTrue(hidden.isEmpty)
+        XCTAssertThrowsError(try session.controlPlayback(.resume))
+        XCTAssertEqual(player.engine.volume, 0)
     }
 
     func testMutedMiniPlayerKeepsTimelineAcrossQueueChanges() async throws {

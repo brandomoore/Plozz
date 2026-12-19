@@ -317,6 +317,27 @@ Add `?play` to request playback. Links wait for sign-in and unlock, respect
 library visibility and open in the current sidebar stack. Back returns to the
 previous page. A profile switch or change of access invalidates an active lookup.
 
+### Siri and Shortcuts
+
+Try “Play a title in Plozz,” “Play a trailer in Plozz,” “Search Plozz,”
+or “Watch live TV in Plozz.” Supply the name when prompted. Video uses the
+same title, source and resume choices as a link. Add and Remove target the
+current viewer’s Watchlist. Live TV accepts a channel name or number.
+
+“Play music in Plozz” defaults to a song. In Shortcuts, choose a song,
+artist, album or playlist, optionally specify the source or recording artist,
+and choose Play Now, Shuffle, Play Next or Add to Queue. Queue additions must
+belong to the playing account. On macOS 27 and later, Siri can also look up
+music through the system audio schema. Saved selections are checked again
+against the current viewer and visible library before playback. Playlists
+can be account-wide. No background library indexing is required.
+
+Try “Pause in Plozz,” “Next song in Plozz,” or “Show lyrics in Plozz.”
+Control Playback also offers repeat, shuffle, interval skips and queue
+controls. Seek takes seconds; Set Volume takes a percentage and changes
+only Plozz. Live TV doesn’t support seeking. Unlock the profile in Plozz
+before making a request.
+
 Picture in Picture starts manually from the video controls once the media
 clock advances and AVKit reports readiness. Native video uses system subtitle
 renditions where available; overlay-only captions may not carry over. Closing

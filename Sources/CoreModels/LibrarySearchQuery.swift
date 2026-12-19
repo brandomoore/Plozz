@@ -106,6 +106,12 @@ public struct LibrarySearchQuery: Sendable {
     }
 
     /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.
+    public func matchesSpokenName(_ name: String) -> Bool {
+        guard !key.literal.isEmpty else { return false }
+        let folded = Self.fold(name)
+        return folded == key.literal || (!key.words.isEmpty && Self.words(folded) == key.words)
+    }
+
     public func matchesSpokenTitle(_ item: MediaItem) -> Bool {
         guard !key.literal.isEmpty else { return false }
         let title = Self.fold(item.title)

@@ -1990,6 +1990,7 @@ public struct JellyfinClient: Sendable {
         sortBy: String,
         sortOrder: String,
         artistID: String? = nil,
+        searchTerm: String? = nil,
         filters: [String] = []
     ) async throws -> ItemsResponse {
         var queryItems = [
@@ -2007,6 +2008,7 @@ public struct JellyfinClient: Sendable {
         if let artistID, !artistID.isEmpty {
             queryItems.append(URLQueryItem(name: "ArtistIds", value: artistID))
         }
+        if let searchTerm { queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm)) }
         if !filters.isEmpty {
             queryItems.append(URLQueryItem(name: "Filters", value: filters.joined(separator: ",")))
         }
@@ -2026,7 +2028,8 @@ public struct JellyfinClient: Sendable {
         parentID: String?,
         startIndex: Int,
         limit: Int,
-        sortOrder: String = "Ascending"
+        sortOrder: String = "Ascending",
+        searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         var queryItems = [
             URLQueryItem(name: "UserId", value: userID),
@@ -2041,6 +2044,7 @@ public struct JellyfinClient: Sendable {
         if let parentID, !parentID.isEmpty {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
+        if let searchTerm { queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm)) }
         let endpoint = Endpoint(path: "/Artists", queryItems: queryItems, headers: authHeaders)
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL)
     }
