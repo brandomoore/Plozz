@@ -118,9 +118,9 @@ final class PlozziOSDownloadsModel {
         }
         await reload()
     }
-    private var artworkFiles: [String: PlozziOSDownloadArtworkIndex.Entry] = [:]
+    private var artworkFiles: [String: DownloadArtworkIndex.Entry] = [:]
     @ObservationIgnored
-    private let artworkIndex = PlozziOSDownloadArtworkIndex()
+    private let artworkIndex = DownloadArtworkIndex()
     @ObservationIgnored
     private var artworkNeedsRefresh = true
     @ObservationIgnored
@@ -771,11 +771,7 @@ final class PlozziOSDownloadsModel {
 
     func artworkURL(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole) -> URL? {
         guard let entry = artworkFiles[record.identityKey], entry.matches(record) else { return nil }
-        return switch role {
-        case .landscape: entry.url
-        case .poster: entry.posterURL
-        case .logo: entry.logoURL
-        }
+        return entry.url(for: role)
     }
 
     func detailItem(for record: DownloadedMediaRecord) -> MediaItem? {
@@ -1110,7 +1106,7 @@ final class PlozziOSDownloadsModel {
             var unattachedFile: URL?
             do {
                 try Task.checkCancellation()
-                if let localURL, await PlozziOSDownloadArtwork.isValidFile(at: localURL) { continue }
+                if localURL != nil { continue }
                 guard acceptsNewWork, applicationIsActive, !OfflineMode.shared.isEnabled,
                       artworkNetworkConditions.map(policy.allows) == true,
                       let current = await registry.record(forKey: identityKey),
@@ -1920,7 +1916,7 @@ final class PlozziOSDownloadsModel {
         guard generation == reloadGeneration else { return }
         if let storage {
             let artworkRevision = artworkRefreshRevision
-            let files: [String: PlozziOSDownloadArtworkIndex.Entry]
+            let files: [String: DownloadArtworkIndex.Entry]
             do {
                 files = try await artworkIndex.snapshot(
                     records: refreshed, storage: storage, refreshing: artworkNeedsRefresh

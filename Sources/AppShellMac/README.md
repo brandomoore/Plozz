@@ -661,6 +661,9 @@ Low Data Mode, speed and notifications for the current profile. Speed limits
 apply per account. Mac file transfers can continue while the window is inactive.
 On a movie or episode page, open the completed download's checkmark menu
 and choose **Remove Download** to remove just that version after confirmation.
+Opening Downloads rechecks saved images. When online and allowed by the
+download network policy, Plozz repairs missing or damaged artwork without
+downloading the media again.
 Clicking a completion notification opens the saved item, season or show in
 Downloads, even in Offline Mode or when the sidebar shortcut is hidden.
 It uses the normal profile unlock flow and never starts playback.

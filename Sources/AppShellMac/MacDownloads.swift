@@ -80,6 +80,11 @@ struct MacDownloadsView: View {
             .frame(maxWidth: .infinity)
         }
         .tint(palette.accent)
+        .task(id: sources.map(ObjectIdentifier.init)) {
+            await withTaskGroup(of: Void.self) { group in
+                for source in sources { group.addTask { await source.refreshArtwork() } }
+            }
+        }
         .task(id: notificationID) {
             guard !Task.isCancelled, let notificationID, session.library?.downloadSources.first === downloads else { return }
             notificationRoute = session.claimDownloadRoute(notificationID)

@@ -1637,7 +1637,7 @@ final class MacArtworkCache {
             fetch = { try await provider.artworkData(for: reference) }
         } else if url.isFileURL {
             managedOwner = nil
-            fetch = { try Data(contentsOf: url, options: .mappedIfSafe) }
+            fetch = { try await Self.readFile(url) }
         } else {
             managedOwner = nil
             guard url.scheme == "https" || url.scheme == "http" else { throw AppError.invalidResponse }
@@ -1659,6 +1659,11 @@ final class MacArtworkCache {
         decodes += 1
         #endif
         return image
+    }
+
+    @concurrent private static func readFile(_ url: URL) async throws -> Data {
+        try Task.checkCancellation()
+        return try Data(contentsOf: url, options: .mappedIfSafe)
     }
 
     private func coverOwner(_ entry: AggregatedLibrary, in library: MacLibrary) throws -> MacLibrary {

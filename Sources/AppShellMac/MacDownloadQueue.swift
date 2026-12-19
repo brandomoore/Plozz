@@ -19,7 +19,7 @@ private extension DownloadedMediaRecord {
         guard snapshot.sourceUserID == account.userID, snapshot.sourceAccountID == account.id,
               let itemID = snapshot.sourceItemID, !itemID.isEmpty,
               snapshot.kind == .movie || snapshot.kind == .episode,
-              localFileName == URL(fileURLWithPath: localFileName).lastPathComponent,
+              localFileName == URL(fileURLWithPath: localFileName, isDirectory: false).lastPathComponent,
               localFileName != ".", localFileName != "..", !localFileName.isEmpty else { return false }
         switch sourceKind {
         case .managedHTTP:
@@ -163,8 +163,12 @@ final class MacDownloads {
     private(set) var speedSampler = DownloadTransferSampler()
     var failure: LocalizedStringResource?
     private var maintenance: Task<Void, Never>?
-    private var artworkTask: Task<Void, Never>?
-    private var checkedArtwork: [String: Date] = [:]
+    @ObservationIgnored private var artworkTask: Task<Void, Never>?
+    @ObservationIgnored private var needsArtworkRepair = false
+    private let artworkIndex = DownloadArtworkIndex()
+    private var artworkFiles: [String: DownloadArtworkIndex.Entry] = [:]
+    @ObservationIgnored private var artworkAttempts: [String: Date] = [:]
+    @ObservationIgnored private var artworkRevision = 0
     private var needsMaintenance = false
     private var policyTask: Task<Void, Never>?
     private(set) var generation = UUID()
@@ -254,12 +258,35 @@ final class MacDownloads {
         await network
     }
 
-    func reload() async {
+    func reload(refreshingArtwork: Bool = false) async {
+        if refreshingArtwork { artworkRevision &+= 1 }
+        let revision = artworkRevision
+        let activation = generation
         let all = await registry.all()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, activation == generation, revision == artworkRevision else { return }
         hasLoadedRecords = available
-        records = hasLoadedRecords ? all.filter { $0.belongs(to: account) } : []
+        let current = hasLoadedRecords ? all.filter { $0.belongs(to: account) } : []
+        if records != current { records = current }
         speedSampler.update(records)
+        guard hasLoadedRecords else {
+            artworkFiles = [:]
+            return
+        }
+        do {
+            let files = try await artworkIndex.snapshot(records: current, storage: storage, refreshing: refreshingArtwork)
+            guard !Task.isCancelled, activation == generation, revision == artworkRevision,
+                  records == current, available else { return }
+            if artworkFiles != files { artworkFiles = files }
+        } catch { return }
+    }
+
+    func refreshArtwork() async {
+        guard available, !Task.isCancelled else { return }
+        await reload(refreshingArtwork: true)
+        guard !Task.isCancelled, canSave else { return }
+        artworkAttempts.removeAll()
+        scheduleArtworkRepair()
+        await artworkTask?.value
     }
 
     private func watchNetwork() async {
@@ -277,6 +304,8 @@ final class MacDownloads {
         access.library = nil
         hasLoadedRecords = false
         records = []
+        artworkFiles = [:]
+        artworkAttempts.removeAll()
         maintenance?.cancel()
         artworkTask?.cancel()
         policyTask?.cancel()
@@ -309,7 +338,7 @@ final class MacDownloads {
             }
         } else {
             guard canSave else { return }
-            checkedArtwork.removeAll()
+            artworkAttempts.removeAll()
             if settings.policy.maximumBytesPerSecond != nil {
                 for item in await registry.all() where item.pauseReason == .networkPolicy &&
                     item.managedHTTPSource?.requiresUncappedRenditionTransfer == true {
@@ -443,46 +472,68 @@ final class MacDownloads {
     }
 
     func artwork(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole = .landscape) -> URL? {
-        guard record.belongs(to: account), let name = record.snapshot.artworkFileName(for: role),
-              name == URL(fileURLWithPath: name).lastPathComponent, name != "..", name != ".",
-              let folder = try? storage.pinnedFolderURL(forKey: record.identityKey) else { return nil }
-        return folder.appendingPathComponent(name)
+        guard record.belongs(to: account), let entry = artworkFiles[record.identityKey], entry.matches(record) else { return nil }
+        return entry.url(for: role)
     }
 
     private func repairArtwork() async {
-        guard let owner, settings.policy.allows(await observer.currentConditions()), canSave else { return }
-        while let record = records.first(where: { $0.status == .completed && checkedArtwork[$0.identityKey] != $0.createdAt }) {
-            guard canSave, !Task.isCancelled, settings.policy.allows(await observer.currentConditions()) else { return }
-            checkedArtwork[record.identityKey] = record.createdAt
-            let missing = PinnedMediaSnapshot.ArtworkRole.allCases.filter { role in
-                guard let file = artwork(for: record, role: role) else { return true }
-                return !FileManager.default.fileExists(atPath: file.path)
-            }
+        guard let owner else { return }
+        let revision = artworkRevision
+        for record in records where record.status == .completed && artworkAttempts[record.identityKey] != record.createdAt {
+            guard !Task.isCancelled, revision == artworkRevision else { return }
+            let missing = PinnedMediaSnapshot.ArtworkRole.allCases.filter { artwork(for: record, role: $0) == nil }
             guard !missing.isEmpty, let id = record.snapshot.sourceItemID else { continue }
+            guard await valid(record), await permitsArtwork(for: owner) else { return }
+            // Suppress retries from our own registry events, never from a newer visit.
+            defer {
+                if !Task.isCancelled, revision == artworkRevision { artworkAttempts[record.identityKey] = record.createdAt }
+            }
             do {
                 let item = try await owner.provider.item(id: id)
                 guard item.id == id, item.kind == record.snapshot.kind,
                       item.sourceAccountID == nil || item.sourceAccountID == account.id else { continue }
                 for role in missing {
-                    guard canSave, !Task.isCancelled, settings.policy.allows(await observer.currentConditions()) else { return }
-                    guard let bitmap = try await downloadArtwork(item.taggingSource(account.id), role: role, owner: owner) else {
-                        continue
-                    }
-                    let data = try await Self.encode(bitmap, transparent: role == .logo)
-                    guard await valid(record), canSave, !Task.isCancelled else { return }
-                    let folder = try storage.pinnedFolderURL(forKey: record.identityKey)
-                    let name = "\(role)-\(UUID().uuidString)." + (role == .logo ? "png" : "jpg")
-                    let file = folder.appendingPathComponent(name)
-                    try data.write(to: file, options: .atomic)
-                    if try await !registry.setArtworkFileName(identityKey: record.identityKey, fileName: name,
-                                                             role: role, expectedCreatedAt: record.createdAt) {
-                        try FileManager.default.removeItem(at: file)
+                    guard await permitsArtwork(for: owner) else { return }
+                    do {
+                        try await pinArtwork(item.taggingSource(account.id), record: record, role: role, owner: owner)
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        PlozzLog.networking.info("Download artwork could not be saved")
+                        if (error as? AppError)?.interruptsAccountReads == true { return }
                     }
                 }
             } catch {
                 if !Task.isCancelled { PlozzLog.networking.info("Download artwork unavailable") }
+                if (error as? AppError)?.interruptsAccountReads == true { return }
             }
         }
+    }
+
+    private func permitsArtwork(for library: MacLibrary) async -> Bool {
+        let conditions = await observer.currentConditions()
+        return !Task.isCancelled && !OfflineMode.shared.isEnabled && owner === library && settings.policy.allows(conditions)
+    }
+
+    private func pinArtwork(_ item: MediaItem, record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole,
+                            owner: MacLibrary) async throws {
+        let policy = owner.cards.artwork
+        guard let bitmap = try await downloadArtwork(item, role: role, owner: owner) else { return }
+        let data = try await Self.encode(bitmap, transparent: role == .logo)
+        guard await valid(record), await permitsArtwork(for: owner), policy == owner.cards.artwork else { return }
+        let file = try await artworkIndex.write(data, for: record, role: role, storage: storage)
+        do {
+            guard await valid(record), await permitsArtwork(for: owner), policy == owner.cards.artwork,
+                  try await registry.setArtworkFileName(identityKey: record.identityKey, fileName: file.lastPathComponent,
+                                                        role: role, expectedCreatedAt: record.createdAt) else {
+                await artworkIndex.removeUnattachedFile(at: file)
+                return
+            }
+        } catch {
+            await artworkIndex.removeUnattachedFile(at: file)
+            throw error
+        }
+        await reload()
     }
 
     private func downloadArtwork(_ item: MediaItem, role: PinnedMediaSnapshot.ArtworkRole,
@@ -490,22 +541,17 @@ final class MacDownloads {
         let subject = role == .landscape ? item : ArtworkRouter.seriesArtworkItem(for: item)
         let placements = role.placements(for: subject)
         let policy = owner.cards.artwork
-        var seen = Set<URL>()
-        var urls = placements.flatMap { policy.artworkReferences(for: subject, placement: $0, in: .downloads) }
-            .compactMap { ref -> URL? in
-                guard case .remote(let url) = ref, seen.insert(url).inserted else { return nil }
-                return url
-            }
-        if let session, policy.prefersOnlineArtwork(in: .downloads, placement: placements.first) || urls.isEmpty,
-           let online = await session.metadata.onlineArtwork(for: item, placements: placements,
+        var references = placements.flatMap { policy.artworkReferences(for: subject, placement: $0, in: .downloads) }
+        let hasRemote = references.contains { if case .remote = $0 { return true }; return false }
+        if let session, policy.prefersOnlineArtwork(in: .downloads, placement: placements.first) || !hasRemote,
+           let online = await session.metadata.onlineArtwork(for: subject, placements: placements,
                language: (owner.viewer.appLanguage.locale ?? .current).identifier, session: session) {
-            urls.removeAll { $0 == online }
-            urls.insert(online, at: 0)
+            references.insert(.remote(online), at: 0)
         }
-        for url in urls {
+        if role == .poster { references = item.excludingEpisodeStills(from: references) }
+        for case let .remote(url) in references.uniqueArtwork {
             try Task.checkCancellation()
-            guard canSave, self.owner === owner, policy == owner.cards.artwork,
-                  settings.policy.allows(await observer.currentConditions()) else { throw CancellationError() }
+            guard await permitsArtwork(for: owner), policy == owner.cards.artwork else { throw CancellationError() }
             do { return try await owner.artwork.image(url: url, maxPixels: 1040, library: owner) }
             catch {
                 if error is CancellationError || (error as? AppError)?.interruptsAccountReads == true { throw error }
@@ -523,14 +569,23 @@ final class MacDownloads {
         return data
     }
 
+    private func scheduleArtworkRepair() {
+        guard canSave else { return }
+        guard artworkTask == nil else { needsArtworkRepair = true; return }
+        artworkTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            repeat {
+                needsArtworkRepair = false
+                await repairArtwork()
+            } while needsArtworkRepair && !Task.isCancelled
+            artworkTask = nil
+            if needsArtworkRepair { scheduleArtworkRepair() }
+        }
+    }
+
     private func scheduleMaintenance() {
         guard available else { return }
-        if artworkTask == nil, canSave {
-            artworkTask = Task { [weak self] in
-                await self?.repairArtwork()
-                self?.artworkTask = nil
-            }
-        }
+        scheduleArtworkRepair()
         guard maintenance == nil else { needsMaintenance = true; return }
         maintenance = Task { [weak self] in
             guard let self else { return }
