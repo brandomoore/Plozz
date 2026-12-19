@@ -100,9 +100,56 @@ public struct HomeLiveTVSnapshot: Equatable, Sendable {
 
 /// One profile's bounded metadata cache and one-shot explicit selection. Loaded
 /// cards are candidates only: the runtime revalidates authority before display.
-/// There is no timer, provider, disk catalog, tuner or refresh dependency here.
+/// The mounted guide owns the catalog and tuner; spoken requests expire if it never becomes ready.
 @MainActor @Observable
 public final class HomeLiveTVModel {
+    public struct SpokenRequest: Identifiable {
+        public let id = UUID()
+        public let name: String
+        public let source: String?
+        public let authorization: String
+        public let choose: @MainActor ([String]) async throws -> String
+        package let beforeTune: @MainActor () throws -> Void
+        fileprivate let completion: AsyncThrowingStream<Void, Error>.Continuation
+    }
+
+    public private(set) var spokenRequest: SpokenRequest?
+
+    /// Only the mounted guide has the complete authorized lineup. Do not resolve
+    /// a spoken name against the bounded Home snapshot or keep a late tune alive.
+    package func requestChannel(_ name: String, source: String?, authorization: String,
+                                choose: @escaping @MainActor ([String]) async throws -> String,
+                                beforeTune: @escaping @MainActor () throws -> Void) async throws {
+        let term = try SpokenMedia.term(name)
+        let source = try source.map(SpokenMedia.term)
+        try Task.checkCancellation()
+        cancelRequest()
+        let (stream, completion) = AsyncThrowingStream<Void, Error>.makeStream()
+        let request = SpokenRequest(name: term, source: source, authorization: authorization,
+                                    choose: choose, beforeTune: beforeTune, completion: completion)
+        spokenRequest = request
+        let deadline = Task {
+            try await Task.sleep(for: .seconds(25))
+            finishChannel(request.id, error: AppError.serverUnreachable)
+        }
+        defer {
+            deadline.cancel()
+            finishChannel(request.id, error: AppError.cancelled)
+        }
+        for try await _ in stream { return }
+        throw CancellationError()
+    }
+
+    public func finishChannel(_ id: UUID, error: Error? = nil) {
+        guard let request = spokenRequest, request.id == id else { return }
+        spokenRequest = nil
+        if let error { request.completion.finish(throwing: error) }
+        else {
+            request.completion.yield(())
+            request.completion.finish()
+        }
+    }
+
     public struct Request: Equatable, Sendable {
         public let id: UUID
         public let route: HomeLiveTVRoute
@@ -133,6 +180,7 @@ public final class HomeLiveTVModel {
               (visible.recentChannels + visible.channels).contains(where: { $0.route == route }) else {
             return false
         }
+        cancelRequest()
         pendingRequest = Request(id: UUID(), route: route)
         return true
     }
@@ -145,5 +193,8 @@ public final class HomeLiveTVModel {
         return true
     }
 
-    public func cancelRequest() { pendingRequest = nil }
+    public func cancelRequest() {
+        pendingRequest = nil
+        if let spokenRequest { finishChannel(spokenRequest.id, error: AppError.cancelled) }
+    }
 }

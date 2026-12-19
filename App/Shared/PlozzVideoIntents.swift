@@ -4,7 +4,7 @@ import CoreModels
 @MainActor
 private func submitVideoAction(_ name: String, action: MediaDeepLink.VideoAction) async throws {
     #if os(macOS)
-    try await MacVoice.perform { try $0.openSpokenVideo(name, action: action) }
+    try await MediaVoice.perform { try $0.openSpokenVideo(name, action: action) }
     #else
     try VideoActionInbox.shared.submit(name, action: action)
     #endif
@@ -76,22 +76,27 @@ struct PlozzVideoShortcuts: AppShortcutsProvider {
                     shortTitle: "Add to Watchlist", systemImageName: "bookmark")
         AppShortcut(intent: RemoveFromPlozzWatchlistIntent(), phrases: ["Remove from my \(.applicationName) watchlist"],
                     shortTitle: "Remove from Watchlist", systemImageName: "bookmark.slash")
-        #if os(macOS)
+        #if !os(iOS) || DEBUG || PLOZZ_MUSIC_INTENTS
         AppShortcut(intent: PlayPlozzMusic(), phrases: ["Play music in \(.applicationName)",
                                                         "Play \(\.$kind) in \(.applicationName)"],
                     shortTitle: "Play Music", systemImageName: "music.note")
+        #endif
         AppShortcut(intent: ControlPlozzPlayback(), phrases: ["\(\.$command) in \(.applicationName)",
                                                                "Control playback in \(.applicationName)"],
                     shortTitle: "Control Playback", systemImageName: "playpause.fill")
         AppShortcut(intent: TunePlozzChannel(), phrases: ["Watch live TV in \(.applicationName)",
                                                           "Play a channel in \(.applicationName)"],
                     shortTitle: "Watch Live TV", systemImageName: "tv")
+        #if os(tvOS)
+        AppShortcut(intent: SearchPlozzIntent(), phrases: ["Search \(.applicationName)", "Find a title in \(.applicationName)"],
+                    shortTitle: "Search Plozz", systemImageName: "magnifyingglass")
+        #else
         AppShortcut(intent: SearchPlozz(), phrases: ["Search \(.applicationName)", "Find a title in \(.applicationName)"],
                     shortTitle: "Search Plozz", systemImageName: "magnifyingglass")
+        #endif
         AppShortcut(intent: SeekPlozz(), phrases: ["Seek in \(.applicationName)"],
                     shortTitle: "Seek", systemImageName: "forward.end")
         AppShortcut(intent: SetPlozzVolume(), phrases: ["Set volume in \(.applicationName)"],
                     shortTitle: "Set Volume", systemImageName: "speaker.wave.2")
-        #endif
     }
 }

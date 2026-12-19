@@ -14,11 +14,28 @@ import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
 import FeatureHome
+import FeatureMusic
 import FeaturePlayback
 import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 import RatingsService
+
+extension AppState: SiriMediaSource {
+    package var siriMediaContext: SiriMediaContext? {
+        guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !syncSetup.needsOnboardingChoice, initialSetupRestoration.phase == .hidden else { return nil }
+        let accounts = accountsProviders.homeAccounts
+        guard Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profilesModel.activeProfileID))
+        else { return nil }
+        return .init(profile: profilesModel.activeProfile, generation: profilesModel.selectionGeneration,
+                     authorization: accountsProviders.liveTVAuthorizationID, accounts: accounts,
+                     hidden: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys, controller: audioController,
+                     resolver: authenticatedHTTPResolver, live: HomeLiveTVRuntime.model(profileID: profilesModel.activeProfileID),
+                     settings: profileSettings.playbackModel.settings)
+    }
+}
 
 extension AppState: SiriVideoCatalogSource {
     public var siriVideoSession: SiriVideoCatalog.Session? {
@@ -645,6 +662,9 @@ public struct RootView: View {
         }
         .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
         .onAppear { SiriVideoCatalog.shared.source = appState }
+        .onChange(of: showsStartupLogo, initial: true) { _, launching in
+            if !launching { SiriMediaSession.shared.source = appState }
+        }
         .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
                              ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
             guard let scope = appState.mediaLinkScope else { return }

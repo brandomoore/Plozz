@@ -957,7 +957,7 @@ final class MacSetupPresentationTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
         defer {
-            MacVoice.current = nil
+            MediaVoice.current = nil
             session.cancelPreparation()
             session.closePlayer()
             session.library?.deactivate()
@@ -970,20 +970,20 @@ final class MacSetupPresentationTests: XCTestCase {
         let viewer = try XCTUnwrap(session.viewer)
         try session.moveSetup(viewer, to: .lockOffer)
         try session.moveSetup(viewer, to: nil)
-        MacVoice.current = session
+        MediaVoice.current = session
         let library = try XCTUnwrap(session.library)
-        let partial = try await session.musicSelections(matching: "Day", kind: .track)
+        let partial = try await session.spokenMusic().musicSelections(matching: "Day", kind: .track)
         XCTAssertTrue(partial.isEmpty)
         let intent = PlayPlozzMusic()
         intent.kind = .song
         intent.placement = .play
         intent.name = "Daybreak"
         do {
-            try await session.playSpokenMusic("Daybreak", kind: .track)
+            try await session.spokenMusic().playSpokenMusic("Daybreak", kind: .track)
             XCTFail("Must not guess which artist to play")
         } catch AppError.conflict {}
         do {
-            try await session.playSpokenMusic("Daybreak", kind: .track) { choices in
+            try await session.spokenMusic().playSpokenMusic("Daybreak", kind: .track) { choices in
                 let choice = try XCTUnwrap(choices.first { $0.contains("West") })
                 library.home.setEnabled(false, for: "\(library.account.id):records")
                 return choice
@@ -1015,7 +1015,7 @@ final class MacSetupPresentationTests: XCTestCase {
         XCTAssertTrue(player.musicPaused)
         XCTAssertThrowsError(try session.setVoiceVolume(101))
         XCTAssertThrowsError(try session.seekFromVoice(.nan))
-        let selections = try await session.musicSelections(matching: "Daybreak", kind: .track)
+        let selections = try await session.spokenMusic().musicSelections(matching: "Daybreak", kind: .track)
         let id = try XCTUnwrap(selections.first { $0.performer == "West" }?.id)
         #if canImport(MediaIntents) && compiler(>=6.4)
         if #available(macOS 27.0, *) {
@@ -1026,10 +1026,10 @@ final class MacSetupPresentationTests: XCTestCase {
             action.playbackAttributes = []
             _ = try await action.perform()
         } else {
-            try await session.playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
+            try await session.spokenMusic().playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
         }
         #else
-        try await session.playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
+        try await session.spokenMusic().playMusicSelection(id, kind: .track, action: .next, shuffle: false, repeating: false)
         #endif
         XCTAssertEqual(session.queue.map(\.id), ["one", "two"])
         XCTAssertTrue(session.player === player && player.musicPaused)
@@ -1046,7 +1046,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try session.controlPlayback(.resume)
         try await waitFor("Siri didn't resume") { player.state == .playing }
         library.home.setEnabled(false, for: "\(library.account.id):records")
-        let hidden = try await session.musicSelections(for: [id], kind: .track)
+        let hidden = try await session.spokenMusic().musicSelections(for: [id], kind: .track)
         XCTAssertTrue(hidden.isEmpty)
         XCTAssertThrowsError(try session.controlPlayback(.resume))
         XCTAssertEqual(player.engine.volume, 0)

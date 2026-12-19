@@ -68,6 +68,8 @@ targets:
     sources:
       - path: App/PlozzMac
       - path: App/Shared/PlozzVideoIntents.swift
+      - path: App/Shared/MediaVoiceIntents.swift
+      - path: App/Shared/AudioSchemas.swift
       - path: App/Resources/ReleaseNotes.json
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
@@ -640,6 +642,9 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+        # Keep the static Shortcuts inventory aligned with the mobile music runtime.
+        PLOZZ_MUSIC_INTENTS_testflight: PLOZZ_MUSIC_INTENTS
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(PLOZZ_MUSIC_INTENTS_$(PLOZZ_RELEASE_CHANNEL))"
     configFiles:
       Debug: Config/Secrets.xcconfig
       Release: Config/Secrets.xcconfig

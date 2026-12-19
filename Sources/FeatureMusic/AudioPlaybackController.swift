@@ -223,6 +223,24 @@ public final class AudioPlaybackController {
     /// `playShuffled` call). The Music tab observes this to auto-present the
     /// full-screen Now Playing player when the user starts a song.
     public private(set) var playbackStartToken: Int = 0
+
+    package struct PresentationRequest: Identifiable {
+        package let id = UUID()
+        package let command: SpokenPlaybackCommand
+    }
+    package private(set) var presentationRequest: PresentationRequest?
+
+    func requestPresentation(_ command: SpokenPlaybackCommand) {
+        guard hasActivePlayback else { return }
+        presentationRequest = PresentationRequest(command: command)
+    }
+
+    package func consumePresentation(_ id: UUID) -> SpokenPlaybackCommand? {
+        guard let request = presentationRequest, request.id == id else { return nil }
+        presentationRequest = nil
+        return request.command
+    }
+
     /// Increments once a track's **stop** report has actually been delivered to
     /// its server — the moment the play is recorded (Jellyfin marks it played,
     /// Plex scrobbles it). The Music landing view observes this to refresh its
@@ -696,7 +714,22 @@ public final class AudioPlaybackController {
     }
 
     public func cycleRepeatMode() {
-        repeatMode = repeatMode.next
+        setRepeatMode(repeatMode.next)
+    }
+
+    var ownsNowPlaying: Bool { nowPlaying.isActive }
+
+    func setRepeatMode(_ mode: RepeatMode) {
+        repeatMode = mode
+        refreshQueueTransport()
+    }
+
+    func enqueue(_ tracks: [MusicTrack], next: Bool) throws {
+        guard let account = currentTrack?.sourceAccountID, !tracks.isEmpty,
+              tracks.allSatisfy({ $0.sourceAccountID == account && !$0.id.isEmpty }) else {
+            throw AppError.accessRestricted
+        }
+        playOrder.insert(tracks, after: index, playNext: next)
         refreshQueueTransport()
     }
 
@@ -731,6 +764,7 @@ public final class AudioPlaybackController {
 
     /// Stops playback and clears the queue — hides the mini-player.
     public func stop() {
+        presentationRequest = nil
         // Report the current track's stop before we tear down so the server
         // closes its now-playing session and records the play position.
         reportStopIfNeeded(position: currentTime)

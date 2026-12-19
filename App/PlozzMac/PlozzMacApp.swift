@@ -15,7 +15,7 @@ struct PlozzMacApp: App {
         _session = State(initialValue: session)
         if !Self.isTesting {
             MacSession.activateDownloadNotifications()
-            MacVoice.current = session
+            MediaVoice.current = session
         }
     }
 

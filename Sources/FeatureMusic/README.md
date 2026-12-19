@@ -7,6 +7,12 @@ The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
 music runtime or probe music libraries.
 
+Siri and Shortcuts use `SpokenMusicCatalog` for songs, albums, artists and
+playlists on Mac, Apple TV and music-enabled mobile builds. A saved selection
+is looked up again in its original viewer, account and visible library.
+Play Next and Add to Queue keep the current song and require the same account.
+Playback uses the existing stream resolver, lyrics preferences and play reporting.
+
 `MusicCopy` in CoreModels shares song labels, counts and playback failure text
 with native Mac. Mobile and Mac use `MusicTrack.linkedAlbum` and `linkedArtist`
 for the song menu. Each link keeps the source account and requires a nonblank

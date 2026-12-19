@@ -1,23 +1,29 @@
-#if canImport(MediaIntents) && compiler(>=6.4)
+// tvOS supports AudioPlaybackIntent, but not the audio entity schemas.
+#if canImport(MediaIntents) && compiler(>=6.4) && (os(macOS) || (os(iOS) && (DEBUG || PLOZZ_MUSIC_INTENTS)))
 import AppIntents
+#if os(macOS)
 import AppShellMac
+import FeatureMusicCore
+#else
+import FeatureMusic
+#endif
 import CoreModels
 import Foundation
 
-private func audioLabel(_ item: MacMusicSelection) -> DisplayRepresentation {
+private func audioLabel(_ item: SpokenMusicSelection) -> DisplayRepresentation {
     .init(title: "\(item.title)", subtitle: "\(item.subtitle)")
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.artist)
 struct PlozzArtist {
     static let defaultQuery = PlozzArtistQuery()
     struct PlozzArtistQuery: EntityStringQuery {
         @MainActor func entities(matching string: String) async throws -> [PlozzArtist] {
-            try await MacVoice.session(performing: false).musicSelections(matching: string, kind: .artist).map(PlozzArtist.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(matching: string, kind: .artist).map(PlozzArtist.init)
         }
         @MainActor func entities(for identifiers: [String]) async throws -> [PlozzArtist] {
-            try await MacVoice.session(performing: false).musicSelections(for: identifiers, kind: .artist).map(PlozzArtist.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(for: identifiers, kind: .artist).map(PlozzArtist.init)
         }
     }
     let id: String
@@ -25,23 +31,23 @@ struct PlozzArtist {
     private let label: DisplayRepresentation
     var displayRepresentation: DisplayRepresentation { label }
 
-    init(_ selection: MacMusicSelection) {
+    init(_ selection: SpokenMusicSelection) {
         id = selection.id
         label = audioLabel(selection)
         name = selection.title
     }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.album)
 struct PlozzAlbum {
     static let defaultQuery = PlozzAlbumQuery()
     struct PlozzAlbumQuery: EntityStringQuery {
         @MainActor func entities(matching string: String) async throws -> [PlozzAlbum] {
-            try await MacVoice.session(performing: false).musicSelections(matching: string, kind: .album).map(PlozzAlbum.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(matching: string, kind: .album).map(PlozzAlbum.init)
         }
         @MainActor func entities(for identifiers: [String]) async throws -> [PlozzAlbum] {
-            try await MacVoice.session(performing: false).musicSelections(for: identifiers, kind: .album).map(PlozzAlbum.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(for: identifiers, kind: .album).map(PlozzAlbum.init)
         }
     }
     let id: String
@@ -52,7 +58,7 @@ struct PlozzAlbum {
     private let label: DisplayRepresentation
     var displayRepresentation: DisplayRepresentation { label }
 
-    init(_ selection: MacMusicSelection) {
+    init(_ selection: SpokenMusicSelection) {
         id = selection.id
         label = audioLabel(selection)
         title = selection.title
@@ -62,16 +68,16 @@ struct PlozzAlbum {
     }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.song)
 struct PlozzSong {
     static let defaultQuery = PlozzSongQuery()
     struct PlozzSongQuery: EntityStringQuery {
         @MainActor func entities(matching string: String) async throws -> [PlozzSong] {
-            try await MacVoice.session(performing: false).musicSelections(matching: string, kind: .track).map(PlozzSong.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(matching: string, kind: .track).map(PlozzSong.init)
         }
         @MainActor func entities(for identifiers: [String]) async throws -> [PlozzSong] {
-            try await MacVoice.session(performing: false).musicSelections(for: identifiers, kind: .track).map(PlozzSong.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(for: identifiers, kind: .track).map(PlozzSong.init)
         }
     }
     let id: String
@@ -86,7 +92,7 @@ struct PlozzSong {
     private let label: DisplayRepresentation
     var displayRepresentation: DisplayRepresentation { label }
 
-    init(_ selection: MacMusicSelection) {
+    init(_ selection: SpokenMusicSelection) {
         id = selection.id
         label = audioLabel(selection)
         title = selection.title
@@ -100,23 +106,23 @@ struct PlozzSong {
     }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @UnionValue
 enum PlozzPlaylistOwner {
     case person(IntentPerson)
     case name(String)
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.playlist)
 struct PlozzPlaylist {
     static let defaultQuery = PlozzPlaylistQuery()
     struct PlozzPlaylistQuery: EntityStringQuery {
         @MainActor func entities(matching string: String) async throws -> [PlozzPlaylist] {
-            try await MacVoice.session(performing: false).musicSelections(matching: string, kind: .playlist).map(PlozzPlaylist.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(matching: string, kind: .playlist).map(PlozzPlaylist.init)
         }
         @MainActor func entities(for identifiers: [String]) async throws -> [PlozzPlaylist] {
-            try await MacVoice.session(performing: false).musicSelections(for: identifiers, kind: .playlist).map(PlozzPlaylist.init)
+            try await MediaVoice.session(performing: false).spokenMusic().musicSelections(for: identifiers, kind: .playlist).map(PlozzPlaylist.init)
         }
     }
     let id: String
@@ -127,7 +133,7 @@ struct PlozzPlaylist {
     private let label: DisplayRepresentation
     var displayRepresentation: DisplayRepresentation { label }
 
-    init(_ selection: MacMusicSelection) {
+    init(_ selection: SpokenMusicSelection) {
         id = selection.id
         label = audioLabel(selection)
         title = selection.title
@@ -137,7 +143,7 @@ struct PlozzPlaylist {
     }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @UnionValue
 enum PlozzAudioItem {
     case song(PlozzSong)
@@ -155,14 +161,14 @@ enum PlozzAudioItem {
     }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEnum(schema: .audio.playbackAttributes)
 enum PlozzAudioAttribute: String {
     case shuffle, `repeat`
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [.shuffle: "Shuffle", .repeat: "Repeat"]
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEnum(schema: .audio.queueInsertionLocation)
 enum PlozzQueueLocation: String {
     case next, tail
@@ -170,13 +176,13 @@ enum PlozzQueueLocation: String {
 }
 
 // The schema requires a warmup result type. Never retain a prepared queue across viewer changes.
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.warmupAudioQueueResult)
 struct PlozzQueueWarmup: TransientAppEntity {
     var displayRepresentation: DisplayRepresentation { "Queue" }
 }
 
-@available(macOS 27.0, *)
+@available(macOS 27.0, iOS 27.0, *)
 @AppIntent(schema: .audio.playAudio)
 struct PlayPlozzAudio: AudioPlaybackIntent {
     static let supportedModes: IntentModes = .foreground
@@ -188,13 +194,13 @@ struct PlayPlozzAudio: AudioPlaybackIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         let (id, kind) = audioEntity.selection
-        let action: MacMusicAction = switch queueLocation {
+        let action: SpokenMusicAction = switch queueLocation {
         case .next: .next
         case .tail: .last
         case nil: .play
         }
-        try await MacVoice.perform { session in
-            try await session.playMusicSelection(id, kind: kind, action: action,
+        try await MediaVoice.perform { session in
+            try await session.spokenMusic().playMusicSelection(id, kind: kind, action: action,
                                                  shuffle: playbackAttributes.contains(.shuffle),
                                                  repeating: playbackAttributes.contains(.repeat))
         }

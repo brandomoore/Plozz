@@ -24,10 +24,28 @@ Jellyfin and Emby can filter on the server. Network shares use indexed NFO
 tags. Plex results depend on freeform tags supplied in library listings;
 genres and labels are not tags. Sparse catalogs may take longer to search.
 
+## Siri and Shortcuts
+
+Try “Search Plozz,” “Play a title in Plozz,” “Play a trailer in Plozz,” or
+“Watch live TV in Plozz.” Supply the title or channel name when prompted.
+You can also use a channel number, specify a source, or add and remove
+titles from your Watchlist. Unlock the profile in Plozz first.
+
+Control Playback, Seek and Set Volume apply to the current player. Seek
+takes seconds and requires a seekable stream. Volume changes the player,
+not the device, and requires a compatible playback route.
+
+On Mac and Apple TV, and in iPhone and iPad development and TestFlight builds,
+“Play music in Plozz” can start a song, album, artist or playlist. Shortcuts
+also offers shuffle, repeat, Play Next, Add to Queue and Now Playing.
+Show Queue opens the queue on Mac, iPhone and iPad. Apple TV can show
+lyrics when enabled. Siri availability and phrase recognition depend on
+the device, language and OS.
+
 ## Open a title with a link
 
 Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,
-or Apple TV running Plozz. Use the title ID your automation already knows:
+Apple TV or Mac running Plozz. Use the title ID your automation already knows:
 
 | URL | Result |
 | --- | --- |

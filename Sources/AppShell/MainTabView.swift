@@ -1881,6 +1881,12 @@ struct MainTabView: View {
             accounts: accountsProviders, isAuthorized: isLiveTVProfileAuthorized,
             navigate: {
                 guard isLiveTVProfileAuthorized() else { return false }
+                if HomeLiveTVRuntime.model(profileID: activeProfile.id).spokenRequest != nil {
+                    playRequest = nil
+                    resumePrompt = nil
+                    pendingPlaylistOrigin = nil
+                    showNowPlaying = false
+                }
                 retainsExplicitLiveTVEntry = true
                 if navigationStyle == .tabBar {
                     selectedTab.wrappedValue = .liveTV
@@ -1905,6 +1911,19 @@ struct MainTabView: View {
         }
         #if os(tvOS)
         .onContinueUserActivity(LiveTVGuideButton.activityType) { _ in openLiveTVGuide() }
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
+            playRequest = nil
+            resumePrompt = nil
+            pendingPlaylistOrigin = nil
+        }
+        .onChange(of: audioController.presentationRequest?.id, initial: true) { _, id in
+            guard let id, let command = audioController.consumePresentation(id),
+                  isLiveTVProfileAuthorized(), audioController.hasActivePlayback else { return }
+            showNowPlaying = command != .minimize
+        }
+        .onChange(of: audioController.hasActivePlayback) { _, active in
+            if !active { showNowPlaying = false }
+        }
         .onChange(of: homeRuntime.mediaLinkPresentationReady && scenePhase == .active && isLiveTVProfileAuthorized()
                   ? searchInbox?.pending?.id : nil, initial: true) { _, id in
             if let id { openDictatedSearch(id) }

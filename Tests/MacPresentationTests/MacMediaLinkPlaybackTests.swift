@@ -16,8 +16,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         let searched = expectation(description: "Search reached the active server")
         searched.assertForOverFulfill = false
         let session = try await makeSession(searched: searched)
-        MacVoice.current = session
-        defer { MacVoice.current = nil }
+        MediaVoice.current = session
+        defer { MediaVoice.current = nil }
         let intent = SearchPlozz()
         intent.query = "  coastline  "
         _ = try await intent.perform()
@@ -35,8 +35,8 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
 
     func testSpokenVideoUsesResumeChoicesAndRejectsLockedViewers() async throws {
         let session = try await makeSession()
-        MacVoice.current = session
-        defer { MacVoice.current = nil }
+        MediaVoice.current = session
+        defer { MediaVoice.current = nil }
         let play = PlayPlozzVideoIntent()
         play.term = "  resume  "
         _ = try await play.perform()
@@ -50,7 +50,7 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         do {
             _ = try await play.perform()
             XCTFail("A locked viewer must not receive a Siri request")
-        } catch let failure as MacVoiceFailure {
+        } catch let failure as MediaVoiceFailure {
             XCTAssertEqual(failure.error, .accessRestricted)
         }
         XCTAssertFalse(links.active)

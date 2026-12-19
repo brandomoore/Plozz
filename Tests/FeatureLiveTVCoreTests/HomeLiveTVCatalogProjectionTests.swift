@@ -90,6 +90,16 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
         XCTAssertEqual(result.recentChannels.map(\.name), ["Channel 4500"])
         XCTAssertEqual(result.channels.first?.name, "Channel 4000")
         XCTAssertEqual(result.channels.count, 8)
+        func spoken(_ name: String, source: String? = nil) -> [String] {
+            HomeLiveTVCatalogProjection.spokenChannels(
+                name: name, source: source, model: model, imports: imports, profileID: fixture.profile.id,
+                authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
+            ).map(\.route.channelID)
+        }
+        XCTAssertEqual(spoken("channel 3123"), ["channel-3123"])
+        XCTAssertEqual(spoken("3123", source: "Playlist"), ["channel-3123"])
+        XCTAssertTrue(spoken("3123", source: "Other").isEmpty)
+        XCTAssertTrue(spoken("Channel").isEmpty)
         for _ in 0..<100 { XCTAssertEqual(snapshot(), result) }
         XCTAssertEqual(resolverCalls, 0)
         let reads = await loader.reads
@@ -106,6 +116,7 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
         ))
         model.setScanHiddenChannelIDs([route.channelID])
+        XCTAssertTrue(spoken("Channel 4000").isEmpty)
         XCTAssertFalse(HomeLiveTVCatalogProjection.accepts(
             route, model: model, imports: imports, profileID: fixture.profile.id,
             authorization: auth, serverAuthorizationID: "current", serverProvider: { _ in nil }
