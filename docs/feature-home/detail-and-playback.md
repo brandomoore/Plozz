@@ -209,6 +209,10 @@ for timing scope and scrolling limitations.
 
 ## Pending primary action
 
+On Apple TV, the Play menu builds disc and external-player actions in a separate
+view. Keep the selected item out of the inline menu's stored layout: duplicating
+it through the nested hero can exhaust the main stack before the page appears.
+
 During an iPhone swipe back, detail follows the finger while the Home hero and
 rows slide back into place together. With horizontal navigation bars, the system
 Back button fades in place; Home’s profile and audio controls still scroll away

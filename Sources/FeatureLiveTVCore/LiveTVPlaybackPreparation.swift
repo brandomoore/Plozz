@@ -183,6 +183,8 @@ public final class LiveTVPlaybackPreparation {
     @ObservationIgnored private var currentBinding: Binding?
     @ObservationIgnored private var preparingBinding: Binding?
     @ObservationIgnored private var currentLease: PreparedLiveTVLeaseOwner?
+    // Native Mac renderers report and drain through the same idempotent owner as preparation.
+    package var rendererLease: (any LiveTVStreamLease)? { currentLease }
     @ObservationIgnored private var pendingLeases: [UUID: PreparedLiveTVLeaseOwner] = [:]
     @ObservationIgnored private var leaseCloseTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var cleanups: [UUID: Task<Void, Never>] = [:]
@@ -772,7 +774,7 @@ private final class LiveTVPreparationCompletion {
     }
 }
 
-private actor PreparedLiveTVLeaseOwner {
+private actor PreparedLiveTVLeaseOwner: LiveTVStreamLease {
     nonisolated let id = UUID()
     nonisolated let playbackSource: PlaybackSource
     private let lease: any LiveTVStreamLease

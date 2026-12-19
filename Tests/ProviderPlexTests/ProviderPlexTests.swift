@@ -2947,18 +2947,18 @@ final class PlexAuthClientTests: XCTestCase {
         #if os(tvOS)
         XCTAssertEqual(headers["X-Plex-Platform"], "tvOS")
         XCTAssertEqual(headers["X-Plex-Device"], "Apple TV")
+        #elseif os(macOS) || targetEnvironment(macCatalyst)
+        XCTAssertEqual(headers["X-Plex-Platform"], "macOS")
+        XCTAssertEqual(headers["X-Plex-Device"], "Mac")
         #elseif os(iOS)
-        XCTAssertEqual(headers["X-Plex-Platform"], "iOS")
-        XCTAssertTrue(["iPhone", "iPad"].contains(profile.device))
+        if ProcessInfo.processInfo.isiOSAppOnMac {
+            XCTAssertEqual(headers["X-Plex-Platform"], "macOS")
+            XCTAssertEqual(headers["X-Plex-Device"], "Mac")
+        } else {
+            XCTAssertEqual(headers["X-Plex-Platform"], "iOS")
+            XCTAssertTrue(["iPhone", "iPad"].contains(profile.device))
+        }
         #endif
-    }
-
-    func testDeviceFamiliesDistinguishPhoneTabletAndTV() {
-        XCTAssertEqual(PlexDeviceProfile.deviceFamily(modelIdentifier: "iPhone18,4"), "iPhone")
-        XCTAssertEqual(PlexDeviceProfile.deviceFamily(modelIdentifier: "iPad16,6"), "iPad")
-        XCTAssertEqual(PlexDeviceProfile.deviceFamily(modelIdentifier: "AppleTV14,1"), "Apple TV")
-        XCTAssertEqual(PlexDeviceProfile.deviceFamily(modelIdentifier: "FutureDevice1,1"), "FutureDevice1,1")
-        XCTAssertEqual(PlexDeviceProfile.deviceFamily(modelIdentifier: ""), "Apple device")
     }
 
     func testExplicitDeviceIdentityReachesAuthAndTimelineRequests() async throws {

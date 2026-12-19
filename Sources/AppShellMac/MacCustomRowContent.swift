@@ -1,6 +1,9 @@
 #if os(macOS)
 import CoreModels
+import DiscoveryBrowseKit
 import Foundation
+import MDBListService
+import TrackerRuntime
 
 /// Layout and name changes redraw existing results without restarting a traversal.
 struct MacCustomRowRequest: Hashable {
@@ -15,6 +18,8 @@ struct MacCustomRowRequest: Hashable {
     let query: HomeContentQuery
     let hidesWatched: Bool
     let mergesNextUp: Bool
+    let listRevision: UInt64?
+    let allowsDiscovery: Bool
 
     @MainActor
     init(library: MacLibrary, section: CollectionSection) {
@@ -27,6 +32,9 @@ struct MacCustomRowRequest: Hashable {
         libraries = library.homeLibraries.map(\.key)
         disabled = library.home.visibility.disabledKeys
         sources = section.sources
+        let readsList = section.sources.contains(where: \.isMDBList)
+        listRevision = readsList ? library.activeMDBList?.validatedConnectionRevision : nil
+        allowsDiscovery = readsList && library.allowsMDBListDiscovery
         query = section.query
         hidesWatched = library.home.visibility.hideWatchedRecentlyAdded
         mergesNextUp = library.home.visibility.mergesNextUpRows
@@ -38,6 +46,29 @@ private extension CollectionSection {
 }
 
 extension MacLibrary {
+    var activeMDBList: MDBListService? {
+        guard let trackers, active, authorized else { return nil }
+        return trackers.services.mdbList.availableForPresentation(
+            isAuthorized: trackers.authorized, profile: trackers.historyProfile, activeNamespace: viewer.namespace
+        )
+    }
+
+    var allowsMDBListDiscovery: Bool {
+        trackers?.historyProfile.allowsMDBListDiscovery(on: customRowAccounts.map(\.account)) == true
+    }
+
+    fileprivate func makeMDBListHome() -> MDBListHomeContext? {
+        guard let service = activeMDBList, let connection = service.connectionID, let client = service.client else { return nil }
+        let revision = service.connectionRevision
+        let discovery = allowsMDBListDiscovery
+        return MDBListHomeRuntime.make(reader: client, identitySources: homeIdentitySources,
+            isCurrent: { [weak self, weak service] in
+                guard let self, let service else { return false }
+                return activeMDBList === service && service.connectionRevision == revision
+                    && service.connectionID == connection && allowsMDBListDiscovery == discovery
+            }, allowsDiscovery: { [weak self] in self?.allowsMDBListDiscovery == true })
+    }
+
     var customRowAccounts: [ResolvedAccount] {
         guard active else { return [] }
         return ([self] + additional).compactMap { owner in
@@ -49,6 +80,7 @@ extension MacLibrary {
     func supportsCustomRowSource(_ source: HomeContentSource, accounts: [ResolvedAccount]) -> Bool {
         guard active, source.isAvailable(accounts: accounts, visibility: home.visibility) else { return false }
         switch source.feed {
+        case .mdbList: return activeMDBList?.validatedConnectionRevision != nil
         case .home(.continueWatching), .home(.recentlyAdded), .home(.upcoming), .home(.comingSoon): return true
         case .home(.watchlist): return universal != nil || accounts.contains { $0.provider is any WatchlistProviding }
         case .server(let section):
@@ -73,13 +105,20 @@ extension MacLibrary {
         case .recommendation(let id, let kind):
             let row = LibraryHomeRowKind(rawValue: id) ?? .hubs
             return kind == entry.library.kind && LibraryHomeRowKind.available(for: entry).contains(row)
-        case .home, .server: return false
+        case .home, .server, .mdbList: return false
         }
     }
 
     func customRowSources(for section: CollectionSection) -> [HomeContentSource] {
         let accounts = customRowAccounts
         return section.sources.filter { supportsCustomRowSource($0, accounts: accounts) }
+    }
+
+    func presentedRow(_ section: CollectionSection) -> CollectionSection {
+        guard section.rotatesDaily, section.sources.count > 1 else { return section }
+        var eligible = section
+        eligible.sources = customRowSources(for: section)
+        return eligible.presented(accounts: customRowAccounts, visibility: home.visibility)
     }
 
     func customRowPager(for section: CollectionSection, expanded: Bool = false) throws -> MacCustomRowPager {
@@ -114,7 +153,7 @@ final class MacCustomRowPager {
         let session = HomeContentPageLoader.Session(
             accounts: scope.accounts, visibility: scope.visibility, cachesPages: !section.query.isDefault,
             expandsRecentlyAdded: expanded || !section.query.isDefault,
-            identitySources: identity,
+            identitySources: identity, mdbListHome: scope.listContext,
             homeSnapshot: { try await scope.snapshot($0) }
         )
         self.session = session
@@ -175,6 +214,7 @@ final class MacCustomRowPager {
         let revision: UUID
         let snapshotRevision: UUID?
         let releaseRevision: UUID?
+        let listContext: MDBListHomeContext?
         var incompleteSnapshots = Set<HomeGlobalRow>()
 
         init(library: MacLibrary, section: CollectionSection) throws {
@@ -189,6 +229,12 @@ final class MacCustomRowPager {
             self.section = section
             self.accounts = accounts
             self.sources = sources
+            if sources.contains(where: \.isMDBList) {
+                guard let context = library.makeMDBListHome() else { throw CancellationError() }
+                listContext = context
+            } else {
+                listContext = nil
+            }
             visibility = library.home.visibility
             revision = library.revision
             snapshotRevision = sources.contains { $0.home == .continueWatching || $0.home == .recentlyAdded }
@@ -202,7 +248,7 @@ final class MacCustomRowPager {
             let choice = HomeRowChoice(collectionSection: section)
             let saved = visibility.collectionSections.first { $0.id == section.id }
             let latest = current.collectionSections.first { $0.id == section.id }
-            guard library.active, library.revision == revision,
+            guard library.active, library.revision == revision, listContext?.isCurrent() != false,
                   snapshotRevision == nil || snapshotRevision == library.customRowSnapshotRevision,
                   releaseRevision == nil || (releaseRevision == library.feeds.releaseRevision
                       && current.upcomingCategories(for: .global(.upcoming)) == visibility.upcomingCategories(for: .global(.upcoming))),

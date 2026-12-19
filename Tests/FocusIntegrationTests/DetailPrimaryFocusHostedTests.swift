@@ -402,6 +402,14 @@ final class DetailPrimaryFocusHostedTests: XCTestCase {
             XCTAssertLessThan(frame.minX, 150, "Entry must stay on the primary slot while metadata is pending.")
         }
         capture(window, name: "detail-primary-pending-\(mode)")
+        #if arch(arm64) && targetEnvironment(simulator)
+        if mode == .ready, !queueDuringEntrance {
+            // The simulator can render a menu that crosses the physical TV's stack guard.
+            XCTAssertGreaterThan(model.actions.peakStackBytes, 0)
+            XCTAssertLessThan(model.actions.peakStackBytes, 1008 * 1024,
+                              "Play and its context menu must fit the Apple TV main stack.")
+        }
+        #endif
         if let detail = model.detail {
             if mode == .showNavigation {
                 try await waitUntil(timeout: .seconds(15)) { detail.episodes(for: "primary-season") != nil }
@@ -655,6 +663,8 @@ private struct PrimaryFocusRoot: View {
                 spoilerSettings: .default,
                 playTitle: model.mode == .ready || model.ready ? "Play" : nil,
                 onPlay: model.mode == .ready || model.ready ? { model.playCount += 1 } : nil,
+                onPlayDisc: model.mode == .ready ? { _ in } : nil,
+                onPlayExternal: model.mode == .ready ? { _ in } : nil,
                 showsPlayPlaceholder: model.mode == .loading && !model.ready,
                 onPlayTrailer: {},
                 isDiscoveryItem: model.mode == .request || model.mode == .awaitingRelease
@@ -677,8 +687,15 @@ private struct PrimaryFocusRoot: View {
 @MainActor
 private final class PrimaryFocusActions: MediaItemActionHandling {
     var episodeMenuBuilds = 0
+    private(set) var peakStackBytes = 0
 
     func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
+        #if arch(arm64) && targetEnvironment(simulator)
+        var marker = 0
+        let stackTop = Int(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        let depth = withUnsafePointer(to: &marker) { stackTop - Int(bitPattern: $0) }
+        peakStackBytes = max(peakStackBytes, depth)
+        #endif
         if item.kind == .episode { episodeMenuBuilds += 1 }
         return [.addToWatchlist]
     }

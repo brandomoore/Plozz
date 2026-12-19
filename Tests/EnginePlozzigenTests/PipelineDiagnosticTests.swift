@@ -78,18 +78,28 @@ final class PipelineDiagnosticTests: XCTestCase {
         XCTAssertNil(value?.residentMemoryBytes, "The engine reports zero when its memory read fails")
     }
 
+    func testReceiverLogOmitsPortNamesAndDistinguishesTransportRefusal() {
+        XCTAssertEqual(PlozzigenVideoEngine.passthroughDiagnosticEvent(
+            "[Passthrough] output NOT ready in 500ms: rate 48000 channels 2 ports [Private device]"
+        ), "transport-refused")
+        XCTAssertEqual(PlozzigenVideoEngine.passthroughDiagnosticEvent(
+            "[Passthrough] output ready in 500ms: rate 192000 channels 2 ports [Private device]"
+        ), "transport-ready")
+        XCTAssertNil(PlozzigenVideoEngine.passthroughDiagnosticEvent("[Passthrough] unknown [Private device]"))
+    }
+
     func testJournalSeparatesSourceMuxDeliveryAndTheActualAudioTrack() {
         let line = PlozzigenVideoEngine.pipelineDiagnosticLine(
             telemetry: snapshot(), instance: "fixture", phase: "rebuffering", route: "loopback", position: 2190,
             engineBuffer: 0.2,
             audio: .init(id: 6, kind: .audio, displayTitle: "not written", language: nil, codec: "ac3", channels: 6),
-            audioDelivery: "streamCopy", subtitleID: nil
+            audioDelivery: "streamCopy", passthrough: false, subtitleID: nil
         )
         XCTAssertTrue(line.contains("instance=fixture phase=rebuffering"))
         XCTAssertTrue(line.contains("playerSpan=0.100 engineBuffer=0.200"))
         XCTAssertTrue(line.contains("readerAheadBytes=1048576"))
         XCTAssertTrue(line.contains("sourceBytes=9000000 muxBytes=7000000 servedBytes=6000000"))
-        XCTAssertTrue(line.contains("audioID=6 audioCodec=ac3 audioChannels=6 audioDelivery=streamCopy"))
+        XCTAssertTrue(line.contains("audioID=6 audioCodec=ac3 audioChannels=6 audioDelivery=streamCopy passthrough=false"))
         XCTAssertTrue(line.contains("engineSubtitleID=none"))
         XCTAssertFalse(line.contains("not written"))
         XCTAssertFalse(line.contains("networkMbps"), "A native consumer's loopback rate is not the origin's rate")
@@ -98,7 +108,7 @@ final class PipelineDiagnosticTests: XCTestCase {
     func testUnknownMetricsAndAudioRemainUnknownRatherThanZeroOrSourceDefaults() {
         let line = PlozzigenVideoEngine.pipelineDiagnosticLine(
             telemetry: snapshot(), instance: "fixture", phase: "paused", route: "loopback", position: .nan,
-            engineBuffer: nil, audio: nil, audioDelivery: "none", subtitleID: nil
+            engineBuffer: nil, audio: nil, audioDelivery: "none", passthrough: false, subtitleID: nil
         )
         XCTAssertTrue(line.contains("sourcePosition=unknown"))
         XCTAssertTrue(line.contains("engineBuffer=unknown"))

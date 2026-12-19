@@ -6,6 +6,49 @@ import XCTest
 
 @MainActor
 final class LosslessAudioPreferenceTests: XCTestCase {
+    #if os(tvOS)
+    func testHDMIOptionsAreAdditiveAndPreserveTheDecodedFallback() throws {
+        let engine = try PlozzigenVideoEngine(losslessAudioPreference: { false })
+        defer { engine.stop() }
+        var movie = request
+        XCTAssertFalse(engine.onDemandLoadOptions(for: movie).audioBitstreamPassthrough)
+        for provider: ProviderKind in [.jellyfin, .emby, .plex, .silo, .mediaShare] {
+            movie.sourceProvider = provider
+            for mode in HDMIAudioPassthrough.allCases {
+                movie.hdmiAudioPassthrough = mode
+                let options = engine.onDemandLoadOptions(for: movie)
+                XCTAssertEqual(options.audioBitstreamPassthrough, mode != .off)
+                XCTAssertEqual(options.audioBitstreamPassthroughLossless, mode == .includeLossless)
+                XCTAssertEqual(options.audioBridgeMode, .surroundCompat)
+                XCTAssertEqual(options.objectAudioRendering, .off)
+            }
+        }
+    }
+
+    func testReceiverOutputNeverAppliesToPreviewsSharedSessionsOrLivePlayback() throws {
+        let engine = try PlozzigenVideoEngine()
+        defer { engine.stop() }
+        var movie = request
+        movie.hdmiAudioPassthrough = .includeLossless
+        func assertDecoded(_ options: LoadOptions) {
+            XCTAssertFalse(options.audioBitstreamPassthrough)
+            XCTAssertFalse(options.audioBitstreamPassthroughLossless)
+        }
+        for policy in [LiveChannelOutputPolicy(isAudible: false), .init(sharesAudioSession: true)] {
+            assertDecoded(engine.onDemandLoadOptions(for: movie, outputPolicy: policy))
+            var reload = engine.onDemandLoadOptions(for: movie)
+            PlozzigenVideoEngine.applyLiveOutputPolicy(policy, to: &reload)
+            assertDecoded(reload)
+        }
+        var trailer = movie
+        trailer.item.isTrailer = true
+        assertDecoded(engine.onDemandLoadOptions(for: trailer))
+        movie.suppressOrdinaryWatchReporting = true
+        assertDecoded(engine.onDemandLoadOptions(for: movie))
+        assertDecoded(engine.liveLoadOptions(httpHeaders: [:]))
+    }
+    #endif
+
     func testNewAndUpgradingDevicesUseLosslessForEverySourceChannelCount() throws {
         let engine = try PlozzigenVideoEngine(losslessAudioPreference: {
             LosslessAudioSettingsStore.defaultEnabled

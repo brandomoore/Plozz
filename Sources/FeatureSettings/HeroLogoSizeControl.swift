@@ -121,7 +121,7 @@ public struct HeroLogoSizeControl: View {
             }
         }
         #if os(iOS)
-        .padding(.vertical, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
+        .settingsIllustratedRow()
         #endif
         .accessibilityElement(children: .contain)
         #endif

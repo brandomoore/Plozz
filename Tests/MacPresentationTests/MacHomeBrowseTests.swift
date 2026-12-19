@@ -1,18 +1,20 @@
 import CoreModels
 import FeatureAuthCore
+import FeatureLiveTVCore
 import HomeBrowseKit
 import SwiftUI
 import Vision
 import XCTest
 @testable import AppShellMac
+@testable import EnginePlozzigenMac
 
 @MainActor
 final class MacHomeBrowseTests: XCTestCase {
-    private func session(at address: URL, users: [String]) throws -> MacSession {
+    private func session(at address: URL, users: [String], widgets: HomeWidgetStore? = nil) throws -> MacSession {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore(), homeWidgetStore: widgets)
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         for id in users {
             session.choosingServer = true
@@ -137,6 +139,45 @@ final class MacHomeBrowseTests: XCTestCase {
                 root.viewer.cards.captions.setOverride(.show, for: .home)
             }
         }
+    }
+
+    func testWidgetReencodesSeriesArtworkWithoutProtectedStillsOrProviderURLs() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeWidgetStore(directory: directory)
+        let image = ImageRenderer(content: Color.indigo.frame(width: 560, height: 280))
+        let data = try XCTUnwrap(image.nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/series") else { return .init(status: 404) }
+            return .init(headers: ["Content-Type": "image/tiff"], body: data)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let session = try session(at: address, users: ["viewer"], widgets: store)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        try session.moveSetup(root.viewer, to: .lockOffer)
+        try session.moveSetup(root.viewer, to: nil)
+        root.viewer.spoilers.settings = .init(isEnabled: true, mode: .blur)
+        let scope = try XCTUnwrap(session.homeWidgetScope)
+        session.homeWidgets.authorize(scope)
+        let still = address.appendingPathComponent("series-still")
+        let alias = still.appending(queryItems: [.init(name: "maxWidth", value: "400")])
+        let safe = address.appendingPathComponent("series").appending(queryItems: [.init(name: "token", value: "fixture")])
+        let item = MediaItem(id: "episode", title: "Secret outcome", kind: .episode, parentTitle: "Orbit",
+                             seasonNumber: 2, episodeNumber: 3, posterURL: still, seriesPosterURL: alias,
+                             backdropURL: still, fallbackArtworkURL: safe, sourceAccountID: root.account.id)
+        _ = try await root.artwork.image(url: alias, maxPixels: 560, library: root)
+        await session.publishWidgets(.init(scope: scope, watching: [item], upcoming: [], language: "en"), in: root)
+        let card = try XCTUnwrap(store.loadCurrent()?.watching.first)
+        XCTAssertEqual(card.title, "Orbit")
+        XCTAssertEqual(card.subtitle, item.seasonEpisodeLabel)
+        let bytes = try XCTUnwrap(card.artwork)
+        XCTAssertEqual(Array(bytes.prefix(2)), [0xff, 0xd8])
+        XCTAssertEqual(NSBitmapImageRep(data: bytes)?.pixelsWide, 320)
+        XCTAssertNotNil(root.artwork.cachedBitmap(safe, maxPixels: 320, blurred: false))
+        let encoded = String(decoding: try JSONEncoder().encode(card), as: UTF8.self)
+        for secret in ["fixture", "series-still", "127.0.0.1", item.title] { XCTAssertFalse(encoded.contains(secret)) }
     }
 
     func testWideLightUpcomingCardsRejectCachedEpisodeStillsDisguisedAsSeriesArt() async throws {
@@ -451,6 +492,491 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertFalse(root.shelves.loadingServerRows)
     }
 
+    func testMountedLiveRowTunesReadySourceBeforeFirstLineupAndRejectsRevokedButton() async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let held = expectation(description: "First lineup held")
+        let server = try LoopbackHTTPServer { request in
+            let second = request.target.contains("UserId=second")
+            switch request.target.prefix(while: { $0 != "?" }) {
+            case "/LiveTv/Channels":
+                if !second {
+                    held.fulfill()
+                    for await _ in gate.stream { break }
+                }
+                let name = second ? "Meadow" : "Harbor"
+                return .json(#"{"Items":[{"Id":"123","Name":"\#(name)","ChannelNumber":"\#(second ? 2 : 1)"}]}"#)
+            case "/Items/123/PlaybackInfo" where second:
+                return .json(#"{"PlaySessionId":"watch","MediaSources":[{"Id":"station","LiveStreamId":"second-live","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/Videos/123/stream.ts" where request.target.contains("LiveStreamId=second-live"):
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(12))
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                 "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["second", "first"])
+        let root = try XCTUnwrap(session.library)
+        defer { gate.continuation.finish(); session.closePlayer(); root.deactivate() }
+        let second = try XCTUnwrap(root.additional.first)
+        root.liveTV = .init(status: .available, channelCount: 1)
+        second.liveTV = .init(status: .available, channelCount: 1)
+        XCTAssertEqual(root.liveTVAccounts.map(\.account.userID), ["first", "second"])
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        session.liveBuffer = .tenSeconds
+        let choices = MacHome.choices(for: root)
+        root.home.applyRows(.init(enabled: [.liveTV], disabled: choices.map(\.id).filter { $0 != .liveTV }), choices: choices)
+        let (window, _) = mount(root, session: session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        let catalog = root.liveCatalog
+
+        func visible(_ expected: [String], line: UInt = #line) async throws -> [CGPoint] {
+            var points: [CGPoint] = []
+            try await wait(line: line) {
+                let image = try XCTUnwrap(renderedShelf(host).cgImage)
+                let request = VNRecognizeTextRequest()
+                request.usesLanguageCorrection = false
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                let labels = (request.results ?? []).compactMap { observation -> (String, CGPoint)? in
+                    guard let name = observation.topCandidates(1).first?.string, ["Harbor", "Meadow"].contains(name) else { return nil }
+                    let box = observation.boundingBox
+                    return (name, CGPoint(x: box.midX * host.bounds.width, y: box.midY * host.bounds.height))
+                }.sorted { $0.1.x < $1.1.x }
+                points = labels.map(\.1)
+                return labels.map(\.0) == expected
+            }
+            try capture(host, "Live Home - " + expected.joined(separator: ", "))
+            return points
+        }
+
+        func open(_ point: CGPoint) async throws -> MacPlayer {
+            try click(window, at: point)
+            try await wait { session.player != nil || session.failure != nil }
+            let player = try XCTUnwrap(session.player)
+            XCTAssertTrue(player.isLive)
+            XCTAssertEqual(player.title, "Meadow")
+            XCTAssertEqual(player.engine.volume, 0)
+            guard case .authenticatedHTTP(let locator) = player.request?.playbackSource else {
+                throw AppError.invalidResponse
+            }
+            XCTAssertEqual(locator.accountID, second.account.id)
+            XCTAssertEqual(locator.credentialRevision, second.account.credentialRevision)
+            XCTAssertTrue(session.library === root)
+            return player
+        }
+
+        await fulfillment(of: [held], timeout: 5)
+        let early = try await visible(["Meadow"])
+        let ready = try XCTUnwrap(catalog.snapshot.channels.first?.route)
+        let preview = try await open(early[0])
+        XCTAssertTrue(catalog.loading)
+        // Close before presenting video so Recent doesn't change the configured order.
+        session.closePlayer()
+        await preview.stop()?.value
+        gate.continuation.finish()
+        try await wait { !catalog.loading }
+        let complete = try await visible(["Harbor", "Meadow"])
+        XCTAssertEqual(catalog.snapshot.channels.map(\.route.accountID), [root.account.id, second.account.id])
+        XCTAssertEqual(catalog.snapshot.channels.last?.route, ready)
+        let player = try await open(complete[1])
+        let playback = offscreenWindow(size: .init(width: 760, height: 480))
+        playback.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+        playback.orderBack(nil)
+        defer { playback.close() }
+        try await wait {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing
+                && catalog.snapshot.recentChannels.first?.route == ready
+        }
+        session.closePlayer()
+        await player.stop()?.value
+        let recent = try await visible(["Meadow", "Harbor"])
+        // Withdraw authority before the view receives the change, then click the still-mounted card.
+        XCTAssertNil(session.failure)
+        try root.viewer.liveTVSuppression.setSuppressed(true, accountID: second.account.id)
+        try click(window, at: recent[0])
+        try await wait { session.failure != nil || session.player != nil }
+        XCTAssertEqual(session.failure, AppError.accessRestricted.userMessage)
+        XCTAssertNil(session.player)
+        XCTAssertFalse(session.busy)
+        XCTAssertThrowsError(try catalog.resolve(ready))
+        session.recheckLiveTVAccess()
+        _ = try await visible(["Harbor"])
+        let requests = await server.requests.map(\.target)
+        XCTAssertEqual(requests.filter { $0.contains("PlaybackInfo") }.count, 2)
+        XCTAssertEqual(requests.filter { $0.hasPrefix("/LiveTv/Channels") }.count, 2)
+        XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
+    }
+
+    private func playerControl(in node: Any, depth: Int = 0, matching matches: (AnyObject) -> Bool) -> AnyObject? {
+        guard depth < 16 else { return nil }
+        let element = node as AnyObject
+        // Exclude channel-row menus when looking for the picker's own controls.
+        if element.accessibilityRole?() == .outline || element.accessibilityRole?() == .table { return nil }
+        if matches(element) { return element }
+        for child in element.accessibilityChildren?() ?? [] {
+            if let found = playerControl(in: child, depth: depth + 1, matching: matches) { return found }
+        }
+        return nil
+    }
+
+    private func button(_ title: String, in node: Any) -> AnyObject? {
+        playerControl(in: node) {
+            $0.accessibilityRole?() == .button && ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title
+        }
+    }
+
+    func testSavedMultiviewRestoresBeyondHomePreviewAndReusesPlayingSideChannel() async throws {
+        try await checkSavedMultiview(failMain: false)
+    }
+
+    func testSavedMultiviewFallsBackToPlayingSideWhenMainCannotTune() async throws {
+        try await checkSavedMultiview(failMain: true)
+    }
+
+    private func checkSavedMultiview(failMain: Bool) async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let count = HomeLiveTVSnapshot.maximumCandidateCount + 2
+        let server = try LoopbackHTTPServer { request in
+            let second = request.target.contains("UserId=second")
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/LiveTv/Channels" {
+                let items = (1...count).map { number in
+                    #"{"Id":"\#(number)","Name":"\#(second ? "East" : "West") \#(number)","ChannelNumber":"\#(number)"}"#
+                }
+                return .json(#"{"Items":[\#(items.joined(separator: ","))]}"#)
+            }
+            if path.hasSuffix("/PlaybackInfo") {
+                if second && failMain { return .init(status: 403) }
+                let id = (second ? "east-" : "west-") + path.split(separator: "/")[1]
+                return .json(#"{"PlaySessionId":"\#(id)","MediaSources":[{"Id":"station","LiveStreamId":"\#(id)","Container":"ts","SupportsDirectStream":true}]}"#)
+            }
+            if path.hasSuffix("/stream.ts") {
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(20))
+            }
+            return .init(status: 204)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let storage = InMemorySecureStore()
+        let original = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        original.restore { store }
+        for id in ["second", "first"] {
+            original.choosingServer = true
+            let server = MediaServer(id: id, name: id, baseURL: address, provider: .jellyfin)
+            try original.connect(.init(server: server, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let firstRoot = try XCTUnwrap(original.library)
+        let sources = [firstRoot] + firstRoot.additional
+        for source in sources { source.liveTV = .init(status: .available, channelCount: count) }
+        for source in sources {
+            let discovery = try await source.guideDiscovery(refresh: false)
+            let channels = try await discovery.lineup(from: source.liveTVProvider())
+            _ = try await firstRoot.liveCatalog.guide(channels, for: source, supportsGuide: false)
+        }
+        let catalog = firstRoot.liveCatalog
+        let ids = try ["East \(count)", "West 1", "West \(count)"].map { name in
+            try XCTUnwrap(catalog.model.channels.first { $0.name == name }?.id)
+        }
+        let favorite = LiveTVMultiviewFavorite(name: "Rivers", channelIDs: ids, layout: .corner,
+                                              corner: .topLeading, insetSize: .small)
+        XCTAssertTrue(catalog.model.saveMultiviewFavorite(favorite))
+        firstRoot.deactivate()
+
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        session.restore { store }
+        let root = try XCTUnwrap(session.library)
+        defer { session.closePlayer(); root.deactivate() }
+        for source in [root] + root.additional { source.liveTV = .init(status: .available, channelCount: count) }
+        session.liveBuffer = .tenSeconds
+        await root.liveCatalog.loadHome()
+        let model = root.liveCatalog.model
+        XCTAssertNil(model.channel(id: ids[0]))
+        XCTAssertNil(model.channel(id: ids[2]))
+        let saved = try XCTUnwrap(model.favoriteMultiviews.first)
+        XCTAssertEqual(saved, favorite)
+        session.tune(try XCTUnwrap(root.liveCatalog.route(for: ids[1])))
+        try await wait { session.player != nil || session.failure != nil }
+        let side = try XCTUnwrap(session.player)
+        let live = try XCTUnwrap(session.livePlayback)
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        let host = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await wait { model.recentChannelIDs.first == ids[1] }
+        let coordinator = live.coordinator
+        let retained = try XCTUnwrap(coordinator.audiblePane?.preparation.current?.id)
+        side.reveal()
+        try await wait { button("Multiview", in: host) != nil }
+        XCTAssertTrue(button("Multiview", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet?.isVisible == true && coordinator.isEnabled }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        func savedMenu() -> AnyObject? {
+            playerControl(in: sheet) { $0.accessibilityRole?() == .menuButton }
+        }
+        try await wait { savedMenu() != nil }
+        let control = try XCTUnwrap(savedMenu())
+        try await choose(saved.name) { XCTAssertTrue(control.accessibilityPerformPress?() == true) }
+        let expected = failMain ? 2 : 3
+        try await wait {
+            window.attachedSheet == nil && live.players.count == expected
+                && live.players.values.allSatisfy { $0.engine.hasFirstFrameReadyForDisplay }
+                && (!failMain || coordinator.panes.first?.preparation.failure != nil)
+        }
+        XCTAssertTrue(coordinator.matches(saved))
+        XCTAssertEqual(coordinator.audiblePane?.channel?.id, ids[failMain ? 1 : 0])
+        XCTAssertEqual(session.player?.title, failMain ? "West 1" : "East \(count)")
+        XCTAssertEqual(session.player === side, failMain)
+        XCTAssertEqual(session.acceptsPlaybackCommands(for: side), failMain)
+        XCTAssertTrue(live.players[retained] === side)
+        XCTAssertTrue(live.players.values.allSatisfy { $0.engine.volume == 0 })
+        XCTAssertEqual(coordinator.panes.map { $0.preparation.current?.accountID },
+                       [failMain ? nil : root.additional.first?.account.id, root.account.id, root.account.id])
+        let requests = await server.requests.map(\.target)
+        XCTAssertEqual(requests.filter { $0.contains("PlaybackInfo") }.count, 3)
+        XCTAssertEqual(requests.filter { $0.hasPrefix("/Items/1/PlaybackInfo") }.count, 1)
+        if failMain {
+            XCTAssertFalse(model.recentChannelIDs.contains(ids[0]))
+            side.reveal()
+            try await wait { button("Close Multiview", in: host) != nil }
+            XCTAssertTrue(button("Close Multiview", in: host)?.accessibilityPerformPress?() == true)
+            try await wait { !coordinator.isEnabled && live.players.count == 1 }
+            XCTAssertTrue(session.player === side)
+            let time = side.engine.currentTime
+            try await wait { side.engine.currentTime > time }
+        }
+        session.suspendCloudViewer()
+        await coordinator.pendingCleanup().value
+        XCTAssertTrue(live.players.isEmpty)
+        XCTAssertNil(session.player)
+        let closed = await server.requests.filter { $0.target.hasPrefix("/LiveStreams/Close?") }
+        XCTAssertEqual(closed.count, expected)
+    }
+
+    func testMountedMultiviewKeepsAudibleRendererAndDrainsReplacedAndLateTuners() async throws {
+        try await checkMountedMultiview(composited: false)
+    }
+
+    func testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit() async throws {
+        try await checkMountedMultiview(composited: true)
+    }
+
+    private func checkMountedMultiview(composited: Bool) async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let held = expectation(description: "Last tuner opening")
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            let second = request.target.contains("UserId=second")
+            switch path {
+            case "/LiveTv/Channels":
+                if second {
+                    return .json(#"{"Items":[{"Id":"123","Name":"Meadow"},{"Id":"456","Name":"Summit"},{"Id":"789","Name":"Forest"}]}"#)
+                }
+                return .json(#"{"Items":[{"Id":"123","Name":"Harbor"},{"Id":"321","Name":"Grove"},{"Id":"654","Name":"River"}]}"#)
+            case "/Items/123/PlaybackInfo", "/Items/456/PlaybackInfo", "/Items/789/PlaybackInfo",
+                 "/Items/321/PlaybackInfo", "/Items/654/PlaybackInfo":
+                let id = (second ? "second" : "first") + "-" + path.split(separator: "/")[1]
+                if id == "second-789" {
+                    held.fulfill()
+                    for await _ in gate.stream { break }
+                }
+                return .json(#"{"PlaySessionId":"\#(id)","MediaSources":[{"Id":"station","LiveStreamId":"\#(id)","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/Videos/123/stream.ts", "/Videos/456/stream.ts", "/Videos/789/stream.ts",
+                 "/Videos/321/stream.ts", "/Videos/654/stream.ts":
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(30))
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                 "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["second", "first"])
+        let root = try XCTUnwrap(session.library)
+        let second = try XCTUnwrap(root.additional.first)
+        defer { gate.continuation.finish(); session.closePlayer(); root.deactivate() }
+        root.liveTV = .init(status: .available, channelCount: 3)
+        second.liveTV = .init(status: .available, channelCount: 3)
+        session.liveBuffer = .tenSeconds
+        let catalog = root.liveCatalog
+        await catalog.loadHome()
+        func route(_ name: String) throws -> HomeLiveTVRoute {
+            try XCTUnwrap(catalog.model.channels.first { $0.name == name }.flatMap { catalog.route(for: $0.id) })
+        }
+        let harbor = try route("Harbor")
+        let meadow = try route("Meadow")
+        let summit = try route("Summit")
+        let forest = try route("Forest")
+        let grove = try route("Grove")
+        let river = try route("River")
+        session.tune(harbor)
+        try await wait { session.player != nil || session.failure != nil }
+        let primary = try XCTUnwrap(session.player)
+        let live = try XCTUnwrap(session.livePlayback)
+        let coordinator = live.coordinator
+        let host = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        if composited {
+            window.center()
+            window.alphaValue = 1
+        }
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await wait { catalog.model.recentChannelIDs.first == harbor.channelID }
+        primary.reveal()
+        try capture(host, "Live controls")
+        try await wait { button("Multiview", in: host) != nil }
+        XCTAssertTrue(button("Multiview", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet?.contentView != nil && coordinator.isEnabled }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await wait { sheet.isVisible && button("Cancel", in: sheet) != nil }
+        XCTAssertTrue(button("Cancel", in: sheet)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet == nil }
+        try await wait { !coordinator.isEnabled }
+        XCTAssertTrue(session.player === primary)
+        XCTAssertTrue(coordinator.begin())
+        live.choose(meadow, replacing: nil)
+        try await wait { coordinator.panes.last?.hasPresentedFrame == true && live.players.count == 2 }
+        let pane = try XCTUnwrap(coordinator.panes.last)
+        let original = try XCTUnwrap(pane.preparation.current)
+        let other = try XCTUnwrap(live.players[original.id])
+        XCTAssertEqual(original.accountID, second.account.id)
+        XCTAssertEqual(other.engine.volume, 0)
+        XCTAssertTrue(session.player === primary)
+        if composited {
+            try await checkPictures(window, "Side by side", [(0, 270, 480), (480, 270, 480)])
+        }
+        try click(window, at: .init(x: 720, y: 270))
+        try await wait { session.player === other }
+        XCTAssertEqual(coordinator.audiblePaneID, pane.id)
+        XCTAssertFalse(session.acceptsPlaybackCommands(for: primary))
+        XCTAssertTrue(session.acceptsPlaybackCommands(for: other))
+        XCTAssertEqual(primary.engine.volume, 0)
+        coordinator.promote(pane.id)
+        coordinator.layout = .mainAndStack
+        if composited {
+            try await checkPictures(window, "Main picture", [(0, 270, 675), (691, 270, 269)])
+        }
+        coordinator.layout = .corner
+        if composited {
+            try await checkPictures(window, "Corner", [(0, 270, 960), (637, 438, 307)])
+        }
+        XCTAssertTrue(live.players[original.id] === other)
+        coordinator.layout = .sideBySide
+        live.choose(grove, replacing: nil)
+        live.choose(river, replacing: nil)
+        try await wait { live.players.count == 4 && coordinator.panes.dropFirst().allSatisfy(\.hasPresentedFrame) }
+        XCTAssertFalse(coordinator.canAdd)
+        XCTAssertTrue(live.players.values.allSatisfy { $0.engine.volume == 0 && $0.engine.hasFirstFrameReadyForDisplay })
+        let saved = try XCTUnwrap(coordinator.favoriteSnapshot())
+        XCTAssertEqual(saved.channelIDs, [meadow.channelID, harbor.channelID, grove.channelID, river.channelID])
+        XCTAssertTrue(catalog.model.saveMultiviewFavorite(saved))
+        if composited {
+            let grid = [(0, 135, 480), (480, 135, 480), (0, 405, 480), (480, 405, 480)]
+            try await checkPictures(window, "Four pictures", grid)
+            coordinator.expand(pane.id)
+            try await checkPictures(window, "Expanded", [(0, 270, 960)])
+            coordinator.collapse()
+            try await checkPictures(window, "Restored grid", grid)
+        }
+        for extra in coordinator.panes.suffix(2) { coordinator.remove(extra.id) }
+        await coordinator.pendingCleanup().value
+        try await wait { live.players.count == 2 }
+        live.choose(summit, replacing: pane.id)
+        try await wait { pane.preparation.current?.channel.id == summit.channelID && pane.hasPresentedFrame }
+        let survivor = try XCTUnwrap(session.player)
+        XCTAssertFalse(survivor === other)
+        XCTAssertEqual(survivor.title, "Summit")
+        XCTAssertEqual(survivor.engine.volume, 0)
+        XCTAssertNil(live.players[original.id])
+        live.choose(forest, replacing: nil)
+        await fulfillment(of: [held], timeout: 5)
+        let pending = try XCTUnwrap(coordinator.panes.last)
+        coordinator.remove(pending.id)
+        gate.continuation.finish()
+        await coordinator.pendingCleanup().value
+        XCTAssertEqual(live.players.count, 2)
+        XCTAssertFalse(catalog.model.recentChannelIDs.contains(forest.channelID))
+        live.exit()
+        await coordinator.pendingCleanup().value
+        XCTAssertTrue(session.player === survivor)
+        XCTAssertEqual(live.players.count, 1)
+        XCTAssertFalse(coordinator.isEnabled)
+        let position = survivor.engine.currentTime
+        try await wait { survivor.engine.currentTime > position }
+        if composited { try await checkPictures(window, "Surviving channel", [(0, 270, 960)]) }
+        let before = await server.requests.map(\.target)
+        XCTAssertEqual(before.filter { $0.contains("PlaybackInfo") }.count, 6)
+        XCTAssertFalse(before.contains { $0.hasPrefix("/Videos/789/") })
+        for id in ["first-123", "second-123", "first-321", "first-654", "second-789"] {
+            XCTAssertEqual(before.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains(id) }.count, 1, id)
+        }
+        XCTAssertFalse(before.contains { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("second-456") })
+        XCTAssertTrue(coordinator.begin())
+        try root.viewer.liveTVSuppression.setSuppressed(true, accountID: root.account.id)
+        await live.restore(saved)
+        XCTAssertNotNil(coordinator.issue)
+        XCTAssertFalse(coordinator.isEnabled)
+        XCTAssertTrue(session.player === survivor)
+        XCTAssertTrue(coordinator.begin())
+        live.choose(harbor, replacing: nil)
+        XCTAssertEqual(session.failure, AppError.accessRestricted.userMessage)
+        XCTAssertEqual(coordinator.panes.count, 1)
+        try root.viewer.liveTVSuppression.setSuppressed(true, accountID: second.account.id)
+        session.recheckLiveTVAccess()
+        XCTAssertNil(session.player)
+        await survivor.stop()?.value
+        let after = await server.requests.map(\.target)
+        XCTAssertEqual(after.filter { $0.contains("PlaybackInfo") }.count, 6)
+        XCTAssertEqual(after.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("second-456") }.count, 1)
+    }
+
+    private func checkPictures(_ window: NSWindow, _ name: String, _ pictures: [(Int, Int, Int)],
+                               line: UInt = #line) async throws {
+        // The 160 × 90 fixture has a moving stripe over its color bars. Sample a strip
+        // below the timecode, so one obscured pixel can't hide a playing picture.
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let image = try await compositedFixture(window)
+            let scale = CGFloat(image.pixelsWide) / 960
+            let visible = pictures.map { left, y, width in
+                func bar(_ x: Int, matches: (NSColor) -> Bool) -> Bool {
+                    let column = Int(CGFloat(left + width * x / 160) * scale)
+                    let samples = stride(from: 0, through: 27, by: 3).filter { dy in
+                        let row = Int(CGFloat(y + width * dy / 160) * scale)
+                        guard let color = image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { return false }
+                        return matches(color)
+                    }
+                    return samples.count >= 3
+                }
+                return bar(13) { $0.redComponent - $0.greenComponent > 0.4 }
+                    && bar(40) { $0.greenComponent - $0.blueComponent > 0.4 }
+                    && bar(146) { min($0.greenComponent, $0.blueComponent) - $0.redComponent > 0.3 }
+            }
+            let complete = visible.allSatisfy { $0 }
+            if complete || ContinuousClock.now >= deadline {
+                try attach(image, "Multiview - \(name)")
+                guard complete else {
+                    XCTFail("\(name) visible pictures: \(visible)", line: line)
+                    throw AppError.invalidResponse
+                }
+                return
+            }
+        }
+    }
+
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
         let artwork = LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
             .frame(width: 210, height: 315).overlay { Image(systemName: "moon.stars.fill").font(.system(size: 56)) }
@@ -523,9 +1049,9 @@ final class MacHomeBrowseTests: XCTestCase {
         return (window, path)
     }
 
-    private func wait(line: UInt = #line, _ condition: () async -> Bool) async throws {
+    private func wait(line: UInt = #line, _ condition: () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
-        while !(await condition()) {
+        while !(try await condition()) {
             guard ContinuousClock.now < deadline else {
                 XCTFail("Navigation did not settle", line: line)
                 throw AppError.invalidResponse
@@ -535,7 +1061,10 @@ final class MacHomeBrowseTests: XCTestCase {
     }
 
     private func capture(_ host: NSView, _ name: String) throws {
-        let image = try renderedShelf(host)
+        try attach(renderedShelf(host), name)
+    }
+
+    private func attach(_ image: NSBitmapImageRep, _ name: String) throws {
         let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
                                       uniformTypeIdentifier: "public.png")
         attachment.name = name

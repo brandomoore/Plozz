@@ -12,6 +12,7 @@ import FeatureProfiles
 import FeatureSettings
 import FeatureSyncSetup
 import Foundation
+import MDBListService
 import SwiftUI
 import UIKit
 
@@ -22,9 +23,54 @@ extension EnvironmentValues {
     @Entry var plozziOSUpcomingFeedLoader: PlozziOSUpcomingFeedLoader?
 }
 
+extension PlozziOSAppModel {
+    var activeMDBListService: MDBListService? {
+        mdbListService.availableForPresentation(
+            isAuthorized: allowsHomeContentAccess && !isOfflineMode && trackersAreScopedToActiveProfile,
+            profile: profiles.activeProfile, activeNamespace: profiles.activeNamespace
+        )
+    }
+
+    var homeModelKey: String {
+        let scope = navigationLibrariesScopeKey
+        return activeMDBListService?.homeModelKey(scope: scope) ?? scope
+    }
+
+    func makeMDBListHome() -> MDBListHomeContext? {
+        guard let service = activeMDBListService, let client = service.client else { return nil }
+        let modelKey = homeModelKey
+        return MDBListHomeRuntime.make(
+            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            isCurrent: { [weak self] in self?.homeModelKey == modelKey },
+            allowsDiscovery: { [weak self] in
+                guard let self, homeModelKey == modelKey else { return false }
+                return profiles.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
+            }
+        )
+    }
+}
+
 @MainActor
 enum PlozziOSProcessComposition {
     static let appModel = LazyViewState<PlozziOSAppModel>()
+}
+
+extension PlozziOSAppModel: SiriMediaSource {
+    var siriMediaContext: SiriMediaContext? {
+        guard allowsHomeContentAccess, !isChangingOfflineMode,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !syncSetup.needsOnboardingChoice, initialSetupRestoration.phase == .hidden else { return nil }
+        let online = !isOfflineMode
+        let accounts = accountsProviders.homeAccounts
+        guard !online || Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profiles.activeProfileID))
+        else { return nil }
+        let activeMusic = online && music?.authorizationID == PlozziOSMusicRuntime.authorizationID(appModel: self)
+        return .init(profile: profiles.activeProfile, generation: profiles.selectionGeneration,
+                     authorization: accountsProviders.liveTVAuthorizationID, accounts: online ? accounts : [],
+                     hidden: settings.homeVisibility.visibility.disabledKeys, controller: activeMusic ? music?.player.controller : nil,
+                     resolver: authenticatedHTTPResolver, live: HomeLiveTVRuntime.model(profileID: profiles.activeProfileID),
+                     settings: settings.playback.settings, online: online)
+    }
 }
 
 extension PlozziOSAppModel: SiriVideoCatalogSource {
@@ -227,7 +273,10 @@ public struct PlozziOSRootView: View {
         .onChange(of: mediaLinks.hasPending || presentedMediaLink != nil ? mediaLinkContext : nil) { _, context in
             if context != nil { updateMediaLinkPresentation() }
         }
-        .onAppear { SiriVideoCatalog.shared.source = appModel }
+        .onAppear {
+            SiriVideoCatalog.shared.source = appModel
+            SiriMediaSession.shared.source = appModel
+        }
         .receiveVideoActions(profile: appModel.profiles.activeProfileID,
                              ready: mediaLinkContext.scope != nil && mediaLinkContext.ready && !appModel.isOfflineMode) { link in
             mediaLinks.receive(link, context: mediaLinkContext)
@@ -573,6 +622,8 @@ public struct PlozziOSRootView: View {
 
     private var appContent: some View {
         setupPresentationContent
+        .mdbListTitleActions(service: appModel.activeMDBListService)
+        .environment(\.mdbListService, appModel.activeMDBListService)
         .plozzOpaqueNavigationChrome()
         .environment(contentRefreshCoordinator)
         .environment(appModel.settings.playback)
@@ -1376,13 +1427,15 @@ struct PlozziOSTabShell: View {
     @State private var retainsExplicitWatchlistEntry = false
     @State private var retainsExplicitDownloadEntry = false
     @State private var downloadNavigationID: UUID?
+    @State private var searchNavigationID: UUID?
+    @State private var spokenSearch: SiriMediaSession.Search?
     @State private var hasChosenNavigationDestination = false
     @State private var scrollToTopRequest = 0
     @State private var searchFocusRequest = 0
     let homeViewModelBox: LazyViewState<HomeViewModel>
     @Environment(\.plozziOSUpcomingFeedLoader) private var upcomingFeedLoader
     var sharedHomeViewModel: HomeViewModel {
-        homeViewModelBox.value(forKey: homeContentIdentity, onDiscard: { $0.invalidate() }) {
+        homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
             Self.makeHomeViewModel(appModel: appModel)
         }
     }
@@ -1552,7 +1605,7 @@ struct PlozziOSTabShell: View {
         )
     }
 
-    private static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
+    static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
         NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(
             available: NavigationDestinationDefaults.iOS(
                 visibleLibraries: appModel.visibleNavigationLibraries,
@@ -1685,7 +1738,7 @@ struct PlozziOSTabShell: View {
                     .environment(\.plozziOSOverflowNavigation, overflowNavigation)
                     .plozzOpaqueNavigationChrome()
             }
-            .id(destination == .downloads ? downloadNavigationID : nil)
+            .id(destination == .downloads ? downloadNavigationID : destination == .search ? searchNavigationID : nil)
         }
     }
 
@@ -1805,6 +1858,7 @@ struct PlozziOSTabShell: View {
                 keepsNavigationBar: keepsNavigationBar
             )
             .environment(\.plozziOSSearchIsFrontmost, searchIsFrontmost)
+            .environment(\.plozziOSSpokenSearch, $spokenSearch)
             .environment(\.plozziOSSearchFocusRequest, searchFocusRequest)
             .plozziOSItemNavigation(appModel: appModel)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -1869,14 +1923,15 @@ struct PlozziOSTabShell: View {
         return library.library.navigationSymbolName
     }
 
-    private static func makeHomeViewModel(
+    static func makeHomeViewModel(
         appModel: PlozziOSAppModel
     ) -> HomeViewModel {
-        let scope = appModel.navigationLibrariesScopeKey
+        let scope = appModel.homeModelKey
         return HomeViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             profileNamespace: appModel.profiles.activeNamespace,
             trackerWatchHistory: appModel.accountsProviders.trackerWatchHistory,
+            mdbListHome: appModel.makeMDBListHome(),
             contentStore: appModel.isOfflineMode
                 ? NoOpHomeContentStore()
                 : HomeContentStore(namespace: appModel.profiles.activeNamespace),
@@ -1891,11 +1946,12 @@ struct PlozziOSTabShell: View {
                 )
             },
             isLoadingAllowed: { [weak appModel] in
-                appModel?.allowsHomeContentLoading == true
+                guard let appModel else { return false }
+                return appModel.allowsHomeContentLoading && appModel.homeModelKey == scope
             },
             isSnapshotAccessAllowed: { [weak appModel] in
                 guard let appModel else { return false }
-                return appModel.allowsHomeContentAccess && appModel.navigationLibrariesScopeKey == scope
+                return appModel.allowsHomeContentAccess && appModel.homeModelKey == scope
             },
             sectionDiagnostics: appModel.settings.homeVisibility.sectionDiagnostics,
             pendingWatchMutations: { [weak appModel] in
@@ -2078,6 +2134,16 @@ struct PlozziOSTabShell: View {
             guard appModel.music?.authorizationID != nil else { return }
             openDestination(.music)
         }
+        .onChange(of: SiriMediaSession.shared.search?.id, initial: true) { _, id in
+            guard let id, let request = SiriMediaSession.shared.takeSearch(id, from: appModel),
+                  tabDestinations.contains(.search), !showingProfileSwitcher, !appModel.isOfflineMode else { return }
+            showingSettings = false
+            appModel.music?.player.isPresented = false
+            _ = HomeViewPlaybackHandoff.request()
+            searchNavigationID = request.id
+            spokenSearch = request
+            openDestination(.search)
+        }
         .homeLiveTVScope(
             profileID: appModel.profiles.activeProfileID,
             namespace: appModel.profiles.activeNamespace,
@@ -2240,9 +2306,11 @@ struct PlozziOSTabShell: View {
                 systemColorScheme: systemColorScheme
             )
             .homeEditorSnapshot(sharedHomeViewModel)
+            .environment(\.usesScrollingAppTabs, usesOpaqueBottomBar)
+            .environment(\.mdbListService, appModel.activeMDBListService)
             .environment(\.themeMusicPreviewResolver, {
                 try await ThemeMusicPreviewResolver.resolve(
-                    content: homeViewModelBox.existingValue(forKey: homeContentIdentity)?.state.value,
+                    content: homeViewModelBox.existingValue(forKey: appModel.homeModelKey)?.state.value,
                     accounts: appModel.accountsProviders.homeAccounts
                 )
             })

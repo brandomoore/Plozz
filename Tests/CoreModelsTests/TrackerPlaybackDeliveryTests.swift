@@ -42,6 +42,25 @@ final class TrackerPlaybackDeliveryTests: XCTestCase {
         XCTAssertEqual(restored.trackerPlayback, rows)
     }
 
+    func testTerminalCompletionDoesNotPostAgainAtStopButAllowsAnotherViewing() async throws {
+        let store = InMemoryWatchMutationStore()
+        let applier = PlaybackApplier()
+        let sut = WatchStateReconciler(store: store, applier: applier, now: { Date(timeIntervalSince1970: 2_000) })
+        let checkpoint = try delivery()
+        _ = await sut.enqueueTrackerPlayback(checkpoint, completionIsTerminal: true)
+        await sut.drain()
+        let restored = WatchStateReconciler(store: store, applier: applier, now: { Date(timeIntervalSince1970: 2_000) })
+        let accepted = await restored.enqueueTrackerPlayback(
+            try delivery(session: checkpoint.id, captured: 1_000, final: true), completionIsTerminal: true
+        )
+        XCTAssertFalse(accepted)
+        let next = try delivery(captured: 1_800, final: true)
+        _ = await restored.enqueueTrackerPlayback(next, completionIsTerminal: true)
+        await restored.drain()
+        let sent = await applier.deliveries
+        XCTAssertEqual(sent, [checkpoint, next])
+    }
+
     func testTrackerOnlyDeliveryCannotWriteServersOrOtherTrackers() async throws {
         let applier = PlaybackApplier()
         let sut = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
@@ -110,6 +129,33 @@ final class TrackerPlaybackDeliveryTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
     }
 
+    func testExplicitUnwatchCancelsOlderCompletionForSameGrantAndSurvivesRelaunch() async throws {
+        let store = InMemoryWatchMutationStore()
+        let applier = PlaybackApplier()
+        let sut = WatchStateReconciler(store: store, applier: applier)
+        let item = MediaItem(id: "movie", title: "Test", kind: .movie, providerIDs: ["Tmdb": "5"])
+        let prior = try TrackerPlaybackSample(sessionID: UUID(), startedAt: Date().addingTimeInterval(-120),
+                                               item: item, position: 99, duration: 100, isFinal: true)
+        let scope = WatchMutationServerScope(profile: .init(id: "profile", name: "Test"), accounts: [])
+        for grant in ["previous", "current"] {
+            _ = await sut.enqueueTrackerPlayback(.init(sample: prior, trackerID: "mdblist",
+                                                       connectionID: grant, serverScope: scope))
+        }
+        var reset = WatchMutation(capturedAt: Date(), canonicalMediaID: "tmdb:5", played: false, targets: [])
+            .bindingServerScope(scope)
+        reset.trackerEdit = .init(trackerID: "mdblist", admission: "current", watched: false, capturedAt: reset.capturedAt,
+                                  item: .init(kind: .movie, title: nil, year: nil, seasonNumber: nil, episodeNumber: nil,
+                                              providerIDs: item.providerIDs, progress: 0))
+        await sut.enqueue(reset)
+        let recovered = try JSONDecoder().decode(WatchOutboxState.self, from: JSONEncoder().encode(store.load()))
+        XCTAssertEqual(recovered.trackerPlayback.map(\.connectionID), ["previous"])
+        XCTAssertEqual(recovered.pending.first?.trackerEdit, reset.trackerEdit)
+        let restored = WatchStateReconciler(store: InMemoryWatchMutationStore(recovered), applier: applier)
+        await restored.drain()
+        let edits = await applier.edits
+        XCTAssertEqual(edits, [try XCTUnwrap(reset.trackerEdit)])
+    }
+
     func testServerScopeRejectionCannotReachTracker() async throws {
         let applier = PlaybackApplier(rejectScope: true)
         let sut = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
@@ -126,6 +172,11 @@ final class TrackerPlaybackDeliveryTests: XCTestCase {
 
 private actor PlaybackApplier: WatchMutationAuthorizationEnforcing {
     private(set) var deliveries: [TrackerPlaybackDelivery] = []
+    private(set) var edits: [TrackerHistoryEdit] = []
+    func applyTrackerHistoryEdit(_ edit: TrackerHistoryEdit) async throws {
+        try await WatchMutationDeliveryAuthorization.check()
+        edits.append(edit)
+    }
     private(set) var otherWrites = 0
     let failure: TrackerPlaybackDeliveryError?
     let rejectScope: Bool

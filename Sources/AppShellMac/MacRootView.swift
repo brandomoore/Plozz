@@ -12,6 +12,7 @@ import FeatureMusicCore
 import FeatureSearchCore
 import HeroKit
 import HomeBrowseKit
+import HomeWidgetRuntime
 import IPTVGuideRuntime
 import MediaTransportCore
 import MetadataKit
@@ -27,6 +28,7 @@ import SharedRendering
 import ShareRuntimeCore
 import SwiftUI
 import TrackerRuntime
+import TrackerSettingsUI
 import UniformTypeIdentifiers
 
 @MainActor
@@ -809,6 +811,10 @@ public final class MacSession {
     private let defaults: UserDefaults
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
+    let voice = MacVoiceRequests()
+    let setupInvitations = MacSetupInvitations()
+    @ObservationIgnored lazy var releaseNotes = ReleaseNotesModel.shared
+    let homeWidgets: HomeWidgetPublisher
     let downloadNotifications: DownloadNotificationNavigation
     @ObservationIgnored var downloadNotificationGeneration: UUID?
     let cloud: MacCloudSync
@@ -858,12 +864,13 @@ public final class MacSession {
     }
     private(set) var library: MacLibrary?
     private(set) var player: MacPlayer?
+    @ObservationIgnored private var playbackOwner: (accountID: String, activation: String)?
     let versionChoice = PlaybackVersionChoiceModel()
     let cinema = MacCinemaPreviews()
     let resumeChoice = MacResumeChoice()
     let ambient = MacAmbientPlayback()
     let externalPlayer: ExternalPlayerSettingsModel
-    private var playingLiveRoute: HomeLiveTVRoute?
+    private(set) var livePlayback: MacLivePlayback?
     var failure: LocalizedStringResource?
     var importing = false
     @ObservationIgnored private var shareSetupMembership: Result<[String]?, Error>?
@@ -983,7 +990,7 @@ public final class MacSession {
         self.init(defaults: .standard, homeCacheDirectory: HomeContentStore.defaultDirectory(), publishesSystemPlayback: true,
                   trackerDirectory: URL.applicationSupportDirectory.appendingPathComponent("PlozzMediaState", isDirectory: true),
                   trackerFactory: { TrackerServices(namespace: $0, music: true) }, metadata: .live(), discovery: .production,
-                  downloadNotifications: .shared)
+                  downloadNotifications: .shared, homeWidgetStore: .shared)
     }
 
     init(defaults: UserDefaults, initialVolume: Double = 1, localState: DurableLocalStateStore? = nil,
@@ -991,7 +998,8 @@ public final class MacSession {
          publishesSystemPlayback: Bool = false,
          trackerDirectory: URL? = nil, trackerFactory: (@MainActor (String?) -> TrackerServices)? = nil,
          metadata: MacMetadataRuntime? = nil, discovery: MacDiscovery.Configuration? = nil,
-         downloadNotifications: DownloadNotificationNavigation? = nil) {
+         downloadNotifications: DownloadNotificationNavigation? = nil, homeWidgetStore: HomeWidgetStore? = nil) {
+        homeWidgets = HomeWidgetPublisher(store: homeWidgetStore)
         self.downloadNotifications = downloadNotifications ?? DownloadNotificationNavigation()
         self.metadata = metadata ?? MacMetadataRuntime(defaults: defaults)
         discoveryConfiguration = discovery
@@ -1044,6 +1052,7 @@ public final class MacSession {
 
     func restore(using makeStore: () throws -> AccountStore) {
         guard store == nil else { return }
+        defer { homeWidgets.authorize(homeWidgetScope) }
         do {
             let store = try makeStore()
             self.store = store
@@ -1223,6 +1232,8 @@ public final class MacSession {
         resetMusicQueue()
         trackers?.retire()
         self.viewer?.discovery?.seer.retireProfile()
+        let replacingViewer = library != nil
+        if self.viewer != nil { setupInvitations.cancel() }
         library?.deactivate()
         roster = current
         unlockedProfile = target.lock == nil ? nil : target
@@ -1253,6 +1264,7 @@ public final class MacSession {
         }
         if let step { checkpoints.recordReached(step, for: id) }
         else { configureTrackers(viewer) }
+        if replacingViewer { homeWidgets.authorize(homeWidgetScope) }
         cloud.viewerChanged()
     }
 
@@ -1343,7 +1355,10 @@ public final class MacSession {
 
     func select(profile: String, account: String? = nil) {
         if downloadNotifications.pending?.target.profileID != profile { downloadNotifications.cancelPending() }
-        if viewer != nil || switchingProfile { mediaLinks.cancel() }
+        if viewer != nil || switchingProfile {
+            setupInvitations.cancel()
+            mediaLinks.cancel()
+        }
         plexHome.pending = nil
         unlockRequest = nil
         do { try activate(profile, preferring: account) }
@@ -1354,6 +1369,7 @@ public final class MacSession {
     }
 
     func cancelProfileUnlock() {
+        setupInvitations.cancel()
         unlockRequest = nil
         mediaLinks.cancel()
         downloadNotifications.cancelPending()
@@ -1405,6 +1421,8 @@ public final class MacSession {
     }
 
     private func retireViewer() {
+        setupInvitations.cancel()
+        homeWidgets.authorize(nil)
         viewer?.discovery?.seer.retireProfile()
         trackers?.retire()
         cancelPreparation()
@@ -1524,6 +1542,7 @@ public final class MacSession {
         }
         roster = confirmed
         unlockedProfile = lock == nil ? nil : locked
+        if locked.isLocked { homeWidgets.authorize(nil) }
     }
 
     func addProfile(named name: String, sourceIDs: Set<String>? = nil, kids: Bool = false) {
@@ -1541,13 +1560,17 @@ public final class MacSession {
         } catch { failure = "Couldn’t add this profile." }
     }
 
-    func managementModel() throws -> ProfilesModel {
+    func validateManagementAccess() throws {
         guard player == nil, !busy, canManageProfiles, let store else { throw AppError.accessRestricted }
         let current = try profiles.readProfiles()
         try validate(current)
         guard current == roster,
               hasCurrentMembership(try profiles.readActiveAccountIDs(forProfile: profileID) ?? [], visible: store.loadAccounts()),
               accounts.allSatisfy({ library?.source($0.id)?.authorized == true }) else { throw AppError.accessRestricted }
+    }
+
+    func managementModel() throws -> ProfilesModel {
+        try validateManagementAccess()
         let model = try ProfilesModel(preparingForLaunch: profiles)
         guard !model.managementRequiresParentalPIN else { throw AppError.accessRestricted }
         roster = model.profiles
@@ -1700,6 +1723,7 @@ public final class MacSession {
         do {
             try validate(profiles.readProfiles())
             try store.remove(id: library.account.id)
+            homeWidgets.authorize(nil)
             cloud.signedOut(library.account, everywhere: everywhere)
             trackers?.retire()
             viewer?.trackers = nil
@@ -1745,6 +1769,8 @@ public final class MacSession {
         cancelPreparation()
         resetMusicQueue()
         mediaLinks.cancel()
+        setupInvitations.cancel()
+        if enabled { homeWidgets.authorize(nil) }
         offline.set(enabled, sources: library?.downloadSources ?? [])
         let ids = Set(accounts.filter { $0.server.provider == .mediaShare }.map(\.id))
         shares?.scope(enabled ? .paused : .init(profileID: profileID, accountKeys: ids))
@@ -2063,29 +2089,40 @@ public final class MacSession {
 
     func recheckLiveTVAccess() {
         library?.reconcileLiveTVSources()
-        guard let route = playingLiveRoute, let library else { return }
-        do {
-            guard let owner = library.source(route.accountID),
-                  owner.liveAuthorizationID == route.serverAuthorizationID,
-                  try owner.liveSource().id == route.sourceID else { throw AppError.accessRestricted }
-        } catch {
+        guard let livePlayback else { return }
+        livePlayback.coordinator.validateAuthorization()
+        if livePlayback.coordinator.panes.contains(where: { $0.preparation.current != nil }) {
+            livePlayback.synchronize()
+        } else {
             closePlayer()
             failure = AppError.accessRestricted.userMessage
         }
     }
 
+    func adoptLivePlayer(_ next: MacPlayer, from owner: MacLibrary, in playback: MacLivePlayback) {
+        guard livePlayback === playback, let player, next !== player else { return }
+        volume = player.volume
+        player.volume = 0
+        player.pointerOverControls = false
+        if publishesSystemPlayback { player.resignSystemPlayback() }
+        present(next, selectedItem: nil, owner: owner)
+        next.reveal()
+    }
+
     func tune(_ route: HomeLiveTVRoute) {
-        guard !busy || musicCursor.preparing != nil, unlockRequest == nil else { return }
+        guard !busy || musicCursor.preparing != nil, !switchingProfile, !offlineMode else { return }
         guard let catalog = library?.liveCatalog,
               let (owner, channel) = try? catalog.resolve(route) else {
             failure = AppError.accessRestricted.userMessage
             return
         }
         suspendMusic()
-        prepare(title: channel.name, accountID: owner.account.id, liveRoute: route) { library in
-            guard library === owner, try catalog.resolve(route).0 === owner else { throw AppError.accessRestricted }
-            let source = try owner.liveTVProvider()
-            return .live(try await source.openLiveTVChannel(id: channel.id))
+        let live = MacLivePlayback(session: self, catalog: catalog)
+        prepare(title: channel.name, accountID: owner.account.id, live: live, isCurrent: {
+            (try? catalog.resolve(route).0) === owner
+        }) { library in
+            guard library === owner else { throw AppError.accessRestricted }
+            return try await live.open(route)
         }
     }
 
@@ -2366,6 +2403,14 @@ public final class MacSession {
         playVideo(item, quality: quality, playlist: nil, replacing: current)
     }
 
+    func acceptsPlaybackCommands(for player: MacPlayer) -> Bool {
+        guard self.player === player, !busy, !switchingProfile else { return false }
+        if player.isMusic && !musicLibrariesAvailable { return false }
+        guard let playbackOwner else { return true }
+        guard let owner = library?.source(playbackOwner.accountID) else { return false }
+        return owner.contextID == playbackOwner.activation && owner.authorized && profileID == owner.profileID
+    }
+
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
         if let trackers, let owner {
             player.onPlaybackReport = trackers.reporter(for: owner)
@@ -2415,13 +2460,11 @@ public final class MacSession {
                 owner.musicHistoryRevision &+= 1
             }
         }
+        playbackOwner = owner.map { ($0.account.id, $0.contextID) }
         if publishesSystemPlayback {
-            let requiresOwner = owner != nil
-            player.enableSystemPlayback { [weak self, weak player, weak owner] in
-                guard let self, let player, self.player === player, !self.busy, self.unlockRequest == nil else { return false }
-                if player.isMusic && !self.musicLibrariesAvailable { return false }
-                guard let owner else { return !requiresOwner }
-                return self.library?.source(owner.account.id) === owner && owner.authorized && self.profileID == owner.profileID
+            player.enableSystemPlayback { [weak self, weak player] in
+                guard let player else { return false }
+                return self?.acceptsPlaybackCommands(for: player) == true
             }
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
@@ -2430,7 +2473,7 @@ public final class MacSession {
     }
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil, // l10n:content — media title
-                         liveRoute: HomeLiveTVRoute? = nil,
+                         live: MacLivePlayback? = nil,
                          replacing current: MacPlayer? = nil,
                          replacingStream: Bool = false,
                          isCurrent: @escaping @MainActor () -> Bool = { true },
@@ -2473,9 +2516,6 @@ public final class MacSession {
                     await closing?.value
                     try mediaLinks.checkPreparation(in: self, source: library)
                 }
-                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
-                    throw AppError.accessRestricted
-                }
                 if request.playbackSource?.requiresNetworkFileResolver == true || library.provider.kind == .mediaShare {
                     guard case .video(let video) = request else { throw AppError.invalidResponse }
                     let player = try sharePlayer(for: video, title: title, owner: library)
@@ -2484,13 +2524,20 @@ public final class MacSession {
                     return
                 }
                 let url: URL
-                switch request.playbackSource {
-                case .authenticatedHTTP(let locator): url = try await library.resolver.resolve(locator)
-                case .publicURL(let source): url = source.url
-                case nil:
-                    guard let stream = request.streamURL else { throw AppError.invalidResponse }
-                    url = stream
-                default: throw AppError.invalidResponse
+                if let live {
+                    guard let resolved = live.coordinator.audiblePane?.preparation.current?.resolvedURL else {
+                        throw AppError.accessRestricted
+                    }
+                    url = resolved
+                } else {
+                    switch request.playbackSource {
+                    case .authenticatedHTTP(let locator): url = try await library.resolver.resolve(locator)
+                    case .publicURL(let source): url = source.url
+                    case nil:
+                        guard let stream = request.streamURL else { throw AppError.invalidResponse }
+                        url = stream
+                    default: throw AppError.invalidResponse
+                    }
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized, isCurrent() else {
@@ -2499,9 +2546,6 @@ public final class MacSession {
                 if case .audio(let audio) = request {
                     guard musicLibrariesAvailable, !switchingProfile else { throw AppError.accessRestricted }
                     musicCursor.details = queue[queueIndex].fillingMusicDetails(from: audio.track)
-                }
-                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
-                    throw AppError.accessRestricted
                 }
                 try mediaLinks.checkPreparation(in: self, source: library)
                 if current == nil, !replacingStream, let selectedItem, case .video(let video) = request,
@@ -2521,10 +2565,10 @@ public final class MacSession {
                     guard owner.authorized else { throw AppError.unauthorized }
                     return url
                 }
-                if let liveRoute, let catalog = self.library?.liveCatalog {
-                    playingLiveRoute = liveRoute
+                if let live {
+                    livePlayback = live
                     player.liveBuffer = liveBuffer
-                    player.onLivePresentation { [weak catalog] in catalog?.watched(liveRoute) }
+                    live.attachPrimary(player)
                 }
                 if case .video(let video) = request { configureVideo?(player, library, video) }
                 present(player, selectedItem: selectedItem, owner: library)
@@ -2537,6 +2581,7 @@ public final class MacSession {
                     }
                     guard !(error is CancellationError), (error as? AppError) != .cancelled else { return }
                     failure = (error as? StreamingQualityError)?.userMessage
+                        ?? (error as? LiveTVPlaybackPreparationError)?.userDescription
                         ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
                 }
             }
@@ -2605,14 +2650,26 @@ public final class MacSession {
     private func stopPlayer(replacingSong: Bool = false) {
         guard let player else { return }
         videoPlaylist = nil
-        playingLiveRoute = nil
         volume = player.volume
         episode = nil
         playingDownload = nil
         if player.isMusic && musicCursor.suspended == nil && !replacingSong { resetMusicQueue() }
-        closing = player.stop()
+        closing = livePlayback?.stop() ?? player.stop()
+        livePlayback = nil
         closingMusicReports = player.isMusic
         self.player = nil
+        playbackOwner = nil
+    }
+}
+
+struct MacTitleActions: ViewModifier {
+    @Environment(MacSession.self) private var session
+
+    func body(content: Content) -> some View {
+        content
+            .mdbListTitleActions(service: session.switchingProfile || session.offlineMode ? nil : session.library?.activeMDBList)
+            .environment(session.viewer?.detailPage)
+            .environment(session.viewer?.spoilers)
     }
 }
 
@@ -2692,7 +2749,12 @@ public struct MacRootView: View {
                 .padding(24)
                 .background(.regularMaterial, in: .rect(cornerRadius: 18))
             }
-            if let player = session.player, !player.isMusic {
+            if let live = session.livePlayback {
+                MacLiveWorkspace(playback: live)
+                    .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance))
+                    .id(ObjectIdentifier(live))
+                    .ignoresSafeArea()
+            } else if let player = session.player, !player.isMusic {
                 MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
                     if let player { session.finished(player) }
                 })
@@ -2711,6 +2773,7 @@ public struct MacRootView: View {
             }
             MacMediaLinkPresentation(session: session)
         }
+        .modifier(MacTitleActions())
         .environment(session)
         .safeAreaInset(edge: .top) {
             if session.offlineMode && (session.library == nil || session.needsSetup) {
@@ -2758,13 +2821,22 @@ public struct MacRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
             if let runtime = session.library?.universal { session.library?.feeds.updateWatchlist(from: runtime) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mdbListCatalogDidChange)) { _ in
+            if let library = session.library, library.activeMDBList != nil { library.revision = UUID() }
+        }
     }
 
     public var body: some View {
         content.task(id: session.player == nil) {
             if session.player == nil { session.restore() }
         }
-        .onOpenURL { if !session.offlineMode { session.mediaLinks.receive($0, in: session) } }
+        .onOpenURL { session.receiveURL($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { session.setupInvitations.receive(url, in: session) }
+        }
+        .background {
+            if session.homeWidgets.store != nil { MacWidgetPublication(session: session) }
+        }
         .onChange(of: session.downloadNotificationContext, initial: true) {
             session.advanceDownloadNotification()
         }
@@ -2772,6 +2844,7 @@ public struct MacRootView: View {
             session.mediaLinks.update(in: session)
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
+        .modifier(MacStartupReleaseNotes(session: session))
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },
@@ -3166,7 +3239,7 @@ public struct MacPlaybackSettings: View {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:
-            MacSupportSettings()
+            MacSupportSettings(notes: session.releaseNotes)
         case .metadata:
             MacMetadataSettings(session: session)
         case .navigation:

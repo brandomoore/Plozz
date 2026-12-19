@@ -47,6 +47,32 @@ extension PlexProvider: MusicProvider {
 
     // MARK: Paged browse
 
+    public func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+        guard !term.isEmpty, !libraryID.isEmpty, page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        let type: Int
+        switch kind {
+        case .track: type = PlexMusicType.track
+        case .album: type = PlexMusicType.album
+        case .artist: type = PlexMusicType.artist
+        case .playlist: return try await globalMusicItems(kind: kind, page: page, sectionFilter: [libraryID])
+        case .genre: throw AppError.notFound
+        }
+        let container = try await client.musicSectionItems(sectionID: libraryID, type: type, start: page.startIndex,
+                                                           size: page.limit, sort: page.sort, title: term)
+        let items = container.Metadata ?? []
+        guard container.librarySectionID.map({ String($0) == libraryID }) != false,
+              items.allSatisfy({ item in
+                  item.type == kind.rawValue && item.librarySectionID.map { String($0) == libraryID } != false
+              }) else { throw AppError.invalidResponse }
+        let total = container.totalSize ?? (page.startIndex + items.count)
+        switch kind {
+        case .track: return MusicPage(tracks: items.map(mapTrack), startIndex: page.startIndex, totalCount: total)
+        case .album: return MusicPage(albums: items.map(mapAlbum), startIndex: page.startIndex, totalCount: total)
+        case .artist: return MusicPage(artists: items.map(mapArtist), startIndex: page.startIndex, totalCount: total)
+        default: throw AppError.invalidResponse
+        }
+    }
+
     public func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
         if containerID.isEmpty {
             return try await globalMusicItems(kind: kind, page: page, sectionFilter: nil)

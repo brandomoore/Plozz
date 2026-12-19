@@ -4,6 +4,13 @@ import CoreModels
 import SharedRendering
 import SwiftUI
 
+package struct MacSubtitlePreviewPage: PreferenceKey {
+    package static let defaultValue: SettingsSearchSubtitlePage? = nil
+    package static func reduce(value: inout SettingsSearchSubtitlePage?, nextValue: () -> SettingsSearchSubtitlePage?) {
+        value = nextValue() ?? value
+    }
+}
+
 package struct MacCaptionStack: View {
     let style: SubtitleStyle
     let size: CGFloat
@@ -12,24 +19,36 @@ package struct MacCaptionStack: View {
     let secondary: [SubtitleCue]
     let videoSize: CGSize
     let controlsInset: CGFloat
+    let editing: Bool
+    let samplePage: SettingsSearchSubtitlePage?
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var direction
 
     package init(style: SubtitleStyle, size: CGFloat, dual: Bool, primary: [SubtitleCue], secondary: [SubtitleCue],
-                 videoSize: CGSize = .zero, controlsInset: CGFloat = 0) {
+                 videoSize: CGSize = .zero, controlsInset: CGFloat = 0, editing: Bool = false,
+                 samplePage: SettingsSearchSubtitlePage? = nil) {
         self.style = style
         self.size = size
-        self.dual = dual
+        self.dual = dual || samplePage == .dual
         self.primary = primary
         self.secondary = secondary
         self.videoSize = videoSize
         self.controlsInset = controlsInset
+        self.editing = editing
+        self.samplePage = samplePage
     }
 
     package var body: some View {
+        let primary = displayedPrimary
+        let secondary = displayedSecondary
         GeometryReader { canvas in
             let bounds = CGRect(origin: .zero, size: canvas.size)
             let aspect = videoSize.height > 0 ? videoSize.width / videoSize.height : nil
             let video = CaptionGeometry.aspectFitRect(in: bounds, aspectRatio: aspect) ?? bounds
-            let reference = CaptionGeometry.positionReference(style: style, video: video, active: nil, bounds: bounds)
+            // Keep the real picture's vertical anchors; only wrap dialogue beside the inspector.
+            let inset = editing ? MacVideoLayout.editorWidth(in: bounds.width) + MacVideoLayout.inset : 0
+            let available = bounds.divided(atDistance: inset, from: direction == .rightToLeft ? .minXEdge : .maxXEdge).remainder
+            let reference = CaptionGeometry.positionReference(style: style, video: video, active: nil, bounds: available)
             let controls = style.avoidsPlayerControls && controlsInset > 0
                 ? [CGRect(x: 0, y: bounds.height - controlsInset, width: bounds.width, height: controlsInset)] : []
             let second = style.secondary ?? .init()
@@ -65,6 +84,22 @@ package struct MacCaptionStack: View {
         .opacity(style.opacity)
         .clipped()
         .accessibilityHidden(true)
+    }
+
+    private var displayedPrimary: [SubtitleCue] {
+        guard let samplePage, primary.isEmpty, secondary.isEmpty else { return primary }
+        let formatted = samplePage == .formatting
+        let sample = String(localized: "Subtitle preview", locale: locale)
+        let line = SubtitleText(runs: [.init(sample, color: formatted ? .yellow : nil)],
+                                isItalic: formatted, isBold: formatted,
+                                layout: formatted ? .init(alignment: .topCenter) : nil)
+        return [.init(id: 0, start: 0, end: 1, body: .text(line))]
+    }
+
+    private var displayedSecondary: [SubtitleCue] {
+        guard samplePage == .dual, secondary.isEmpty else { return secondary }
+        let line = SubtitleText(String(localized: "Second language", locale: locale))
+        return [.init(id: 1, start: 0, end: 1, body: .text(line))]
     }
 
     private func position(_ cue: SubtitleCue) -> SubtitleCueLayout? {

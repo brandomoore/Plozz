@@ -333,6 +333,8 @@ struct HomeTab: View {
         HomeTabRuntime.resolveHomeViewModel(
             box: runtime.homeViewModel,
             scopeKey: runtime.scopeKey,
+            modelKey: runtime.modelKey,
+            makeMDBListHome: runtime.makeMDBListHome,
             accounts: accounts,
             profileNamespace: libraryPreferencesNamespace,
             trackerWatchHistory: runtime.trackerWatchHistory,
@@ -454,6 +456,7 @@ struct HomeTab: View {
                 configuredServerCount: configuredServerCount,
                 enabledServerCount: accounts.count
             )
+            .id(runtime.modelKey)
             .externalMediaOpeningFailures(externalOpening)
             .alert(
                 heroRequestConfirmation == nil ? Text("Request Failed") : Text(verbatim: "Seerr"),

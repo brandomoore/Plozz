@@ -6,7 +6,9 @@ import CoreTrackerAuth
 import FeatureAuthCore
 import LastFmService
 import MALService
+import MDBListService
 import MediaDownloads
+@testable import MetadataKit
 import PublicMetaDBService
 import SimklService
 import SwiftUI
@@ -35,6 +37,10 @@ final class MacTrackerTests: XCTestCase {
         let http = StubHTTPClient()
         let simkl = StubHTTPClient()
         let music = StubHTTPClient()
+        let lists = StubHTTPClient()
+        let transferHTTP: (any HTTPClient)?
+        let listTokens = InMemoryTrackerTokenStore()
+        var enablesLists = false
         let store = AccountStore(secureStore: InMemorySecureStore())
         let state: DurableLocalStateStore
         let login: UserSession
@@ -43,10 +49,11 @@ final class MacTrackerTests: XCTestCase {
         let traktTokens = InMemoryTrackerTokenStore(tokens: .init(accessToken: "fixture", refreshToken: UUID().uuidString,
                                                                   expiresAt: .distantFuture))
 
-        init() throws {
+        init(serverURL: URL? = nil, transferHTTP: (any HTTPClient)? = nil) throws {
+            self.transferHTTP = transferHTTP
             defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
-            let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
+            let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(serverURL ?? URL(string: "https://example.invalid")),
                                      provider: .jellyfin)
             login = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture")
             http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"Viewer"}}"#)
@@ -68,6 +75,9 @@ final class MacTrackerTests: XCTestCase {
                                                tokenStore: simklTokens, namespace: namespace),
                 wetrakr: WetrakrServiceFactory.make(config: .init(clientID: weTrakr ? "fixture" : nil), http: http,
                                                    tokenStore: InMemoryTrackerTokenStore(), namespace: namespace),
+                mdbList: MDBListService(config: .init(deviceClientID: enablesLists ? "fixture" : nil),
+                                        http: transferHTTP ?? lists, tokenStore: listTokens, namespace: namespace,
+                                        coordinator: .init(), defaults: defaults),
                 publicMetaDB: PublicMetaDBService(credentials: Keys(), http: http, namespace: namespace,
                                                   defaults: defaults, watchlistReceiptStore: state),
                 anilist: AniListService(config: .init(clientID: "fixture"), http: http,
@@ -79,9 +89,10 @@ final class MacTrackerTests: XCTestCase {
             )
         }
 
-        func session(weTrakr: Bool = true) throws -> MacSession {
+        func session(weTrakr: Bool = true, metadata: MacMetadataRuntime? = nil, directory: URL? = nil) throws -> MacSession {
             let session = MacSession(defaults: defaults, initialVolume: 0, localState: state,
-                                     trackerFactory: { [self] in services($0, weTrakr: weTrakr) })
+                                     trackerDirectory: directory, trackerFactory: { [self] in services($0, weTrakr: weTrakr) },
+                                     metadata: metadata)
             session.restore { store }
             if session.library == nil {
                 session.choosingServer = true
@@ -97,6 +108,17 @@ final class MacTrackerTests: XCTestCase {
         func close(_ session: MacSession) {
             session.trackers?.retire()
             session.library?.deactivate()
+        }
+
+        func connectedListsSession() async throws -> MacSession {
+            enablesLists = true
+            lists.stub(pathSuffix: "/user", json: #"{"username":"Fixture"}"#)
+            let session = try session()
+            let runtime = try XCTUnwrap(session.trackers)
+            try listTokens.save(.init(accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture,
+                                      accountIdentity: "fixture-viewer", clientID: "fixture"))
+            await runtime.services.refresh(.mdbList)
+            return session
         }
 
         func videoReporter(in session: MacSession) async throws -> (MacTrackerRuntime, MacPlayer.PlaybackReport) {
@@ -118,39 +140,80 @@ final class MacTrackerTests: XCTestCase {
         }
     }
 
-    private func press(_ label: String, in host: NSView, capture name: String? = nil) async throws {
-        let window = try XCTUnwrap(host.window)
-        var labels: [String] = []
-        let deadline = ContinuousClock.now + .seconds(4)
-        repeat {
-            await Task.yield()
-            host.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let request = VNRecognizeTextRequest()
-            request.usesLanguageCorrection = false
-            try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([request])
-            let rows = request.results ?? []
-            labels = rows.compactMap { $0.topCandidates(1).first?.string }
-            let exact = rows.last { $0.topCandidates(1).first?.string == label }
-            if let row = exact ?? rows.last(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true }) {
-                if let name { try capture(bitmap, name: name) }
-                let box = row.boundingBox
-                let point = CGPoint(x: box.midX * host.bounds.width,
-                                    y: (host.isFlipped ? 1 - box.midY : box.midY) * host.bounds.height)
-                try click(window, at: host.convert(point, to: nil))
-                return
+    func testWatchlistPostersResolveWithoutGrantingPlaybackForCatalogOnlySeries() async throws {
+        let fixture = try Fixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            fixture.defaults.removePersistentDomain(forName: fixture.suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: fixture.defaults, diskCache: cache,
+                                         baseline: .init(order: [.tvmaze], priority: .init(rules: [])),
+                                         acceptsOnlineLookups: true)
+        let session = try fixture.session(metadata: runtime, directory: directory)
+        defer { fixture.close(session) }
+        let tracker = try XCTUnwrap(session.trackers)
+        let profile = session.profileID
+        try await tracker.mediaAliasLedger.activate(profileID: profile)
+        try tracker.universalWatchlist.activate(profileID: profile)
+        for item in [MediaItem(id: "one", title: "First Light", kind: .series, productionYear: 2025,
+                               providerIDs: ["AniList": "1234", "Tvdb": "5678"], locallyValidatedPlayableSource: false),
+                     MediaItem(id: "two", title: "Golden Hour", kind: .series, productionYear: 1932,
+                               locallyValidatedPlayableSource: false)] {
+            let evidence = try XCTUnwrap(MediaAliasEvidence(item: item))
+            let id = try await tracker.mediaAliasLedger.resolveOrCreate(profileID: profile, evidence: evidence)
+            try tracker.universalWatchlist.add(profileID: profile, aliasID: id, kind: item.kind, presentation: evidence.presentation)
+        }
+        let items = tracker.resolvedUniversalWatchlistItems(candidates: [])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.filter(\.providerIDs.isEmpty).count, 1)
+        let bytes = try XCTUnwrap(ImageRenderer(content: Color.green.frame(width: 120, height: 180)).nsImage?.tiffRepresentation)
+        let server = try LoopbackHTTPServer { _ in .init(headers: ["Content-Type": "image/tiff"], body: bytes) }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        for item in items {
+            XCTAssertFalse(item.locallyValidatedPlayableSource)
+            XCTAssertNil(item.sourceAccountID)
+            XCTAssertNil(item.posterURL)
+            XCTAssertFalse(runtime.mayEnrich(item, in: session))
+            let key = ArtworkRouter.providerCacheKey(query: MetadataQuery(item), kind: .poster, source: .tvmaze)
+            await cache.store(base.appendingPathComponent(item.id), for: key)
+        }
+        let window = offscreenWindow(size: .init(width: 320, height: 260))
+        let host = NSHostingView(rootView: HStack(spacing: 0) {
+            ForEach(items, id: \.stablePresentationID) { item in
+                MacPoster(item: item, captionView: .watchlist).frame(width: 160)
             }
-        } while ContinuousClock.now < deadline
-        XCTFail("Missing rendered control \(label): \(labels)")
+        }.environment(session).environment(\._accessibilityReduceMotion, true))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while true {
+            let bitmap = try renderedShelf(host)
+            let colors = [1, 3].compactMap { bitmap.colorAt(x: bitmap.pixelsWide * $0 / 4, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB) }
+            if colors.count == 2, colors.allSatisfy({ $0.greenComponent > $0.redComponent + 0.3 }) { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Catalog-only Watchlist posters stayed blank") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let requests = await server.requests
+        XCTAssertEqual(requests.count, 2)
+        let removed = try XCTUnwrap(items.last)
+        try tracker.universalWatchlist.remove(profileID: profile, aliasID: XCTUnwrap(removed.watchlistAliasID), kind: removed.kind)
+        let revoked = await runtime.onlineArtwork(for: removed, placements: [.poster], language: "en", session: session)
+        XCTAssertNil(revoked)
+        let previous = try XCTUnwrap(items.first)
+        session.addProfile(named: "Other")
+        XCTAssertNotEqual(session.profileID, profile)
+        let stale = await runtime.onlineArtwork(for: previous, placements: [.poster], language: "en", session: session)
+        XCTAssertNil(stale)
     }
 
-    private func capture(_ bitmap: NSBitmapImageRep, name: String) throws {
-        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
-                                      uniformTypeIdentifier: "public.png")
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+    private func press(_ label: String, in host: NSView, capture name: String? = nil) async throws {
+        let window = try XCTUnwrap(host.window)
+        let point = try await renderedPoint(label, in: host, capture: name)
+        try click(window, at: point)
     }
 
     private func verifyApprovalCode(in host: NSView, expected: String, name: String) async throws {
@@ -165,7 +228,7 @@ final class MacTrackerTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(bitmap.cgImage)).perform([scan])
             if let payload = scan.results?.first?.payloadStringValue {
                 XCTAssertEqual(payload, expected)
-                try capture(bitmap, name: name)
+                try captureControl(bitmap, name: name)
                 return
             }
         } while ContinuousClock.now < deadline
@@ -227,7 +290,7 @@ final class MacTrackerTests: XCTestCase {
             panel.contentView = host
             panel.orderBack(nil)
             let frame = try renderedShelf(host)
-            try capture(frame, name: "Tracker-logos-\(scheme)")
+            try captureControl(frame, name: "Tracker-logos-\(scheme)")
             // Allow for the display profile round trip while checking the original icon colors.
             let rgb = try XCTUnwrap(frame.converting(to: .sRGB, renderingIntent: .default))
             let scale = rgb.pixelsWide / 480
@@ -319,6 +382,406 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertFalse(runtime.authorized)
         XCTAssertFalse(try XCTUnwrap(session.viewer).playback.trackerWatchHistory.enabled)
         XCTAssertNil(session.trackers)
+    }
+
+    func testMDBListDeviceCodeStaysVisibleUntilTheViewerChanges() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.enablesLists = true
+        fixture.lists.stub(pathSuffix: "/oauth/device-authorization/", json: """
+            {"device_code":"fixture","user_code":"TEST-CODE","verification_uri":"https://mdblist.com/oauth/device/","expires_in":300,"interval":60}
+            """)
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        XCTAssertEqual(MacSettingsCatalog(session: session).pages["mdblist-account"], .trackers)
+        let host = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.mdbList))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 600, height: 620))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        try await press("Connect MDBList", in: host)
+        try await verifyApprovalCode(in: host, expected: "https://mdblist.com/oauth/device/?user_code=TEST-CODE",
+                                     name: "MDBList device approval")
+        session.addProfile(named: "Second")
+        XCTAssertFalse(runtime.services.mdbList.permitsTracking())
+        XCTAssertEqual(runtime.services.mdbList.phase, .disconnected)
+        XCTAssertNil(fixture.listTokens.load())
+    }
+
+    func testMDBListTitleMenuRatesAndUpdatesOnlyTheDirectWatchlistThenRetires() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let path = "/sync/state/movie/tmdb"
+        fixture.lists.stubSequence(pathSuffix: path, jsons: [
+            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"watchlist":false}]}"#,
+            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":false}]}"#,
+            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":true}]}"#,
+            #"{"type":"movie","provider":"tmdb","items":[{"id":24,"rating_precise":8.5,"watchlist":false}]}"#
+        ])
+        fixture.lists.stub(pathSuffix: "/sync/ratings", json: #"{"updated":{"movies":1}}"#)
+        fixture.lists.stub(pathSuffix: "/tmdb/movie/24", json: #"{"id":24,"ratings":[{"source":"imdb","value":7.3}]}"#)
+        fixture.lists.stub(pathSuffix: "/watchlist/items/add", json: #"{"added":1}"#)
+        fixture.lists.stub(pathSuffix: "/watchlist/items/remove", json: #"{"removed":1}"#)
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let service = try XCTUnwrap(session.library?.activeMDBList)
+        service.setTrackingEnabled(false)
+        let movie = MediaItem(id: "film", title: "Orbit", kind: .movie, providerIDs: ["Tmdb": "24"],
+                              sourceAccountID: session.library?.account.id)
+        let host = NSHostingView(rootView: Menu("Actions") { MacProviderActions(item: movie) }
+            .frame(width: 180, height: 80).modifier(MacTitleActions()).environment(session)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 180, height: 80))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try await choose("MDBList") { try click(window, at: .init(x: 90, y: 40)) }
+        try await waitForSheet(window, open: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        let rating = try await renderedPoint("Not rated", in: content)
+        try await choose("8.5 / 10") { try click(sheet, at: rating) }
+        _ = try await renderedPoint("8.5", in: content)
+        try await press("Add to MDBList watchlist", in: content)
+        try await press("Remove from MDBList watchlist", in: content)
+        _ = try await renderedPoint("Add to MDBList watchlist", in: content)
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 != "/user" },
+                       [path, "/sync/ratings", path, "/watchlist/items/add", path, "/watchlist/items/remove", path])
+        try await press("Show ratings", in: content)
+        _ = try await renderedPoint("7.3", in: content)
+        XCTAssertFalse(service.isWatchlistEnabled)
+        XCTAssertFalse(service.isTrackingEnabled)
+        session.addProfile(named: "Second")
+        try await waitForSheet(window, open: false)
+        XCTAssertFalse(service.permitsTracking())
+    }
+
+    func testSeriesDetailOffersMDBListWithoutPlaybackOptionsAndRemovesTheShowRating() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let path = "/sync/state/show/tmdb"
+        fixture.lists.stubSequence(pathSuffix: path, jsons: [
+            #"{"type":"show","provider":"tmdb","items":[{"id":77,"rating_precise":7.5}]}"#,
+            #"{"type":"show","provider":"tmdb","items":[{"id":77}]}"#
+        ])
+        fixture.lists.stub(pathSuffix: "/sync/ratings/remove", json: #"{"removed":{"shows":1}}"#)
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let library = try XCTUnwrap(session.library)
+        let show = MediaItem(id: "series", title: "Orbit", kind: .series, providerIDs: ["Tmdb": "77"],
+                             sourceAccountID: library.account.id)
+        let host = NSHostingView(rootView: HStack {
+            MacDetailActions(library: library, item: show, downloadVersion: nil, trailer: nil, versions: [],
+                             checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
+                             loadingVersions: .constant(false)) { _, _ in XCTFail("Unexpected server action") }
+        }
+        .frame(width: 300, height: 80, alignment: .trailing)
+        .modifier(MacTitleActions()).environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 300, height: 80))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        try await choose("MDBList", inspect: { menu in
+            XCTAssertEqual(menu.items.filter { !$0.isHidden && $0.isEnabled }.map(\.title), ["MDBList"])
+        }) { try click(window, at: .init(x: 282, y: 40)) }
+        try await waitForSheet(window, open: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        let point = try await renderedPoint("7.5", in: content)
+        try await choose("Remove rating") { try click(sheet, at: point) }
+        _ = try await renderedPoint("Not rated", in: content)
+        XCTAssertEqual(fixture.lists.sentPaths.filter { $0 != "/user" }, [path, "/sync/ratings/remove", path])
+        try await press("Done", in: content)
+        try await waitForSheet(window, open: false)
+    }
+
+    @MainActor
+    private final class TransferHTTP: HTTPClient {
+        private var watched: Bool
+        private(set) var exports: [Data] = []
+        private(set) var verifiedExport = false
+
+        init(watched: Bool) { self.watched = watched }
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let json: String
+            switch (endpoint.method, endpoint.path) {
+            case (.get, "/user"): json = #"{"username":"Fixture"}"#
+            case (.get, "/sync/last_activities"): json = #"{"server_time":"2026-12-12T00:00:00Z"}"#
+            case (.get, "/sync/playback"), (.get, "/sync/now-playing"): json = "[]"
+            case (.get, "/sync/watched"):
+                let movies = watched ? #"[{"movie":{"ids":{"tmdb":24}},"watched_at":"2025-01-01T12:00:00Z"}]"# : "[]"
+                json = #"{"movies":\#(movies),"episodes":[],"pagination":{}}"#
+            case (.post, "/sync/state/movie/tmdb"):
+                if !exports.isEmpty { verifiedExport = true }
+                json = #"{"type":"movie","provider":"tmdb","items":[{"id":24,"watched":\#(watched),"last_watched_at":"2025-01-01T12:00:00Z"}]}"#
+            case (.post, "/sync/watched"):
+                exports.append(try XCTUnwrap(endpoint.body))
+                watched = true
+                json = #"{"plays":[{"type":"movie","added":true}]}"#
+            default:
+                XCTFail("Unexpected MDBList transfer request: \(endpoint.path)")
+                throw AppError.invalidResponse
+            }
+            return (Data(json.utf8), try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)))
+        }
+    }
+
+    func testConfirmedMDBListImportWritesOnlyTheReviewedServerMovie() async throws {
+        try await exerciseTransfer(.importHistory)
+    }
+
+    func testConfirmedMDBListExportPreservesTheWatchDateAndReadsBackTheMovie() async throws {
+        try await exerciseTransfer(.exportHistory)
+    }
+
+    func testChangingViewerRevokesPendingMDBListImportConfirmation() async throws {
+        try await exerciseTransfer(.importHistory, switchViewer: true)
+    }
+
+    func testChangingViewerRevokesPendingMDBListExportConfirmation() async throws {
+        try await exerciseTransfer(.exportHistory, switchViewer: true)
+    }
+
+    private enum Transfer { case importHistory, exportHistory }
+
+    private func mountTransfers(_ runtime: MacTrackerRuntime) -> NSWindow {
+        runtime.services.mdbList.setTrackingEnabled(true)
+        runtime.identityIndex.identitySnapshotStore.update(IdentityIndexSnapshot(byIdentity: [
+            .external(source: "tmdb", value: "24"): runtime.accounts.map {
+                .init(accountID: $0.id, itemID: "film", providerKind: $0.server.provider, kind: .movie)
+            }
+        ]))
+        let window = offscreenWindow(size: .init(width: 640, height: 960))
+        window.contentView = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.mdbList))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        window.orderFront(nil)
+        return window
+    }
+
+    private func exerciseTransfer(_ direction: Transfer, switchViewer: Bool = false) async throws {
+        let export = direction == .exportHistory
+        let played = Mutex(export)
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            switch (request.method, path) {
+            case ("GET", "/Users/viewer/Views"):
+                return .json(#"{"Items":[{"Id":"films","Name":"Films","Type":"CollectionFolder","CollectionType":"movies"}]}"#)
+            case ("GET", "/Users/viewer/Items"):
+                guard request.target.contains("Ids=film") || request.target.contains("ParentId=films") else {
+                    return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+                }
+                if request.target.contains("StartIndex=1") { return .json(#"{"Items":[],"TotalRecordCount":1}"#) }
+                let state = played.withLock { $0 }
+                    ? #"{"Played":true,"PlayCount":1,"LastPlayedDate":"2025-01-01T12:00:00Z"}"#
+                    : #"{"Played":false,"PlayCount":0}"#
+                return .json(#"{"Items":[{"Id":"film","Name":"Orbit","Type":"Movie","ProviderIds":{"Tmdb":"24"},"UserData":\#(state)}],"TotalRecordCount":1}"#)
+            case ("POST", "/Users/viewer/PlayedItems/film"):
+                played.withLock { $0 = true }
+                return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { await server.stop() }
+        let tracker = TransferHTTP(watched: !export)
+        let fixture = try Fixture(serverURL: await server.start(), transferHTTP: tracker)
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let window = mountTransfers(runtime)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        try await press(export ? "Export server history" : "Compare watch history", in: host)
+        try await waitForSheet(window, open: true)
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        if export {
+            let account = try await renderedPoint("Choose a server user", in: content)
+            try await choose("Cinema · Viewer") { try click(sheet, at: account) }
+            let library = try await renderedPoint("Choose a library", in: content)
+            try await choose("Films") { try click(sheet, at: library) }
+            try await press("Preview export", in: content)
+        }
+        try await press(export ? "Export this title" : "Mark watched", in: content)
+        try await press("Review 1 selected", in: content)
+        try await waitForSheet(sheet, open: true)
+        try XCTUnwrap(sheet.attachedSheet).cancelOperation(nil)
+        try await waitForSheet(sheet, open: false)
+        let previewRequests = await server.requests
+        XCTAssertTrue(previewRequests.allSatisfy { $0.method == "GET" })
+        XCTAssertEqual(played.withLock { $0 }, export)
+        XCTAssertTrue(tracker.exports.isEmpty)
+        try await press("Review 1 selected", in: content)
+        try await waitForSheet(sheet, open: true)
+        let confirmation = try XCTUnwrap(sheet.attachedSheet?.contentView)
+        let title = export ? "Export selected titles" : "Apply selected changes"
+        func findButton(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            return view.subviews.lazy.compactMap { findButton(in: $0) }.first
+        }
+        let button = try XCTUnwrap(findButton(in: confirmation))
+        if switchViewer { session.addProfile(named: "Second") }
+        button.performClick(nil)
+        if switchViewer {
+            try await waitForSheet(window, open: false)
+            XCTAssertFalse(runtime.authorized)
+            await runtime.reconciler.drainAndWait()
+            let requests = await server.requests
+            XCTAssertTrue(requests.allSatisfy { $0.method == "GET" })
+            XCTAssertEqual(played.withLock { $0 }, export)
+            XCTAssertTrue(tracker.exports.isEmpty)
+            return
+        }
+        _ = try await renderedPoint(export ? "Confirmed on MDBList" : "Confirmed on server", in: content)
+        let writes = await server.requests.filter { $0.method != "GET" }
+        XCTAssertEqual(writes.map(\.target), export ? [] : ["/Users/viewer/PlayedItems/film"])
+        XCTAssertTrue(played.withLock { $0 })
+        XCTAssertEqual(tracker.exports.count, export ? 1 : 0)
+        if export {
+            XCTAssertTrue(tracker.verifiedExport)
+            let body = try JSONSerialization.jsonObject(with: XCTUnwrap(tracker.exports.first)) as? [String: Any]
+            let movies = try XCTUnwrap(body?["movies"] as? [[String: Any]])
+            XCTAssertEqual(movies.count, 1)
+            XCTAssertEqual(movies.first?["ids"] as? [String: Int], ["tmdb": 24])
+            XCTAssertEqual(movies.first?["watched_at"] as? String, "2025-01-01T12:00:00.000Z")
+        }
+    }
+
+    func testMDBListTransferSheetsReadOnlyUntilReviewAndCloseOnViewerChange() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.lists.stub(pathSuffix: "/sync/last_activities", json: #"{"server_time":"2026-12-12T00:00:00Z"}"#)
+        fixture.lists.stub(pathSuffix: "/sync/watched", json: #"{"movies":[],"episodes":[],"pagination":{"total":0}}"#)
+        fixture.lists.stub(pathSuffix: "/sync/playback", json: "[]")
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let window = mountTransfers(try XCTUnwrap(session.trackers))
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        try await press("Compare watch history", in: host)
+        try await waitForSheet(window, open: true)
+        let comparison = try XCTUnwrap(window.attachedSheet?.contentView)
+        _ = try await renderedPoint("No tracker records to compare", in: comparison)
+        try await press("Done", in: comparison)
+        try await waitForSheet(window, open: false)
+        try await press("Export server history", in: host)
+        try await waitForSheet(window, open: true)
+        let export = try XCTUnwrap(window.attachedSheet?.contentView)
+        _ = try await renderedPoint("Choose a server user", in: export)
+        session.addProfile(named: "Second")
+        try await waitForSheet(window, open: false)
+        XCTAssertTrue(fixture.lists.sentMethods.allSatisfy { $0 == .get })
+    }
+
+    func testMountedMDBListSourcePickerAndRefreshUseTheConnectedAccountWithoutWatchlistSync() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.lists.stub(pathSuffix: "/lists/user", json: #"[{"id":24,"name":"Weekend"}]"#)
+        fixture.lists.stub(pathSuffix: "/lists/liked", json: #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#)
+        fixture.lists.stubSequence(pathSuffix: "/lists/24/items", jsons: [
+            #"[{"mediatype":"movie","title":"Orbit","id":24}]"#,
+            #"[{"mediatype":"movie","title":"Landing","id":25}]"#
+        ])
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let library = try XCTUnwrap(session.library)
+        let service = runtime.services.mdbList
+        service.setTrackingEnabled(false)
+        let client = try XCTUnwrap(service.client)
+        var selected = [HomeContentSource]()
+        let picker = NSHostingView(rootView: MacCustomRowSources(library: library, sources: Binding(
+            get: { selected }, set: { selected = $0 }
+        )).environment(session).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 600, height: 880))
+        window.contentView = picker
+        window.orderFront(nil)
+        defer { window.close() }
+        try await press("MDBList", in: picker)
+        try await press("Weekend", in: picker)
+        XCTAssertEqual(selected.compactMap(\.mdbList).map(\.id), [24])
+        XCTAssertTrue(try XCTUnwrap(selected.first).includesUnavailableTitles)
+        let original = try await client.listItems(id: 24, offset: 0, limit: 6)
+        XCTAssertEqual(original.items.map(\.title), ["Orbit"])
+        let account = NSHostingView(rootView: MacTrackerSettings(runtime: runtime, selected: .constant(.mdbList))
+            .formStyle(.grouped).environment(\.locale, Locale(identifier: "en_US")))
+        window.contentView = account
+        let refreshed = expectation(forNotification: .mdbListCatalogDidChange, object: nil)
+        try await press("Refresh lists", in: account)
+        await fulfillment(of: [refreshed], timeout: 4)
+        let updated = try await client.listItems(id: 24, offset: 0, limit: 6)
+        XCTAssertEqual(updated.items.map(\.title), ["Landing"])
+        XCTAssertFalse(service.isTrackingEnabled)
+        XCTAssertFalse(service.isWatchlistEnabled)
+    }
+
+    func testMDBListHistoryAndWatchlistAreIndependentAndRowsRetireWithTheViewer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        fixture.lists.stub(pathSuffix: "/lists/24/items", json: #"[{"mediatype":"movie","title":"Orbit","id":24}]"#)
+        let session = try await fixture.connectedListsSession()
+        defer { fixture.close(session) }
+        let runtime = try XCTUnwrap(session.trackers)
+        let service = runtime.services.mdbList
+        XCTAssertTrue(runtime.services.historyReaders.contains { $0.historySyncTrackerID == "mdblist" })
+        service.setTrackingEnabled(true)
+        XCTAssertNotNil(service.historyActivationID)
+        let makeExport = try XCTUnwrap(service.makeHistoryExport)
+        let export = try makeExport()
+        XCTAssertEqual(export.source.accounts.map(\.id), runtime.accounts.map(\.id))
+        XCTAssertFalse(export.hasCompared)
+        XCTAssertTrue(export.outcomes.isEmpty)
+        XCTAssertNil(service.watchlistDestination)
+        XCTAssertFalse(runtime.services.playbackTargets(namespace: service.namespace).isEmpty)
+        service.setWatchlistEnabled(true)
+        let destination = try XCTUnwrap(service.watchlistDestination)
+        XCTAssertTrue(runtime.services.destinations.contains { $0.id == destination.id })
+        service.setTrackingEnabled(false)
+        XCTAssertNil(service.historyActivationID)
+        XCTAssertThrowsError(try makeExport())
+        XCTAssertNotNil(service.watchlistDestination)
+        service.setWatchlistEnabled(false)
+        XCTAssertFalse(runtime.services.destinations.contains { $0.id == destination.id })
+
+        let owner = try XCTUnwrap(session.library)
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Users/viewer/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        let library = try MacLibrary(account: owner.account, store: fixture.store, http: http, viewer: owner.viewer)
+        defer { library.deactivate() }
+        let source = HomeContentSource(mdbList: .init(id: 24, title: "Weekend"))
+        var draft = MacCustomRowDraft(library: library, section: nil)
+        draft.section.sources = [source]
+        try draft.save()
+        let pager = try library.customRowPager(for: draft.section)
+        let page = try await pager.loadNext(limit: 6)
+        XCTAssertEqual(page.items.map(\.title), ["Orbit"])
+        XCTAssertFalse(try XCTUnwrap(page.items.first).locallyValidatedPlayableSource)
+        draft.section.sources[0].includesUnavailableTitles = false
+        let local = try await library.customRowPage(for: draft.section, limit: 6)
+        XCTAssertTrue(local.items.isEmpty)
+        let originalGrant = try XCTUnwrap(fixture.listTokens.load())
+        try fixture.listTokens.save(.init(accessToken: "replacement", refreshToken: "replacement", expiresAt: .distantFuture,
+                                          accountIdentity: "replacement-viewer", clientID: "fixture"))
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("A cached page survived a change of grant before status refresh")
+        } catch is CancellationError {}
+        try fixture.listTokens.save(originalGrant)
+        session.addProfile(named: "Second")
+        XCTAssertFalse(service.permitsTracking())
+        XCTAssertThrowsError(try export.source.requireCurrent())
+        XCTAssertNil(library.activeMDBList)
+        do {
+            _ = try await pager.loadNext(limit: 6)
+            XCTFail("The old viewer's list remained available")
+        } catch is CancellationError {}
     }
 
     func testMountedDeviceCodeIsCancelledWhenViewerChanges() async throws {

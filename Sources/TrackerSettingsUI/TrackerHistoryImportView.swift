@@ -1,8 +1,13 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import SwiftUI
 
+#if !os(macOS)
 // The reviewed-history tool has its own navigation host; connected accounts render the rows inline.
 struct TrackerHistorySyncNavigationRow: View {
     let session: TrackerHistoryImportSession
@@ -11,7 +16,7 @@ struct TrackerHistorySyncNavigationRow: View {
         SettingsPageLink {
             TrackerHistorySyncSettingsView(session: session, sync: sync)
         } label: {
-            SettingsDisclosureLabel { ExperimentalTrackerLabel(title: Text("2-way sync")) }
+            SettingsDisclosureLabel { ExperimentalSettingsLabel(title: Text("2-way sync")) }
         }
         .settingsActionRow()
         .accessibilityIdentifier("tracker-history.ongoing-sync")
@@ -36,6 +41,8 @@ struct TrackerHistorySyncSettingsView: View {
         }
     }
 }
+
+#endif
 
 public struct TrackerHistoryImportView: View {
     private let makeSession: @MainActor () -> TrackerHistoryImportSession
@@ -126,10 +133,12 @@ private struct TrackerHistoryComparisonContent: View {
                 }
                 .settingsActionRow()
                 .disabled(session.isBusy)
+                #if !os(macOS)
                 if let sync = session.ongoingSync, sync.hasSettingsDestination {
                     TrackerHistorySyncNavigationRow(session: session, sync: sync)
                         .disabled(session.isBusy || (session.plan == nil && sync.grant?.enabled != true))
                 }
+                #endif
             }
         }
         .confirmationDialog(confirmationTitle, isPresented: $confirming, titleVisibility: .visible) {

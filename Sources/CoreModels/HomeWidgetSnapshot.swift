@@ -1,5 +1,8 @@
 import Foundation
 import OSLog
+#if os(macOS)
+import Security
+#endif
 
 /// The extension reads display-ready data only. It never opens a provider or the account store.
 public struct HomeWidgetCard: Codable, Equatable, Identifiable, Sendable {
@@ -67,15 +70,37 @@ public struct HomeWidgetStore: Sendable {
     public static let upcomingKind = "PlozzUpcoming"
     public static let cardLimit = 8
     public static var maximumVisibleCards: Int {
-        if #available(iOS 27.0, *) { return 6 }
+        if #available(iOS 27.0, macOS 27.0, *) { return 6 }
         return 5
     }
     private static let maximumBytes = 4 * 1_024 * 1_024
     private static let log = Logger(subsystem: "com.plozz.app", category: "home-widgets")
+    #if os(macOS)
+    // Preview, native Release and Designed for iPad may each have a different active viewer.
+    static func macGroup(bundleID: String?, groups: [String]) -> String? {
+        let appID: String
+        switch bundleID {
+        case "com.thatcube.Plozz", "com.thatcube.Plozz.Widgets": appID = "com.thatcube.Plozz"
+        case "com.thatcube.Plozz.Mac", "com.thatcube.Plozz.Mac.Widgets": appID = "com.thatcube.Plozz.Mac"
+        default: return nil
+        }
+        return groups.first { group in
+            let parts = group.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+            return parts.count == 2 && parts[0].count == 10 && parts[1] == appID
+        }
+    }
+    #endif
+
     public static let shared: Self? = {
-        guard ["com.thatcube.Plozz", "com.thatcube.Plozz.Widgets"].contains(Bundle.main.bundleIdentifier),
-              let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.thatcube.Plozz")
-        else { return nil }
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
+              let identifier = macGroup(bundleID: Bundle.main.bundleIdentifier, groups: groups) else { return nil }
+        #else
+        guard ["com.thatcube.Plozz", "com.thatcube.Plozz.Widgets"].contains(Bundle.main.bundleIdentifier) else { return nil }
+        let identifier = "group.com.thatcube.Plozz"
+        #endif
+        guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { return nil }
         return Self(directory: group.appendingPathComponent("Library/Caches/HomeWidgets-v1", isDirectory: true))
     }()
 

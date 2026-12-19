@@ -102,4 +102,30 @@ public enum HomeLiveTVCatalogProjection {
         return channel.source == .iptv && authorization.allowsPlaylist(route.sourceID)
             && imports.configuration.playlists.contains { $0.id == route.sourceID && $0.isEnabled }
     }
+
+    package static func spokenChannels(
+        name: String, source: String?, model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
+        profileID: String, authorization: LiveTVSourceAuthorization, serverAuthorizationID: String,
+        serverProvider: LiveTVServerProviderResolver
+    ) -> [HomeLiveTVChannel] {
+        guard model.preferencesIssue == nil else { return [] }
+        let query = LibrarySearchQuery(name)
+        let source = source.map(LibrarySearchQuery.init)
+        let config = imports.configuration
+        return model.unhiddenCatalogChannels.compactMap { channel in
+            guard query.text == channel.displayNumber || query.matchesSpokenName(channel.name),
+                  let sourceID = channel.configuredSourceID else { return nil }
+            let accountID = imports.serverChannelReferences[channel.id]?.accountID
+            let label = accountID == nil ? config.playlists.first { $0.id == sourceID }?.name
+                : config.servers.first { $0.id == sourceID }?.name
+            guard let label, source?.matchesSpokenName(label) != false else { return nil }
+            let route = HomeLiveTVRoute(profileID: profileID, channelID: channel.id, sourceID: sourceID,
+                                        accountID: accountID, sourceAuthorizationID: authorization.identity,
+                                        serverAuthorizationID: serverAuthorizationID)
+            guard accepts(route, model: model, imports: imports, profileID: profileID, authorization: authorization,
+                          serverAuthorizationID: serverAuthorizationID, serverProvider: serverProvider) else { return nil }
+            return HomeLiveTVChannel(route: route, name: channel.name, sourceName: label, number: channel.number,
+                                     logoURL: nil, providerNumber: channel.providerNumber)
+        }
+    }
 }

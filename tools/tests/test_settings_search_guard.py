@@ -236,7 +236,7 @@ class RepositoryCoverageTests(unittest.TestCase):
         self.assertEqual(GUARD.check([account, catalog], policy), [])
         self.assertEqual({r["id"] for r in catalog["registrations"]}, {
             f'"tracker-enabled-{provider}"' for provider in
-            ("trakt", "simkl", "wetrakr", "anilist", "myanimelist", "lastfm", "publicmetadb")
+            ("trakt", "simkl", "wetrakr", "anilist", "myanimelist", "lastfm", "publicmetadb", "mdblist")
         })
         changed = copy.deepcopy(account)
         row, = [c for c in changed["controls"] if c["kind"] == "Toggle"]

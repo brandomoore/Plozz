@@ -181,7 +181,10 @@ English and French AAC tracks (distinct 440/880 Hz tones), plus the single-audio
 video and audio-only input used by the Emby packaging path.
 
 Build `PlozziOSPresentationTests` for an explicitly owned iOS simulator using the
-normal build lease and private package workspace. In a copy of that build's
+normal build lease, private package workspace and Xcode's default simulator
+signing. Do not pass `CODE_SIGNING_ALLOWED=NO`: the simulator can reject the
+host's background session (`nsurlsessiond`, Cocoa error 4097) before the first
+byte. This check needs no device provisioning. In a copy of that build's
 `.xctestrun` manifest **beside the original** (its paths are relative), set the
 `PlozziOSPresentationTests.EnvironmentVariables` entries:
 
@@ -198,7 +201,8 @@ PlozziOSPresentationTests/OfflineDownloadPlaybackHostedTests/testPlayPersistedDo
 ```
 
 The first phase runs real background HTTP transfers against a bounded loopback
-fixture, pauses/resumes each video, verifies no second full-video request, saves
+fixture, manually pauses each video after at least 64 KiB but before its last
+byte, resumes it, verifies no second full-video request, saves
 text subtitles, and shuts down the server. It covers both a native multi-audio
 MP4 and separately downloaded audio packaged locally. The second phase rejects
 the producer's process ID, reopens the production durable catalog format, enables

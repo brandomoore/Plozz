@@ -15,7 +15,7 @@ public struct TrackerOnlyWatchHistoryControl: View {
     public var body: some View {
         SettingsDescribedControl {
             Toggle(isOn: $playback.settings.trackerOnlyWatchHistory) {
-                ExperimentalTrackerLabel(title: Text("Use only trackers for watch history"))
+                ExperimentalSettingsLabel(title: Text("Use only trackers for watch history"))
             }
             .accessibilityIdentifier("tracker-only-watch-history")
             .settingsSearchAnchor("tracker-only-watch-history")
@@ -71,14 +71,15 @@ extension TrackerHistorySyncController {
     }
 }
 
-package struct ExperimentalTrackerLabel: View {
+#if os(macOS)
+struct ExperimentalSettingsLabel: View {
     let title: Text
-    package init(title: Text) { self.title = title }
+    init(title: Text) { self.title = title }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var horizontalInset: CGFloat = 10
     @ScaledMetric(relativeTo: .caption) private var verticalInset: CGFloat = 4
 
-    package var body: some View {
+    var body: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicTypeSize.isAccessibilitySize {
                 HStack(spacing: 8) { title; badge }
@@ -97,6 +98,8 @@ package struct ExperimentalTrackerLabel: View {
             .background(.quaternary, in: Capsule())
     }
 }
+
+#endif
 
 extension TrackerHistoryImportSession.Destination {
     package var historyDisplayName: String {
@@ -179,7 +182,7 @@ package struct TrackerTwoWaySyncRows: View {
 
     @ViewBuilder private var controls: some View {
         Toggle(isOn: Binding(get: { sync.isEnabled }, set: setEnabled)) {
-            ExperimentalTrackerLabel(title: Text("2-way sync"))
+            ExperimentalSettingsLabel(title: Text("2-way sync"))
         }
             .accessibilityIdentifier("tracker-history.sync-enabled")
             .disabled(!sync.isEnabled && sync.isBusy)
@@ -204,7 +207,6 @@ package struct TrackerTwoWaySyncRows: View {
             }
             #if os(iOS)
             .lineLimit(nil)
-            .padding(.vertical, MobileSettingsMetrics.descriptionBottomInset - MobileSettingsMetrics.controlVerticalInset)
             .fixedSize(horizontal: false, vertical: true)
             #endif
         } else if sync.isEnabled {
@@ -246,7 +248,9 @@ package struct TrackerTwoWaySyncRows: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(nil)
+        #if os(tvOS)
         .padding(.vertical, 12)
+        #endif
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("tracker-history.progress")

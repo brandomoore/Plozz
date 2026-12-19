@@ -3,6 +3,7 @@ import SwiftUI
 import CoreModels
 import CoreUI
 import FeatureProfiles
+import MDBListService
 
 /// Shared providers for Settings sub-views.
 ///
@@ -263,17 +264,7 @@ public final class SettingsNavigationModel {
         isSearching = false
         #endif
         resetPages()
-        #if os(tvOS)
-        select(.screensNavigation)
-        pages.push(.customizeHome)
-        enterDetail()
-        #else
-        reveal(.customizeHome)
-        #endif
-    }
-
-    private func reveal(_ route: SettingsRoute) {
-        select(route)
+        select(.customizeHome)
         enterDetail()
     }
 

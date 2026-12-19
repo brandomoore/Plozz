@@ -102,7 +102,11 @@ struct SubsonicResponse: Decodable, Sendable {
     }
     struct Albums: Decodable, Sendable { var album: [SubsonicNode]? }
     struct Playlists: Decodable, Sendable { var playlist: [SubsonicNode]? }
-    struct Search: Decodable, Sendable { var song: [SubsonicNode]? }
+    struct Search: Decodable, Sendable {
+        var song: [SubsonicNode]?
+        var album: [SubsonicNode]?
+        var artist: [SubsonicNode]?
+    }
     struct Genres: Decodable, Sendable {
         struct Genre: Decodable, Sendable { let value: String; var songCount: Int?; var albumCount: Int? }
         var genre: [Genre]?

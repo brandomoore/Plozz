@@ -143,10 +143,14 @@ sign in again, depending on the service; Silo needs approval on each device.
   <a href="https://www.last.fm"><img src="docs/assets/integrations/lastfm.png" height="40" alt="Last.fm" /></a>
 </p>
 
-Connect **Trakt, Simkl and WeTrakr** for movies and TV, **AniList and
+Connect **Trakt, Simkl, WeTrakr or [MDBList](https://mdblist.com)** for movies and TV, **AniList and
 MyAnimeList** for anime, and **Last.fm** to log the music you play.
 Tracking and watchlist features vary by service and account. Connect only
 the services you want, separately for each profile.
+
+With MDBList connected, choose **Add row → Custom row → MDBList** to use
+one of your lists, a liked list or a public list link on Home. Playback
+tracking and watchlist sync are separate, optional settings.
 
 <p>
   <a href="https://seerr.dev"><img src="docs/assets/integrations/seerr.png" height="40" alt="Seerr" /></a>

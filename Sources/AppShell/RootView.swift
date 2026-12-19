@@ -14,11 +14,29 @@ import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
 import FeatureHome
+import FeatureMusic
 import FeaturePlayback
 import FeatureSettings
 import FeatureSyncCloud
+import MDBListService
 import MetadataKit
 import RatingsService
+
+extension AppState: SiriMediaSource {
+    package var siriMediaContext: SiriMediaContext? {
+        guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !syncSetup.needsOnboardingChoice, initialSetupRestoration.phase == .hidden else { return nil }
+        let accounts = accountsProviders.homeAccounts
+        guard Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profilesModel.activeProfileID))
+        else { return nil }
+        return .init(profile: profilesModel.activeProfile, generation: profilesModel.selectionGeneration,
+                     authorization: accountsProviders.liveTVAuthorizationID, accounts: accounts,
+                     hidden: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys, controller: audioController,
+                     resolver: authenticatedHTTPResolver, live: HomeLiveTVRuntime.model(profileID: profilesModel.activeProfileID),
+                     settings: profileSettings.playbackModel.settings)
+    }
+}
 
 extension AppState: SiriVideoCatalogSource {
     public var siriVideoSession: SiriVideoCatalog.Session? {
@@ -57,7 +75,33 @@ extension AppState {
     }
 
     func allowsHomeAccess(to key: String) -> Bool {
-        isActiveProfileAuthorized && currentHomeScopeKey == key
+        isActiveProfileAuthorized && currentHomeModelKey == key
+    }
+
+    var activeMDBListService: MDBListService? {
+        mdbListService.availableForPresentation(
+            isAuthorized: isActiveProfileAuthorized && trackersAreScopedToActiveProfile,
+            profile: profilesModel.activeProfile, activeNamespace: profilesModel.activeNamespace
+        )
+    }
+
+    // Keep media-link and Top Shelf authorization independent of list connections.
+    var currentHomeModelKey: String {
+        let scope = currentHomeScopeKey
+        return activeMDBListService?.homeModelKey(scope: scope) ?? scope
+    }
+
+    func makeMDBListHome() -> MDBListHomeContext? {
+        guard let service = activeMDBListService, let client = service.client else { return nil }
+        let modelKey = currentHomeModelKey
+        return MDBListHomeRuntime.make(
+            reader: client, identitySources: identityIndex.identitySourcesProvider,
+            isCurrent: { [weak self] in self?.currentHomeModelKey == modelKey },
+            allowsDiscovery: { [weak self] in
+                guard let self, currentHomeModelKey == modelKey else { return false }
+                return profilesModel.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
+            }
+        )
     }
 }
 
@@ -67,15 +111,19 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let models: LazyViewState<HomeViewModel>
 
     var recommendationScope: HomeRecommendationScope? {
-        models.existingValue(forKey: appState.currentHomeScopeKey)?.recommendationScope
+        models.existingValue(forKey: appState.currentHomeModelKey)?.recommendationScope
+    }
+
+    var mdbListHome: MDBListHomeContext? {
+        models.existingValue(forKey: appState.currentHomeModelKey)?.mdbListHome ?? appState.makeMDBListHome()
     }
 
     func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
-        models.existingValue(forKey: appState.currentHomeScopeKey)?.layoutSample(for: id, visibility: visibility)
+        models.existingValue(forKey: appState.currentHomeModelKey)?.layoutSample(for: id, visibility: visibility)
     }
 
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
-        guard let model = models.existingValue(forKey: appState.currentHomeScopeKey) else { throw AppError.notFound }
+        guard let model = models.existingValue(forKey: appState.currentHomeModelKey) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
     }
 }
@@ -645,6 +693,9 @@ public struct RootView: View {
         }
         .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
         .onAppear { SiriVideoCatalog.shared.source = appState }
+        .onChange(of: showsStartupLogo, initial: true) { _, launching in
+            if !launching { SiriMediaSession.shared.source = appState }
+        }
         .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
                              ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
             guard let scope = appState.mediaLinkScope else { return }
@@ -821,6 +872,10 @@ public struct RootView: View {
                             makeTraktHistoryImport: appState.makeTraktHistoryImport,
                             makeSimklHistoryImport: appState.makeSimklHistoryImport,
                             makeWetrakrHistoryImport: appState.makeWetrakrHistoryImport,
+                            mdbListHistory: MDBListHistoryActions(
+                                makeEnrollment: appState.makeMDBListHistoryImport,
+                                makeTransfer: appState.makeMDBListHistoryTransfer
+                            ),
                             makeAniListHistoryImport: appState.makeAniListHistoryImport,
                             makeMALHistoryImport: appState.makeMALHistoryImport,
                             seer: appState.seerService,
@@ -869,6 +924,8 @@ public struct RootView: View {
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
                             scopeKey: appState.currentHomeScopeKey,
+                            modelKey: appState.currentHomeModelKey,
+                            makeMDBListHome: { [weak appState] in appState?.makeMDBListHome() },
                             allowsHomeAccess: { [weak appState] key in
                                 appState?.allowsHomeAccess(to: key) == true
                             },
@@ -1000,6 +1057,8 @@ public struct RootView: View {
                 .onDisappear { settingsCoverPresented = false })
         })
         .background { AppBackground(palette: resolvedPalette) }
+        .mdbListTitleActions(service: appState.activeMDBListService)
+        .environment(\.mdbListService, appState.activeMDBListService)
         .environment(\.themePalette, resolvedPalette)
         .environment(contentRefreshCoordinator)
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
@@ -1200,7 +1259,7 @@ public struct RootView: View {
                 homeViewModelBox.discard { $0.invalidate() }
             }
         }
-        .onChange(of: appState.currentHomeScopeKey) { previous, _ in
+        .onChange(of: appState.currentHomeModelKey) { previous, _ in
             if homeViewModelBox.existingValue(forKey: previous) != nil {
                 homeViewModelBox.discard { $0.invalidate() }
             }

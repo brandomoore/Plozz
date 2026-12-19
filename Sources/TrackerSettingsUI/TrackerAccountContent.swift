@@ -7,6 +7,7 @@ import SharedRendering
 import CoreUI
 #endif
 import MALService
+import MDBListService
 import SimklService
 import SwiftUI
 import TraktService
@@ -49,6 +50,21 @@ package struct TrackerAccountContent: View {
                 account(services.simkl) { SimklSettingsContent(service: services.simkl) }
             case .wetrakr:
                 account(services.wetrakr) { WetrakrSettingsContent(service: services.wetrakr) }
+            #if os(macOS)
+            case .mdbList:
+                let service = services.mdbList
+                if case .connected = service.phase, let connection = service.connectionID {
+                    Group {
+                        MDBListConsentSettings(service: service, connection: connection)
+                        if let activation = service.historyActivationID {
+                            TrackerHistorySyncLink { makeSession(service) }.id(activation)
+                        }
+                        MDBListRefreshSettings(service: service, connection: connection)
+                    }
+                    .id(connection)
+                }
+                credentialsSection { MacMDBListAccount(service: service) }
+            #endif
             case .anilist:
                 account(services.anilist) { AniListSettingsContent(service: services.anilist) }
             case .myanimelist:
@@ -85,6 +101,60 @@ package struct TrackerAccountContent: View {
         #endif
     }
 }
+
+#if os(macOS)
+private struct MacMDBListAccount: View {
+    let service: MDBListService
+    @State private var disconnecting: UInt64?
+    @State private var confirming = false
+
+    var body: some View {
+        Group {
+            switch service.phase {
+            case .unknown, .savingConnection, .authorizing: loadingStatus
+            case .unavailable: unavailableStatus
+            case .disconnected:
+                Button("Connect MDBList") { if service.permitsTracking() { service.connect() } }
+                    .accessibilityIdentifier("mdblist.connect")
+                    .settingsSearchAnchor("mdblist-account", fallbackFor: SettingsSearchCatalog.targets(on: .mdbList))
+            case let .connecting(code, url, expiry):
+                MacTrackerPairing(url: service.verificationURLComplete?.absoluteString ?? url, action: "Open MDBList",
+                                  code: code, expiresAt: expiry, lifetime: service.codeLifetime, cancel: service.cancelConnect)
+                Text("Approving the code gives Plozz read and write access to your MDBList account and starts playback tracking.")
+                    .foregroundStyle(.secondary)
+            case let .connected(name):
+                connectedStatus(username: name).settingsSearchAnchor("mdblist-account")
+                disconnect
+            case let .error(message), let .syncError(message, _):
+                errorStatus(message)
+                Button("Retry") {
+                    guard service.permitsTracking() else { return }
+                    if service.hasSavedConnection { Task { await service.refreshStatus() } }
+                    else { service.connect() }
+                }
+                if service.hasSavedConnection { disconnect }
+            }
+        }
+        .disabled(disconnecting != nil)
+    }
+
+    private var disconnect: some View {
+        Button("Disconnect", role: .destructive) { confirming = true }
+            .confirmationDialog("Disconnect MDBList?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Disconnect", role: .destructive) { disconnecting = service.connectionRevision }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This stops syncing for this profile. Lists and history stay on MDBList.")
+            }
+            .task(id: disconnecting) {
+                guard let revision = disconnecting else { return }
+                defer { disconnecting = nil }
+                guard !Task.isCancelled, service.connectionRevision == revision, service.permitsTracking() else { return }
+                await service.disconnect()
+            }
+    }
+}
+#endif
 
 private struct LastFmSettingsContent: View {
     let service: LastFmService

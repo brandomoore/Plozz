@@ -4,6 +4,7 @@ import Combine
 import CoreModels
 import FeatureAuthCore
 import ScreenCaptureKit
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import EnginePlozzigenMac
@@ -415,10 +416,28 @@ final class MacPlayerChromeTests: XCTestCase {
     }
 
     func testDrawerKeepsEqualArtworkInsetsAndStableBoundsAcrossTabs() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.home.continueWatchingArtworkStyle = .logoAndArtwork
         let player = try MacPlayer(url: URL(fileURLWithPath: "/fixture"), title: "Orbit")
         player.volume = 0
         defer { player.stop() }
-        player.panelContent = ColorShelves()
+        let shelves = ColorShelves()
+        shelves.resume = AnyView(GeometryReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top) {
+                    MacPlayerResumeCard(item: MediaItem(id: "night", title: "Night", kind: .episode,
+                                                       seasonNumber: 1, episodeNumber: 2),
+                                        viewer: viewer, viewport: proxy.size.width) {}
+                }
+            }
+            .scrollIndicators(.hidden)
+        }.environment(session))
+        player.panelContent = shelves
         for width in [706, 570] {
             let info = MacPlayerInfo(title: width == 706 ? "Orbit" : "Orbit: The Last Voyage to the Far Side of the Moon",
                                      facts: "2026 · 2h 10m · Adventure",
@@ -451,6 +470,7 @@ final class MacPlayerChromeTests: XCTestCase {
             }
             let first = try bounds()
             XCTAssertEqual(first.content.minX, CGFloat(first.bottom + 1) - first.content.maxY, accuracy: 1)
+            XCTAssertEqual(first.content.minX, 16, accuracy: 1)
             XCTAssertEqual(first.content.width / first.content.height, 16.0 / 9, accuracy: 0.02)
             _ = try capture(host, name: "Drawer-\(width)-Info")
             for tab in ["cast", "episodes", "info"] {
@@ -461,6 +481,41 @@ final class MacPlayerChromeTests: XCTestCase {
                 XCTAssertEqual(result.content.minY, first.content.minY, accuracy: 1)
                 let frame = try await playerTabFrame("info", in: host)
                 XCTAssertEqual(frame, initial)
+            }
+            for captions in [false, true] {
+                viewer.cards.captions.setOverride(captions ? .show : .hide, for: .continueWatching)
+                try await selectPlayerTab("continueWatching", in: host)
+                try await waitFor("Continue Watching did not mount its card") {
+                    host.layoutSubtreeIfNeeded()
+                    return self.areas(host).contains { $0.bounds.height > 60 }
+                }
+                let card = try XCTUnwrap(areas(host).first { $0.bounds.height > 60 })
+                let rect = card.convert(card.bounds, to: host)
+                let top = host.isFlipped ? rect.minY : size.height - rect.maxY
+                XCTAssertEqual(top, first.content.minY, accuracy: 1)
+                XCTAssertEqual(rect.minX, first.content.minX, accuracy: 1)
+                XCTAssertEqual(top + rect.height, first.content.maxY, accuracy: 1)
+
+                // Check visible artwork or subtitle ink, not just the button's hit target.
+                card.changed?(true)
+                await Task.yield()
+                let image = try capture(host, name: "Drawer-\(width)-ContinueWatching-\(captions ? "Labels" : "Artwork")")
+                let scale = image.pixelsWide / width
+                func brightness(_ x: Int, _ y: Int) throws -> CGFloat {
+                    try XCTUnwrap(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB)).brightnessComponent
+                }
+                let bottom = try XCTUnwrap((0..<Int(size.height)).last { try brightness(width / 2, $0) > 0.04 })
+                XCTAssertEqual(bottom, first.bottom)
+                let lastInk = try XCTUnwrap((Int(top)...bottom).last { y in
+                    try (24..<110).contains { try brightness($0, y) > 0.35 }
+                })
+                XCTAssertEqual(bottom - lastInk, 16, accuracy: captions ? 6 : 1)
+                if captions {
+                    XCTAssertLessThan(try brightness(70, Int(first.content.maxY) - 1), 0.35,
+                                      "The artwork highlight should stop before the captions")
+                }
+                try await selectPlayerTab("info", in: host)
+                await Task.yield()
             }
         }
     }
@@ -543,6 +598,7 @@ final class MacPlayerChromeTests: XCTestCase {
     }
 
     private final class ColorShelves: MacPlayerPanelContent {
+        var resume: AnyView?
         let info = MacPlayerInfo(title: "Orbit")
         let hideSpoilers = false
         let chapterArt: ((MediaChapter) -> AnyView?)? = nil
@@ -550,6 +606,7 @@ final class MacPlayerChromeTests: XCTestCase {
         let next: (() -> Void)? = nil
         func load() async {}
         func shelf(_ tab: PlayerOptionalTab) -> AnyView? {
+            if tab == .continueWatching { return resume }
             guard tab == .cast || tab == .episodes else { return nil }
             return AnyView(Color(.sRGB, red: tab == .cast ? 1 : 0, green: 0, blue: tab == .episodes ? 1 : 0)
                 .frame(height: tab == .cast ? 144 : 155))
@@ -736,10 +793,12 @@ final class MacPlayerChromeTests: XCTestCase {
         try await snapshot("Music")
         try await inspectSongMenu { try tap(594, 150) }
         XCTAssertEqual(player.panel, .song)
+        XCTAssertEqual(player.state, .paused, "Using the song menu must not resume playback")
         try tap(594, 84)
         try await waitFor("Music drawer close button didn't dismiss") { player.panel == nil }
         try tap(500, 29)
         try await waitFor("Music did not reopen after close") { player.panel == .song }
+        XCTAssertEqual(player.state, .paused, "Reopening the drawer must not resume playback")
         try tap(380, 385)
         try await waitFor("Click outside should dismiss, not resume") { player.panel == nil }
         XCTAssertEqual(player.state, .paused)

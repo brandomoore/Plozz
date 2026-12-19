@@ -37,16 +37,18 @@ package final class TrackerActivationStore: @unchecked Sendable {
     @TaskLocal package static var eventDate: Date?
     private let tracker: String
     private let defaults: UserDefaults
+    private let defaultEnabled: Bool
     private let lock = NSLock()
     @ObservationIgnored private var namespace: String?
     @ObservationIgnored private var namespaceRevision: UInt64 = 0
     package var profileGeneration: UInt64 { lock.withLock { namespaceRevision } }
     @MainActor private var revision = 0
 
-    package init(_ tracker: String, namespace: String? = nil, defaults: UserDefaults = .standard) {
+    package init(_ tracker: String, namespace: String? = nil, defaults: UserDefaults = .standard, defaultEnabled: Bool = true) {
         self.tracker = tracker
         self.defaults = defaults
         self.namespace = namespace
+        self.defaultEnabled = defaultEnabled
     }
 
     package func setNamespace(_ namespace: String?, update: () -> Void) {
@@ -58,7 +60,7 @@ package final class TrackerActivationStore: @unchecked Sendable {
     }
 
     package func snapshot() -> TrackerActivationStore {
-        lock.withLock { TrackerActivationStore(tracker, namespace: namespace, defaults: defaults) }
+        lock.withLock { TrackerActivationStore(tracker, namespace: namespace, defaults: defaults, defaultEnabled: defaultEnabled) }
     }
 
     /// The legacy grant is enabled without a migration. Each re-enable mints a
@@ -83,6 +85,7 @@ package final class TrackerActivationStore: @unchecked Sendable {
                   Self.eventDate.map({ $0 >= since }) != false else { return nil }
             admission = generation
         } else {
+            guard defaultEnabled else { return nil }
             admission = key
         }
         if let captured = Self.capturedAdmissions, captured[tracker] != admission { return nil }

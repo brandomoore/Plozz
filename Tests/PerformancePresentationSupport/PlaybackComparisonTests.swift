@@ -19,22 +19,31 @@ final class PlaybackComparisonTests: XCTestCase {
         try await measurePlayback()
     }
 
+    func testMutedSoftwarePlaybackAndBidirectionalSeeks() async throws {
+        try await measurePlayback(softwareFixture: true)
+    }
+
     #if os(macOS)
     func testMutedHDPlaybackWithDirectEngineSeeks() async throws {
         try await measurePlayback(directSeeks: true)
     }
     #endif
 
-    private func measurePlayback(directSeeks: Bool = false) async throws {
+    private func measurePlayback(directSeeks: Bool = false, softwareFixture: Bool = false) async throws {
         let bundle = Bundle(for: Self.self)
+        let filename = softwareFixture ? "glow-software.mkv" : "glow-hd.mp4"
+        let targets = softwareFixture ? [4.0, 1, 6, 2] : [11.0, 3, 24, 7]
         #if os(macOS)
+        // The default Mac scaler can expand the 160 × 90 software control to the full display.
+        var settings = PlaybackSettings.default
+        settings.videoUpscaling = .off
         print("PLAYBACK_COMPARE path=\(directSeeks ? "engine" : "MacPlayer") delay=\(PlaybackControlsDelay.seconds(after: .initialPresentation))")
-        let url = try XCTUnwrap(bundle.url(forResource: "glow-hd", withExtension: "mp4"))
+        let url = try XCTUnwrap(bundle.url(forResource: filename, withExtension: nil))
         let window = offscreenWindow(size: .init(width: 960, height: 540))
         window.orderBack(nil)
         defer { window.close() }
         #else
-        let url = try XCTUnwrap(bundle.url(forResource: "Fixtures", withExtension: nil)).appendingPathComponent("glow-hd.mp4")
+        let url = try XCTUnwrap(bundle.url(forResource: "Fixtures", withExtension: nil)).appendingPathComponent(filename)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -45,7 +54,7 @@ final class PlaybackComparisonTests: XCTestCase {
         for cycle in 1...5 {
             let start = ContinuousClock.now
             #if os(macOS)
-            let player = try MacPlayer(url: url, title: "Synthetic video")
+            let player = try MacPlayer(url: url, title: "Synthetic video", settings: settings)
             player.volume = 0
             let engine = player.engine
             let host = NSHostingView(rootView: MacPlayerView(player: player, close: {}))
@@ -54,7 +63,7 @@ final class PlaybackComparisonTests: XCTestCase {
             defer { player.stop(); window.contentView = nil }
             let ready = { player.engine.hasFirstFrameReadyForDisplay && player.state == .playing && !player.engine.isSeeking }
             #else
-            let player = try PlozzigenVideoEngine()
+            let player = try PlozzigenVideoEngine(videoUpscalingPreference: { .off })
             player.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
             let engine = player.playbackEngineForTesting
             let controller = PlayerInputViewController(engine: player, model: PlayerControlsModel(), actions: PlayerActions())
@@ -106,8 +115,15 @@ final class PlaybackComparisonTests: XCTestCase {
             let first = decoded
             XCTAssertEqual(engine.volume, 0)
             try await waitFor { decode() && decoded >= 1 && engine.currentTime >= 1 }
-            print("PLAYBACK_COMPARE cycle=\(cycle) frame=\(frame) first=\(first) route=\(item == nil ? "software" : "native")")
-            for target in [11.0, 3, 24, 7] {
+            let decoder = try XCTUnwrap(engine.activeVideoDecoder)
+            let route = timebase == nil ? "native" : "software"
+            XCTAssertNotEqual(item == nil, timebase == nil, "Expected exactly one presentation path")
+            if softwareFixture {
+                XCTAssertNotNil(timebase)
+                XCTAssertTrue(decoder.hasPrefix("libavcodec "), "Unexpected decoder: \(decoder)")
+            }
+            print("PLAYBACK_COMPARE cycle=\(cycle) frame=\(frame) first=\(first) fixture=\(filename) decoder=\(decoder) route=\(route)")
+            for target in targets {
                 previousGeneration = software.generation
                 let seek = ContinuousClock.now
                 #if os(macOS)
@@ -120,6 +136,7 @@ final class PlaybackComparisonTests: XCTestCase {
                 #else
                 await player.seek(to: target)
                 #endif
+                let returned = seek.duration(to: .now)
                 try await waitFor { decode() && abs(decoded - target) < 0.5 }
                 let elapsed = seek.duration(to: .now)
                 let landed = decoded
@@ -129,9 +146,11 @@ final class PlaybackComparisonTests: XCTestCase {
                 XCTAssertLessThan(decoded - landed, 1.5)
                 try await waitFor { ready() && engine.currentTime > landed + 0.25 }
                 XCTAssertEqual(engine.volume, 0)
-                print("PLAYBACK_COMPARE cycle=\(cycle) target=\(target) seek=\(elapsed) advancing=\(advancing) landed=\(landed) advanced=\(decoded)")
+                print("PLAYBACK_COMPARE cycle=\(cycle) target=\(target) seek=\(elapsed) advancing=\(advancing) landed=\(landed) advanced=\(decoded) returned=\(returned) frameWait=\(elapsed - returned)")
             }
             XCTAssertTrue(engine.nativePlayerLayer?.player?.currentItem === item)
+            XCTAssertTrue(engine.softwarePresentationTimebase === timebase)
+            XCTAssertEqual(engine.activeVideoDecoder, decoder)
             let events = item?.accessLog()?.events ?? []
             func total(_ key: KeyPath<AVPlayerItemAccessLogEvent, Int>) -> String {
                 guard !events.isEmpty, events.allSatisfy({ $0[keyPath: key] >= 0 }) else { return "unavailable" }

@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct PlozzMacApp: App {
-    @State private var session = MacSession()
+    @State private var session: MacSession
     @Environment(\.openWindow) private var openWindow
 
     private static var isTesting: Bool {
@@ -11,7 +11,12 @@ struct PlozzMacApp: App {
     }
 
     init() {
-        if !Self.isTesting { MacSession.activateDownloadNotifications() }
+        let session = MacSession()
+        _session = State(initialValue: session)
+        if !Self.isTesting {
+            MacSession.activateDownloadNotifications()
+            MediaVoice.current = session
+        }
     }
 
     // Hosted tests can exercise the real scene without restoring the signed-in account.
@@ -43,6 +48,9 @@ struct PlozzMacApp: App {
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .onChange(of: session.downloadNotificationID) { _, id in
             if !Self.isTesting, id != nil { openWindow(id: "main") }
+        }
+        .onChange(of: session.voiceWindowRequest) { _, _ in
+            if !Self.isTesting { openWindow(id: "main") }
         }
         .commands { MacMediaCommands() }
         Settings { MacPlaybackSettings(session: session) }

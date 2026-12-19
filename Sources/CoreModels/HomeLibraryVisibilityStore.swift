@@ -88,6 +88,12 @@ public final class HomeLibraryVisibilityModel {
         self.cachedServerDefaults = store.loadServerDefaults()
     }
 
+    package func prepareRowDay(now: Date = .now) {
+        var updated = visibility
+        updated.prepareRowDay(HomeRowDay(now))
+        if updated != visibility { visibility = updated }
+    }
+
     /// Called only by a real Home refresh or the open arranger, never a timer.
     ///
     /// When `refreshCachedInBackground` is `true` and a persisted server layout
@@ -103,7 +109,10 @@ public final class HomeLibraryVisibilityModel {
         refreshCachedInBackground: Bool = false,
         onBackgroundUpdate: (@MainActor () -> Void)? = nil
     ) async {
-        guard rowPreset == .matchServer, !Task.isCancelled, isCurrent() else { return }
+        guard !Task.isCancelled, isCurrent() else { return }
+        // Settings discovery must not roll over a Home already being browsed.
+        if homeLoad != nil { prepareRowDay(now: now) }
+        guard rowPreset == .matchServer else { return }
         let sources = accounts.sorted { $0.account.id < $1.account.id }
         let scope = ["server-home-v2"] + sources.flatMap {
             [$0.account.id, $0.account.server.provider.rawValue,
@@ -313,6 +322,18 @@ public final class HomeLibraryVisibilityModel {
         updated.setHomeRowName(name, for: id)
         guard updated != visibility else { return }
         visibility = updated
+        store.save(visibility)
+    }
+
+    public func setShufflesRowsDaily(_ enabled: Bool) {
+        guard visibility.shufflesRowsDaily != enabled else { return }
+        visibility.shufflesRowsDaily = enabled
+        store.save(visibility)
+    }
+
+    public func setRowPinned(_ id: HomeRowID, pinned: Bool) {
+        guard visibility.isRowPinned(id) != pinned else { return }
+        visibility.setRowPinned(id, pinned: pinned)
         store.save(visibility)
     }
 

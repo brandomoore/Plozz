@@ -24,10 +24,28 @@ Jellyfin and Emby can filter on the server. Network shares use indexed NFO
 tags. Plex results depend on freeform tags supplied in library listings;
 genres and labels are not tags. Sparse catalogs may take longer to search.
 
+## Siri and Shortcuts
+
+Try “Search Plozz,” “Play a title in Plozz,” “Play a trailer in Plozz,” or
+“Watch live TV in Plozz.” Supply the title or channel name when prompted.
+You can also use a channel number, specify a source, or add and remove
+titles from your Watchlist. Unlock the profile in Plozz first.
+
+Control Playback, Seek and Set Volume apply to the current player. Seek
+takes seconds and requires a seekable stream. Volume changes the player,
+not the device, and requires a compatible playback route.
+
+On Mac and Apple TV, and in iPhone and iPad development and TestFlight builds,
+“Play music in Plozz” can start a song, album, artist or playlist. Shortcuts
+also offers shuffle, repeat, Play Next, Add to Queue and Now Playing.
+Show Queue opens the queue on Mac, iPhone and iPad. Apple TV can show
+lyrics when enabled. Siri availability and phrase recognition depend on
+the device, language and OS.
+
 ## Open a title with a link
 
 Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,
-or Apple TV running Plozz. Use the title ID your automation already knows:
+Apple TV or Mac running Plozz. Use the title ID your automation already knows:
 
 | URL | Result |
 | --- | --- |
@@ -215,6 +233,7 @@ top-level destinations. Mobile retains its existing Watchlist destination handof
 temporarily admitting a hidden navigation entry without changing the saved layout.
 Both reuse the full profile-scoped Watchlist and its saved sorting/filtering
 preferences instead of creating a separate row browser.
+
 On TV, browser entry keeps query controls and later cards out of focus until
 the first grid item actually receives native focus. This also covers delayed
 loads and nested Watchlist; empty and failed loads release the controls. Once
@@ -283,6 +302,35 @@ navigation/supersession, and profile/source visibility is checked again after
 asynchronous work. Watchlist reuses Home's full retained data in its existing tab;
 the preview does not reinterpret its account-wide membership. Browse controls
 are destination-local and do not change the Home row's settings or order.
+
+### MDBList rows
+
+Pinned lists store the numeric list ID, display name and per-row availability
+choice in the profile's Home settings, not a pasted URL or credential. The
+editor, Home and See all share the same 20-entry cursor pages. Paging advances
+by raw list position, not by the number of visible cards. The first occurrence
+of a movie or show wins across duplicate IDs; a movie and a show can share a
+TMDb number. The ordinary Home preview bounds the number of entries inspected.
+
+**All titles** is the default for viewers allowed to discover titles. Unowned
+titles use Search's request mark when Seerr is connected and the not-in-library
+mark otherwise. Selecting a card opens details; it never submits a request.
+**In my libraries** remains available and an explicit selection is preserved.
+Restricted viewers only see verified library matches.
+
+The active viewer's identity index supplies
+candidate copies; Jellyfin, Emby and Plex can also suggest candidates on a cold
+index. Silo and indexed share titles depend on index coverage. Only a live
+library record of the right kind with a matching external ID and no conflicting
+IDs earns playback. Music-only libraries and live channels are not movie/show
+matches. An index hint alone cannot turn a discovery card into a playable item.
+
+The connected client caches catalog pages in memory for up to 24 hours, not
+playback rights. Refresh happens on use, not on a guaranteed background schedule.
+Edit lists on mdblist.com. **Trackers → MDBList → Refresh lists** expires the
+cached pages and requests a Home reload. Editing or removing a Home row never
+changes the list on MDBList.
+Playback and watch state always come from the viewer's authorized sources.
 
 ## Browse failures
 
@@ -375,8 +423,12 @@ library names or identifiers.
   library-scoped Continue Watching and Recently Added plus native Plex hubs
   or Jellyfin/Emby movie recommendation categories. TV uses Showcase, showing
   its mode tabs only while the first row is active; mobile uses touch-sized rows.
-  iPhone and iPad keep Recommended, Browse, Collections, and Playlists in a
+  iPhone and iPad keep Recommended, Browse, Collections, Playlists and Folders in a
   horizontally scrolling tab strip, limited to the provider's capabilities.
+  Settings → App navigation previews and edits that shared order. Open
+  **Edit library** from the library toolbar, its tab name in App navigation
+  or Settings → Sources, even if the library has no tab. Auto, Posters and
+  Landscape affect collection covers, not the titles inside a collection.
   `LibraryPresentationSettings` shares tab order/visibility and TV logo size
   across libraries, independently of Home and detail pages. Recommended row
   order/visibility is account-and-library-qualified within that profile.

@@ -52,8 +52,10 @@ settings:
   configs:
     Debug:
       PLOZZ_DEV_FEATURE: "$(PLOZZ_DEV_FEATURE_LABEL)"
+      PLOZZ_MAC_APP_ID: com.thatcube.Plozz.Mac
     Release:
       PLOZZ_DEV_FEATURE: ""
+      PLOZZ_MAC_APP_ID: com.thatcube.Plozz
 
 # Local Swift package providing all modular feature/code libraries.
 packages:
@@ -67,6 +69,9 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: App/PlozzMac
+      - path: App/Shared/PlozzVideoIntents.swift
+      - path: App/Shared/MediaVoiceIntents.swift
+      - path: App/Shared/AudioSchemas.swift
       - path: App/Resources/ReleaseNotes.json
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
@@ -82,11 +87,18 @@ targets:
         CFBundleIconFile: Plozz.icns
         ATSApplicationFontsPath: Fonts
         CFBundleDisplayName: Plozz
+        PlozzReleaseChannel: "$(PLOZZ_RELEASE_CHANNEL)"
+        PlozzReleaseID: "$(PLOZZ_RELEASE_ID)"
+        PlozzReleaseVersion: "$(PLOZZ_RELEASE_VERSION)"
+        PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         LSApplicationCategoryType: public.app-category.entertainment
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         CFBundleURLTypes:
-          - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
+          - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).deeplink"
             CFBundleURLSchemes:
               - ${PLOZZ_URL_SCHEME}
+              - plozz-pair
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"
@@ -95,6 +107,8 @@ targets:
         MALClientID: "$(MAL_CLIENT_ID)"
         LastFmAPIKey: "$(LASTFM_API_KEY)"
         LastFmSharedSecret: "$(LASTFM_SHARED_SECRET)"
+        OMDBAPIKey: "$(OMDB_API_KEY)"
+        TVDBAPIKey: "$(TVDB_API_KEY)"
         TMDBBearerToken: "$(TMDB_BEARER_TOKEN)"
         TMDBProxyBaseURL: "$(TMDB_PROXY_BASE_URL)"
         NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
@@ -111,7 +125,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
@@ -127,6 +141,8 @@ targets:
     dependencies:
       - package: Plozz
         product: AppShellMac
+      - target: PlozzMacWidgets
+        embed: true
 
   PlozzMacTests:
     type: bundle.unit-test
@@ -134,7 +150,13 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
-      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Sources/SharedRendering/ReleaseDayMark.swift
+      - path: Widgets
+        excludes:
+          - "PlozzWidgets.swift"
+          - "Info.plist"
+          - "*.entitlements"
+      - path: Tests/DownloadPresentationSupport
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
       - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
@@ -167,7 +189,9 @@ targets:
       - path: Tests/FeatureWatchlistCoreTests/WatchlistReconcilerTests.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
+      - path: Tests/AuthPresentationSupport/ServerClientIdentityTests.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/LivePlaybackConfiguration.swift
       - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift
       - path: Tests/PerformancePresentationSupport/ProviderReconciliationTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
@@ -183,6 +207,8 @@ targets:
       - path: Tests/SubtitlePresentationSupport/Fixtures/iptv-segment-0.m4s
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/glow-software.mkv
+        buildPhase: resources
+      - path: Tests/SubtitlePresentationSupport/Fixtures/caption-changes.mkv
         buildPhase: resources
       - path: Tests/SubtitlePresentationSupport/Fixtures/embedded.mp4
         buildPhase: resources
@@ -362,6 +388,8 @@ targets:
         # Config/Secrets.local.xcconfig supplies the registration-specific value.
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         # MyAnimeList client ID for anime tracking (device-code OAuth). Substituted
         # from MAL_CLIENT_ID build setting (gitignored Config/Secrets.local.xcconfig).
         # Empty by default, which disables MAL sync.
@@ -620,6 +648,8 @@ targets:
           - vlc-x-callback
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
+        MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
+        MDBListPKCEClientID: "$(MDBLIST_PKCE_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"
         AniListClientID: "$(ANILIST_CLIENT_ID)"
         AniListClientSecret: "$(ANILIST_CLIENT_SECRET)"
@@ -639,6 +669,9 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+        # Keep the static Shortcuts inventory aligned with the mobile music runtime.
+        PLOZZ_MUSIC_INTENTS_testflight: PLOZZ_MUSIC_INTENTS
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(PLOZZ_MUSIC_INTENTS_$(PLOZZ_RELEASE_CHANNEL))"
     configFiles:
       Debug: Config/Secrets.xcconfig
       Release: Config/Secrets.xcconfig
@@ -658,7 +691,7 @@ targets:
     type: app-extension
     platform: iOS
     deploymentTarget: "18.0"
-    sources:
+    sources: &homeWidgetSources
       - path: Widgets
         excludes:
           - "Info.plist"
@@ -680,6 +713,23 @@ targets:
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
         SUPPORTS_MACCATALYST: NO
+
+  PlozzMacWidgets:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources: *homeWidgetSources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID).Widgets"
+        TARGETED_DEVICE_FAMILY: ""
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Widgets/PlozzMacWidgets.entitlements
+        ENABLE_APP_SANDBOX: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
 
   PlozzFocusHost:
     type: application
@@ -809,7 +859,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
-      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Tests/DownloadPresentationSupport
       - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:

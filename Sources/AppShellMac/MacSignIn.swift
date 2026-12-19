@@ -15,6 +15,7 @@ struct MacSignIn: View {
     let connectMany: ([UserSession]) throws -> Void
     let connectShare: MacShareForm.Connect
     let suggestedServer: SyncedAccountDescriptor?
+    let discoveryModel: @MainActor (ProviderKind) -> ServerPickerViewModel
     @State private var kind: ProviderKind
     @State private var plex: PlexAuthViewModel?
     @State private var subsonic: SubsonicAuthViewModel?
@@ -26,6 +27,9 @@ struct MacSignIn: View {
         connectMany: @escaping ([UserSession]) throws -> Void,
         initialProvider: ProviderKind?,
         suggestedServer: SyncedAccountDescriptor? = nil,
+        discoveryModel: @escaping @MainActor (ProviderKind) -> ServerPickerViewModel = {
+            ServerPickerViewModel(provider: $0, store: DiscoveryOnlyServerStore())
+        },
         connectShare: @escaping MacShareForm.Connect
     ) {
         self.deviceID = deviceID
@@ -33,6 +37,7 @@ struct MacSignIn: View {
         self.connectMany = connectMany
         self.connectShare = connectShare
         self.suggestedServer = suggestedServer
+        self.discoveryModel = discoveryModel
         _kind = State(initialValue: initialProvider ?? .jellyfin)
         _selected = State(initialValue: initialProvider != nil)
     }
@@ -116,7 +121,8 @@ struct MacSignIn: View {
         } else if kind == .plex || kind == .iptv || kind == .subsonic {
             MacProviderSheet(title: title) { ProgressView() } actions: {}
         } else {
-            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect, suggestedURL: suggestedServer?.candidateBaseURLs.first)
+            MacManagedSignIn(kind: kind, deviceID: deviceID, connect: connect, picker: discoveryModel(kind),
+                             suggestedURL: suggestedServer?.candidateBaseURLs.first)
         }
     }
 }
@@ -133,13 +139,12 @@ struct MacManagedSignIn: View {
     @FocusState private var addressFocused: Bool
 
     init(kind: ProviderKind, deviceID: String, connect: @escaping (UserSession) throws -> Void,
-         picker: ServerPickerViewModel? = nil, suggestedURL: URL? = nil) {
+         picker: ServerPickerViewModel, suggestedURL: URL? = nil) {
         self.kind = kind
         self.deviceID = deviceID
         self.connect = connect
-        let model = picker ?? ServerPickerViewModel(provider: kind, store: DiscoveryOnlyServerStore())
-        if let suggestedURL { model.manualURLText = suggestedURL.absoluteString }
-        _picker = State(initialValue: model)
+        if let suggestedURL { picker.manualURLText = suggestedURL.absoluteString }
+        _picker = State(initialValue: picker)
     }
 
     var body: some View {
@@ -154,7 +159,7 @@ struct MacManagedSignIn: View {
                 addressForm
             }
         }
-        .onDisappear { picker.stopScan(); emby?.cancel() }
+        .onDisappear { emby?.cancel() }
     }
 
     private var addressForm: some View {
@@ -162,20 +167,6 @@ struct MacManagedSignIn: View {
         let hasResults = !picker.discoveredServers.isEmpty
         return MacProviderSheet(title: Text(verbatim: kind.displayName), height: hasResults ? 248 : 174,
                                 width: 504, provider: kind) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Server address").font(.headline).accessibilityHidden(true)
-                TextField("Server address", text: $picker.manualURLText, prompt: Text(verbatim: "https://media.local"))
-                    .autocorrectionDisabled().disabled(validating)
-                    .focused($addressFocused)
-                    .onSubmit { if picker.canSubmitManualURL { validating = true } }
-                    .accessibilityIdentifier("add-server-address")
-                if case .error(let message) = picker.phase {
-                    MacSetupIssue(message: Text(message))
-                } else {
-                    Text("Use a hostname, IP address, or full URL.").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            Divider()
             HStack {
                 if picker.phase == .scanning {
                     ProgressView("Looking on your local network…").controlSize(.small)
@@ -185,12 +176,10 @@ struct MacManagedSignIn: View {
                     }
                 } else {
                     Button(searched || hasResults ? "Scan Again" : "Find Nearby Servers",
-                           systemImage: "network") {
-                        searched = true
-                        picker.startScan()
-                    }
+                           systemImage: "network", action: startDiscovery)
                     .keyboardShortcut("r")
                     .accessibilityIdentifier("add-server-scan")
+                    .disabled(OfflineMode.shared.isEnabled)
                 }
                 if kind == .emby {
                     Button("Sign in with Emby Connect", systemImage: "link") {
@@ -212,12 +201,28 @@ struct MacManagedSignIn: View {
                     validating = true
                 }.disabled(validating)
             }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Server address").font(.headline).accessibilityHidden(true)
+                TextField("Server address", text: $picker.manualURLText, prompt: Text(verbatim: "https://media.local"))
+                    .autocorrectionDisabled().disabled(validating)
+                    .focused($addressFocused)
+                    .onSubmit { if picker.canSubmitManualURL { validating = true } }
+                    .accessibilityIdentifier("add-server-address")
+                if case .error(let message) = picker.phase {
+                    MacSetupIssue(message: Text(message))
+                } else {
+                    Text("Use a hostname, IP address, or full URL.").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
         } actions: {
             if validating { ProgressView().controlSize(.small).accessibilityLabel("Connecting…") }
             Button("Continue") { validating = true }.macProviderPrimary()
                 .disabled(!picker.canSubmitManualURL || validating)
         }
         .defaultFocus($addressFocused, true)
+        .onAppear(perform: startDiscovery)
+        .onDisappear { picker.stopScan() }
         .task(id: validating) {
             guard validating else { return }
             let result = await picker.submitManualURL()
@@ -226,6 +231,12 @@ struct MacManagedSignIn: View {
             server = result
             if result == nil { addressFocused = true }
         }
+    }
+
+    private func startDiscovery() {
+        guard !OfflineMode.shared.isEnabled, !validating else { return }
+        searched = true
+        picker.startScan()
     }
 }
 

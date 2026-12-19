@@ -1,10 +1,16 @@
 # Native Mac app
 
-`PlozzMac` is a development target for macOS 15 and later. It is separate from
-the iPad app running on Apple silicon. Generate the project with
+`PlozzMac` is the native target for Apple silicon on macOS 15 and later. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
-It is not a distribution target.
+For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
+It builds the app and widget with the separate `com.thatcube.Plozz.Mac`
+identity and checks their embedded dependencies. The script does not install
+or launch the app. Keep Debug builds in Xcode: their Swift package runpaths
+can load a later build's playback engine instead of the bundled copy.
+Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
+Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
+for the native app. The standard iOS/tvOS lanes do not distribute this target.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -18,6 +24,12 @@ including profile and music resources and the iOS local-network permission promp
 On a fresh installation with CloudKit, onboarding offers **iCloud Sync** before
 the server chooser. **Not now** keeps setup local. Existing Mac installations
 stay local until you enable **Settings > iCloud Sync**.
+
+The first released build sets a baseline without interrupting setup. Later
+updates show unseen Mac changes after setup and unlock. A pending setup request
+or playback takes priority. **Don’t Show Again** turns off startup notes on
+this Mac after confirmation. Re-enable them in **Settings > Help & Diagnostics**,
+where **Release Notes** keeps the Mac, iPhone & iPad and Apple TV history.
 
 The server chooser starts with a default profile created silently.
 Use **Add Profile** to choose which accounts to share. New selections start
@@ -50,9 +62,25 @@ clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 
+Add **Continue Watching** or **Upcoming** from **Edit Widgets** after opening
+Home. The widgets use the same layouts and card rules as iPad. Continue Watching
+follows the profile's play or details preference. Upcoming opens the selected
+release. Hidden libraries and titles, offline mode, Kids profiles and PIN
+challenges restrict what can appear. The extension reads expiring snapshots,
+not server credentials. Each click is checked against the current viewer.
+
+`PlozzMac` embeds `PlozzMacWidgets.appex`, whose bundle ID adds `.Widgets` to
+the app ID. Both use `$(DEVELOPMENT_TEAM).$(PLOZZ_MAC_APP_ID)` for the native
+Mac App Group. Preview and Release never share snapshots with each other or
+with the iPad app's `group.com.thatcube.Plozz` container.
+The widget needs the sandbox and group, not the app's network, iCloud or push
+entitlements. Verify both signed bundles when changing the target configuration.
+
 Plex and Silo offer browser and QR sign-in alongside the manual code. Plex
-can add several owned or shared servers from one sign-in. Jellyfin, Emby
-and Silo accept a server address or an explicit nearby-server search.
+can add several owned or shared servers from one sign-in. Choosing Jellyfin,
+Emby or Silo automatically looks for nearby servers. Select a result to
+continue, or enter an address while discovery runs. [Silo discovery](../ProviderSilo/README.md)
+uses port 8090; enter a custom port or reverse proxy path manually.
 Jellyfin offers Quick Connect or a password. Emby Connect opens the PIN
 page in a browser or by QR; enter the code there, then choose a linked server.
 
@@ -170,9 +198,11 @@ when the next episode has no matching forced track. Changing secondary
 subtitles does not replace the primary choice.
 
 **Subtitles > Customize subtitle style** edits the active profile while the
-video continues playing or stays paused. Settings > Subtitles uses the same
-editor and preview. **Font** lists the built-in choices and **System Fonts**
-lists installed families. Selecting a built-in font replaces the installed
+video continues playing or stays paused. The trailing inspector hides the
+transport and shows edits on the video itself. When paused between lines
+or when subtitles are off, a sample appears on the picture. Settings > Subtitles
+keeps a separate preview with the same controls. **Font** lists the built-in
+choices and **System Fonts** lists installed families. Selecting a built-in font replaces the installed
 font choice for that profile. Live TV edits create or update a separate appearance.
 Image subtitles retain their original artwork and offer positioning only.
 Burned-in and system-rendered captions cannot be restyled by the overlay.
@@ -194,10 +224,20 @@ to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
 only after a frame appears and playback advances.
 
+While watching Live TV, choose **Multiview** to add channels from the guide.
+Watch up to four at once. Click a picture to switch audio, or use its menu to
+replace, expand, promote or remove it. **Layout** switches between the grid,
+main picture and corner arrangements. The star saves the layout and channels
+for this profile. Reopen it from **Multiviews** in the channel picker.
+The saved main picture gets audio even if another channel is already playing.
+If the main picture fails to open, audio falls back to an available picture.
+Closing Multiview keeps the selected channel playing without reopening its tuner.
+
 Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
 playlist names and saved-guide refresh intervals follow the profile. Automatic
-updates run only for eligible playlists while the app is active. The Home row and guide
-use the same source-qualified channel IDs and recheck access before playback.
+updates run only for eligible playlists while the app is active. Home shows ready
+channels without waiting for slower sources. The Home row and guide use the same
+source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
@@ -221,13 +261,23 @@ loopback WebDAV for browsing, subtitles, seeking, resume and profile isolation.
 They do not verify LAN discovery or live SMB, NFS, SFTP or FTP servers.
 
 **Settings > Trackers** connects Trakt, Simkl, WeTrakr (when configured),
-PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
-uses device codes for Trakt, Simkl and WeTrakr, the shared code-entry forms for
+MDBList (when configured), PublicMetaDB, AniList, MyAnimeList and Last.fm for the unlocked profile. Mac
+uses device codes for Trakt, Simkl, WeTrakr and MDBList, the shared code-entry forms for
 anime accounts, manual API key entry for PublicMetaDB and browser approval
 for Last.fm. Tracker credentials use the profile’s local Keychain. When enabled,
 iCloud Sync transfers supported sign-ins through encrypted CloudKit records.
 Pausing tracking keeps the connection. Last.fm reports music,
 not video, and does not supply Continue Watching.
+
+MDBList list browsing and refresh work independently of playback tracking and
+Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
+enabled and server history available, compare history or preview an export
+before confirming changes. Switching profiles retires the open account and its lists.
+
+Choose **MDBList** from a title’s context menu or **More actions** to rate an
+identified movie, show or episode. Movies and shows also support direct MDBList
+Watchlist changes without enabling sync. **Show ratings** uses this profile’s
+selected sources and spoiler settings.
 
 Mac tracker rows and account headers use the services' own icons without
 system tinting: [Trakt](https://avatars.githubusercontent.com/u/5060045?v=4),
@@ -263,9 +313,16 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
-In **Device Setup**, choose **Import Setup** to receive settings on this Mac
-or **Send Setup** to configure another device over the local network. Compare
-codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
+In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
+displayed QR code on the other device. Nearby devices and manual codes also
+work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
+QR image, including during first run. Links and images require a code comparison
+before sending. Confirm **Import** before applying a received setup.
+
+The Mac registers `plozz-pair://`. Automatic handling of `https://plozz.app/pair`
+requires Associated Domains and a matching website association for the Mac app.
+The Preview uses image files rather than camera access. Local pairing does not
+require CloudKit or opt the Mac into ongoing sync. Servers
 that still need access appear under **Servers to Set Up**. **Sync Now** fetches
 before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
 replaces cloud data from this device. **Erase Sync Data** deletes shared data
@@ -318,6 +375,27 @@ Incoming `plozz://` title links use the shared exact-copy and catalog resolver.
 Add `?play` to request playback. Links wait for sign-in and unlock, respect
 library visibility and open in the current sidebar stack. Back returns to the
 previous page. A profile switch or change of access invalidates an active lookup.
+
+### Siri and Shortcuts
+
+Try “Play a title in Plozz,” “Play a trailer in Plozz,” “Search Plozz,”
+or “Watch live TV in Plozz.” Supply the name when prompted. Video uses the
+same title, source and resume choices as a link. Add and Remove target the
+current viewer’s Watchlist. Live TV accepts a channel name or number.
+
+“Play music in Plozz” defaults to a song. In Shortcuts, choose a song,
+artist, album or playlist, optionally specify the source or recording artist,
+and choose Play Now, Shuffle, Play Next or Add to Queue. Queue additions must
+belong to the playing account. On macOS 27 and later, Siri can also look up
+music through the system audio schema. Saved selections are checked again
+against the current viewer and visible library before playback. Playlists
+can be account-wide. No background library indexing is required.
+
+Try “Pause in Plozz,” “Next song in Plozz,” or “Show lyrics in Plozz.”
+Control Playback also offers repeat, shuffle, interval skips and queue
+controls. Seek takes seconds; Set Volume takes a percentage and changes
+only Plozz. Live TV doesn’t support seeking. Unlock the profile in Plozz
+before making a request.
 
 Picture in Picture starts manually from the video controls once the media
 clock advances and AVKit reports readiness. Native video uses system subtitle
@@ -379,7 +457,10 @@ Customize Home can reorder or hide shared, server and per-library rows, includin
 Recently Added, Next Up and provider recommendations. Edit a row to rename it
 or preview Posters, Landscape (with optional logo) or Featured using loaded
 items. Save applies the draft to this profile; clear the name and choose
-Default to restore the original presentation. Continue Watching has its own
+Default to restore the original presentation. Drag the handle or use the arrows
+to move a row. **Undo hide** (Command-Z) restores the last hidden row to its
+previous position. **Shuffle rows** changes the displayed order each day without
+changing the saved arrangement. Pin a row to keep its slot. Continue Watching has its own
 artwork controls. Optional recommendations
 are discovered when the editor opens. A missing section keeps its saved
 position. Retry an unavailable source, or dismiss an empty message without
@@ -390,8 +471,10 @@ libraries. Hiding watched titles in Recently Added keeps in-progress rewatches.
 
 Choose **Customize Home > Add row** from Home or Screens & Navigation > Home. Select
 **Choose Sources** to combine supported video libraries, collections,
-playlists, server recommendations, Continue Watching, Watchlist, Upcoming
-and Recently Added.
+playlists, server recommendations, Continue Watching, Watchlist, Upcoming,
+Recently Added and connected MDBList lists. Where discovery is allowed, choose
+**All titles** or **In my libraries** for MDBList. A catalog match alone never
+grants playback. Combine multiple sources or rotate them daily.
 Reorder sources to change how their titles interleave. You can also sort the
 whole row or filter by media and watch status. Done in the picker returns to
 the draft; Save adds it to this profile. Use the pencil to edit, arrows to
@@ -512,6 +595,8 @@ Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, See All grid and sidebar share the viewer's live list.
+When a saved movie or series has no artwork, Mac can look up a poster by
+catalog ID or title and year. The binoculars still mean no library copy was found.
 Returning from Details refreshes the grid after a confirmed change without
 resetting its sort or filters. The list and hero actions share one request
 per account until refresh. When both Watchlist sources are off, non-Plex heroes use
@@ -542,6 +627,7 @@ Episode and resume choices go through the owning account and the usual
 version picker. Settings > Playback controls which tabs are shown.
 The drawer keeps the same height and margins across tabs. The Info image
 fills the content height, with playback actions aligned to its bottom edge.
+Continue Watching fills that same height with artwork and any enabled labels.
 Only the hovered, pressed or selected label is highlighted. A menu replaces
 the tabs when their labels don't fit.
 With no other tabs, Info is a heading. Only the shelf contents crossfade.
@@ -704,6 +790,15 @@ account, credentials, server user and library.
 
 ## Testing
 
+`MacCustomRowEditorTests` sends mouse clicks to the mounted row arrows, shuffle
+switch, pin controls and source preview. It checks the rendered title after a
+preview and after saving and reopening. The drag model test covers ordering and
+editor identity, not a system drag-and-drop session.
+
+`MacTrackerTests` drives the MDBList review sheets with an in-memory tracker
+and a loopback Jellyfin server. It checks confirmation and readback in both
+directions, including cancellation and switching viewers before approval.
+
 Run the **PlozzMac** scheme's tests on My Mac. `MacLibraryTests` exercises
 managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
@@ -718,6 +813,25 @@ Home and Detail use composited fixture captures because AppKit's cached
 bitmaps can omit Liquid Glass and its backdrop. For additional player
 captures set `PLOZZ_CAPTURE_PLAYER_GLASS=1` in the `MacPlayerChromeTests`
 host. Only the test process's own synthetic fixture windows are captured.
+`MacHomeBrowseTests/testCompositedMultiviewDisplaysEveryPictureThroughLayoutChangesAndExit`
+checks the video bars in every pane, including after expanding, restoring
+the grid and returning to one channel. It needs an active display.
+`MacSetupPresentationTests/testLiveGuideTunesSecondaryServerAndImportedPlaylistWithoutChangingAccounts`
+also runs a Jellyfin channel and an imported IPTV channel together. Both muted
+players must advance before switching control and closing the server tuner.
+The hosted media-link and setup tests deliver synthetic URLs through AppKit
+to the SwiftUI main scene. They check the widget's actual playback account,
+PIN admission and pairing consent, not which installed app macOS opens by default.
+`testWidgetPreemptsUnreadStartupNotesAndRejectsRetiredViewerLinks` starts muted
+playback over synthetic startup notes and checks that the unread sheet returns
+after playback. It also checks a pending resume decision after PIN protection
+and an old link when another viewer has the same Continue Watching card.
+`testSignedWidgetSnapshotQueuesBeforeRestoreAndRevokesOnPIN` requires a signed
+Mac test host. It resolves the app and embedded widget's signed App Groups,
+publishes into a unique test directory there and reads it with the widget
+timeline code in the host. It checks a tap queued before session restoration
+and rejects stale writes and taps after PIN protection. It never replaces
+the installed viewer's snapshot or requires a desktop widget.
 `MacHeroBadgeTests` clicks each family guidance row after retry and verifies
 the selected section's text. `MacSeriesTests` checks the rendered Watched
 badges and plays from the saved position when a server rejects one episode
@@ -740,6 +854,38 @@ a ten-second seek and player release. These are in-process measurements,
 not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
 
+For a real download restart, build **PlozzMac** for testing. In a copy of the
+`.xctestrun` beside the original, set `PlozzMacTests.EnvironmentVariables.PLOZZ_MAC_DOWNLOAD_RUN`
+to a fresh UUID. Run each `PlozzMacTests/MacPlaybackTests` selector alone with
+`xcodebuild test-without-building`, parallel testing off and separate result bundles:
+
+1. `testPrepareActiveAndPausedDownloadsForProcessExit` leaves a loopback transfer
+   in flight and another manually paused. Let the test host exit.
+2. With the same manifest, run `testRecoverDownloadsAfterProcessExitAndPlayOffline`
+   or `testOfflineRestartDefersInterruptedDownloadsUntilOnline`. Use a new UUID
+   and repeat step 1 to check the other startup mode.
+
+Recovery rejects the producer PID. It checks validated byte ranges, explicit
+resume for the paused item, file contents, muted offline playback with the
+listener stopped, and isolation from a second profile on the same account.
+Only synthetic catalog data crosses processes through the shared
+[disk fixture](../MediaDownloads/README.md#restart-and-offline-playback-validation);
+each host recreates the account in memory. This does not test Keychain or a
+forced system termination. Without the UUID the selectors skip.
+
+`MacSetupPresentationTests/testDownloadedEpisodeKeepsSelectedVersionAndHidesSpoilersOffline`
+checks subtitle retrieval for the selected file when another version appears
+first. With the server stopped, it switches between two saved languages and
+checks the rendered lines and gaps across paused seeks.
+
+`MacPlaybackTests` also checks Hebrew text and primary PGS subtitles without
+pausing or seeking. The silent `caption-changes.mkv` is a synthetic black
+640×360 video with a yellow 128×36 bitmap on the left at 2 seconds, right at
+4, clear at 6, left at 8 and clear at 12. Both tests sample the mounted
+overlay at 3, 5, 7 and 9 seconds, then turn subtitles off during the last
+cue and check again at 10 seconds. These captures verify caption pixels,
+not the underlying hardware video layer.
+
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
 on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
 hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.
@@ -748,10 +894,19 @@ test process. Both mount the full player offscreen and log the auto-hide delay;
 only the control bypasses `MacPlayer.seek` and its controls reveal. Mobile uses
 the engine adapter, not the touch transport's 200 ms coalescing window.
 
-Each cycle seeks to 11, 3, 24 and 7 seconds. `PLAYBACK_COMPARE` reports `frame`
+Each HD cycle seeks to 11, 3, 24 and 7 seconds. Compare only runs with matching
+`fixture`, `decoder` and `route` on every cycle. A software presentation path
+can still use a hardware decoder. For a separate libavcodec control, run
+`testMutedSoftwarePlaybackAndBidirectionalSeeks` on both targets. It uses
+the eight-second 160×90 MPEG-2 fixture and seeks to 4, 1, 6 and 2 seconds.
+Both comparisons turn off upscaling. Never pool the two workloads.
+
+`PLAYBACK_COMPARE` reports `frame`
 at the first ready decoded picture, `seek` at a decoded picture within half a
 second of the target, and `advancing` from the command through another quarter
-second of decoded video. The transport clock must also land and advance. Native
+second of decoded video. `returned` measures the seek call, and `frameWait`
+measures the remaining wait for the target picture. Neither alone represents
+the user-visible seek. The transport clock must also land and advance. Native
 samples use AVPlayer video output mapped to source time. Software samples use
 frames queued after the renderer flush and due on the presentation timebase.
 Neither measures physical display latency. Keep first and warm starts separate,
@@ -799,6 +954,22 @@ skipping the required video checks. A same-server resume does not prove a
 server switch. For deterministic cross-server history coverage, run
 `MacHeroPlaybackTests/testMergedHomePlaysLocalCopyAtRemoteHistoryPosition`.
 These tests do not replace visible fullscreen, input or scrolling checks.
+
+`MacPlaybackTests/testLiveScopedSources` checks a comma-separated selection
+in `PLOZZ_MAC_TEST_SOURCES`. Run each source alone and repeat with all connected.
+Set `PLOZZ_MAC_TEST_FORMAT` to `mp4` (default) or `mkv`. Each video must use the
+selected account, play through the expected demuxer and advance after seeking.
+Subsonic plays a track instead. This is sequential playback in one viewer, not
+simultaneous live tuners or a quality-switch test.
+
+Use the same one-run broker. Jellyfin, Emby and Plex use their `combined/`
+routes. For `smb`, `nfs`, `webdav`, `ftp`, `ftps` and `sftp`, return the
+[scoped share configuration](../../docs/provider-playback-tests.md#private-broker-contract)
+at the source name, rooted at a small read-only fixture folder. The test browses
+up to twelve folders without indexing them. `subsonic` requires a base URL and
+test login. `silo` requires a base URL, device ID, username, profile name and
+fresh test token pair; the broker must revoke its session after the run.
+Never reuse a household session. Missing fixtures are not passing coverage.
 
 ### Separate music and scrolling workloads
 

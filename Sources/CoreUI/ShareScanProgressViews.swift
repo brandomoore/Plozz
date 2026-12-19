@@ -241,7 +241,7 @@ public struct ShareScanStatusCard: View {
                 ForEach(states) { state in
                     ShareScanStatusRow(state: state)
                         #if os(iOS)
-                        .padding(.vertical, MobileSettingsMetrics.rowVerticalInset - MobileSettingsMetrics.controlVerticalInset)
+                        .settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.rowVerticalInset)
                         #endif
                 }
             } footer: {

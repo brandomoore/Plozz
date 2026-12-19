@@ -18,6 +18,67 @@ private enum HomeLayoutPreviewColors {
     static let tileBottom = Color(white: 0.24)
 }
 
+public struct HomeRowLayoutSwatch: View {
+    let style: CollectionSection.CardStyle
+    let item: MediaItem?
+    let spoilers: SpoilerSettings
+    @Environment(\.plozzMetrics) private var metrics
+
+    public init(style: CollectionSection.CardStyle, item: MediaItem? = nil, spoilers: SpoilerSettings = .default) {
+        self.style = style
+        self.item = item
+        self.spoilers = spoilers
+    }
+
+    private var cardSize: CGSize {
+        switch style {
+        case .poster: metrics.artworkSize(for: .poster)
+        case .landscape: metrics.artworkSize(for: .landscape)
+        case .featured:
+            #if os(tvOS)
+            FeaturedCardLayout.size(viewportWidth: 1920, television: true)
+            #else
+            FeaturedCardLayout.size(viewportWidth: 390, television: false)
+            #endif
+        }
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let size = cardSize
+            let scale = min(proxy.size.width / size.width, proxy.size.height / size.height)
+            artwork(size: size)
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: size.width * 0.08, style: .continuous))
+                .scaleEffect(scale)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .environment(\.plozzArtworkArea, .homeRows)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func artwork(size: CGSize) -> some View {
+        let card: PosterCardView.Style = style == .poster ? .poster : .landscape
+        if let item, style == .featured,
+           !item.artworkReferences(for: .homeHero).isEmpty || !item.artworkReferences(for: .poster).isEmpty {
+            FeaturedCardArtwork.layoutSample(item: item, size: size, spoilers: spoilers)
+        } else if let item, style != .featured,
+                  !CardArtworkPolicy.standard.references(for: item, style: card).isEmpty {
+            PosterCardView(item: item, style: card, spoilerSettings: spoilers, enablesAsyncArtworkFallback: false) {}
+                .artworkOnly(cornerRadius: 0, playbackTextSize: 0, playbackInset: 0, showsPlaybackIndicators: false)
+        } else {
+            HomePreviewArtwork()
+                .overlay(alignment: .bottomLeading) {
+                    if style == .featured {
+                        HeroLogoPreviewWordmark(size: .default, layout: .regular, availableWidth: size.width)
+                            .padding(size.width * 0.065)
+                    }
+                }
+        }
+    }
+}
+
 /// A drawing of Home in one ``HeroStyle``, laid out in the TV's own 1920 × 1080
 /// points and scaled to fit. Navigation chrome is omitted so the illustrations
 /// describe the Home layout independently of the profile's navigation style.

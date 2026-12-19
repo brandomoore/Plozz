@@ -211,6 +211,7 @@ public struct MusicTabView<LandingActions: View>: View {
 public func playMusicQueue(
     _ tracks: [MusicTrack], startingAt index: Int, from source: ResolvedMusicAccount,
     using controller: AudioPlaybackController, authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+    shuffled: Bool = false,
     isAuthorized: @escaping @MainActor () -> Bool
 ) {
     guard isAuthorized(), tracks.indices.contains(index),
@@ -221,16 +222,20 @@ public func playMusicQueue(
        !controller.queue.elementsEqual(tracks, by: { $0.isSameQueueEntry(as: $1) }) {
         controller.stop()
     }
-    controller.play(
-        tracks: tracks, startIndex: index,
-        resolveStreamURL: streamURLResolver(
-            for: source.provider, authenticatedHTTPResolver: authenticatedHTTPResolver,
-            expectedAccountID: source.accountID, isAuthorized: isAuthorized
-        ),
-        resolveLyrics: lyricsResolver(for: source.provider, isAuthorized: isAuthorized),
-        refreshLyrics: lyricsRefresher(for: source.provider, isAuthorized: isAuthorized),
-        reportPlayback: playbackReporter(for: source.provider, isAuthorized: isAuthorized)
+    let stream = streamURLResolver(
+        for: source.provider, authenticatedHTTPResolver: authenticatedHTTPResolver,
+        expectedAccountID: source.accountID, isAuthorized: isAuthorized
     )
+    let lyrics = lyricsResolver(for: source.provider, isAuthorized: isAuthorized)
+    let refresh = lyricsRefresher(for: source.provider, isAuthorized: isAuthorized)
+    let report = playbackReporter(for: source.provider, isAuthorized: isAuthorized)
+    if shuffled {
+        controller.playShuffled(tracks: tracks, resolveStreamURL: stream, resolveLyrics: lyrics,
+                                refreshLyrics: refresh, reportPlayback: report)
+    } else {
+        controller.play(tracks: tracks, startIndex: index, resolveStreamURL: stream, resolveLyrics: lyrics,
+                        refreshLyrics: refresh, reportPlayback: report)
+    }
 }
 
 /// Builds a stream resolver bound to a music provider, so the engine can

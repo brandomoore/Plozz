@@ -4,6 +4,10 @@ Shared Jellyfin/Emby implementation of `CoreModels.MediaProvider`. Both use the
 MediaBrowser API lineage and intentionally share one implementation so every
 supported capability remains at parity.
 
+Password sign-in, Quick Connect, the local Emby Connect exchange and playback
+reports use the same MediaBrowser client identity: Plozz, the device family
+(Mac, iPhone, iPad or Apple TV), the app version and the existing install ID.
+
 Home-row sources explicitly request `SortName`, `DateCreated`, `ProductionYear`,
 and `PremiereDate` for local saved sorting. Emby omits release metadata without
 those fields; assuming Jellyfin's default response silently turns release sorting

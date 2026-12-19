@@ -21,6 +21,7 @@ import TraktService
 import SeerService
 import SimklService
 import WetrakrService
+import MDBListService
 import AniListService
 import MALService
 import LastFmService
@@ -279,7 +280,7 @@ struct MainTabView: View {
                 .accessibilityHidden(true)
                 .onChange(of: runtime.topShelf.authorizationID, initial: true) { _, authorization in
                     guard authorization != nil else { return }
-                    runtime.homeViewModel.existingValue(forKey: runtime.scopeKey)?.publishCurrentContent()
+                    runtime.homeViewModel.existingValue(forKey: runtime.modelKey)?.publishCurrentContent()
                 }
         }
     }
@@ -381,6 +382,7 @@ struct MainTabView: View {
     private var trakt: TraktService { syncServices.trakt }
     private var simkl: SimklService { syncServices.simkl }
     private var wetrakr: WetrakrService { syncServices.wetrakr }
+    @Environment(\.mdbListService) private var mdbList
     private var seer: SeerService { syncServices.seer }
     private var anilist: AniListService { syncServices.anilist }
     private var mal: MALService { syncServices.mal }
@@ -893,7 +895,8 @@ struct MainTabView: View {
         RealtimePlaybackScrobbler(
             trakt: trakt.playbackScrobbler(),
             simkl: SimklServiceFactory.make(namespace: liveTVPreferencesNamespace).scrobbler,
-            wetrakr: wetrakr.playbackScrobbler()
+            wetrakr: wetrakr.playbackScrobbler(),
+            mdbList: mdbList?.playbackScrobbler()
         )
     }
 
@@ -1208,6 +1211,7 @@ struct MainTabView: View {
                 makeTraktHistoryImport: syncServices.makeTraktHistoryImport,
                 makeSimklHistoryImport: syncServices.makeSimklHistoryImport,
                 makeWetrakrHistoryImport: syncServices.makeWetrakrHistoryImport,
+                mdbListHistory: syncServices.mdbListHistory,
                 makeAniListHistoryImport: syncServices.makeAniListHistoryImport,
                 makeMALHistoryImport: syncServices.makeMALHistoryImport,
                 seer: seer,
@@ -1881,6 +1885,12 @@ struct MainTabView: View {
             accounts: accountsProviders, isAuthorized: isLiveTVProfileAuthorized,
             navigate: {
                 guard isLiveTVProfileAuthorized() else { return false }
+                if HomeLiveTVRuntime.model(profileID: activeProfile.id).spokenRequest != nil {
+                    playRequest = nil
+                    resumePrompt = nil
+                    pendingPlaylistOrigin = nil
+                    showNowPlaying = false
+                }
                 retainsExplicitLiveTVEntry = true
                 if navigationStyle == .tabBar {
                     selectedTab.wrappedValue = .liveTV
@@ -1905,6 +1915,19 @@ struct MainTabView: View {
         }
         #if os(tvOS)
         .onContinueUserActivity(LiveTVGuideButton.activityType) { _ in openLiveTVGuide() }
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
+            playRequest = nil
+            resumePrompt = nil
+            pendingPlaylistOrigin = nil
+        }
+        .onChange(of: audioController.presentationRequest?.id, initial: true) { _, id in
+            guard let id, let command = audioController.consumePresentation(id),
+                  isLiveTVProfileAuthorized(), audioController.hasActivePlayback else { return }
+            showNowPlaying = command != .minimize
+        }
+        .onChange(of: audioController.hasActivePlayback) { _, active in
+            if !active { showNowPlaying = false }
+        }
         .onChange(of: homeRuntime.mediaLinkPresentationReady && scenePhase == .active && isLiveTVProfileAuthorized()
                   ? searchInbox?.pending?.id : nil, initial: true) { _, id in
             if let id { openDictatedSearch(id) }
@@ -2105,7 +2128,7 @@ struct MainTabView: View {
         )
         .environment(\.themeMusicPreviewResolver, {
             try await ThemeMusicPreviewResolver.resolve(
-                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.scopeKey)?.state.value,
+                content: homeRuntime.homeViewModel.existingValue(forKey: homeRuntime.modelKey)?.state.value,
                 accounts: currentAccounts()
             )
         })

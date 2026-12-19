@@ -73,63 +73,56 @@ struct PlozziOSProfileSelectionView: View {
             && !appModel.mustChooseProfile
     }
 
-    var body: some View {
-        ZStack {
-            PlozziOSProfilePickerView(
-                profiles: displayedProfiles,
-                activeProfileID: appModel.profiles.activeProfileID,
-                onSelect: { profile in
-                    guard selectedProfileID == nil else { return }
-                    if onCancel != nil, profile.id == appModel.profiles.activeProfileID,
-                       appModel.isActiveProfileAuthorized {
-                        onComplete()
-                        return
-                    }
-                    onSelectionStarted()
-                    // Activation changes recency immediately; keep the tapped
-                    // tile in place through verification and cancellation.
-                    profileOrder = displayedProfiles.map(\.id)
-                    selectionAllowsManagement = !appModel.managementRequiresParentalPIN
-                    selectedProfileID = profile.id
-                    hasPresentedAuthorization = false
-                    pendingTap = PendingTap(
-                        profileID: profile.id, generation: appModel.profiles.selectionGeneration,
-                        startsHomeFlight: appModel.canStartHomeFlightOnTap(for: profile)
-                    )
-                },
-                manager: pickerManager,
-                onCancel: onCancel,
-                onCancelVerification: isCheckingOnPicker ? {
-                    guard isCheckingOnPicker else { return }
-                    selectedProfileID = nil
-                    appModel.plexHomeUsers.cancelPlexPIN()
-                } : nil,
-                identityNamespace: profileIdentity,
-                selectedProfileID: selectedProfileID,
-                isCovered: presentsAuthorization,
-                centersSelection: pendingTap?.startsHomeFlight ?? (selectionCompleted && !hasPresentedAuthorization),
-                showsPINLock: appModel.accountsProviders.profileShowsPINLock,
-                offlineMode: appModel.isOfflineModeAvailable ? Binding(
-                    get: { appModel.isOfflineMode },
-                    set: { enabled in Task { await appModel.setOfflineMode(enabled) } }
-                ) : nil,
-                isChangingOfflineMode: appModel.isChangingOfflineMode
-            )
-            .allowsHitTesting(selectedProfileID == nil || isCheckingOnPicker)
-            .accessibilityHidden(presentsAuthorization)
-
-            if presentsAuthorization {
-                PlozziOSProfileAccessGateView(appModel: appModel, profile: selectedProfile) {
-                    selectedProfileID = nil
-                    hasPresentedAuthorization = false
-                }
-                .environment(\.pinProfileTransition, selectedProfile.map {
-                    PINProfileTransition(profileID: $0.id, namespace: profileIdentity)
-                })
-                .transition(.identity)
-                .zIndex(1)
-            }
+    private var authorization: PlozziOSProfileAccessGateView? {
+        guard presentsAuthorization else { return nil }
+        return PlozziOSProfileAccessGateView(appModel: appModel, profile: selectedProfile) {
+            selectedProfileID = nil
+            hasPresentedAuthorization = false
         }
+    }
+
+    var body: some View {
+        PlozziOSProfilePickerView(
+            profiles: displayedProfiles,
+            activeProfileID: appModel.profiles.activeProfileID,
+            onSelect: { profile in
+                guard selectedProfileID == nil else { return }
+                if onCancel != nil, profile.id == appModel.profiles.activeProfileID,
+                   appModel.isActiveProfileAuthorized {
+                    onComplete()
+                    return
+                }
+                onSelectionStarted()
+                // Activation changes recency immediately; keep the tapped
+                // tile in place through verification and cancellation.
+                profileOrder = displayedProfiles.map(\.id)
+                selectionAllowsManagement = !appModel.managementRequiresParentalPIN
+                selectedProfileID = profile.id
+                hasPresentedAuthorization = false
+                pendingTap = PendingTap(
+                    profileID: profile.id, generation: appModel.profiles.selectionGeneration,
+                    startsHomeFlight: appModel.canStartHomeFlightOnTap(for: profile)
+                )
+            },
+            manager: pickerManager,
+            onCancel: onCancel,
+            onCancelVerification: isCheckingOnPicker ? {
+                guard isCheckingOnPicker else { return }
+                selectedProfileID = nil
+                appModel.plexHomeUsers.cancelPlexPIN()
+            } : nil,
+            identityNamespace: profileIdentity,
+            selectedProfileID: selectedProfileID,
+            authorization: authorization,
+            centersSelection: pendingTap?.startsHomeFlight ?? (selectionCompleted && !hasPresentedAuthorization),
+            showsPINLock: appModel.accountsProviders.profileShowsPINLock,
+            offlineMode: appModel.isOfflineModeAvailable ? Binding(
+                get: { appModel.isOfflineMode },
+                set: { enabled in Task { await appModel.setOfflineMode(enabled) } }
+            ) : nil,
+            isChangingOfflineMode: appModel.isChangingOfflineMode
+        )
+        .allowsHitTesting(selectedProfileID == nil || isCheckingOnPicker || presentsAuthorization)
         .offlineStatusOverlay(appModel: appModel, palette: palette, isEnabled: !presentsAuthorization)
         .background { AppBackground(palette: palette).ignoresSafeArea() }
         .background {
@@ -192,7 +185,8 @@ struct PlozziOSProfilePickerView: View {
     var onCancelVerification: (() -> Void)?
     var identityNamespace: Namespace.ID?
     var selectedProfileID: String?
-    var isCovered = false
+    var authorization: PlozziOSProfileAccessGateView?
+    private var isCovered: Bool { authorization != nil }
     var centersSelection = false
     var showsPINLock: (Profile) -> Bool = { $0.showsPINLock }
     var offlineMode: Binding<Bool>?
@@ -293,7 +287,18 @@ struct PlozziOSProfilePickerView: View {
                 PlozziOSPickerBackground(palette: palette, gradient: gradientEnabled, reduceMotion: reduceMotion)
                     .ignoresSafeArea()
             }
-            .toolbar(manager != nil || offlineMode != nil || onCancel != nil ? .visible : .automatic, for: .navigationBar)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+            .overlay {
+                if let authorization, let selectedProfileID {
+                    authorization
+                        .environment(\.pinProfileTransition, PINProfileTransition(
+                            profileID: selectedProfileID, namespace: identityNamespace ?? localIdentityNamespace
+                        ))
+                        .transition(.identity)
+                }
+            }
+            .toolbar(isCovered || manager != nil || offlineMode != nil || onCancel != nil ? .visible : .automatic, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 if let cancel = onCancelVerification ?? onCancel, !isEditing, !isCovered, !centersSelection {

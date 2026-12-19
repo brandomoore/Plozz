@@ -1290,17 +1290,7 @@ private struct MacAlbum: View {
 
     private func loadTracks() async {
         do {
-            guard scope.isCurrent(in: session) else { throw AppError.unauthorized }
-            let songs = try await scope.provider.tracks(in: id)
-            try Task.checkCancellation()
-            guard scope.isCurrent(in: session),
-                  songs.allSatisfy({ $0.sourceAccountID == nil || $0.sourceAccountID == scope.accountID })
-            else { throw AppError.accessRestricted }
-            tracks = songs.enumerated().map { index, song in
-                var entry = song.taggingSource(scope.accountID)
-                if isPlaylist, entry.playlistEntryID == nil { entry.playlistEntryID = "\(id):\(index)" }
-                return entry
-            }
+            tracks = try await scope.tracks(in: id, playlist: isPlaylist, session: session)
         } catch {
             if !Task.isCancelled { failure = (error as? AppError)?.userMessage ?? "Couldn’t load songs." }
         }

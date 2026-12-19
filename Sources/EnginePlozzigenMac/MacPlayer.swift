@@ -244,8 +244,12 @@ package final class MacPlayer {
     @ObservationIgnored private var sidecarLoad: AnyCancellable?
     @ObservationIgnored private var scopedFiles: Set<URL> = []
     private var registered: [Int: Int] = [:]
-    enum SubtitlePresentation { case file, style }
+    enum SubtitlePresentation: Hashable { case file, style(bitmap: Bool) }
     var subtitlePresentation: SubtitlePresentation?
+    var editingSubtitleStyle: Bool {
+        if case .style = subtitlePresentation { return true }
+        return false
+    }
     subscript(presenting presentation: SubtitlePresentation) -> Bool {
         get { subtitlePresentation == presentation }
         set {
@@ -359,6 +363,14 @@ package final class MacPlayer {
         }
     }
 
+    package func resignSystemPlayback() {
+        engine.nowPlayingCommandInterceptor = nil
+        engine.ownsAudioNowPlaying = false
+        engine.ownsVideoNowPlayingSession = false
+        engine.ownsVideoNowPlayingCommands = false
+        engine.ownsSoftwareNowPlaying = false
+    }
+
     package func setSystemTrackCommands(next: (@MainActor @Sendable () -> Void)?,
                                         previous: (@MainActor @Sendable () -> Void)?) {
         guard !stopped else { return }
@@ -448,7 +460,7 @@ package final class MacPlayer {
     // The shell supplies profile settings and device defaults after initialization.
     private var controlsVisibility: Bool?
     fileprivate var hasPresentedControls: Bool { controlsVisibility != nil }
-    var showsVideoControls: Bool {
+    package var showsVideoControls: Bool {
         controlsVisibility ?? (isMusic || panelSettings.controlsAutoHide == .never ||
             PlaybackControlsDelay.seconds(after: .initialPresentation, in: deviceDefaults) > 0)
     }
@@ -492,7 +504,7 @@ package final class MacPlayer {
         set { timeline.expanded = newValue }
     }
     package var musicOutput: MusicOutput? { timeline.output }
-    var pointerOverControls = false
+    package var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
     }
@@ -1004,7 +1016,7 @@ package final class MacPlayer {
         return lastReport
     }
 
-    func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
+    package func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         seekReveal = nil
         if controlsVisibility != true { controlsVisibility = true }
         guard canHideControls else {
@@ -1042,16 +1054,31 @@ package final class MacPlayer {
             (state == .playing || state == .paused) && panelSettings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
+    private var canToggle: Bool {
+        !stopped && previewTimeline?.interacting != true && (state == .playing || state == .paused)
+    }
+
+    package func setPlaying(_ play: Bool) throws {
+        guard canToggle else { throw AppError.accessRestricted }
+        guard (state == .playing) != play else { return }
+        previewTimeline?.paused = !play
+        if play { engine.play() } else { engine.pause() }
+        reveal(after: .playPause)
+    }
+
     package func toggle() {
-        guard !stopped, previewTimeline?.interacting != true, state == .playing || state == .paused else { return }
+        guard canToggle else { return }
         previewTimeline?.paused = state == .playing
         engine.togglePlayPause()
         reveal(after: .playPause)
     }
 
-    package func skip(_ offset: Double) { seek(previewOffset + (pendingPosition ?? engine.currentTime) + offset) }
-    package func skipBackward() { skip(-backward.seconds) }
-    package func skipForward() { skip(forward.seconds) }
+    @discardableResult
+    package func skip(_ offset: Double) -> Bool {
+        seek(previewOffset + (pendingPosition ?? engine.currentTime) + offset) != nil
+    }
+    @discardableResult package func skipBackward() -> Bool { skip(-backward.seconds) }
+    @discardableResult package func skipForward() -> Bool { skip(forward.seconds) }
 
     @discardableResult
     package func seek(_ time: Double) -> Task<Void, Never>? {
@@ -1173,11 +1200,18 @@ package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
     let close: () -> Void
     let ended: () -> Void
+    let tiled: Bool
+    let acceptsKeys: Bool
+    let multiview: (() -> Void)?
 
-    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
+    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil,
+                 tiled: Bool = false, acceptsKeys: Bool = true, multiview: (() -> Void)? = nil) {
         self.player = player
         self.close = close
         self.ended = ended ?? close
+        self.tiled = tiled
+        self.acceptsKeys = acceptsKeys
+        self.multiview = multiview
     }
 
     package var body: some View {
@@ -1202,13 +1236,23 @@ package struct MacPlayerView: View {
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
             if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
-            Color.clear.contentShape(.rect)
-                .onTapGesture(count: 2, perform: player.toggleFullscreen)
-                .onTapGesture(perform: player.toggle)
-            MacVideoChrome(player: player, visible: player.showsVideoControls, close: close)
+            if !tiled {
+                Color.clear.contentShape(.rect)
+                    .onTapGesture(count: 2, perform: player.toggleFullscreen)
+                    .onTapGesture(perform: player.toggle)
+                MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)
+            } else {
+                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay, controlsInset: 0)
+                    .allowsHitTesting(false)
+                MacPlaybackStatus(engine: player.engine).frame(width: 32, height: 32).allowsHitTesting(false)
+            }
         }
         .frame(idealWidth: 760, idealHeight: 480)
-        .background(PlayerWindow(player: player, controlsVisible: player.showsVideoControls, close: close))
+        .background {
+            if acceptsKeys {
+                PlayerWindow(player: player, controlsVisible: player.showsVideoControls, close: close).id(tiled)
+            }
+        }
         .task { await player.loadSegments() }
         .fileImporter(isPresented: $player[presenting: .file],
                       allowedContentTypes: ["srt", "vtt", "ssa", "ass"].compactMap { UTType(filenameExtension: $0) }) { result in
@@ -1228,20 +1272,24 @@ package struct MacPlayerView: View {
     }
 }
 
-private enum MacVideoLayout {
+enum MacVideoLayout {
     static let inset: CGFloat = 16
     static let barWidth: CGFloat = 624
     static let button: CGFloat = 28
     static let sliderTarget: CGFloat = 28
     static let dockTargetExtension: CGFloat = 4
     static let captionInset: CGFloat = 68
+
+    static func editorWidth(in width: CGFloat) -> CGFloat {
+        min(480, width * 0.46)
+    }
 }
 
 package struct MacPlayerGlass<Surface: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let shape: Surface
 
-    init(_ shape: Surface) { self.shape = shape }
+    package init(_ shape: Surface) { self.shape = shape }
     package init() where Surface == Capsule { shape = Capsule() }
 
     @ViewBuilder package func body(content: Content) -> some View {
@@ -1261,9 +1309,12 @@ struct MacVideoChrome: View {
     let player: MacPlayer
     let visible: Bool
     let close: () -> Void
+    var multiview: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.macSubtitleEditor) private var subtitleEditor
+    @State private var previewPage: SettingsSearchSubtitlePage?
     @FocusState private var focused: Bool
     @State private var hovered: Region?
     @State private var trackingMenu: ObjectIdentifier?
@@ -1271,13 +1322,16 @@ struct MacVideoChrome: View {
     private enum Region { case window, transport }
 
     var body: some View {
+        let editing = player.editingSubtitleStyle
+        let showTransport = visible && !editing
         ZStack {
             if !player.pip.active {
                 MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay,
-                            controlsInset: visible ? MacVideoLayout.captionInset : 0)
+                            controlsInset: showTransport ? MacVideoLayout.captionInset : 0,
+                            editing: editing, samplePage: editing ? previewPage : nil, paused: editing && player.state == .paused)
                     .allowsHitTesting(false)
             }
-            if !player.isLive, !player.segments.isEmpty || player.upNext != nil {
+            if !editing, !player.isLive, !player.segments.isEmpty || player.upNext != nil {
                 MacPlaybackActions(player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, MacVideoLayout.inset)
@@ -1291,8 +1345,11 @@ struct MacVideoChrome: View {
                     .frame(width: 32, height: 32)
                     .allowsHitTesting(false)
             }
-            if visible, player.panel != nil {
-                Button { player.dismissPanel() } label: {
+            if editing || (visible && player.panel != nil) {
+                Button {
+                    if editing { player.subtitlePresentation = nil }
+                    else { player.dismissPanel() }
+                } label: {
                     Color.clear.contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -1310,20 +1367,35 @@ struct MacVideoChrome: View {
                         .zIndex(1)
                     Spacer(minLength: 0)
                     if !player.failed {
-                        MacVideoTransport(player: player, visible: visible)
+                        MacVideoTransport(player: player, visible: showTransport, multiview: multiview)
                             .onHover(perform: hover(.transport))
                             .padding(MacVideoLayout.inset)
                     }
                 }
                 .focused($focused)
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(visible)
-                .accessibilityHidden(!visible)
+                .opacity(showTransport ? 1 : 0)
+                .allowsHitTesting(showTransport)
+                .disabled(editing)
+                .accessibilityHidden(!showTransport)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visible)
         .tint(.primary)
+        .overlay {
+            if case .style(let bitmap) = player.subtitlePresentation, let model = player.subtitles, let subtitleEditor {
+                GeometryReader { proxy in
+                    subtitleEditor.editor(model: model, live: player.isLive, bitmap: bitmap) {
+                        player.subtitlePresentation = nil
+                    }
+                    .frame(width: MacVideoLayout.editorWidth(in: proxy.size.width))
+                    .contentShape(.rect)
+                    .padding(MacVideoLayout.inset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
+            }
+        }
+        .onPreferenceChange(MacSubtitlePreviewPage.self) { previewPage = $0 }
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
             guard trackingMenu == nil, let menu = note.object as? NSMenu,
                   let window = player.window, NSApp.currentEvent?.window === window else { return }
@@ -1379,30 +1451,49 @@ struct MacPlayerTrackingArea: NSViewRepresentable {
     }
 }
 
+package struct MacPlayerArtworkBounds: PreferenceKey {
+    package static let defaultValue: Anchor<CGRect>? = nil
+    package static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct MacPlayerRollover: ViewModifier {
     var pressed = false
     var artwork = false
-    var artworkAspect: CGFloat = 16 / 9
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
     func body(content: Content) -> some View {
         let intensity = enabled ? (pressed ? 0.28 : hovered ? 0.16 : 0) : 0
-        content
-            .overlay(alignment: .top) {
-                if artwork {
+        Group {
+            if artwork {
+                content.overlayPreferenceValue(MacPlayerArtworkBounds.self) { bounds in
                     let shape = CardGeometry.card
-                    shape.fill(.primary.opacity(intensity))
+                    let highlight = shape.fill(.primary.opacity(intensity))
                         .overlay { shape.strokeBorder(.primary.opacity(intensity * 4), lineWidth: 1.5) }
-                        .aspectRatio(artworkAspect, contentMode: .fit)
                         .allowsHitTesting(false)
-                } else {
+                    if let bounds {
+                        GeometryReader { proxy in
+                            let frame = proxy[bounds]
+                            highlight.frame(width: frame.width, height: frame.height)
+                                .position(x: frame.midX, y: frame.midY)
+                        }
+                        .allowsHitTesting(false)
+                    } else {
+                        highlight.aspectRatio(16 / 9, contentMode: .fit)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                }
+            } else {
+                content.overlay {
                     Capsule().fill(.primary.opacity(intensity)).allowsHitTesting(false)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-            .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+        .background { MacPlayerTrackingArea(hovered: $hovered).accessibilityHidden(true) }
     }
 }
 
@@ -1440,13 +1531,11 @@ package struct MacVideoButtonStyle: ButtonStyle {
     }
 
     private let face: Face
-    private let artworkAspect: CGFloat
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
 
-    package init(_ face: Face = .icon, artworkAspect: CGFloat = 16 / 9) {
+    package init(_ face: Face = .icon) {
         self.face = face
-        self.artworkAspect = artworkAspect
     }
 
     package func makeBody(configuration: Configuration) -> some View {
@@ -1471,8 +1560,7 @@ package struct MacVideoButtonStyle: ButtonStyle {
             let size = face == .icon ? MacVideoLayout.button : nil
             configuration.label
                 .frame(width: size, height: size)
-                .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork,
-                                            artworkAspect: artworkAspect))
+                .modifier(MacPlayerRollover(pressed: configuration.isPressed, artwork: face == .artwork))
         }
     }
 }
@@ -1498,6 +1586,7 @@ private struct MacJumpButton: View {
 private struct MacVideoTransport: View {
     let player: MacPlayer
     let visible: Bool
+    let multiview: (() -> Void)?
 
     var body: some View {
         HStack(spacing: player.isLive ? 4 : 8) {
@@ -1518,6 +1607,11 @@ private struct MacVideoTransport: View {
             } else {
                 Label("Live", systemImage: "antenna.radiowaves.left.and.right")
                     .labelStyle(.titleAndIcon).font(.headline).padding(.horizontal, 8)
+                if let multiview {
+                    Button("Multiview", systemImage: "rectangle.split.2x2", action: multiview)
+                        .help("Multiview")
+                        .disabled(player.pip.active || player.pip.transitioning)
+                }
             }
             MacTracks(player: player, kind: .subtitles)
             MacTracks(player: player, kind: .audio)
@@ -2009,7 +2103,7 @@ private struct MacPlaybackOptions: View {
 
 @MainActor
 package protocol MacSubtitleEditorProvider {
-    func editor(model: SubtitleStyleModel, live: Bool, bitmap: Bool) -> AnyView
+    func editor(model: SubtitleStyleModel, live: Bool, bitmap: Bool, dismiss: @escaping () -> Void) -> AnyView
 }
 
 extension EnvironmentValues {
@@ -2061,12 +2155,9 @@ private struct MacTrackSelectionMenu: View {
                     if player.subtitles != nil, subtitleEditor != nil,
                        secondaryID != nil || (!nativeOnly && (!player.burnedInSubtitles || primary != nil)) {
                         Divider()
-                        Button("Customize subtitle style", systemImage: "paintpalette") { player.subtitlePresentation = .style }
-                    }
-                }
-                .popover(isPresented: $player[presenting: .style], arrowEdge: .bottom) {
-                    if let model = player.subtitles, let subtitleEditor {
-                        subtitleEditor.editor(model: model, live: player.isLive, bitmap: primary?.isBitmapSubtitle == true)
+                        Button("Customize subtitle style", systemImage: "paintpalette") {
+                            player.subtitlePresentation = .style(bitmap: primary?.isBitmapSubtitle == true)
+                        }
                     }
                 }
                 .onReceive(engine.$activeSecondarySubtitleTrackIndex) { secondaryID = $0 }
@@ -2279,6 +2370,9 @@ private struct MacCaptions: View {
     let style: SubtitleStyle
     let delay: Double
     let controlsInset: CGFloat
+    var editing = false
+    var samplePage: SettingsSearchSubtitlePage?
+    var paused = false
     @State private var cues: [CoreModels.SubtitleCue] = []
     @State private var secondary: [CoreModels.SubtitleCue] = []
     @State private var dual = false
@@ -2287,10 +2381,13 @@ private struct MacCaptions: View {
 
     var body: some View {
         ZStack {
-            if !cues.isEmpty || !secondary.isEmpty {
+            if samplePage != nil || !cues.isEmpty || !secondary.isEmpty {
+                // Don't flash sample dialogue between lines during normal playback.
+                let canSample = paused || (engine.activeSubtitleTrackIndex == nil && !dual)
                 MacCaptionStack(style: style, size: 28, dual: dual || !secondary.isEmpty,
                                 primary: cues.active(at: time, offset: delay), secondary: secondary.active(at: time, offset: delay),
-                                videoSize: videoSize, controlsInset: controlsInset)
+                                videoSize: videoSize, controlsInset: controlsInset,
+                                editing: editing, samplePage: canSample ? samplePage : nil)
                     .onReceive(engine.clock.$sourceTime) { now in
                         let changed: (CoreModels.SubtitleCue) -> Bool = { cue in
                             let wasVisible = cue.start <= time - delay && time - delay < cue.end
@@ -2398,7 +2495,7 @@ struct PlayerWindow: NSViewRepresentable {
                       !(window.firstResponder is NSTextView),
                       event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
                       let player else { return event }
-                if player.subtitlePresentation == .style {
+                if player.editingSubtitleStyle {
                     guard event.keyCode == 53 else { return event }
                     player.subtitlePresentation = nil
                     return nil

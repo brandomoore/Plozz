@@ -1,5 +1,6 @@
 import CoreModels
 import CoreUI
+import MDBListService
 import SwiftUI
 
 public struct SettingsSearchResults: View {
@@ -11,6 +12,7 @@ public struct SettingsSearchResults: View {
     let featureFlags: RuntimeFeatureFlags
     let onSelect: (SettingsSearchEntry, UUID?) -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.mdbListService) private var mdbList
 
     public init(
         query: String, platform: SettingsSearchEntry.Platform, isKids: Bool = false,
@@ -31,6 +33,7 @@ public struct SettingsSearchResults: View {
     private var results: [SettingsSearchEntry] {
         let available = SettingsSearchCatalog.entries(on: platform, isKids: isKids, featureFlags: featureFlags)
             .filter { $0.page != .wetrakr || wetrakrConfigured }
+            .filter { $0.page != .mdbList || mdbList != nil }
             .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
         if isEmptyQuery {
             let suggestions = ["subtitle-size", "theme", "autoplay-next-episode", "resume-rewind", "display-size"]

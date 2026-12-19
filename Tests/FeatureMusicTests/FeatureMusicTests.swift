@@ -7,6 +7,46 @@ import MediaPlayer
 
 @MainActor
 final class MusicNowPlayingOwnershipTests: XCTestCase {
+    func testVoiceQueueResolvesOnlyVisiblePlaylistsAndRechecksTheViewer() async throws {
+        final class Source: SiriMediaSource {
+            var siriMediaContext: SiriMediaContext?
+        }
+        let music = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
+        defer { music.stop() }
+        let provider = MusicTestProvider {
+            [MediaLibrary(id: "records", title: "Records", kind: .folder, isMusic: true)]
+        }
+        let account = provider.resolved()
+        let source = Source()
+        let session = SiriMediaSession()
+        session.source = source
+        func context(_ generation: Int, hidden: Set<String> = []) -> SiriMediaContext {
+            .init(profile: Profile(id: "profile", name: "Viewer"), generation: generation,
+                  authorization: "current", accounts: [account], hidden: hidden, controller: music,
+                  resolver: RecordingAuthenticatedResolver(url: URL(string: "https://fixture.invalid")!),
+                  live: HomeLiveTVModel(profileID: "profile"), settings: .default)
+        }
+        source.siriMediaContext = context(1, hidden: ["account:records"])
+        let hidden = try await session.spokenMusic().musicSelections(matching: "Dawn", kind: .playlist)
+        XCTAssertTrue(hidden.isEmpty)
+        source.siriMediaContext = context(1)
+        let stale = try session.spokenMusic()
+        source.siriMediaContext = context(2)
+        do {
+            try await stale.playSpokenMusic("Dawn", kind: .playlist)
+            XCTFail("A stale request must not replace playback")
+        } catch AppError.cancelled {}
+        music.play(tracks: [.init(id: "current", title: "Current", sourceAccountID: "account")],
+                   startIndex: 0, resolveStreamURL: { _ in nil })
+        try await session.spokenMusic().playSpokenMusic("Dawn", kind: .playlist, action: .next)
+        XCTAssertEqual(music.queue.map(\.playlistEntryID), [nil, "list:0", "list:1"])
+        XCTAssertEqual(music.currentTrack?.id, "current")
+        XCTAssertThrowsError(try music.enqueue([.init(id: "foreign", title: "Foreign", sourceAccountID: "other")], next: false))
+        source.siriMediaContext = nil
+        XCTAssertThrowsError(try session.controlPlayback(.clearUpNext))
+        XCTAssertEqual(music.queue.count, 3)
+    }
+
     func testOutgoingEndCannotReplaceASelectionWaitingForItsStream() async throws {
         let publisher = MusicPublisherSpy()
         let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
@@ -411,6 +451,10 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
             ResolvedAccount(account: Account(id: "account", from: session), provider: self)
         }
         func musicLibraries() async throws -> [MediaLibrary] { try await libraryProbe() }
+        func searchMusic(_ term: String, in libraryID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage {
+            guard libraryID == "records", kind == .playlist else { throw AppError.notFound }
+            return MusicPage(playlists: [.init(id: "list", title: "Dawn")], totalCount: 1)
+        }
         func tracks(in containerID: String) async throws -> [CoreModels.MusicTrack] {
             [MusicTrack(id: "song", title: "Song"), MusicTrack(id: "song", title: "Song")]
         }

@@ -4,7 +4,7 @@ public struct HomeCollectionRow: Equatable, Sendable {
     package static func plannedDefinitions(
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility
     ) -> [CollectionSection] {
-        visibility.collectionSections.filter {
+        visibility.forHomePresentation(accounts: accounts).collectionSections.filter {
             visibility.isHomeRowVisible(HomeRowChoice(collectionSection: $0))
                 && !$0.availableSources(accounts: accounts, visibility: visibility).isEmpty
         }
@@ -28,6 +28,17 @@ public struct HomeCollectionRow: Equatable, Sendable {
         self.isLoading = isLoading
         self.failure = failure
         self.hasMore = hasMore
+    }
+
+    @MainActor
+    package func canReuseListContent(in context: MDBListHomeContext?) -> Bool {
+        guard definition.sources.contains(where: \.isMDBList) else { return true }
+        guard let context, context.isCurrent() else { return false }
+        if !definition.sources.contains(where: \.includesUnavailableTitles) || context.allowsDiscovery() { return true }
+        return !items.contains { $0.discoverySources.contains(.mdbList) && !$0.locallyValidatedPlayableSource }
+            && sourceItems.allSatisfy { source, items in
+                !source.isMDBList || items.allSatisfy(\.locallyValidatedPlayableSource)
+            }
     }
 
     package func resolving(
@@ -56,7 +67,9 @@ public struct HomeCollectionRow: Equatable, Sendable {
         }
         let interleaved = HomeAggregator.interleave(groups)
         let merged = definition.sources.count == 1 ? interleaved
-            : MediaItemMerger.merge(interleaved, serverInfo: { serverInfo[$0] }, identitySources: identitySources)
+            : MediaItemMerger.merge(interleaved, serverInfo: { serverInfo[$0] }, identitySources: {
+                $0.discoverySources.contains(.mdbList) ? [] : identitySources($0)
+            })
         let projected = definition.query.applying(to: merged, watchlistDates: definition.usesWatchlistDates)
         row.items = Array(projected.prefix(limit))
         row.hasMore = !continuingSources.isEmpty || projected.count > limit

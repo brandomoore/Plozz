@@ -109,7 +109,8 @@ struct PlozziOSLibraryDestinationView: View {
                 title: title,
                 provider: provider,
                 settings: appModel.settings,
-                scanStatus: appModel.shareScanStatus
+                scanStatus: appModel.shareScanStatus,
+                libraryKey: route.browseScope == .library ? route.accountID.map { "\($0):\(route.containerID)" } : nil
             )
         } else {
             ContentUnavailableView(

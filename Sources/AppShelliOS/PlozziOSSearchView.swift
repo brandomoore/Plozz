@@ -3,12 +3,14 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+import FeatureMusic
 import FeatureSearchCore
 import SwiftUI
 
 extension EnvironmentValues {
     @Entry var plozziOSSearchIsFrontmost = true
     @Entry var plozziOSSearchFocusRequest = 0
+    @Entry var plozziOSSpokenSearch: Binding<SiriMediaSession.Search?>?
     @Entry var openSearchPerson: ((SearchPerson) -> Void)?
 }
 
@@ -66,6 +68,7 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.plozziOSSearchIsFrontmost) private var isFrontmost
     @Environment(\.plozziOSSearchFocusRequest) private var focusRequest
+    @Environment(\.plozziOSSpokenSearch) private var spokenSearch
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.themePalette) private var palette
@@ -230,6 +233,12 @@ private struct PlozziOSSearchPage: View {
         }
         .onChange(of: focusRequest) {
             if isActive { isSearchFocused = true }
+        }
+        .onChange(of: isActive ? spokenSearch?.wrappedValue?.id : nil, initial: true) { _, id in
+            guard let id, let request = spokenSearch?.wrappedValue, request.id == id else { return }
+            spokenSearch?.wrappedValue = nil
+            guard request.isCurrent(in: appModel) else { return }
+            viewModel.query = request.term
         }
         .onChange(of: SearchPolicy.normalized(viewModel.query)) { _, _ in selection = .topResults }
         .task(id: SearchRequest(query: viewModel.query, revision: revision, historyRevision: viewModel.watchHistoryRevision, isActive: isActive)) {
@@ -509,8 +518,6 @@ private struct PlozziOSSearchTitle: View {
 }
 
 private struct PlozziOSSearchFieldBar: View {
-    @Environment(\.themePalette) private var palette
-    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var query: String
     @FocusState.Binding var isFocused: Bool
@@ -520,8 +527,11 @@ private struct PlozziOSSearchFieldBar: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            searchField
-                .padding(.trailing, isActive ? PlozziOSPageHeaderLayout.actionDiameter + PlozziOSPageHeaderLayout.actionSpacing : 0)
+            PlozziOSSearchField(
+                Text("Movies, shows, people, and studios"), query: $query, isFocused: $isFocused,
+                label: Text("Search your libraries"), showsGlass: showsGlass
+            )
+            .padding(.trailing, isActive ? PlozziOSPageHeaderLayout.actionDiameter + PlozziOSPageHeaderLayout.actionSpacing : 0)
             cancelButton
                 .opacity(isActive ? 1 : 0)
                 .scaleEffect(isActive || reduceMotion ? 1 : 0.85)
@@ -532,65 +542,10 @@ private struct PlozziOSSearchFieldBar: View {
         .padding(.bottom, 10)
     }
 
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .plozzForeground(.secondary)
-            TextField(
-                "Movies, shows, people, and studios",
-                text: $query,
-                prompt: Text("Movies, shows, people, and studios").foregroundColor(palette.secondaryText)
-            )
-            .focused($isFocused)
-            .textFieldStyle(.plain)
-            .foregroundStyle(palette.primaryText)
-            .autocorrectionDisabled()
-            .submitLabel(.search)
-            .accessibilityLabel("Search your libraries")
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .plozzForeground(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background { fieldBackground }
-        .contentShape(Capsule())
-        .onTapGesture { isFocused = true }
-        .frame(maxWidth: .infinity)
-    }
-
     private var cancelButton: some View {
         Button("Cancel search", systemImage: "xmark", action: cancel)
             .plozziOSPageAction()
     }
-
-    @ViewBuilder
-    private var fieldBackground: some View {
-        let flat = Color.clear.settingsGroupSurface(in: Capsule())
-        if #available(iOS 26.0, *), !reduceTransparency {
-            // Keep both surfaces mounted; replacing the field on focus loses
-            // its first responder and can interrupt typing.
-            ZStack {
-                flat.animation(surfaceTransition) { $0.opacity(showsGlass ? 0 : 1) }
-                Color.clear
-                    .glassEffect(.regular, in: Capsule())
-                    .animation(surfaceTransition) { $0.opacity(showsGlass ? 1 : 0) }
-            }
-        } else {
-            flat
-        }
-    }
-
-    private var surfaceTransition: Animation? { reduceMotion ? nil : .smooth(duration: 0.4) }
 }
 
 private struct PlozziOSSearchResultRow: View {

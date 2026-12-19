@@ -3,6 +3,263 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
+    private func openEditor(
+        pageHero: Bool = false, holdRefresh: Bool = false, reduceMotion: Bool = false
+    ) -> (XCUIApplication, (String) -> Void) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--dense-home-scroll", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if pageHero { app.launchArguments += ["--minute-hero", "--editor-hero-pair"] }
+        if holdRefresh { app.launchArguments.append("--hold-editor-refresh") }
+        if reduceMotion { app.launchArguments.append("--reduce-editor-motion") }
+        app.launch()
+        addTeardownBlock { @MainActor in app.terminate() }
+        func tap(_ identifier: String) {
+            let button = app.buttons[identifier].firstMatch
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+            button.tap()
+        }
+        if pageHero {
+            let artwork = app.buttons["home-hero-artwork-detail"].firstMatch
+            XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 15))
+            XCTAssertEqual(artwork.value as? String, "Opening Scene")
+            let start = artwork.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.3))
+            start.press(forDuration: 0.05, thenDragTo: artwork.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.3)))
+            let paged = expectation(for: NSPredicate(format: "value == %@", "Striped Horizon"), evaluatedWith: artwork)
+            wait(for: [paged], timeout: 5)
+            // Near the corner of the 44-point control, the active artwork used to take the tap.
+            app.buttons["home-profile-menu"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+                .withOffset(.init(dx: 19, dy: 19)).tap()
+        } else {
+            tap("home-profile-menu")
+        }
+        XCTAssertTrue(app.buttons["home-profile-settings"].waitForExistence(timeout: 5))
+        tap("home-profile-edit")
+        return (app, tap)
+    }
+
+    func testEditHomeShowsTheCurrentHeroAsAnInertFullWidthPreview() {
+        let (app, tap) = openEditor(pageHero: true)
+        let hero = app.buttons["home-edit-hero"]
+        XCTAssertTrue(hero.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(app.buttons["home-hero-play"].exists)
+        XCTAssertFalse(app.buttons["home-hero-artwork-detail"].exists)
+        checkMinuteHero(app, minimumSpan: 0.7)
+        tap("home-edit-done")
+        let original = app.buttons["home-hero-artwork-detail"].firstMatch
+        XCTAssertTrue(original.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(original.value as? String, "Striped Horizon")
+    }
+
+    func testEditHomeAddsCustomAndExistingRowsFromLeadingToolbarMenu() {
+        let (app, tap) = openEditor()
+        let add = app.navigationBars.buttons["home-edit-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(add.label, "Add row")
+        XCTAssertGreaterThan(add.frame.width, app.buttons["home-edit-options"].frame.width + 30,
+                             "The toolbar must show the Add row text, not just a plus.")
+        XCTAssertLessThan(add.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(app.buttons["home-edit-options"].frame.midX, app.frame.midX)
+        XCTAssertLessThan(app.buttons["home-edit-options"].frame.midX, app.buttons["home-edit-done"].frame.midX)
+        XCTAssertFalse(app.buttons["home-edit-hero"].exists, "A disabled hero must not reserve an editor slot.")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-"))
+        let first = rows.firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let resume = app.buttons["home-edit-home-continueWatching"]
+        let empty = "Nothing to resume right now."
+        let explained = expectation(for: NSPredicate(format: "value == %@", empty), evaluatedWith: resume)
+        wait(for: [explained], timeout: 5)
+        XCTAssertNotEqual(app.buttons["home-edit-home-upcoming"].value as? String, empty)
+        let frame = first.frame
+        XCTAssertEqual(frame.minX, 20, accuracy: 2)
+        XCTAssertEqual(app.frame.maxX - frame.maxX, 20, accuracy: 2)
+        XCTAssertEqual(rows.element(boundBy: 1).frame.minY - frame.maxY, frame.minX, accuracy: 1)
+        let id = first.identifier
+        let restoreID = id.replacingOccurrences(of: "home-edit-", with: "home-add-")
+        tap(id)
+        tap("home-edit-close")
+        tap(id.replacingOccurrences(of: "home-edit-", with: "home-remove-"))
+        XCTAssertTrue(app.buttons[id].waitForNonExistence(timeout: 5))
+        tap("home-edit-undo")
+        XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        tap(id.replacingOccurrences(of: "home-edit-", with: "home-remove-"))
+        tap("home-edit-add")
+        XCTAssertTrue(app.buttons["home-add-collection"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["home-add-hero"].exists)
+        XCTAssertFalse(app.navigationBars["Add row"].exists)
+        tap("home-add-existing")
+        let existingSearch = app.textFields["Search rows"]
+        XCTAssertTrue(existingSearch.waitForExistence(timeout: 5))
+        let searchHeight = existingSearch.frame.height
+        existingSearch.tap()
+        existingSearch.typeText("nothing matches")
+        XCTAssertTrue(app.staticTexts["No matching rows."].waitForExistence(timeout: 5))
+        tap("Clear search")
+        tap(restoreID)
+        XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap("home-edit-add")
+        tap("home-add-collection")
+        XCTAssertTrue(app.navigationBars["Choose a source"].waitForExistence(timeout: 5))
+        let sourceSearch = app.textFields["Search sources"]
+        XCTAssertTrue(sourceSearch.waitForExistence(timeout: 5))
+        XCTAssertEqual(sourceSearch.frame.height, searchHeight, accuracy: 1)
+        sourceSearch.tap()
+        sourceSearch.typeText("watchlist")
+        XCTAssertTrue(app.buttons["home-content-choice-upcoming"].waitForNonExistence(timeout: 5))
+        tap("Clear search")
+        XCTAssertTrue(app.buttons["home-content-choice-upcoming"].waitForExistence(timeout: 5))
+        sourceSearch.typeText("watchlist\n")
+        tap("home-content-choice-watchlist")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["collection-section-display"].exists)
+        tap("collection-section-save")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForNonExistence(timeout: 5))
+        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
+        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
+        XCTAssertTrue(added.label.contains("Watchlist"))
+        tap("home-edit-done")
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
+    }
+
+    func testPopulatedCustomRowLandsOnItsEditableHomeCard() {
+        checkCustomRowHandoff(reduceMotion: false)
+    }
+
+    func testReducedMotionKeepsTheSavedPreviewUntilHomeResponds() {
+        checkCustomRowHandoff(reduceMotion: true)
+    }
+
+    private func checkCustomRowHandoff(reduceMotion: Bool) {
+        let (app, tap) = openEditor(holdRefresh: true, reduceMotion: reduceMotion)
+        tap("home-edit-add")
+        tap("home-add-collection")
+        let search = app.textFields["Search sources"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("server-00 premieres\n")
+        tap("home-content-choice-server")
+        for style in ["poster", "landscape", "featured"] {
+            let option = app.buttons["collection-section-layout-\(style)"]
+            XCTAssertTrue(option.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            checkPaintedPosters(option, name: "Custom row \(style) sample")
+        }
+        tap("collection-section-source")
+        tap("home-content-done")
+        XCTAssertTrue(app.navigationBars["Create row"].waitForExistence(timeout: 5))
+        checkPaintedPosters(app.buttons["collection-section-layout-poster"], name: "After unchanged sources")
+        tap("collection-section-save")
+        let added = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-edit-home-section-")).firstMatch
+        XCTAssertTrue(added.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        XCTAssertTrue(added.label.contains("premieres"), added.label)
+        let release = app.buttons["release-editor-refresh"]
+        XCTAssertTrue(release.waitForExistence(timeout: 5))
+        let landed = added.frame
+        checkPaintedPosters(added, name: "Custom row awaiting Home")
+        release.tap()
+        XCTAssertTrue(release.waitForNonExistence(timeout: 10))
+        checkPaintedPosters(added, name: "Custom row after Home refresh")
+        XCTAssertEqual(added.frame.height, landed.height, accuracy: 5)
+        XCTAssertEqual(added.frame.midY, landed.midY, accuracy: 5)
+        added.tap()
+        XCTAssertTrue(app.navigationBars["Edit row"].waitForExistence(timeout: 5))
+    }
+
+    func testEditHomeDragMovesTheCardWithoutOpeningItsSettings() {
+        let (app, tap) = openEditor(holdRefresh: true)
+        let watching = app.buttons["home-edit-home-continueWatching"]
+        let watchlist = app.buttons["home-edit-home-watchlist"]
+        XCTAssertTrue(watchlist.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertLessThan(watching.frame.minY, watchlist.frame.minY)
+        let start = watching.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        let end = watchlist.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85))
+        start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            watching.frame.minY > watchlist.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+        let release = app.buttons["release-editor-refresh"]
+        XCTAssertTrue(release.waitForExistence(timeout: 5))
+        XCTAssertEqual(watching.value as? String, "Nothing to resume right now.")
+        release.tap()
+        XCTAssertTrue(release.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(watching.value as? String, "Nothing to resume right now.")
+        XCTAssertFalse(app.buttons["home-edit-close"].exists)
+        tap("home-edit-done")
+    }
+
+    func testEditHomeDragScrollsPastVisibleArtworkAndKeepsTheDrop() {
+        let (app, tap) = openEditor()
+        let premiere = app.buttons["home-edit-home-server-9:server-00-premieres"]
+        let favorites = app.buttons["home-edit-home-server-9:server-00-favorites"]
+        XCTAssertTrue(premiere.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let start = premiere.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.4))
+        let bottom = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.955))
+        start.press(forDuration: 0.8, thenDragTo: bottom, withVelocity: .slow, thenHoldForDuration: 1.6)
+        XCTAssertTrue(favorites.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertGreaterThan(premiere.frame.midY, favorites.frame.midY)
+        let origin = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.32))
+        origin.press(forDuration: 0.03, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.buttons["home-edit-home-continueWatching"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(favorites.isHittable)
+        XCTAssertFalse(app.buttons["home-edit-close"].exists)
+        tap("home-edit-done")
+    }
+
+    func testEditHomeOptionsAndHeroRestoration() {
+        let (app, tap) = openEditor()
+        tap("home-edit-options")
+        let shuffle = app.switches["home-row-shuffle-daily"]
+        XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
+        XCTAssertEqual(shuffle.label, "Shuffle rows")
+        XCTAssertFalse(app.buttons["home-options-manage"].exists)
+        let preset = app.buttons["home-row-preset"]
+        XCTAssertEqual(preset.value as? String, "Match server")
+        let options = XCTAttachment(screenshot: app.screenshot())
+        options.name = "Home options with row preset"
+        options.lifetime = .keepAlways
+        add(options)
+        preset.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5)).tap()
+        tap("Combined rows")
+        let confirmation = app.staticTexts["Replace your row arrangement?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        if app.buttons["Cancel"].exists {
+            tap("Cancel")
+        } else {
+            // The editor and its options sheet each expose a dismiss region on iPad.
+            app.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.95)).tap()
+        }
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(preset.value as? String, "Match server")
+        XCTAssertTrue(app.switches["home-hide-watched-recently-added"].exists)
+        XCTAssertTrue(app.switches["hero-hide-watched"].exists)
+        XCTAssertFalse(app.buttons["home-options-pins"].exists)
+        shuffle.switches.firstMatch.tap()
+        tap("home-options-pins")
+        for row in ["continueWatching", "watchlist", "upcoming"] {
+            let pin = app.switches["home-row-pin-home-\(row)"]
+            XCTAssertTrue(pin.waitForExistence(timeout: 5))
+            XCTAssertEqual(pin.value as? String, "1")
+        }
+        app.navigationBars["Pinned rows"].buttons.firstMatch.tap()
+        let enabled = app.switches["hero-enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.switches.firstMatch.tap()
+        tap("home-options-hero")
+        app.navigationBars["Hero"].buttons.firstMatch.tap()
+        tap("home-edit-close")
+        if !app.buttons["home-remove-hero"].isHittable { app.swipeDown() }
+        tap("home-remove-hero")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForNonExistence(timeout: 5))
+        tap("home-edit-undo")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForExistence(timeout: 5))
+        tap("home-remove-hero")
+        tap("home-edit-add")
+        tap("home-add-hero")
+        XCTAssertTrue(app.buttons["home-edit-hero"].waitForExistence(timeout: 5))
+        tap("home-edit-done")
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForNonExistence(timeout: 5))
+    }
+
     func testDenseHomeScrollAndDeceleration() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -193,7 +450,7 @@ final class HomeScrollGestureTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(overlaps, 2, "Require multiple independent in-motion row AND artwork deliveries")
     }
 
-    private func checkMinuteHero(_ app: XCUIApplication) {
+    private func checkMinuteHero(_ app: XCUIApplication, minimumSpan: Double = 0) {
         let shot = app.screenshot(), w = 96, h = 144
         let a = XCTAttachment(screenshot: shot)
         a.name = "minute-painted-hero"; a.lifetime = .keepAlways; add(a)
@@ -208,7 +465,7 @@ final class HomeScrollGestureTests: XCTestCase {
             // this specific painted backdrop from labels, skeletons or the shelf bands.
             let bytes = raw.bindMemory(to: UInt8.self)
             return (0..<h).filter { row in
-                var previous = 0, changes = 0
+                var previous = 0, changes = 0, first = w, last = 0
                 for x in 0..<w {
                     let p = (row*w+x)*4
                     let r = Int(bytes[p]), g = Int(bytes[p+1]), b = Int(bytes[p+2])
@@ -216,9 +473,11 @@ final class HomeScrollGestureTests: XCTestCase {
                     if color != 0 {
                         if previous != 0 && previous != color { changes += 1 }
                         previous = color
+                        first = min(first, x)
+                        last = x
                     }
                 }
-                return changes >= 4
+                return changes >= 4 && Double(last - first) >= minimumSpan * Double(w)
             }.count
         }
         XCTAssertGreaterThan(matches, 8, "Shipping hero did not paint the local striped backdrop")
@@ -306,8 +565,8 @@ final class HomeScrollGestureTests: XCTestCase {
     }
 
     /// Validate the shipping poster images, not merely the existence of image views (or a loading skeleton).
-    private func checkPaintedPosters(_ app: XCUIApplication, name: String) {
-        let shot = app.screenshot()
+    private func checkPaintedPosters(_ element: XCUIElement, name: String) {
+        let shot = element.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
         attachment.lifetime = .keepAlways

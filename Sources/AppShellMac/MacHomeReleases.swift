@@ -125,7 +125,9 @@ struct MacHomeReleaseLifecycle: ViewModifier {
         content
             .task(id: request) {
                 guard let request else { model.invalidate(); return }
-                await library.refreshUpcoming()
+                let needsConfirmation = library.home.isGlobalRowEnabled(.upcoming)
+                    && (model.scopeKey != request.scope || model.confirmedReleases == nil) && session.homeWidgetScope != nil
+                await library.refreshUpcoming(force: needsConfirmation)
                 guard !Task.isCancelled, library.active, model.scopeKey == request.scope else { return }
                 library.feeds.releaseRevision = UUID()
             }
@@ -255,6 +257,9 @@ struct MacUpcomingLink: View {
         }
         .modifier(MacBrowseCardInteraction())
         .contextMenu {
+            MacTitleMenuAction(item: release.item) {
+                library.active && library.upcoming.scopeKey == library.releaseScope
+            }
             Button("Hide title", systemImage: "eye.slash") {
                 guard library.active, library.upcoming.scopeKey == library.releaseScope else { return }
                 library.upcoming.hide(release)

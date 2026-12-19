@@ -3,28 +3,44 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry package var usesScrollingAppTabs = false
+}
+#endif
+
 /// Shared navigation arrangement. Hiding a shortcut never disables its content.
 public struct NavigationLibrariesDetailView: View {
     let scope: ProfileLibrariesScope
     let navigation: NavigationStyleSettingsModel
     let includesIndividualLibraries: Bool
     let excludedKeys: Set<String>
+    let automaticallyHiddenKeys: Set<String>?
+    let editLibrary: ((String) -> Void)?
 
     @State private var isReordering = false
     @State private var renamedKey: String?
     @State private var renamedTitle = Text(verbatim: "")
     @State private var showsNameEditor = false
+    #if os(iOS)
+    @State private var addingTabs = false
+    @Environment(\.usesScrollingAppTabs) private var usesScrollingAppTabs
+    #endif
 
     public init(
         scope: ProfileLibrariesScope,
         navigation: NavigationStyleSettingsModel,
         includesIndividualLibraries: Bool = true,
-        excludedKeys: Set<String> = []
+        excludedKeys: Set<String> = [],
+        automaticallyHiddenKeys: Set<String>? = nil,
+        editLibrary: ((String) -> Void)? = nil
     ) {
         self.scope = scope
         self.navigation = navigation
         self.includesIndividualLibraries = includesIndividualLibraries
         self.excludedKeys = excludedKeys
+        self.automaticallyHiddenKeys = automaticallyHiddenKeys
+        self.editLibrary = editLibrary
     }
 
     public var body: some View {
@@ -79,9 +95,9 @@ public struct NavigationLibrariesDetailView: View {
         #if os(iOS)
         let keys = NavigationDestinationDefaults.iOS(
             visibleLibraries: includesIndividualLibraries ? visible : [],
-            hasMusic: AppReleaseChannel.current.isBeta
+            hasMusic: !excludedKeys.contains(NavigationLibraryLayout.musicKey) && AppReleaseChannel.current.isBeta
         )
-        let automaticallyHiddenDestinations = NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: keys)
+        let automaticallyHiddenDestinations = automaticallyHiddenKeys ?? NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: keys)
         #else
         let keys = NavigationRailPlan.customizableKeys(
             visibleLibraries: includesIndividualLibraries ? visible : [], style: navigation.style
@@ -89,7 +105,13 @@ public struct NavigationLibrariesDetailView: View {
         let automaticallyHiddenDestinations: Set<String> = []
         #endif
         let available = navigation.availableNavigationKeys(keys).filter { !excludedKeys.contains($0) }
-        let titles = Self.rowsByKey(visible: visible)
+        let defaults = Self.rowsByKey(visible: visible, editLibrary: editLibrary)
+        let titles = defaults.reduce(into: defaults) { result, entry in
+            let key = entry.key
+            if let name = navigation.libraryLayout.customName(for: key, homeVisibility: scope.homeVisibility.visibility) {
+                result[key]?.title = Text(verbatim: name)
+            }
+        }
         let sections = navigation.librarySections(
             available: available, automaticallyHiddenKeys: automaticallyHiddenDestinations
         )
@@ -100,35 +122,75 @@ public struct NavigationLibrariesDetailView: View {
             ? Set(sections.enabled) : navigation.requiredNavigationKeys
         #endif
 
-        VStack(alignment: .leading, spacing: sectionSpacing) {
-            LiftableReorderList(
-                sections: sections,
-                disabledSectionTitle: Self.hiddenDivider,
-                disabledPlaceholder: Self.hiddenPlaceholder,
-                isLifting: $isReordering,
-                requiredEnabled: requiredEnabled,
-                onMove: { navigation.recordNavigationMove(of: $0) },
-                onRename: {
-                    renamedKey = $0
-                    renamedTitle = titles[$0]?.title ?? Text(verbatim: $0)
-                    showsNameEditor = true
-                },
-                row: { key in
-                    var row = titles[key] ?? LiftableReorderList.Row(title: Text(verbatim: key))
-                    if let name = navigation.libraryLayout.customName(
-                        for: key, homeVisibility: scope.homeVisibility.visibility
-                    ) {
-                        row.title = Text(verbatim: name)
+        let list = LiftableReorderList(
+            sections: sections,
+            disabledSectionTitle: Self.hiddenDivider,
+            disabledPlaceholder: Self.hiddenPlaceholder,
+            isLifting: $isReordering,
+            requiredEnabled: requiredEnabled,
+            onMove: { navigation.recordNavigationMove(of: $0) },
+            onRename: {
+                renamedKey = $0
+                renamedTitle = defaults[$0]?.title ?? Text(verbatim: $0)
+                showsNameEditor = true
+            },
+            row: { key in titles[key] ?? LiftableReorderList.Row(title: Text(verbatim: key)) },
+            onChange: {
+                navigation.applyLibrarySections(
+                    $0, available: available, automaticallyHiddenKeys: automaticallyHiddenDestinations
+                )
+            }
+        )
+
+        #if os(iOS)
+        let overflow = UIDevice.current.userInterfaceIdiom == .phone && !usesScrollingAppTabs
+            ? NavigationDestinationDefaults.iPhoneOverflowKeys(visible: sections.enabled) : []
+        VStack(spacing: 12) {
+            NavigationTabPreview(keys: sections.enabled, overflow: overflow, titles: titles)
+                .settingsSearchAnchor("navigation-order", fallbackFor: sections.disabled.isEmpty ? ["navigation-add-tab"] : [])
+            SettingsSectionGroup {
+                VStack(spacing: 8) {
+                    list.mobileVisibilityButtons(enabledOnly: true, moreBefore: sections.enabled.first(where: overflow.contains))
+                    if !sections.disabled.isEmpty {
+                        Button { addingTabs = true } label: {
+                            Label("Add tab", systemImage: "plus").plozzPageActionLabel()
+                        }
+                        .plozzPageActionButton(role: .secondary)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityIdentifier("navigation-add-tab")
+                        .settingsSearchAnchor("navigation-add-tab")
+                        .padding(.horizontal, MobileSettingsMetrics.rowInset)
+                        .padding(.bottom, MobileSettingsMetrics.rowInset)
                     }
-                    return row
-                },
-                onChange: {
+                }
+                .settingsRowInsets(horizontal: 0, vertical: 0)
+            }
+            if navigation.libraryLayout.order != NavigationLibraryLayout.default.order
+                || !navigation.libraryLayout.hiddenKeys.isEmpty || !navigation.libraryLayout.shownKeys.isEmpty {
+                Button("Reset app tabs") { navigation.resetLibraryLayout() }
+                    .plozzInlineActionButton()
+                    .accessibilityIdentifier("navigation-reset")
+            }
+        }
+        .plozzSheet(isPresented: $addingTabs) {
+            NavigationStack {
+                NavigationTabPicker(
+                    keys: sections.disabled, titles: titles, libraries: visible,
+                    navigation: navigation, visibility: scope.homeVisibility
+                ) { selected in
+                    let current = navigation.librarySections(
+                        available: available, automaticallyHiddenKeys: automaticallyHiddenDestinations
+                    )
+                    let next = selected.reduce(current) { OrderedVisibilityList.enabling($1, in: $0) }
                     navigation.applyLibrarySections(
-                        $0, available: available, automaticallyHiddenKeys: automaticallyHiddenDestinations
+                        next, available: available, automaticallyHiddenKeys: automaticallyHiddenDestinations
                     )
                 }
-            )
-
+            }
+        }
+        #else
+        VStack(alignment: .leading, spacing: sectionSpacing) {
+            list
             Text(footnote)
                 .font(.caption)
                 .plozzForeground(.secondary)
@@ -141,40 +203,19 @@ public struct NavigationLibrariesDetailView: View {
                 } icon: {
                     Image(systemName: "arrow.uturn.backward")
                 }
-                #if !os(iOS)
                 .frame(maxWidth: .infinity)
-                #endif
             }
-            #if os(iOS)
-            .plozzInlineActionButton()
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .contain)
-            .padding(.bottom, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
-            #else
             .buttonStyle(SettingsFormButtonStyle())
-            #endif
             .disabled(isReordering)
         }
+        #endif
     }
 
     /// Content glyphs match navigation; provider and server share the subtitle.
     static func rowsByKey(
-        visible: [AggregatedLibrary]
+        visible: [AggregatedLibrary], editLibrary: ((String) -> Void)? = nil
     ) -> [String: LiftableReorderList<String>.Row] {
-        var rows: [String: LiftableReorderList<String>.Row] = [
-            NavigationLibraryLayout.homeKey: .init(title: Text("Home"), symbolName: "house.fill"),
-            NavigationLibraryLayout.searchKey: .init(title: Text("Search"), symbolName: "magnifyingglass"),
-            NavigationLibraryLayout.watchlistKey: .init(title: Text("Watchlist"), symbolName: "bookmark.fill"),
-            NavigationLibraryLayout.upcomingKey: .init(title: Text("Upcoming"), symbolName: "calendar"),
-            NavigationLibraryLayout.musicKey: .init(title: Text("Music"), symbolName: "music.note"),
-            NavigationLibraryLayout.downloadsKey: .init(title: Text("Downloads"), symbolName: "arrow.down.circle"),
-            NavigationLibraryLayout.settingsKey: .init(title: Text("Settings"), symbolName: "gearshape.fill"),
-            NavigationLibraryLayout.allLibrariesKey: LiftableReorderList<String>.Row(
-                title: Text(AllLibrariesBrowse.title),
-                symbolName: "square.stack.3d.up.fill"
-            )
-        ]
-        rows[NavigationLibraryLayout.liveTVKey] = .init(title: Text("Live TV"), symbolName: "antenna.radiowaves.left.and.right")
+        var rows = builtins.mapValues { LiftableReorderList<String>.Row(title: Text($0.title), symbolName: $0.symbol) }
         for aggregated in NavigationRailPlan.browsableLibraries(visible) {
             rows[aggregated.key] = LiftableReorderList<String>.Row(
                 title: aggregated.library.displayName,
@@ -184,9 +225,26 @@ public struct NavigationLibrariesDetailView: View {
                 subtitle: Text(verbatim: aggregated.serverName),
                 providerMarkInSubtitle: true
             )
+            #if os(iOS)
+            if let editLibrary, LibraryPresentationSettingsView.supportsEditing(aggregated) {
+                rows[aggregated.key]?.mobileAction = { editLibrary(aggregated.key) }
+            }
+            #endif
         }
         return rows
     }
+
+    fileprivate static let builtins: [String: (title: LocalizedStringResource, symbol: String)] = [
+        NavigationLibraryLayout.homeKey: ("Home", "house.fill"),
+        NavigationLibraryLayout.searchKey: ("Search", "magnifyingglass"),
+        NavigationLibraryLayout.watchlistKey: ("Watchlist", "bookmark.fill"),
+        NavigationLibraryLayout.upcomingKey: ("Upcoming", "calendar"),
+        NavigationLibraryLayout.musicKey: ("Music", "music.note"),
+        NavigationLibraryLayout.downloadsKey: ("Downloads", "arrow.down.circle"),
+        NavigationLibraryLayout.settingsKey: ("Settings", "gearshape.fill"),
+        NavigationLibraryLayout.allLibrariesKey: (AllLibrariesBrowse.title, "square.stack.3d.up.fill"),
+        NavigationLibraryLayout.liveTVKey: ("Live TV", "antenna.radiowaves.left.and.right")
+    ]
 
     // MARK: - Copy
 
@@ -200,14 +258,7 @@ public struct NavigationLibrariesDetailView: View {
         defaultValue: "Hidden items appear here. Move them back up or choose Show to restore them.",
         comment: "Empty-state drop target under the Hidden divider."
     )
-    #if os(iOS)
-    private var footnote: LocalizedStringResource { Self.mobileFootnote }
-    private static let mobileFootnote = LocalizedStringResource(
-        "navigationArrangement.footnote.iOS",
-        defaultValue: "Drag to reorder. Hold to rename, hide, or show.",
-        comment: "Instructions for arranging iPhone and iPad navigation tabs."
-    )
-    #else
+    #if !os(iOS)
     private var footnote: LocalizedStringResource {
         navigation.style == .tabBar ? Self.topBarFootnote : Self.sidebarFootnote
     }
@@ -238,6 +289,141 @@ public struct NavigationLibrariesDetailView: View {
         comment: "Shown when library discovery failed while arranging the navigation."
     )
 }
+
+#if os(iOS)
+private struct NavigationTabPreview: View {
+    let keys: [String]
+    let overflow: Set<String>
+    let titles: [String: LiftableReorderList<String>.Row]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            tabs
+            ScrollView(.horizontal) { tabs }.scrollIndicators(.hidden)
+        }
+        .padding(6)
+        .plozzGlassPanel(cornerRadius: 40)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("navigation-tab-preview")
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 2) {
+            ForEach(keys.filter { !overflow.contains($0) }, id: \.self) { key in
+                if let row = titles[key], let symbol = row.symbolName {
+                    tab(row.title, symbol: symbol, selected: key == keys.first)
+                }
+            }
+            if !overflow.isEmpty { tab(Text("More"), symbol: "ellipsis", selected: false) }
+        }
+    }
+
+    private func tab(_ title: Text, symbol: String, selected: Bool) -> some View {
+        Label {
+            title
+                .fixedSize(horizontal: typeSize.isAccessibilitySize, vertical: true)
+        } icon: {
+            Image(systemName: symbol).accessibilityHidden(true)
+        }
+        .labelStyle(PlozzTabLabelStyle())
+        .settingsControlTarget()
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, PlozzTheme.Spacing.xSmall)
+        .background {
+            if selected { Color.clear.settingsGroupSurface(in: Capsule()) }
+        }
+    }
+}
+
+private struct NavigationTabPicker: View {
+    let keys: [String]
+    let titles: [String: LiftableReorderList<String>.Row]
+    let libraries: [AggregatedLibrary]
+    let navigation: NavigationStyleSettingsModel
+    let visibility: HomeLibraryVisibilityModel
+    let add: ([String]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @State private var search = ""
+    @State private var selected: [String] = []
+
+    var body: some View {
+        let available = Set(keys)
+        let matches = libraries.filter { library in
+            available.contains(library.key) && matchesSearch(
+                library.key, title: library.library.localizedTitle,
+                content: [library.library.title, library.serverName, library.accountName]
+            )
+        }
+        let groups = Dictionary(grouping: matches, by: \.accountID)
+        let builtins = keys.filter { key in
+            guard let entry = NavigationLibrariesDetailView.builtins[key] else { return false }
+            return matchesSearch(key, title: entry.title, content: [])
+        }
+        let selection = selected.filter(available.contains)
+        SettingsPageScroll {
+            HomeRowSearchField(prompt: "Search tabs, libraries or sources", query: $search)
+            if !builtins.isEmpty {
+                SettingsSectionGroup("App") {
+                    ForEach(builtins, id: \.self) { choice($0) }
+                }
+            }
+            ForEach(groups.keys.sorted(), id: \.self) { id in
+                if let group = groups[id], let first = group.first {
+                    SettingsSectionGroup(verbatim: first.serverName) {
+                        ForEach(group) { library in choice(library.key) }
+                    }
+                }
+            }
+            if builtins.isEmpty, matches.isEmpty {
+                Text("No matching tabs.").settingsHelperText()
+            }
+        }
+        .navigationTitle("Add tab")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close", systemImage: "xmark") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done", systemImage: "checkmark") {
+                    add(selection)
+                    dismiss()
+                }
+                .disabled(selection.isEmpty)
+                .accessibilityIdentifier("navigation-add-done")
+            }
+        }
+    }
+
+    private func matchesSearch(_ key: String, title: LocalizedStringResource?, content: [String]) -> Bool {
+        guard !search.isEmpty else { return true }
+        let localizedTitle = title.map { SettingsSearchLabel.localized($0).resolved(locale: locale) }
+        let alias = navigation.libraryLayout.customName(for: key, homeVisibility: visibility.visibility)
+        let text = (content + [localizedTitle, alias].compactMap { $0 }).joined(separator: " ")
+        return search.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains(String($0)) }
+    }
+
+    @ViewBuilder private func choice(_ key: String) -> some View {
+        if let row = titles[key] {
+            let included = selected.contains(key)
+            Button {
+                if included { selected.removeAll { $0 == key } }
+                else { selected.append(key) }
+            } label: {
+                HStack(spacing: 12) {
+                    if let symbol = row.symbolName { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) }
+                    row.title
+                    Spacer()
+                    Image(systemName: included ? "checkmark" : "plus.circle").accessibilityHidden(true)
+                }
+            }
+            .settingsActionRow()
+            .accessibilityAddTraits(included ? .isSelected : [])
+        }
+    }
+}
+#endif
 
 struct NavigationNameEditor: View {
     let key: String

@@ -5,6 +5,7 @@ import MetadataKit
 import RatingsService
 import SharedRendering
 import SwiftUI
+import TrackerRuntime
 
 extension Array where Element == ArtworkReference {
     var uniqueArtwork: [ArtworkReference] {
@@ -45,24 +46,43 @@ struct MacArtworkPreferences: View {
 
 extension MacMetadataRuntime {
     func mayEnrich(_ item: MediaItem, in session: MacSession) -> Bool {
+        item.locallyValidatedPlayableSource && mayResolveArtwork(item, in: session)
+    }
+
+    fileprivate func mayResolveArtwork(_ item: MediaItem, in session: MacSession) -> Bool {
         guard acceptsOnlineLookups, !OfflineMode.shared.isEnabled, !session.switchingProfile,
-              session.activeProfile?.isKids == false, let root = session.library,
+              session.activeProfile?.isKids == false, let root = session.library, root.active,
               !item.isPersonalVideo, !item.isExtra, !item.isTrailer, item.allowsTitleBasedMetadataMatching,
-              !item.opensExternalSource, item.locallyValidatedPlayableSource,
-              let account = item.sourceAccountID, root.source(account)?.active == true,
-              root.discoveryScope.allows(accountID: account, libraryID: item.libraryID) else { return false }
-        return !item.providerIDs.isEmpty
+              !item.opensExternalSource else { return false }
+        if let account = item.sourceAccountID {
+            guard root.source(account)?.active == true,
+                  root.discoveryScope.allows(accountID: account, libraryID: item.libraryID) else { return false }
+        }
+        if item.locallyValidatedPlayableSource { return item.sourceAccountID != nil && !item.providerIDs.isEmpty }
+
+        // Saved catalog titles have an alias, not necessarily a library account or playback ID.
+        guard item.watchlistAliasID != nil, item.isNotInLibraryDiscovery, root.universal != nil,
+              item.kind == .movie || item.kind == .series else { return false }
+        return !item.providerIDs.isEmpty || MediaAliasWeakEvidence(kind: item.kind, title: item.title, year: item.productionYear) != nil
     }
 
     func onlineArtwork(for item: MediaItem, placements: [ArtworkPlacement], language: String,
                        session: MacSession) async -> URL? {
-        guard !Task.isCancelled, item.supportsExternalArtworkLookup, mayEnrich(item, in: session),
-              let root = session.library, let owner = root.source(item.sourceAccountID), owner.authorized else { return nil }
+        guard item.supportsExternalArtworkLookup, let root = session.library,
+              let owner = root.source(item.sourceAccountID) else { return nil }
         let revision = credentialRevision
+        func authorized() -> Bool {
+            guard !Task.isCancelled, revision == credentialRevision, session.library === root,
+                  root.source(item.sourceAccountID) === owner, mayResolveArtwork(item, in: session),
+                  owner.authorized else { return false }
+            if item.locallyValidatedPlayableSource { return true }
+            guard let tracker = root.universal, tracker.authorized,
+                  tracker.universalWatchlist.activeProfileID == session.profileID else { return false }
+            return tracker.universalWatchlistMembership(item)
+        }
+        guard authorized() else { return nil }
         let url = await artwork.artworkURL(for: item, placements: placements, language: language)
-        guard !Task.isCancelled, revision == credentialRevision, session.library === root,
-              root.source(item.sourceAccountID) === owner, owner.authorized, mayEnrich(item, in: session) else { return nil }
-        return url
+        return authorized() ? url : nil
     }
 
     func enrich(_ item: MediaItem, owner: MacLibrary, session: MacSession, language: String) async -> MediaItem {
@@ -124,6 +144,9 @@ struct MacPreferredArtwork<Content: View>: View {
         let locale: String
         let area: ArtworkArea
         let identifiers: [String: String]
+        let title: String
+        let year: Int?
+        let kind: MediaItemKind
     }
     @State private var resolved: (Scope, URL?)?
 
@@ -132,11 +155,11 @@ struct MacPreferredArtwork<Content: View>: View {
         let preferences = session.viewer?.cards.artwork ?? .default
         let preferred = preferences.prefersOnlineArtwork(in: area, placement: placements.first)
         let eligible = (preferred || local.isEmpty) && !session.spoilers.shouldHideThumbnail(for: item)
-            && item.supportsExternalArtworkLookup && runtime.mayEnrich(item, in: session)
+            && item.supportsExternalArtworkLookup && runtime.mayResolveArtwork(item, in: session)
         let scope = eligible ? Scope(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
                                      placements: placements, policy: runtime.providers.settings,
                                      revision: runtime.credentialRevision, locale: locale.identifier, area: area,
-                                     identifiers: item.providerIDs) : nil
+                                     identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind) : nil
         let supplemental = resolved.flatMap { $0.0 == scope ? $0.1 : nil }
         content(supplemental.map { url in [.remote(url)] + local.filter { $0 != .remote(url) } } ?? local)
             .environment(\.macArtworkSelectionPending, scope != nil && resolved?.0 != scope)

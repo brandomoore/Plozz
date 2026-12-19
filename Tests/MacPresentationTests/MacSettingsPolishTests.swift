@@ -147,6 +147,8 @@ final class MacSettingsPolishTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.releaseNotes = ReleaseNotesModel(catalog: .empty, currentReleaseID: nil,
+                                                 store: ReleaseNotesStore(defaults: defaults))
         session.restore { AccountStore(secureStore: InMemorySecureStore()) }
         session.choosingServer = true
         let server = MediaServer(id: "fixture", name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")),
@@ -232,11 +234,20 @@ final class MacSettingsPolishTests: XCTestCase {
             try checkSelection(capture("inactive"))
             window.makeKeyAndOrderFront(nil)
             if theme == .light {
-                try click(window, at: .init(x: 264, y: 580 - 367))
-                await Task.yield()
-                host.layoutSubtreeIfNeeded()
-                _ = try capture("expanded-labels")
-                try await choose("Off") { try queueClick(window, at: .init(x: 701, y: 580 - 411)) }
+                func formScroll(in view: NSView) -> NSScrollView? {
+                    if let scroll = view as? NSScrollView, scroll.bounds.width > host.bounds.width / 2,
+                       let document = scroll.documentView, document.bounds.height > scroll.bounds.height { return scroll }
+                    return view.subviews.lazy.compactMap(formScroll).first
+                }
+                let form = try XCTUnwrap(formScroll(in: host))
+                let document = try XCTUnwrap(form.documentView)
+                let offset = form.contentView.bounds.height * 0.75
+                form.contentView.scroll(to: .init(x: 0, y: document.isFlipped ? offset : document.bounds.height - offset - form.bounds.height))
+                form.reflectScrolledClipView(form.contentView)
+                let labels = try await renderedPoint("Card labels", in: host)
+                try click(window, at: labels)
+                let rows = try await renderedPoint("Home rows", in: host, capture: "expanded-labels")
+                try await choose("Off") { try queueClick(window, at: .init(x: 701, y: rows.y)) }
                 try await wait("The Home rows picker did not apply") {
                     viewer.cards.captions.customization(in: .home) == .hide
                 }
@@ -248,7 +259,8 @@ final class MacSettingsPolishTests: XCTestCase {
             try command("f", 3)
             for (query, id) in [("rewind on resume", "resume-rewind"), ("search results labels", "card-label-view-search"),
                                 ("related titles", "mac-related"), ("movie show logo size", "detail-logo-size"),
-                                ("movie details IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings")] {
+                                ("movie details IMDb", "detail-rating-source-imdb"), ("show content ratings", "content-ratings"),
+                                ("show release notes on startup", "release-notes-startup")] {
                 try await wait("Search didn't receive keyboard focus") { field(in: host)?.currentEditor() != nil }
                 let editor = try XCTUnwrap(field(in: host)?.currentEditor() as? NSTextView)
                 editor.insertText(query, replacementRange: .init(location: 0, length: editor.string.utf16.count))
@@ -277,6 +289,7 @@ final class MacSettingsPolishTests: XCTestCase {
                 XCTAssertFalse(viewer.related.enabled)
                 XCTAssertEqual(viewer.detailPage.settings, .default)
                 XCTAssertTrue(viewer.contentRatings.showsRatings)
+                XCTAssertTrue(session.releaseNotes.showsOnStartup)
             }
         }
     }
@@ -687,8 +700,8 @@ final class MacSettingsPolishTests: XCTestCase {
 
         let auth = SiloAuthentication(baseURL: try XCTUnwrap(URL(string: "https://silo.example.test")),
                                       http: OnboardingPreviewHTTP(approved: true))
-        let challenge = try await auth.beginPairing(platform: "macOS")
-        let poll = try await auth.poll(challenge)
+        let challenge = try await auth.beginPairing()
+        let poll = try await auth.poll(challenge, deviceID: "test")
         let tokens = try XCTUnwrap(poll.tokens)
         let profiles = try await auth.profiles(token: tokens.access_token)
         let login = try await auth.makeSession(tokens: tokens, profile: XCTUnwrap(profiles.first { !$0.has_pin }),

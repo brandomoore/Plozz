@@ -105,71 +105,9 @@ enum LiveTVMultiviewGeometry {
             return packedFrame(index: index, ratios: ratios, area: area, layout: layout, gap: isEditing ? 24 : 8)
         }
         #endif
-        if layout == .mainAndStack {
-            let gap = min(CGFloat(16), max(0, min(area.width, area.height) / 12))
-            let sideWidth = area.width * 0.28
-            let mainWidth = area.width - sideWidth - gap
-            let slot: CGRect
-            if id == primary {
-                slot = CGRect(x: area.minX, y: area.minY, width: mainWidth, height: area.height)
-            } else {
-                let count = CGFloat(ordered.count - 1)
-                let height = (area.height - gap * (count - 1)) / count
-                slot = CGRect(
-                    x: area.maxX - sideWidth, y: area.minY + CGFloat(index - 1) * (height + gap),
-                    width: sideWidth, height: height)
-            }
-            return isEditing ? contentFrame(in: slot, aspectRatio: aspectRatio) : slot
-        }
-        if layout == .sideBySide {
-            #if os(tvOS)
-            let gap: CGFloat = isEditing ? 0 : 8
-            #else
-            let gap: CGFloat = 0
-            #endif
-            let horizontal = area.width >= area.height
-            let slot: CGRect
-            if ordered.count > 2 {
-                let row = index / 2
-                let columns = min(2, ordered.count - row * 2)
-                let width = (area.width - gap * CGFloat(columns - 1)) / CGFloat(columns)
-                let height = (area.height - gap) / 2
-                slot = CGRect(
-                    x: area.minX + CGFloat(index % 2) * (width + gap),
-                    y: area.minY + CGFloat(row) * (height + gap),
-                    width: width, height: height)
-            } else if horizontal {
-                let width = (area.width - gap) / 2
-                slot = CGRect(
-                    x: area.minX + CGFloat(index) * (width + gap), y: area.minY,
-                    width: width, height: area.height)
-            } else {
-                let height = (area.height - gap) / 2
-                slot = CGRect(
-                    x: area.minX, y: area.minY + CGFloat(index) * (height + gap),
-                    width: area.width, height: height)
-            }
-            return isEditing ? contentFrame(in: slot.insetBy(dx: 8, dy: 8), aspectRatio: aspectRatio) : slot
-        }
-        guard id != primary else {
-            return isEditing ? contentFrame(in: area, aspectRatio: aspectRatio) : area
-        }
-        let insetBounds = insetPlacementBounds(in: area)
-        let count = CGFloat(ordered.count - 1)
-        let spacing: CGFloat = 12
-        let availableHeight = max(1, insetBounds.height - 32 - spacing * (count - 1))
-        let width = min(insetBounds.width * CGFloat(insetSize.fraction), availableHeight / count * 16 / 9)
-        let height = width * 9 / 16
-        let left = corner == .topLeading || corner == .bottomLeading
-        let atTop = corner == .topLeading || corner == .topTrailing
-        let columnHeight = height * count + spacing * (count - 1)
-        let top = atTop ? insetBounds.minY + 16 : insetBounds.maxY - columnHeight - 16
-        let slot = CGRect(
-            x: left ? insetBounds.minX + 16 : insetBounds.maxX - width - 16,
-            y: top + CGFloat(index - 1) * (height + spacing),
-            width: width, height: height
-        )
-        return isEditing ? contentFrame(in: slot, aspectRatio: aspectRatio) : slot
+        let slot = layout.slot(index: index, count: ordered.count, in: area, corner: corner, insetSize: insetSize)
+        guard isEditing else { return slot }
+        return contentFrame(in: layout == .sideBySide ? slot.insetBy(dx: 8, dy: 8) : slot, aspectRatio: aspectRatio)
     }
 
     static func focusFrame(
@@ -208,10 +146,6 @@ enum LiveTVMultiviewGeometry {
         let width = min(area.width, area.height * ratio)
         let height = width / ratio
         return CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
-    }
-
-    private static func insetPlacementBounds(in area: CGRect) -> CGRect {
-        contentFrame(in: area, aspectRatio: 16 / 9)
     }
 
     private static func validAspectRatio(_ ratio: CGFloat?) -> CGFloat {

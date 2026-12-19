@@ -4,6 +4,7 @@ import CoreNetworking
 import EnginePlozzigenMac
 import FeatureWatchlistCore
 import Foundation
+import MDBListService
 import ProviderPlex
 import TrackerRuntime
 
@@ -104,6 +105,22 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
             let settings = metadata.load()
             return try await PublicMetaDBCatalogResolver.episodeIdentity(content, metadataSettings: settings) { [weak self] in
                 self?.authorized == true && self?.metadata.load() == settings
+            }
+        }
+        services.mdbList.trackingViewerScope = { [weak self] in self?.watchMutationServerScope }
+        services.mdbList.permitsTracking = { [weak self] in
+            guard let self else { return false }
+            return authorized && !historyProfile.isKids && self.profiles.activeNamespace == self.services.mdbList.namespace
+        }
+        services.mdbList.resolveTrackingEpisode = { [weak self] series, season, episode in
+            try await self?.services.publicMetaDB.resolveEpisodeIdentity?(
+                .init(tmdbID: series, mediaType: .tv, season: season, episode: episode)
+            )
+        }
+        services.mdbList.onConnectionChanged = { [weak self] in
+            Task { [weak self] in
+                guard let self, authorized, ready else { return }
+                await trackerWatchlistRegistrationChanged()
             }
         }
         trackerWatchHistory.libraryIndex = identityIndex.identitySnapshotStore
@@ -233,8 +250,12 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     }
 
     func makeSession(_ reader: any TrackerHistorySyncReading) -> TrackerHistoryImportSession {
+        makeSession(reader, purpose: .enrollment)
+    }
+
+    func makeSession(_ reader: any TrackerHistorySyncReading, purpose: TrackerHistoryImportSession.Purpose) -> TrackerHistoryImportSession {
         makeTrackerHistoryImportSession(
-            tracker: reader, reconciler: reconciler, syncStore: store,
+            tracker: reader, purpose: purpose, reconciler: reconciler, syncStore: store,
             index: { [index = identityIndex.identitySnapshotStore] in index.current },
             isPlexIdentityResolved: { [weak self] in self?.hasResolvedPlexIdentity($0) == true },
             isAuthorized: { [weak self] in self?.authorized == true }
@@ -252,17 +273,10 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
     }
 
     private func exportSource() -> TrackerServerHistorySource {
-        let scope = watchMutationServerScope
-        return TrackerServerHistorySource(
-            scope: scope, accounts: accounts.map { .init(account: $0) },
-            resolveProvider: { [weak self] id in
-                guard let provider = self?.provider(forAccountID: id) else { throw TrackerHistoryError.scopeChanged }
-                return provider
-            },
-            isAuthorized: { [weak self] in
-                self?.authorized == true && self?.trackerWatchHistory.enabled == false && self?.watchMutationServerScope == scope
-            },
-            isPlaying: { [reconciler] in await reconciler.isLiveSession(accountID: $0, itemID: $1, serverScope: scope) }
+        makeTrackerHistoryExportSource(
+            reconciler: reconciler,
+            isPlexIdentityResolved: { [weak self] in self?.hasResolvedPlexIdentity($0) == true },
+            isAuthorized: { [weak self] in self?.authorized == true }
         )
     }
 
@@ -317,11 +331,12 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         let action: MediaItemAction = played ? .markWatched : .markUnwatched
         guard authorized, let id = item.sourceAccountID, provider(forAccountID: id) != nil,
               !trackerWatchHistory.enabled || MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item),
-              let mutation = WatchMutationFactory.playedToggle(
+              var mutation = WatchMutationFactory.playedToggle(
                 item: item, played: played, primaryAccountID: id,
                 additionalSources: identityIndex.identitySnapshot.sourceRefs(for: item),
                 crossServerSync: playback.settings.syncWatchAcrossServers && !trackerWatchHistory.enabled
               )?.bindingServerScope(watchMutationServerScope) else { throw AppError.accessRestricted }
+        mutation.trackerEdit = services.mdbList.historyEdit(item: item, watched: played, at: mutation.capturedAt)
         guard await reconciler.enqueue(reconciler.preparingSourceDelivery(mutation)) else { throw AppError.invalidResponse }
         await updateDownloads(mutation)
         await reconciler.drain()

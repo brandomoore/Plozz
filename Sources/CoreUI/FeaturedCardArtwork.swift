@@ -81,10 +81,12 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let subtitle: LocalizedStringResource?
     private let release: UpcomingRelease?
     private let video: Video
+    private var isLayoutSample = false
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.plozzSeerConnected) private var seerConnected
     @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
     @Environment(\.locale) private var locale
@@ -118,6 +120,11 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private var title: Text {
         spoilerSettings.shouldHideText(for: item)
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
+    }
+
+    private var listMark: MediaLibraryMark? {
+        guard !isLayoutSample, item.discoverySources.contains(.mdbList) else { return nil }
+        return MediaLibraryMark.mark(for: item, seerConnected: seerConnected)
     }
 
     private var metadata: Text? {
@@ -154,6 +161,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(subtitle.map { Text($0) } ?? Text(verbatim: metadata(rating: item.officialRating)))
+        .accessibilityHint(listMark.map { Text($0.accessibilityLabel) } ?? Text(verbatim: ""), isEnabled: listMark != nil)
     }
 
     private var releasePictureHeight: CGFloat? {
@@ -166,12 +174,12 @@ public struct FeaturedCardArtwork<Video: View>: View {
         return FallbackAsyncImage(
             references: spoilerSettings.shouldHideThumbnail(for: item)
                 ? item.protectedSeriesArtworkReferences() : item.artworkReferences(for: .homeHero)
-                    + (isRelease ? item.artworkReferences(for: .poster) : []),
-            variant: .posterCard,
-            previewVariant: .posterPreview,
+                    + (isRelease || isLayoutSample ? item.artworkReferences(for: .poster) : []),
+            variant: isLayoutSample ? .posterPreview : .posterCard,
+            previewVariant: isLayoutSample ? nil : .posterPreview,
             artworkPolicy: artworkPolicy.forPlacement(.homeHero),
-            asyncFallbackURL: { [item, spoilerSettings, language = artworkPolicy.artworkLanguage] in
-                guard !spoilerSettings.shouldHideThumbnail(for: item) else { return nil }
+            asyncFallbackURL: { [item, spoilerSettings, isLayoutSample, language = artworkPolicy.artworkLanguage] in
+                guard !isLayoutSample, !spoilerSettings.shouldHideThumbnail(for: item) else { return nil }
                 return await ArtworkSession.resolveArtwork(background: false) {
                     if isRelease {
                         guard item.supportsExternalArtworkLookup else { return nil }
@@ -180,8 +188,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                     return await ArtworkRouter.shared.portraitHeroArtworkURL(for: item, language: language)
                 }
             },
-            onResolveReference: { resolvedArtwork = $0 },
-            pinIdentity: "\(item.stablePresentationID)|\(isRelease ? "release" : "featured")",
+            onResolveReference: { if !isLayoutSample { resolvedArtwork = $0 } },
+            pinIdentity: isLayoutSample ? nil : "\(item.stablePresentationID)|\(isRelease ? "release" : "featured")",
             content: { picture($0) }
         ) {
             placeholder
@@ -201,8 +209,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 fallbackWidth: size.width,
                 title: spoilerSettings.shouldHideText(for: item)
                     ? .localized(spoilerSettings.maskedTitle(for: item)) : .content(item.title),
-                subtitle: subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
-                    ?? metadata(rating: item.officialRating),
+                subtitle: nativeSubtitle,
                 overlay: layers(scrimOutset: 40) {
                     if let image {
                         picture(Image(uiImage: image))
@@ -218,6 +225,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
             .frame(width: size.width, height: size.height)
         }
     }
+
+    private var nativeSubtitle: String {
+        let value = subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
+            ?? metadata(rating: item.officialRating)
+        guard let listMark else { return value }
+        let status = NativePosterText.localized(listMark.accessibilityLabel).resolve(locale: locale)
+        return [value, status].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
     #endif
 
     private func layers<Artwork: View>(
@@ -232,6 +247,11 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 .allowsHitTesting(false)
             scrim(outset: scrimOutset)
                 .allowsHitTesting(false)
+            if listMark != nil {
+                MediaCardPlaybackIndicators(item: item, showsProgressBar: false, badgeInset: metrics.cardInset)
+                    .statusOnly
+                    .frame(width: size.width, height: size.height)
+            }
             Group {
                 if let release {
                     ReleaseCardCaption(width: size.width, cue: release.cardCue,
@@ -243,7 +263,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
-                        FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
+                        FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
+                                         isLayoutSample: isLayoutSample)
                         if let metadata {
                             FeaturedCardCaptionText(text: metadata, role: .metadata)
                         }
@@ -306,6 +327,7 @@ private struct FeaturedCardLogo: View {
     let size: CGSize
     let artwork: ArtworkReference?
     var releasePictureHeight: CGFloat?
+    var isLayoutSample = false
     private var compact: Bool { releasePictureHeight != nil }
     @Environment(\.plozzMetrics) private var metrics
     @State private var logoTone: ResolvedLogoTone?
@@ -327,7 +349,7 @@ private struct FeaturedCardLogo: View {
     var body: some View {
         HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
-            asyncFallbackURL: HeroLogoFallback(for: item, localizedResolve: { [item] language in
+            asyncFallbackURL: isLayoutSample ? nil : HeroLogoFallback(for: item, localizedResolve: { [item] language in
                 await ArtworkSession.resolveArtwork(background: false) {
                     await ArtworkRouter.shared.artworkURL(.logo, for: item, language: language)
                 }
@@ -419,6 +441,12 @@ struct FeaturedCardCaptionText: View {
 }
 
 public extension FeaturedCardArtwork where Video == EmptyView {
+    static func layoutSample(item: MediaItem, size: CGSize, spoilers: SpoilerSettings) -> Self {
+        var sample = Self(item: item, size: size, spoilerSettings: spoilers, usesNativeClipping: true)
+        sample.isLayoutSample = true
+        return sample
+    }
+
     init(
         item: MediaItem, size: CGSize, spoilerSettings: SpoilerSettings = .default,
         usesNativeClipping: Bool = false

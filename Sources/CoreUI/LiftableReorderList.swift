@@ -36,6 +36,9 @@ public struct LiftableReorderList<Element: Hashable>: View {
         /// Optional trailing detail line, e.g. the server a library came from.
         public var detail: Text?
         public var subtitle: Text?
+        #if os(iOS)
+        public var mobileAction: (() -> Void)?
+        #endif
 
         public init(
             title: Text,
@@ -241,8 +244,26 @@ public struct LiftableReorderList<Element: Hashable>: View {
     }
     #else
     @ScaledMetric(relativeTo: .body) private var mobileRowHeight: CGFloat = 54
+    private var showsVisibilityButtons = false
+    private var enabledOnly = false
+    private var moreBefore: Element?
+
+    /// A visual overflow boundary is not a second reorder section. All items
+    /// on both sides stay enabled and share the same native drag destinations.
+    public func mobileVisibilityButtons(enabledOnly: Bool = false, moreBefore: Element? = nil) -> Self {
+        var copy = self
+        copy.showsVisibilityButtons = true
+        copy.enabledOnly = enabledOnly
+        copy.moreBefore = moreBefore
+        return copy
+    }
 
     private func height(for item: OrderedVisibilityList.ListItem<Element>) -> CGFloat {
+        if showsVisibilityButtons {
+            guard let element = item.element else { return mobileRowHeight * 0.7 }
+            return mobileRowHeight * (row(element).subtitle == nil ? 1 : 1.3)
+                + (element == moreBefore ? mobileRowHeight * 0.6 : 0)
+        }
         if case let .element(element) = item, row(element).subtitle != nil {
             return mobileRowHeight * 1.5
         }
@@ -250,7 +271,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
     }
 
     public var body: some View {
-        let items = allowsHiding
+        let items = allowsHiding && !enabledOnly && !(showsVisibilityButtons && sections.disabled.isEmpty)
             ? OrderedVisibilityList.listItems(for: sections)
             : sections.enabled.map(OrderedVisibilityList.ListItem.element)
         Group {
@@ -347,6 +368,8 @@ public struct LiftableReorderList<Element: Hashable>: View {
                 let item = parent.items[path.row]
                 let owner = parent.owner
                 let environment = environment
+                let next = parent.items.indices.contains(path.row + 1) ? parent.items[path.row + 1].element : nil
+                let separator = !owner.showsVisibilityButtons || (next != nil && next != owner.moreBefore)
                 cell.backgroundColor = .clear
                 cell.selectionStyle = .none
                 cell.showsReorderControl = item.element != nil
@@ -355,7 +378,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: item == .divider ? .bottomLeading : .leading)
                         .padding(.vertical, item == .disabledPlaceholder ? 6 : 0)
-                        .overlay(alignment: .bottom) { if item.element != nil { Divider() } }
+                        .overlay(alignment: .bottom) { if item.element != nil, separator { Divider() } }
                         .environment(\.self, environment)
                 }.margins(.all, 0)
                 // Hosting replaces contentView. Bind the menu to the hosted label, not the cell's drag grip.
@@ -446,13 +469,15 @@ public struct LiftableReorderList<Element: Hashable>: View {
             let isEnabled = sections.enabled.contains(element)
             let destinationStyle: HierarchicalShapeStyle = isEnabled ? .primary : .secondary
             let label = HStack {
-                ReorderRank(
-                    rank: sections.enabled.firstIndex(of: element).map { $0 + 1 },
-                    maximumRank: sections.enabled.count,
-                    minimumWidth: 0
-                )
-                .font(.caption)
-                .plozzForeground(.secondary)
+                if !showsVisibilityButtons {
+                    ReorderRank(
+                        rank: sections.enabled.firstIndex(of: element).map { $0 + 1 },
+                        maximumRank: sections.enabled.count,
+                        minimumWidth: 0
+                    )
+                    .font(.caption)
+                    .plozzForeground(.secondary)
+                }
                 if let providerKind = content.providerKind, !content.providerMarkInSubtitle {
                     ProviderBrandMark(
                         provider: providerKind,
@@ -495,7 +520,52 @@ public struct LiftableReorderList<Element: Hashable>: View {
             .contentShape(Rectangle())
             .id(element)
             .accessibilityFocused($accessibilityFocusedElement, equals: element)
-            if usesNativeMenu {
+            if showsVisibilityButtons {
+                VStack(spacing: 0) {
+                    if moreBefore == element {
+                        HStack(spacing: 10) {
+                            PlozzDivider()
+                            Label("More", systemImage: "ellipsis")
+                                .labelStyle(.titleAndIcon)
+                                .font(.footnote.weight(.semibold))
+                                .fixedSize()
+                                .plozzForeground(.secondary)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("navigation-more-divider")
+                            PlozzDivider()
+                        }
+                        .frame(height: mobileRowHeight * 0.6)
+                    }
+                    HStack(spacing: 4) {
+                        Button {
+                            perform(isEnabled ? .hide : .show, on: element)
+                        } label: {
+                            Image(systemName: isEnabled ? "minus.circle" : "plus.circle")
+                                .font(.title3)
+                                .settingsControlTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isEnabled ? Text("Hide \(content.title)") : Text("Show \(content.title)"))
+                        .disabled(isEnabled && requiredEnabled.contains(element))
+                        #if os(iOS)
+                        if let action = content.mobileAction {
+                            Button(action: action) {
+                                SettingsDisclosureLabel { label }
+                                    .settingsControlTarget()
+                                    .padding(.trailing, PlozzTheme.Spacing.small)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            label
+                        }
+                        #else
+                        label
+                        #endif
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+            } else if usesNativeMenu {
                 label
             } else {
                 label.contextMenu { rowMenu(element) }

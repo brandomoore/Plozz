@@ -63,6 +63,10 @@ Home places its horizontal mute/profile group inside one native toolbar item,
 so toolbar item padding cannot change the shared action gap. Native vertical
 toolbar placement and iPad tab/sidebar integration stay with the system.
 
+`HomeEditCardSurfaces` shares one page-aligned texture of Home's artwork gradient
+across the editor. `homeEditCardSurface()` uses it for an opaque card, so text
+and artwork never show through the lifted row. Gradient Off uses the raised fill.
+
 `HomeRowPreviewView` renders the actual Home rail presentation, not a separately
 scaled card sample. TV uses `MediaRowView`; mobile Home and the preview share
 `PlozziOSHomeRailLayout`, `PlozziOSMediaSection` and `PlozziOSMediaRailScroll`.
@@ -112,6 +116,10 @@ cache that every feature module reuses on tvOS and iOS/iPadOS — guarded behind
 Mobile Settings roots and detail pages share `MobileSettingsMetrics`: 16-point
 page/row insets, 28-point section gaps, 52-point minimum rows and 26-point
 continuous group corners. Rows grow with their content and Dynamic Type.
+`SettingsSectionGroup` measures the first and last text baselines at the actual
+row width. Wrapped text gets 12 points above and below, including error and
+status messages. Do not add local vertical padding to text rows. Shared controls
+mark their built-in clearance, and rows with explicit insets keep those insets.
 Each updating library in the Settings scan card gets the normal row padding above
 its name and below its counts; the bar keeps the group's full content width.
 [Settings copy and placement](../../docs/swiftui-guidelines.md#settings-copy-and-placement)
@@ -273,9 +281,13 @@ left or right edge. Text-only task actions may remain horizontal; use the native
 rather than moving the exit action to a different axis. Validate with
 the iOS 27.1 SDK or later, not merely a Duo runtime running an older-SDK build.
 Mobile settings actions inside `SettingsSectionGroup` use `settingsActionRow()`.
-It puts the group's 16-point horizontal and 10-point vertical insets inside the
-button's hit area, with a 52-point minimum height. A container value tells
+It puts the group's 16-point horizontal insets inside the button's hit area.
+Single-line actions use 10 points above and below; wrapped titles and rows
+with subtitles use 16. Both keep a 52-point minimum height. A container value tells
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
+
+`PlozziOSSearchField` shares Search's capsule, focus, contrast fallback and
+clear button with the mobile Home pickers. The host owns placement and cancellation.
 
 Use `.settingsMenuPicker()` for a plain mobile Settings `Picker` and
 `SettingsControlMenu` for a custom value or a menu with additional actions.
@@ -1088,6 +1100,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   confirmed. After PIN entry the keypad stays in place until Home appears.
   Only selections that never presented a PIN use the centered avatar.
   The portrait stack and landscape columns scroll at constrained heights.
+  The picker's native toolbar Close button stays above the scrolling PIN pad and returns
+  to the profile picker without completing the switch.
   The mobile PIN row groups the avatar, name and vertically centered lock.
   The submission indicator reserves space outside that group, so it neither
   separates the avatar from the name nor shifts the keypad when it appears.

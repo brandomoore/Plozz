@@ -7,6 +7,10 @@ package enum DecodedSongTap {
         // Remote HLS would fetch the server's segments a second time, which
         // can interrupt playback on Plex transcodes. Only use local decoders.
         guard engine.videoRoute == .loopback || engine.videoRoute == .software else { return nil }
+        #if os(tvOS)
+        // HDMI passthrough must not start a second decoder just for song recognition.
+        guard engine.videoRoute != .software || engine.audioDelivery != .streamCopy else { return nil }
+        #endif
         let tap = engine.installAudioTap(channels: .downmix)
         guard engine.audioTapHasDeliverySource else {
             engine.removeAudioTap()

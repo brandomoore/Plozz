@@ -44,7 +44,7 @@ test("AASA retains pairing and verifies native HTTPS authentication", async () =
   assert.deepEqual(aasa.webcredentials.apps, ["N8Z5T4AK3X.com.thatcube.Plozz"]);
 });
 
-for (const tracker of ["trakt", "wetrakr"]) {
+for (const tracker of ["trakt", "wetrakr", "mdblist"]) {
 test(`${tracker} OAuth fallback never reflects a code or state and prevents caching/referrers`, async () => {
   const response = await worker.fetch(new Request(`https://plozz.app/auth/${tracker}/callback?code=secret-code&state=secret-state`));
   assert.equal(response.status, 200);
@@ -57,6 +57,14 @@ test(`${tracker} OAuth fallback never reflects a code or state and prevents cach
   assert.ok(!body.includes("secret-state"));
 });
 }
+
+test("MDBList callback wildcard leaves similarly prefixed pages with the origin", async (t) => {
+  const request = new Request("https://plozz.app/auth/mdblist/callback-help");
+  const page = new Response("Origin content");
+  const origin = t.mock.method(globalThis, "fetch", async () => page);
+  assert.equal(await worker.fetch(request), page);
+  assert.equal(origin.mock.calls.at(0).arguments[0], request);
+});
 
 test("The worker does not claim unrelated pages", async () => {
   assert.equal((await worker.fetch(new Request("https://plozz.app/unrelated"))).status, 404);

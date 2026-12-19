@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import FeatureMusicCore
 import Foundation
 import Observation
 
@@ -42,10 +43,18 @@ struct MacMusicScope {
         guard isCurrent(in: session) else { return }
         session.playTracks(tracks, startingAt: index, shuffled: shuffled, from: self)
     }
+
+    func tracks(in id: String, playlist: Bool, session: MacSession) async throws -> [MusicTrack] {
+        guard !id.isEmpty, isCurrent(in: session) else { throw AppError.accessRestricted }
+        let songs = try await provider.tracks(in: id)
+        try Task.checkCancellation()
+        guard isCurrent(in: session) else { throw AppError.accessRestricted }
+        return try songs.scopedMusicTracks(account: accountID, playlist: playlist ? id : nil)
+    }
 }
 
-/// MusicProvider exposes scoped pages, not a text endpoint. Keep the pages
-/// only while searching this library, so refining a query doesn't fetch them again.
+/// Keep browsable pages only while searching this library so refining a
+/// partial query doesn't fetch them again. Voice uses exact lookup instead.
 @MainActor @Observable
 final class MacMusicCatalog {
     private var items = MusicPage()

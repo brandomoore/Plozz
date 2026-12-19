@@ -382,6 +382,13 @@ struct NowPlayingMorphContainer: View {
                 .onChange(of: ui.isFullPresented, initial: true) { _, want in
                     animate(to: want)
                 }
+                .onChange(of: playback.controller.presentationRequest?.id, initial: true) { _, id in
+                    guard let id, let command = playback.controller.consumePresentation(id) else { return }
+                    ui.isFullPresented = command != .minimize
+                    if command == .queue { setPanel(.queue) }
+                    if command == .lyrics { setPanel(.lyrics) }
+                    if command == .nowPlaying { setPanel(nil) }
+                }
                 // Sticky rating bubble (ratings/Plex path): hosted here at the
                 // morph root — a screen-spanning ancestor — so it can catch
                 // outside taps and animate its own height (a system popover can't).

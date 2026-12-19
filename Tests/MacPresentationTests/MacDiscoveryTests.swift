@@ -324,6 +324,131 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
+    private struct CatalogControls: View {
+        let root: MacLibrary
+        let items: [MediaItem]
+        let keyboard: Bool
+        let open: (MediaItem) -> Void
+        @FocusState private var focus: String?
+
+        var body: some View {
+            VStack {
+                MacGrid(items: items, library: root, captionView: .search, focus: keyboard ? $focus : nil, open: open)
+                    .frame(width: 664, height: 210, alignment: .top)
+                Button("Reference") {}.accessibilityValue("Ready")
+            }
+            .onAppear {
+                // Use the grid's existing focused-card path independently of the Mac's Tab navigation setting.
+                if keyboard { focus = items.first?.stablePresentationID }
+            }
+        }
+    }
+
+    func testMountedCaptionlessCatalogButtonNamesValuesAndPress() async throws {
+        try await checkCatalogControls(keyboard: false)
+    }
+
+    func testFocusedCaptionlessCatalogKeyboardActivation() async throws {
+        try await checkCatalogControls(keyboard: true)
+    }
+
+    private func checkCatalogControls(keyboard: Bool) async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http)
+        let root = try XCTUnwrap(session.library)
+        let seer = try XCTUnwrap(root.searchDiscovery?.seer)
+        root.viewer.cards.captions.setOverride(.hide, for: .search)
+        root.viewer.watchStatus.indicator = .hidden
+        let movie = MediaItem(id: "seer:movie:17", title: "Moonbeam", kind: .movie,
+                              availability: .unknown, locallyValidatedPlayableSource: false)
+        let series = MediaItem(id: "seer:tv:18", title: "Orbit", kind: .series,
+                               availability: .pending, locallyValidatedPlayableSource: false)
+        let missing = MediaItem(id: "missing", title: "First Light", kind: .movie,
+                                availability: .unknown, locallyValidatedPlayableSource: false)
+        let owned = MediaItem(id: "local", title: "Library Film", kind: .movie, sourceAccountID: root.account.id)
+        var path = NavigationPath()
+        var opened: [String] = []
+        let host = NSHostingView(rootView: CatalogControls(root: root, items: [movie, series, missing, owned], keyboard: keyboard) { item in
+            opened.append(item.id)
+            root.openSearchItem(item, path: .init(get: { path }, set: { path = $0 }))
+        }.environment(session).macMediaPreferences(root.viewer)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = NSPanel(contentRect: .init(x: 0, y: 0, width: 664, height: 260),
+                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.setFrameOrigin(.init(x: (NSScreen.screens.map(\.frame.maxX).max() ?? 0) + 100, y: 0))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        // SwiftUI's virtual nodes implement individual AppKit selectors, not the full NSAccessibilityProtocol.
+        func buttons(_ node: Any, _ depth: Int = 0) -> [AnyObject] {
+            guard depth < 10 else { return [] }
+            let element = node as AnyObject
+            if element.accessibilityRole?() == .button { return [element] }
+            return (element.accessibilityChildren?() ?? []).flatMap { buttons($0, depth + 1) }
+        }
+        func named(_ title: String) -> [AnyObject] {
+            buttons(host).filter { ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title }
+        }
+        func status(_ element: AnyObject) -> String? {
+            let value: Any? = element.accessibilityValue?()
+            return value as? String ?? element.accessibilityValueDescription?()
+        }
+        try await wait("The host didn't expose the reference SwiftUI button's name and value") {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            return named("Reference").first.flatMap(status) == "Ready"
+        }
+        func check(movieMark: MediaLibraryMark, seriesMark: MediaLibraryMark, space: Bool = false,
+                   opensDetail: Bool = true, line: UInt = #line) async throws {
+            try await wait("Catalog buttons didn't publish the expected accessibility status", line: line) {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                return named(movie.title).first.flatMap(status) == String(localized: movieMark.accessibilityLabel)
+                    && named(series.title).first.flatMap(status) == String(localized: seriesMark.accessibilityLabel)
+            }
+            for item in [movie, series, missing, owned] { XCTAssertEqual(named(item.title).count, 1, item.title) }
+            XCTAssertEqual(named(missing.title).first.flatMap(status), String(localized: MediaLibraryMark.notInLibrary.accessibilityLabel))
+            XCTAssertTrue(named(owned.title).first.flatMap(status)?.isEmpty ?? true)
+            let previous = path.count
+            opened = []
+            if keyboard {
+                try await wait("Catalog grid didn't acquire keyboard focus", line: line) {
+                    window.isKeyWindow && window.firstResponder != nil && window.firstResponder !== window
+                }
+                let key = space ? " " : "\r"
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                        characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: space ? 49 : 36)))
+                }
+            } else {
+                XCTAssertTrue(try XCTUnwrap(named(movie.title).first).accessibilityPerformPress?() == true)
+            }
+            try await wait("The mounted card didn't activate", line: line) { !opened.isEmpty }
+            XCTAssertEqual(opened, [movie.id], line: line)
+            XCTAssertEqual(path.count, previous + (opensDetail ? 1 : 0), line: line)
+            XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+            XCTAssertNil(session.player)
+        }
+        try await check(movieMark: .requestable, seriesMark: .requested)
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        http.stub(pathSuffix: "/status", json: #"{"version":"3.5.2"}"#)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":0}"#)
+        await seer.refreshStatus()
+        try await check(movieMark: .notInLibrary, seriesMark: .requested, space: true)
+        http.stub(pathSuffix: "/auth/me", json: #"{"id":10,"permissions":262144}"#)
+        await seer.refreshStatus()
+        try await check(movieMark: .requestable, seriesMark: .requested)
+        session.addProfile(named: "Child", sourceIDs: [root.account.id], kids: true)
+        XCTAssertFalse(root.active)
+        try await check(movieMark: .notInLibrary, seriesMark: .notInLibrary, space: true, opensDetail: false)
+    }
+
     private struct Trending: View {
         let library: MacLibrary
         let scope: MacDiscovery.Audience
@@ -751,10 +876,10 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
-    private func wait(_ condition: () -> Bool) async throws {
+    private func wait(_ message: String = "Fixture did not reach expected state", line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition() {
-            guard ContinuousClock.now < deadline else { XCTFail("Fixture did not reach expected state"); throw CancellationError() }
+            guard ContinuousClock.now < deadline else { XCTFail(message, line: line); throw CancellationError() }
             try await Task.sleep(for: .milliseconds(20))
         }
     }

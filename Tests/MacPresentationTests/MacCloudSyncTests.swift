@@ -6,6 +6,7 @@ import FeatureSyncSetup
 import SwiftUI
 import XCTest
 @testable import AppShellMac
+@testable import PlozzMac
 
 @MainActor
 final class MacCloudSyncTests: XCTestCase {
@@ -25,6 +26,218 @@ final class MacCloudSyncTests: XCTestCase {
                                  provider: provider)
         try session.connect(.init(server: server, userID: "one", userName: "Viewer",
                                   deviceID: "test", accessToken: "private-fixture-only"))
+    }
+
+    private func waitForSetup(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw AppError.invalidResponse }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
+    func testColdSetupInvitationWaitsForRestoreAndWarmLinkWaitsForModal() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        let source = SyncSetupSourceInvite()
+        session.receiveURL(try XCTUnwrap(URL(string: source.encoded())))
+        let router = session.setupInvitations
+        XCTAssertNil(router.active)
+        let window = offscreenWindow(size: .init(width: 760, height: 480))
+        defer { router.cancel(); window.close(); session.library?.deactivate() }
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        window.orderBack(nil)
+        try await waitForSetup { window.attachedSheet != nil }
+        let first = try XCTUnwrap(router.active)
+        guard case .review(.receive(let received)) = first.mode else { return XCTFail("Wrong invitation direction") }
+        XCTAssertEqual(received, source)
+        XCTAssertEqual(first.model.phase, .idle)
+        router.cancel()
+        try await waitForSetup { window.attachedSheet == nil }
+        XCTAssertTrue(first.cancelled)
+        XCTAssertFalse(session.cloud.enabled)
+        XCTAssertTrue(session.accounts.isEmpty)
+
+        try signIn(session)
+        let target = try XCTUnwrap(session.cloud.setup).makeHostPairing().invite
+        session.choosingServer = true
+        try await waitForSetup { window.attachedSheet != nil }
+        let serverSheet = try XCTUnwrap(window.attachedSheet)
+        session.receiveURL(try XCTUnwrap(URL(string: SyncPairingInvite.legacyScheme + target.encodedPayload())))
+        XCTAssertNil(router.active)
+        session.choosingServer = false
+        try await waitForSetup { window.attachedSheet != nil && window.attachedSheet !== serverSheet }
+        let second = try XCTUnwrap(router.active)
+        guard case .review(.send(let review)) = second.mode else { return XCTFail("Wrong invitation direction") }
+        XCTAssertEqual(review, target)
+        XCTAssertEqual(second.model.phase, .idle)
+        XCTAssertFalse(session.mediaLinks.active)
+        session.addProfile(named: "Other")
+        try await waitForSetup { window.attachedSheet == nil }
+        XCTAssertTrue(second.cancelled)
+        XCTAssertFalse(second.model.canSend)
+        XCTAssertNil(router.active)
+        second.confirm(.send(target))
+        XCTAssertEqual(second.model.phase, .idle)
+    }
+
+    func testAppKitPairingURLPresentsReviewWithoutStartingTransfer() async throws {
+        let session = try makeSession()
+        let router = session.setupInvitations
+        let invite = SyncSetupSourceInvite()
+        let url = try XCTUnwrap(URL(string: SyncPairingInvite.legacyScheme
+            + "receive=\(invite.requestID.uuidString)&expires=\(invite.expiresAtEpoch)"))
+        PlozzMacApp.hostedWindow.session = session
+        defer { router.cancel(); PlozzMacApp.hostedWindow.session = nil }
+        try await waitForSetup { session.playbackWindow != nil }
+        let delegate = try XCTUnwrap(NSApp.delegate)
+        XCTAssertNotNil(delegate.application?(NSApp, open: [url]))
+        try await waitForSetup { session.playbackWindow?.attachedSheet != nil && router.active != nil }
+        let pairing = try XCTUnwrap(router.active)
+        guard case .review(.receive(let received)) = pairing.mode else { return XCTFail("Expected setup review") }
+        XCTAssertEqual(received, invite)
+        XCTAssertEqual(pairing.model.phase, .idle)
+        XCTAssertFalse(session.mediaLinks.active)
+        router.cancel()
+        try await waitForSetup { session.playbackWindow?.attachedSheet == nil }
+        XCTAssertTrue(pairing.cancelled)
+        XCTAssertTrue(session.accounts.isEmpty)
+        XCTAssertFalse(session.cloud.enabled)
+    }
+
+    func testSetupInvitationRejectsStaleDeferredViewerKidsOfflineAndUnrelatedLinks() throws {
+        let session = try makeSession()
+        try signIn(session)
+        let source = SyncSetupSourceInvite()
+        let url = try XCTUnwrap(URL(string: source.encoded()))
+        let router = session.setupInvitations
+        let foreign = try XCTUnwrap(URL(string: source.encoded().replacingOccurrences(of: "plozz.app", with: "example.invalid")))
+        XCTAssertFalse(router.receive(foreign, in: session))
+        XCTAssertNil(MacSetupInvitation(foreign.absoluteString))
+        let expired = SyncSetupSourceInvite(now: .now.addingTimeInterval(-300))
+        session.receiveURL(try XCTUnwrap(URL(string: expired.encoded())))
+        XCTAssertNotNil(session.failure)
+        XCTAssertNil(router.active)
+        session.failure = nil
+        let wasOffline = OfflineMode.shared.isEnabled
+        defer { OfflineMode.shared.setEnabled(wasOffline); session.library?.deactivate() }
+        OfflineMode.shared.setEnabled(true)
+        session.receiveURL(url)
+        OfflineMode.shared.setEnabled(false)
+        router.advance(in: session)
+        XCTAssertNil(router.active)
+        session.importing = true
+        session.receiveURL(url)
+        session.importing = false
+        session.addProfile(named: "Child", kids: true)
+        XCTAssertTrue(session.activeProfile?.isKids == true)
+        router.advance(in: session)
+        XCTAssertNil(router.active)
+        session.receiveURL(url)
+        XCTAssertNil(router.active)
+        XCTAssertThrowsError(try session.cloud.makePairingModel())
+        session.select(profile: ProfileStore.defaultProfileID)
+        router.advance(in: session)
+        XCTAssertNil(router.active)
+    }
+
+    func testRenderedSetupQRImagesDecodeBothRolesWithoutStartingPairing() async throws {
+        let session = try makeSession()
+        let setup = try XCTUnwrap(session.cloud.setup)
+        let source = SyncSetupSourceInvite()
+        let receiver = setup.makeHostPairing().invite
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        let window = offscreenWindow(size: .init(width: 232, height: 232))
+        defer { window.close(); try? FileManager.default.removeItem(at: file) }
+        for (text, expected) in [(source.encoded(), MacSetupInvitation.receive(source)), (receiver.encoded(), .send(receiver))] {
+            let host = NSHostingView(rootView: MacSetupQR(value: text))
+            window.contentView = host
+            window.orderBack(nil)
+            let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil))
+            try await waitForSetup {
+                guard let bitmap = try? renderedShelf(host), let image = bitmap.cgImage else { return false }
+                return detector.features(in: CIImage(cgImage: image)).count == 1
+            }
+            let png = try XCTUnwrap(renderedShelf(host).representation(using: .png, properties: [:]))
+            try png.write(to: file, options: .atomic)
+            let decoded = try await MacSetupInvitation.readQR(from: file)
+            XCTAssertEqual(decoded, expected)
+            XCTAssertNil(session.setupInvitations.active)
+        }
+    }
+
+    private struct Guest: PairingLinkConnecting {
+        let link: any PairingLink
+        func connect() async throws -> any PairingLink { link }
+    }
+
+    func testSourceQRWaitsForConsentAndDoesNotInstallUntilImport() async throws {
+        final class Host: PairingLinkHosting {
+            let link: any PairingLink
+            init(_ link: any PairingLink) { self.link = link }
+            func awaitConnection() async throws -> any PairingLink { link }
+        }
+        let source = try makeSession()
+        try signIn(source)
+        let target = try makeSession()
+        defer { source.library?.deactivate(); target.library?.deactivate() }
+        let invite = SyncSetupSourceInvite()
+        let pair = await InMemoryPairingLink.makePair()
+        var request: SyncSetupService.HostPairing?
+        let receiving = SyncSetupPairingModel(service: try XCTUnwrap(target.cloud.setup), makeHostLink: {
+            request = $0
+            return Host(pair.host)
+        })
+        let presentation = MacSetupPairing(model: receiving, mode: .review(.receive(invite)), fromSettings: false,
+                                           canExport: false)
+        let sending = SyncSetupPairingModel(service: try XCTUnwrap(source.cloud.setup),
+                                            makeGuestLink: { _ in Guest(link: pair.guest) })
+        defer { presentation.cancel(); sending.cancelSending(); pair.host.close(); pair.guest.close() }
+        XCTAssertNil(request)
+        presentation.confirm(.receive(invite))
+        try await waitForSetup { request != nil }
+        let handshake = try XCTUnwrap(request)
+        XCTAssertEqual(handshake.sourceRequestID, invite.requestID)
+        let send = Task { await sending.send(deepLink: handshake.invite.encoded()) }
+        defer { send.cancel() }
+        try await waitForSetup { receiving.hostSASCode != nil && sending.phase == .confirmingSAS(code: receiving.hostSASCode ?? "") }
+        sending.confirmSASMatch(true)
+        try await waitForSetup { if case .applied = receiving.phase { return true }; return false }
+        guard case .applied(let transfer) = receiving.phase else { return XCTFail("No received setup") }
+        XCTAssertTrue(try XCTUnwrap(target.store).loadAccounts().isEmpty)
+        XCTAssertEqual(try target.cloud.receive(transfer, server: nil).addedCredentialed, 1)
+        XCTAssertEqual(target.library?.account.id, source.library?.account.id)
+        XCTAssertFalse(target.cloud.enabled)
+    }
+
+    func testForwardedSetupInvitationRequiresMatchingCodesAndCancellationStopsTransfer() async throws {
+        let session = try makeSession()
+        try signIn(session)
+        defer { session.library?.deactivate() }
+        let target = try makeSession()
+        let service = try XCTUnwrap(target.cloud.setup)
+        let host = service.makeHostPairing()
+        let pair = await InMemoryPairingLink.makePair()
+        let model = SyncSetupPairingModel(service: try XCTUnwrap(session.cloud.setup),
+                                          makeGuestLink: { _ in Guest(link: pair.guest) })
+        let invitation = try XCTUnwrap(MacSetupInvitation(host.invite.encoded()))
+        let presentation = MacSetupPairing(model: model, mode: .review(invitation), fromSettings: false, canExport: true)
+        let receiver = Task { try await service.receiveSetup(pairing: host, over: pair.host) }
+        defer { presentation.cancel(); pair.guest.close(); pair.host.close(); receiver.cancel() }
+        presentation.confirm(invitation)
+        try await waitForSetup { if case .confirmingSAS = model.phase { return true }; return false }
+        presentation.cancel()
+        model.confirmSASMatch(true)
+        do {
+            _ = try await receiver.value
+            XCTFail("Cancelled setup reached the receiver")
+        } catch {
+            XCTAssertTrue(target.accounts.isEmpty)
+            XCTAssertFalse(target.cloud.enabled)
+        }
     }
 
     func testIncomingTrackerSignInAndSignOutUseTheSameProfileKeychainAsMacApproval() throws {

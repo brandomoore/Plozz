@@ -1,7 +1,9 @@
 #if os(macOS)
 import CoreModels
+import MDBListService
 import SharedRendering
 import SwiftUI
+import TrackerSettingsUI
 
 extension HomeContentSource {
     var macSourceTitle: Text { localizedTitle.map { Text($0) } ?? Text(verbatim: title) }
@@ -10,6 +12,7 @@ extension HomeContentSource {
     func macSourceSubtitle(in library: MacLibrary, accounts: [ResolvedAccount]? = nil) -> Text? {
         let accounts = accounts ?? library.customRowAccounts
         guard library.supportsCustomRowSource(self, accounts: accounts) else { return Text("Unavailable source") }
+        if isMDBList { return Text(verbatim: "MDBList") }
         guard let account = accounts.first(where: matches) else { return nil }
         guard let owner = library.source(account.account.id) else { return Text("Unavailable source") }
         let context = Text(verbatim: owner.sourceLabel)
@@ -153,6 +156,7 @@ struct MacCustomRowSources: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.themePalette) private var palette
     @State private var directory: MacRowSourceCatalog.Directory?
+    @State private var choosingList = false
 
     private var isCurrent: Bool {
         session.canManageProfiles && session.library === library && session.viewer?.profileID == library.profileID
@@ -165,7 +169,22 @@ struct MacCustomRowSources: View {
                 let accounts = library.customRowAccounts
                 let catalog = MacRowSourceCatalog(library: library, accounts: accounts, serverRows: serverRows,
                                                   collectionsOnly: collectionsOnly)
-                if let directory, let group = catalog.groups.first(where: { $0.directories.contains(directory) }) {
+                if choosingList, let service = library.activeMDBList {
+                    HStack {
+                        Button("Back", systemImage: "chevron.backward") { choosingList = false }
+                        Text(verbatim: "MDBList").font(.headline).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                    }
+                    MDBListPickerView(service: service, allowsDiscovery: library.allowsMDBListDiscovery) { list in
+                        var source = HomeContentSource(mdbList: list)
+                        if let existing = sources.first(where: \.isMDBList) {
+                            source.includesUnavailableTitles = existing.includesUnavailableTitles
+                        }
+                        select(source, true)
+                        choosingList = false
+                    }
+                    .environment(\.mdbListService, service)
+                } else if let directory, let group = catalog.groups.first(where: { $0.directories.contains(directory) }) {
                     HStack {
                         Button("Back", systemImage: "chevron.backward") { self.directory = nil }
                         Text(directory.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -177,7 +196,8 @@ struct MacCustomRowSources: View {
                 } else {
                     (collectionsOnly ? Text("Collections") : Text("Content")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     MacRowSourceList(library: library, accounts: accounts, catalog: catalog, sources: $sources,
-                                     directory: $directory, select: select)
+                                     directory: $directory, choosingList: $choosingList, collectionsOnly: collectionsOnly,
+                                     select: select)
                 }
             }
             HStack {
@@ -192,7 +212,9 @@ struct MacCustomRowSources: View {
         .background { MacPageBackground(settings: true) }
         .tint(palette.primaryText)
         .onExitCommand {
-            if directory != nil { directory = nil } else { dismiss() }
+            if choosingList { choosingList = false }
+            else if directory != nil { directory = nil }
+            else { dismiss() }
         }
         .onChange(of: isCurrent, initial: true) { _, current in if !current { dismiss() } }
     }
@@ -203,6 +225,8 @@ struct MacCustomRowSources: View {
         let catalog: MacRowSourceCatalog
         @Binding var sources: [HomeContentSource]
         @Binding var directory: MacRowSourceCatalog.Directory?
+        @Binding var choosingList: Bool
+        let collectionsOnly: Bool
         let select: (HomeContentSource, Bool) -> Void
 
         var body: some View {
@@ -226,6 +250,12 @@ struct MacCustomRowSources: View {
                             }
                         }
                     }
+                }
+                if !collectionsOnly, library.activeMDBList?.validatedConnectionRevision != nil {
+                    Button { choosingList = true } label: {
+                        Label { Text(verbatim: "MDBList") } icon: { Image(systemName: "chevron.forward") }
+                    }
+                    .accessibilityIdentifier("home-content-mdblist")
                 }
                 if !catalog.shared.isEmpty {
                     Section("Home") {

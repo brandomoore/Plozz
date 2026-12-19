@@ -109,6 +109,20 @@ public struct PlozzBrandArtwork: View {
     }
 }
 
+package struct PlozzSetupWordmark: View {
+    package init() {}
+
+    package var body: some View {
+        PlozzBrandArtwork(.wordmark)
+            #if os(tvOS)
+            .frame(width: 224, height: 112)
+            #else
+            .frame(height: 38)
+            #endif
+            .accessibilityLabel(Text(verbatim: "Plozz"))
+    }
+}
+
 extension PlozzBrand {
     func modernArtwork(_ role: String, isLight: Bool) -> Image {
         let family = role == "Wordmark" ? "" : "Tv"

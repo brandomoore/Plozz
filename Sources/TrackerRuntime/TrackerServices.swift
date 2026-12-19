@@ -2,6 +2,7 @@ import AniListService
 import CoreModels
 import LastFmService
 import MALService
+import MDBListService
 import PublicMetaDBService
 import SimklService
 import TraktService
@@ -14,6 +15,9 @@ package protocol TrackerPlaybackReceiving: TrackerHistorySyncReading {
 }
 
 extension PublicMetaDBService: TrackerPlaybackReceiving {}
+extension MDBListService: TrackerPlaybackReceiving {
+    package var playbackConnectionID: String? { historyActivationID }
+}
 
 /// Capture the grant before playback, not when the player eventually stops.
 package struct TrackerPlaybackTargets: Sendable {
@@ -23,12 +27,8 @@ package struct TrackerPlaybackTargets: Sendable {
     @discardableResult
     package func enqueue(_ sample: TrackerPlaybackSample, scope: WatchMutationServerScope,
                          on reconciler: WatchStateReconciler) async -> Bool {
-        var accepted = false
-        for (tracker, connection) in connections {
-            let delivery = TrackerPlaybackDelivery(sample: sample, trackerID: tracker, connectionID: connection, serverScope: scope)
-            if await reconciler.enqueueTrackerPlayback(delivery) { accepted = true }
-        }
-        return accepted
+        await reconciler.enqueuePlaybackSample(sample, serverScope: scope,
+                                               publicMetaDB: connections["publicmetadb"], mdbList: connections["mdblist"])
     }
 }
 
@@ -39,6 +39,7 @@ package struct TrackerServices {
     package let trakt: TraktService
     package let simkl: SimklService
     package let wetrakr: WetrakrService
+    package let mdbList: MDBListService
     package let publicMetaDB: PublicMetaDBService
     package let anilist: AniListService
     package let mal: MALService
@@ -46,12 +47,13 @@ package struct TrackerServices {
 
     package init(
         namespace: String?, music: Bool, trakt: TraktService? = nil, simkl: SimklService? = nil,
-        wetrakr: WetrakrService? = nil, publicMetaDB: PublicMetaDBService? = nil,
+        wetrakr: WetrakrService? = nil, mdbList: MDBListService? = nil, publicMetaDB: PublicMetaDBService? = nil,
         anilist: AniListService? = nil, mal: MALService? = nil, lastfm: LastFmService? = nil
     ) {
         self.trakt = trakt ?? TraktServiceFactory.make(namespace: namespace)
         self.simkl = simkl ?? SimklServiceFactory.make(namespace: namespace)
         self.wetrakr = wetrakr ?? WetrakrServiceFactory.make(namespace: namespace)
+        self.mdbList = mdbList ?? MDBListServiceFactory.make(namespace: namespace)
         self.publicMetaDB = publicMetaDB ?? PublicMetaDBService(namespace: namespace)
         self.anilist = anilist ?? AniListServiceFactory.make(namespace: namespace)
         self.mal = mal ?? MALServiceFactory.make(namespace: namespace)
@@ -59,11 +61,12 @@ package struct TrackerServices {
     }
 
     package var pages: [SettingsSearchPage] {
-        SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: lastfm != nil)
+        SettingsSearchPage.trackerPages(weTrakr: wetrakr.isConfigured, music: lastfm != nil,
+                                        mdbList: mdbList.supportsDeviceAuthorization || mdbList.usesBrowserSignIn)
     }
 
     package var historyReaders: [any TrackerHistorySyncReading] {
-        [publicMetaDB, trakt, wetrakr, simkl, anilist, mal]
+        [publicMetaDB, trakt, wetrakr, mdbList, simkl, anilist, mal]
     }
 
     private var playbackReceivers: [any TrackerPlaybackReceiving] {
@@ -88,6 +91,7 @@ package struct TrackerServices {
     package var destinations: [any WatchlistDestination] {
         let peers: [(any WatchlistDestination)?] = [
             trakt.watchlistDestination, simkl.watchlistDestination, wetrakr.watchlistDestination,
+            mdbList.permitsTracking() ? mdbList.watchlistDestination : nil,
             anilist.watchlistDestination, mal.watchlistDestination
         ]
         return peers.compactMap { $0 }
@@ -97,6 +101,10 @@ package struct TrackerServices {
         store: DurableLocalStateStore, source: @escaping @MainActor () throws -> TrackerServerHistorySource
     ) {
         publicMetaDB.makeHistoryExportSource = source
+        mdbList.makeHistoryExport = { [weak mdbList] in
+            guard let mdbList else { throw TrackerHistoryError.scopeChanged }
+            return try mdbList.makeHistoryExportSession(source: source(), store: store)
+        }
         trakt.makeHistoryExport = { [weak trakt] in
             guard let trakt else { throw TrackerHistoryError.scopeChanged }
             return try trakt.makeHistoryExportSession(source: source(), store: store)
@@ -131,6 +139,8 @@ package struct TrackerServices {
         guard isCurrent() else { return false }
         await wetrakr.setActiveProfile(namespace: namespace)
         guard isCurrent() else { return false }
+        await mdbList.setActiveProfile(namespace: namespace)
+        guard isCurrent() else { return false }
         await publicMetaDB.refreshStatus()
         guard isCurrent() else { return false }
         await afterVideoAccounts()
@@ -152,6 +162,7 @@ package struct TrackerServices {
         switch page {
         case .trakt: await trakt.refreshStatus()
         case .wetrakr: await wetrakr.refreshStatus()
+        case .mdbList: await mdbList.refreshStatus()
         case .simkl:
             if case .connecting = simkl.phase { return }
             await simkl.refreshStatus()
@@ -174,6 +185,7 @@ package struct TrackerServices {
         trakt.cancelConnect()
         simkl.cancelConnect()
         wetrakr.cancelConnect()
+        mdbList.cancelConnect()
         anilist.cancelConnect()
         mal.cancelConnect()
         lastfm?.cancelConnect()

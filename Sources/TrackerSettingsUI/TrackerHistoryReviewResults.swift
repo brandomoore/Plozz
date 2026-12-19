@@ -1,7 +1,28 @@
 #if canImport(SwiftUI)
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import SwiftUI
+
+// Native dialogs can drop sibling message views; retain all paragraphs in one Text.
+package func publicMetaDBConfirmationMessage(_ first: Text, _ remaining: Text?...) -> Text {
+    remaining.compactMap { $0 }.reduce(first) { $0 + Text(verbatim: "\n\n") + $1 }
+}
+
+package struct PublicMetaDBWatchDateLabel: View {
+    let date: Date?
+    package init(date: Date?) { self.date = date }
+    package var body: some View {
+        if let date {
+            Text(date, format: .dateTime.year().month().day().hour().minute()).foregroundStyle(.secondary)
+        } else {
+            Text("Watch date unknown").foregroundStyle(.secondary)
+        }
+    }
+}
 
 extension View {
     /// Read-only results are their own stops; selectable rows delegate focus
@@ -38,7 +59,9 @@ enum TrackerHistoryResultFilter: CaseIterable {
 struct TrackerHistorySettingsStack<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
-        #if os(iOS)
+        #if os(macOS)
+        content()
+        #elseif os(iOS)
         VStack(alignment: .leading, spacing: MobileSettingsMetrics.sectionSpacing, content: content)
         #else
         VStack(alignment: .leading, spacing: SettingsFormMetrics.sectionSpacing, content: content)
@@ -86,10 +109,15 @@ struct TrackerHistoryReviewResults<Row: Identifiable, Content: View, Action: Vie
                 .accessibilityIdentifier("\(identifier).filter")
             }
             if rows.count > pageSize {
+                #if os(macOS)
+                TextField("Find a title", text: $query)
+                    .accessibilityIdentifier("\(identifier).search")
+                #else
                 SettingsInputRow("Find a title", axis: .horizontal) {
                     TextField("Title", text: $query)
                         .accessibilityIdentifier("\(identifier).search")
                 }
+                #endif
             }
             if pages > 1 {
                 SettingsMenuRow(title: "Page", value: Text("\(visiblePage + 1) of \(pages)")) {

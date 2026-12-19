@@ -1,0 +1,180 @@
+import CoreModels
+import CoreTrackerAuth
+import Foundation
+import XCTest
+@testable import MDBListService
+@testable import TestSupportNetworking
+
+final class MDBListTrackingTests: XCTestCase {
+    private let episode = MediaItem(id: "server-id", title: "Test", kind: .episode,
+                                    seasonNumber: 2, episodeNumber: 3, episodeOrdering: .tmdb,
+                                    providerIDs: ["SeriesTmdb": "42", "Tmdb": "321"])
+
+    func testLiveProgressUsesShowCoordinatesAndNeverDuplicatesCompletion() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/scrobble/start", json: #"{"action":"start"}"#)
+        http.stub(pathSuffix: "/scrobble/pause", json: #"{"action":"pause"}"#)
+        let scrobbler = MDBListScrobbler(client: .init(http: http, accessToken: "fixture"), resolve: nil) {}
+        await scrobbler.scrobble(item: episode, progress: 10, event: .start)
+        await scrobbler.scrobble(item: episode, progress: 11, event: .progress)
+        await scrobbler.scrobble(item: episode, progress: 65, event: .progress)
+        await scrobbler.scrobble(item: episode, progress: 82, event: .pause)
+        await scrobbler.scrobble(item: episode, progress: 82, event: .unpause)
+        await scrobbler.scrobble(item: episode, progress: 90, event: .pause)
+        await scrobbler.scrobble(item: episode, progress: 100, event: .stop)
+        XCTAssertEqual(http.sentPaths, ["/scrobble/start", "/scrobble/start", "/scrobble/pause", "/scrobble/start"])
+        for request in http.sent {
+            XCTAssertEqual(request.queryItems, [.init(name: "min_progress", value: "90")])
+            let show = try XCTUnwrap(request.json?["show"] as? [String: Any])
+            XCTAssertEqual(show["ids"] as? [String: Int], ["tmdb": 42])
+            XCTAssertEqual(show["season"] as? Int, 2)
+            XCTAssertEqual(show["episode"] as? Int, 3)
+        }
+    }
+
+    func testLiveQuotaBackoffAlsoCoversLifecycleEvents() async {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/scrobble/start", json: "{}", status: 429, headers: ["Retry-After": "300"])
+        let scrobbler = MDBListScrobbler(client: .init(http: http, accessToken: "fixture"), resolve: nil) {}
+        await scrobbler.scrobble(item: episode, progress: 10, event: .start)
+        await scrobbler.scrobble(item: episode, progress: 30, event: .pause)
+        XCTAssertEqual(http.sentPaths, ["/scrobble/start"])
+    }
+
+    func testEpisodeWatchUsesExactIDAndStableTimeEvenWhenNumberingDiffers() async throws {
+        var item = episode
+        item.episodeOrdering = .dvd
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/watched", json: #"{"plays":[{"type":"episode","added":false}]}"#)
+        http.stub(pathSuffix: "/sync/watched/remove", json: #"{"deleted":{"episodes":1}}"#)
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let target = try XCTUnwrap(MDBListHistoryExportTarget(item: item))
+        let canScrobble = try await target.canScrobble(resolve: nil)
+        XCTAssertFalse(canScrobble)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        try await client.setWatched(true, target: target, at: date)
+        try await client.setWatched(false, target: target, at: nil)
+        let play = try XCTUnwrap((http.sent.first?.json?["episodes"] as? [[String: Any]])?.first)
+        XCTAssertEqual(play["ids"] as? [String: Int], ["tmdb": 321])
+        XCTAssertEqual(play["watched_at"] as? String, date.ISO8601Format(.init(includingFractionalSeconds: true)))
+        XCTAssertNil(http.sent.last?.json?["shows"])
+        item.providerIDs["Tmdb"] = "42"
+        XCTAssertNil(MDBListHistoryExportTarget(item: item))
+        item = episode
+        item.episodeNumberEnd = 4
+        XCTAssertNil(MDBListHistoryExportTarget(item: item))
+    }
+
+    func testExpiredJournalFallsBackToFullSnapshotAndRejectsIncompletePagination() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let reader = MDBListHistoryReader()
+        let first = #"{"server_time":"2026-12-12T00:00:00Z","journal_at":"2026-12-11T00:00:00Z"}"#
+        let changed = #"{"server_time":"2026-12-13T00:00:00Z","journal_at":"2026-12-12T00:00:00Z"}"#
+        for activity in [first, first, changed] { http.stub(pathSuffix: "/sync/last_activities", json: activity) }
+        http.stub(pathSuffix: "/sync/watched", json: #"{"movies":[],"pagination":{}}"#)
+        http.stub(pathSuffix: "/sync/watched", json: #"{"episodes":[],"pagination":{}}"#)
+        http.stub(pathSuffix: "/sync/playback", json: "[]")
+        http.stub(pathSuffix: "/sync/journal", json: #"{"requires_full_sync":true,"reason":"sync_window_expired"}"#)
+        http.stub(pathSuffix: "/sync/watched", json: #"{"movies":[],"pagination":{"has_more":true}}"#)
+        _ = try await reader.snapshot(client: client, connectionID: "grant")
+        do {
+            _ = try await reader.snapshot(client: client, connectionID: "grant")
+            XCTFail("A truncated full sync must not replace the baseline")
+        } catch TrackerHistoryError.incompleteSnapshot {}
+        XCTAssertEqual(Array(http.sentPaths.suffix(2)), ["/sync/journal", "/sync/watched"])
+    }
+
+    func testPaginatedHistoryUsesServerCursorAndRetractsJournalRemovals() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let reader = MDBListHistoryReader()
+        let first = #"{"server_time":"2026-12-12T00:00:00Z","journal_at":"2026-12-11T00:00:00Z"}"#
+        let second = #"{"server_time":"2026-12-13T00:00:00Z","journal_at":"2026-12-12T00:00:00Z"}"#
+        for activity in [first, first, second, second] {
+            http.stub(pathSuffix: "/sync/last_activities", json: activity)
+        }
+        http.stub(pathSuffix: "/sync/watched", json: """
+        {"movies":[{"movie":{"ids":{"tmdb":42}},"last_watched_at":"2026-12-10T00:00:00Z"}],
+         "pagination":{"next_cursor":"second-page","total":2}}
+        """)
+        http.stub(pathSuffix: "/sync/watched", json: """
+        {"movies":[{"movie":{"ids":{"tmdb":43}},"watched_at":"2026-12-09T00:00:00Z"}],"pagination":{"total":2}}
+        """)
+        http.stub(pathSuffix: "/sync/watched", json: """
+        {"episodes":[{"episode":{"season":2,"number":3,"show":{"ids":{"tmdb":42}},"ids":{"tmdb":321}},
+          "last_watched_at":"2026-12-10T00:00:00.123Z"}],"pagination":{}}
+        """)
+        http.stub(pathSuffix: "/sync/playback", json: """
+        [{"type":"movie","movie":{"ids":{"tmdb":44}},"progress":68.25,"paused_at":"2026-12-11T00:00:00Z"}]
+        """)
+        http.stub(pathSuffix: "/sync/journal", json: """
+        {"journal":[{"category":"watched","item_type":"movie","ids":{"tmdb":42},"status":"removed"}],
+         "pagination":{"has_more":false}}
+        """)
+        let baseline = try await reader.snapshot(client: client, connectionID: "grant")
+        XCTAssertEqual(baseline.observations.count, 4)
+        XCTAssertTrue(baseline.observations.contains { $0.matches(episode) })
+        XCTAssertTrue(http.sent[2].queryItems.contains(.init(name: "cursor", value: "second-page")))
+        let changed = try await reader.snapshot(client: client, connectionID: "grant")
+        XCTAssertEqual(changed.observations.count, 3)
+        XCTAssertFalse(changed.observations.contains { $0.recordID == "watch/movie/42" })
+        XCTAssertTrue(http.sent.first { $0.path == "/sync/journal" }?.queryItems.contains(
+            .init(name: "since", value: "2026-12-12T00:00:00Z")
+        ) == true)
+    }
+
+    @MainActor
+    func testReenabledGrantCannotReplayOldPlaybackOrWatchlistActions() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/user", json: #"{"username":"viewer"}"#)
+        let tokens = InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "refresh", expiresAt: .distantFuture,
+            accountIdentity: "grant", clientID: "browser-app"
+        ))
+        let service = MDBListService(config: .init(pkceClientID: "browser-app"), http: http,
+                                     tokenStore: tokens, coordinator: .init(), defaults: defaults)
+        await service.refreshStatus()
+        XCTAssertNil(service.watchlistDestination)
+        XCTAssertNil(service.playbackScrobbler())
+        service.setTrackingEnabled(true)
+        service.setWatchlistEnabled(true)
+        let destination = try XCTUnwrap(service.watchlistDestination)
+        let scrobbler = try XCTUnwrap(service.playbackScrobbler())
+        let edit = try XCTUnwrap(service.historyEdit(item: episode, watched: true, at: Date()))
+        service.setTrackingEnabled(false)
+        service.setWatchlistEnabled(false)
+        service.setTrackingEnabled(true)
+        service.setWatchlistEnabled(true)
+        await scrobbler.scrobble(item: episode, progress: 10, event: .start)
+        do { try await service.applyHistoryEdit(edit); XCTFail("Old grant was accepted") }
+        catch TrackerPlaybackDeliveryError.connectionChanged {}
+        do { _ = try await destination.fetchEntries(); XCTFail("Old destination remained authorized") }
+        catch WatchlistDestinationError.authenticationRequired {}
+        XCTAssertEqual(http.sentPaths, ["/user"])
+    }
+
+    func testWatchlistPaginatesMixedKindsAndRechecksAmbiguousRemovals() async throws {
+        let http = RecordingHTTPClient()
+        let client = MDBListClient(http: http, accessToken: "fixture")
+        let destination = MDBListWatchlistDestination(client: client, scope: "grant") {}
+        http.stub(pathSuffix: "/watchlist/items", json: """
+        {"movies":[{"id":1,"mediatype":"movie","title":"Movie"}],"shows":[],"pagination":{"next_cursor":"page2"}}
+        """)
+        http.stub(pathSuffix: "/watchlist/items", json: """
+        {"movies":[],"shows":[{"id":1,"mediatype":"show","title":"Series"}],"pagination":{}}
+        """)
+        http.stub(pathSuffix: "/watchlist/items/remove", json: #"{"removed":0}"#)
+        http.stub(pathSuffix: "/watchlist/items", json: #"{"movies":[],"shows":[],"pagination":{}}"#)
+        let entries = try await destination.fetchEntries()
+        XCTAssertEqual(entries.map(\.kind), [.movie, .series])
+        XCTAssertTrue(http.sent[1].queryItems.contains(.init(name: "cursor", value: "page2")))
+        try await destination.apply(.absent, to: entries[1].binding)
+        XCTAssertEqual(Array(http.sentPaths.suffix(2)), ["/watchlist/items/remove", "/watchlist/items"])
+        XCTAssertNil(http.sent[2].json?["movies"])
+        XCTAssertNotNil(http.sent[2].json?["shows"])
+    }
+}

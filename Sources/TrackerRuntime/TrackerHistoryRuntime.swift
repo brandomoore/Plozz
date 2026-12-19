@@ -50,7 +50,8 @@ extension TrackerHistoryHost {
     }
 
     public func makeTrackerHistoryImportSession(
-        tracker: any TrackerHistoryReading, reconciler: WatchStateReconciler,
+        tracker: any TrackerHistoryReading, purpose: TrackerHistoryImportSession.Purpose = .enrollment,
+        reconciler: WatchStateReconciler,
         syncStore: DurableLocalStateStore? = nil,
         index: @escaping @MainActor @Sendable () -> IdentityIndexSnapshot,
         isPlexIdentityResolved: @escaping @MainActor @Sendable (String) -> Bool,
@@ -60,7 +61,7 @@ extension TrackerHistoryHost {
         let syncTracker = tracker as? any TrackerHistorySyncReading
         let activation = syncTracker?.historyActivationID
         let session = makeTrackerHistoryImportSession(
-            purpose: .enrollment, reconciler: reconciler,
+            purpose: purpose, reconciler: reconciler,
             readSnapshot: {
                 guard let connection else { throw TrackerHistoryError.scopeChanged }
                 return try await tracker.historySnapshot(expectedConnectionID: connection)
@@ -71,7 +72,7 @@ extension TrackerHistoryHost {
                     && (syncTracker == nil || (activation != nil && syncTracker?.historyActivationID == activation))
             }
         )
-        if let syncStore, let tracker = syncTracker, let activation,
+        if purpose == .enrollment, let syncStore, let tracker = syncTracker, let activation,
            let identity = tracker.historySyncIdentity, identity.trackerID == tracker.historySyncTrackerID,
            (tracker.historySyncNamespace ?? ProfileStore.defaultProfileID) == watchMutationServerScope.profileID {
             bindTrackerHistorySync(tracker, store: syncStore)
@@ -157,6 +158,36 @@ extension TrackerHistoryHost {
         if !foreground { stopTrackerHistorySync() }
     }
 
+    public func makeTrackerHistoryExportSource(
+        reconciler: WatchStateReconciler,
+        isPlexIdentityResolved: @escaping @MainActor @Sendable (String) -> Bool,
+        isAuthorized: @escaping @MainActor @Sendable () -> Bool
+    ) -> TrackerServerHistorySource {
+        let scope = watchMutationServerScope
+        let current: @MainActor @Sendable () -> Bool = { [weak self] in
+            guard let self, isAuthorized(), !self.trackerWatchHistory.enabled,
+                  self.watchMutationServerScope == scope else { return false }
+            return self.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: isPlexIdentityResolved)
+        }
+        return TrackerServerHistorySource(
+            scope: scope, accounts: trackerHistoryDestinations(scope),
+            resolveProvider: { [weak self] id in
+                guard current(), let provider = self?.provider(forAccountID: id) else { throw TrackerHistoryError.scopeChanged }
+                return provider
+            },
+            isAuthorized: current, isPlaying: { accountID, itemID in
+                await reconciler.isLiveSession(accountID: accountID, itemID: itemID, serverScope: scope)
+            }
+        )
+    }
+
+    private func trackerHistoryDestinations(_ scope: WatchMutationServerScope) -> [TrackerHistoryImportSession.Destination] {
+        scope.accounts.compactMap { identity in
+            guard let account = accounts.first(where: { $0.id == identity.accountID }) else { return nil }
+            return .init(account: account, userName: historyProfile.homeUserBinding(forPlexAccount: account.id)?.name)
+        }
+    }
+
     private func makeTrackerHistoryImportSession(
         purpose: TrackerHistoryImportSession.Purpose, reconciler: WatchStateReconciler,
         scope selectedScope: WatchMutationServerScope? = nil,
@@ -167,11 +198,7 @@ extension TrackerHistoryHost {
     ) -> TrackerHistoryImportSession {
         let scope = selectedScope ?? watchMutationServerScope
         let contextScope = watchMutationServerScope
-        let destinations = scope.accounts.compactMap { identity -> TrackerHistoryImportSession.Destination? in
-            guard let account = accounts.first(where: { $0.id == identity.accountID }) else { return nil }
-            let homeName = historyProfile.homeUserBinding(forPlexAccount: account.id)?.name
-            return .init(account: account, userName: homeName)
-        }
+        let destinations = trackerHistoryDestinations(scope)
         let current: @MainActor @Sendable () -> Bool = { [weak self] in
             guard let self, isAuthorized(), !self.trackerWatchHistory.enabled,
                   self.watchMutationServerScope == contextScope else { return false }

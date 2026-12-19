@@ -1,7 +1,11 @@
 #if canImport(SwiftUI)
 import AniListService
 import CoreModels
+#if os(macOS)
+import SharedRendering
+#else
 import CoreUI
+#endif
 import MALService
 import SimklService
 import SwiftUI

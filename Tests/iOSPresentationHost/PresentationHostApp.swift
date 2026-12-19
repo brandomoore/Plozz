@@ -1,14 +1,76 @@
 import SwiftUI
 import UIKit
 import CoreModels
+import CoreNetworking
+import CoreTrackerAuth
+import MDBListService
 import CoreUI
 import FeatureAuth
 @testable import FeatureHomeCore
 @testable import SharedRendering
 @testable import FeatureLiveTV
 import FeatureLiveTVCore
-import FeatureSettings
+@testable import FeatureSettings
 @testable import AppShelliOS
+
+private struct MDBListLinkFixture: View {
+    struct Client: HTTPClient {
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let body: String
+            switch endpoint.path {
+            case "/user": body = #"{"username":"fixture"}"#
+            case "/lists/user": body = "[]"
+            case "/lists/liked": body = #"{"lists":[],"pagination":{"offset":0,"has_more":false}}"#
+            case "/lists/linaspurinis/top-watched-movies-of-the-week":
+                body = #"[{"id":14,"name":"Top Watched Movies of The Week / >60","mediatype":"movie","private":false}]"#
+            case "/lists/viewer/both":
+                body = #"[{"id":2,"name":"Both","mediatype":"movie","private":false},{"id":3,"name":"Both","mediatype":"show","private":false}]"#
+            default: throw AppError.notFound
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @State private var service = MDBListService(
+        config: .init(deviceClientID: "fixture"), http: Client(),
+        tokenStore: InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture, clientID: "fixture"
+        )), coordinator: .init()
+    )
+    @State private var selected: MDBListReference?
+
+    var body: some View {
+        NavigationStack {
+            if let selected {
+                Text(verbatim: "\(selected.id): \(selected.title)")
+            } else if service.connectionID != nil {
+                MDBListPickerView(service: service, allowsDiscovery: true) { selected = $0 }
+            } else {
+                ProgressView()
+            }
+        }
+        .environment(\.mdbListService, service)
+        .task { await service.refreshStatus() }
+    }
+}
+
+private struct MDBListWatchlistFixture: View {
+    @State private var enabled = false
+    @State private var writes = 0
+
+    var body: some View {
+        NavigationStack {
+            SettingsPageScroll {
+                MDBListWatchlistSettings(isEnabled: Binding(
+                    get: { enabled },
+                    set: { enabled = $0; writes += 1 }
+                ))
+                Text(verbatim: "Writes: \(writes)")
+            }
+            .navigationTitle("MDBList")
+        }
+    }
+}
 
 @objc protocol PresentationOrientationWindow {
     var supportedPresentationOrientations: UIInterfaceOrientationMask { get }
@@ -83,6 +145,7 @@ struct PresentationHostApp: App {
                 fatalError("Could not prepare the library navigation fixture: \(error)")
             }
             model.profiles.setActiveAccountIDs([account.id], for: model.profiles.activeProfileID)
+            model.profiles.markFirstRunProfileSetupComplete()
             model.accountsProviders.tokenResolver = { _ in "fixture" }
             model.accountsProviders.reloadAccounts()
             if trailerLibraries {
@@ -98,13 +161,18 @@ struct PresentationHostApp: App {
                     )
                 })
             }
+        } else if ProcessInfo.processInfo.arguments.contains("--kids-settings") {
+            let defaults = UserDefaults(suiteName: "KidsSettingsFixture.\(UUID())")!
+            model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
+                                    profileStore: ProfileStore(defaults: defaults))
+            let child = model.profiles.add(name: "Kids", isAwaitingSetup: false, isKidsProfile: true)
+            model.profiles.select(child.id)
+            model.profiles.markFirstRunProfileSetupComplete()
+            model.refreshActiveProfileSettings()
         } else {
             model = PlozziOSAppModel()
         }
         if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
-            var profile = model.profiles.activeProfile
-            profile.isKids = ProcessInfo.processInfo.arguments.contains("--kids-settings")
-            model.profiles.update(profile)
             model.profiles.setParentalPIN(
                 ProcessInfo.processInfo.arguments.contains("--parental-pin")
                     ? ParentalPIN.make(pin: "1234", iterations: 1) : nil
@@ -292,7 +360,11 @@ struct PresentationHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
+            if ProcessInfo.processInfo.arguments.contains("--mdblist-link-fixture") {
+                MDBListLinkFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--mdblist-watchlist-fixture") {
+                MDBListWatchlistFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
                 TrackerHistoryImportFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--upcoming-capture-fixture") {
                 UpcomingCaptureFixture()
@@ -881,7 +953,14 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
+                        PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
+                    })
+                    .environment(\.mdbListService, appModel.activeMDBListService)
                     .task {
+                        if ProcessInfo.processInfo.environment["MDBLIST_DEVICE_CLIENT_ID"] != nil {
+                            await appModel.ensureTrackersScopedToActiveProfile()
+                        }
                         guard ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture") else { return }
                         await appModel.music?.availability.probe(
                             accounts: appModel.accountsProviders.homeAccounts,

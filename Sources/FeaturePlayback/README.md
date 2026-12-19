@@ -250,7 +250,9 @@ bounded language-match/accessibility flags without track titles or URLs.
   marks a discontinuity instead of blocking playback. Audio discontinuities restart matching
   rather than stitching unrelated samples. Only supported Plozzigen routes take
   part; standalone native playback and remote-HLS/server-transcode bypass
-  return no tap. `SongRecognitionModel` independently expires the card after
+  return no tap. On Apple TV the compressed software route also skips the
+  tap so HDMI passthrough does not start a separate decoder for recognition.
+  `SongRecognitionModel` independently expires the card after
   25 seconds without an accepted match. Pausing preserves the remaining lifetime;
   resuming restarts it even if the new matcher never returns a result. Repeated
   accepted sightings renew expiry without changing equal observable state, and
@@ -1772,6 +1774,10 @@ or a pending menu selection. Codec, profile, channels/layout, sample rate, and
 bitrate are replaced together; unavailable properties clear the previous track's
 values. Server-transcoded renditions and live-stream sampling retain their own
 metadata paths. Source-track refresh does not change Processing or Encoding.
+Apple TV shows **Passthrough** from the active bitstream renderer, not the
+saved preference, HDMI connection or stream-copy label. **Source quality**
+describes the selected track before processing. Neither confirms what a TV or
+receiver decoded; a lossless DTS-HD MA source can still send only its DTS core.
 Both TV and mobile also show **Encoding**: **Lossless encoding** for an active
 FLAC bridge, **Lossy encoding** for EAC3 or APAC, **No re-encoding** for stream-copy,
 and **Decoded to PCM** for the software decoder. These display-only descriptions

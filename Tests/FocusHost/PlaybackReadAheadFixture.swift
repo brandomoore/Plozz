@@ -18,6 +18,9 @@ struct PlaybackReadAheadFixture: View {
             PlaybackReadAheadStore().save(.default)
             LivePlaybackBufferStore().save(.default)
         }
+        if ProcessInfo.processInfo.arguments.contains("--passthrough-settings-fixture") {
+            UserDefaults.standard.removeObject(forKey: HDMIAudioPassthrough.storageKey)
+        }
         let models = ProfileSettingsModel(namespace: "read-ahead-fixture")
         if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
             models.playbackModel.settings.videoZoom.television = .init(
@@ -40,7 +43,9 @@ struct PlaybackReadAheadFixture: View {
                 section: subtitleWorkspace ? .subtitles : .playback
             )
             Group {
-                if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
+                if ProcessInfo.processInfo.arguments.contains("--passthrough-settings-fixture") {
+                    SettingsSearchLanding(targetID: "hdmi-audio-passthrough") { page }
+                } else if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
                     SettingsSearchLanding(targetID: "default-video-zoom") {
                         page
                     }

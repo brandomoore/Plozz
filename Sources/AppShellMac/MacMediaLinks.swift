@@ -3,6 +3,7 @@ import CoreModels
 import EnginePlozzigenMac
 import Foundation
 import HeroKit
+import HomeWidgetRuntime
 import Observation
 import SwiftUI
 import TrackerRuntime
@@ -23,6 +24,8 @@ final class MacMediaLinks {
     }
 
     private var inbox = MediaLinkInbox()
+    private var widgetTap: URL?
+    private var widgetScope: String?
     private(set) var request: MediaLinkRequest?
     private var selection: MediaItemSourceIdentity?
     private var outgoing: MacPlayer?
@@ -31,17 +34,75 @@ final class MacMediaLinks {
     private var preparing: Playback?
     var ownsResumeDecision: Bool { preparing != nil }
     @ObservationIgnored private weak var preparingSession: MacSession?
-    var active: Bool { inbox.hasPending || request != nil || choice != nil || resume != nil || preparing != nil }
+    var active: Bool { widgetTap != nil || inbox.hasPending || request != nil || choice != nil || resume != nil || preparing != nil }
 
     func receive(_ url: URL, in session: MacSession) {
         guard session.mediaLinks === self else { return }
+        if url.scheme == "plozz", url.host == "widget" {
+            cancel()
+            guard session.homeWidgets.store != nil, !session.offlineMode, !session.switchingProfile else { return }
+            widgetTap = url
+            outgoing = session.player
+            return
+        }
         guard let link = MediaDeepLink.parse(url) else {
             if MediaDeepLink.hasReservedRoute(url) { cancel(); session.failure = "Title unavailable" }
             return
         }
+        receive(link, in: session)
+    }
+
+    func receive(_ link: MediaDeepLink, in session: MacSession) {
+        guard session.mediaLinks === self else { return }
         cancel()
         inbox.receive(link, context: session.linkContext)
         update(in: session)
+    }
+
+    struct WidgetRequest: Equatable {
+        let url: URL
+        let context: MediaLinkInbox.Context
+        let revision: UInt64
+        let releases: UUID
+    }
+
+    func widgetRequest(in session: MacSession) -> WidgetRequest? {
+        guard let widgetTap, let root = session.library, session.linkContext.ready else { return nil }
+        return .init(url: widgetTap, context: session.linkContext, revision: session.homeWidgets.revision,
+                     releases: root.feeds.releaseRevision)
+    }
+
+    func resolveWidget(_ tap: WidgetRequest, in session: MacSession, isCurrent: () -> Bool = { true },
+                       open: (MediaItem) -> Void) async {
+        guard session.mediaLinks === self, let root = session.library, let store = session.homeWidgets.store,
+              widgetRequest(in: session) == tap else { return }
+        let snapshot = await Task.detached(priority: .userInitiated) { store.loadCurrent() }.value
+        guard !Task.isCancelled, widgetRequest(in: session) == tap, session.library === root else { return }
+        guard isCurrent(), outgoing === session.player, let scope = session.homeWidgetScope, scope == session.homeWidgets.scope,
+              let route = snapshot?.route(for: tap.url, authorizedScope: scope) else { cancel(); return }
+        switch route {
+        case .watching(let destination):
+            guard MediaDeepLink.parse(destination)?.isExact == true else { cancel(); return }
+            receive(destination, in: session)
+            widgetScope = scope
+        case .upcoming(let id):
+            guard let releases = session.widgetInput(in: root, scope: scope).upcoming else {
+                if root.upcoming.failedSourceCount > 0 { cancel(); session.failure = "Title unavailable" }
+                return
+            }
+            cancel()
+            guard let release = releases.first(where: { HomeWidgetCards.upcomingID($0) == id }),
+                  root.source(release.item.sourceAccountID)?.authorized == true else {
+                session.failure = "Title unavailable"
+                return
+            }
+            if session.player?.isMusic == false { session.closePlayer() }
+            open(release.item)
+        }
+    }
+
+    private func widgetAuthorized(in session: MacSession) -> Bool {
+        widgetScope == nil || widgetScope == session.homeWidgetScope
     }
 
     func update(in session: MacSession) {
@@ -62,6 +123,8 @@ final class MacMediaLinks {
     }
 
     func cancel() {
+        widgetTap = nil
+        widgetScope = nil
         inbox = .init()
         request = nil
         choice = nil
@@ -86,7 +149,7 @@ final class MacMediaLinks {
     }
 
     private func authorized(_ playback: Playback, in session: MacSession) -> Bool {
-        guard session.mediaLinks === self, !session.switchingProfile, !session.needsSetup,
+        guard session.mediaLinks === self, widgetAuthorized(in: session), !session.switchingProfile, !session.needsSetup,
               !session.choosingServer, !session.importing, session.linkContext.scope == playback.request.scope,
               let root = session.library, let id = playback.item.sourceAccountID, let owner = root.source(id)
         else { return false }
@@ -124,6 +187,7 @@ final class MacMediaLinks {
         let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: request.scope.hiddenLibraries)
         func current() -> Bool {
             !Task.isCancelled && isCurrent() && self.request === request && session.library === root &&
+                widgetAuthorized(in: session) && (request.link.videoAction == nil || !session.offlineMode) &&
                 outgoing === session.player &&
                 session.linkContext.scope == request.scope && session.linkContext.ready &&
                 session.authorizesLinks(to: root) && accounts.allSatisfy { root.source($0.account.id)?.authorized == true }
@@ -156,7 +220,35 @@ final class MacMediaLinks {
             }
             let item = match.pinningMediaLinkSource(id)
             let playback: Playback?
-            if request.link.play {
+            if request.link.videoAction == .addToWatchlist || request.link.videoAction == .removeFromWatchlist {
+                let target = try await owner.heroWatchlistItem(item)
+                guard current(), target.id == item.id, target.kind == item.kind,
+                      target.sourceAccountID == id, owner.canToggleFavorite(target),
+                      scope.allows(accountID: id, libraryID: target.libraryID ?? item.libraryID) else {
+                    throw AppError.accessRestricted
+                }
+                if target.isFavorite != (request.link.videoAction == .addToWatchlist) {
+                    try await owner.toggle(target, favorite: true)
+                }
+                return
+            } else if request.link.videoAction == .trailer {
+                let settings = root.viewer.heroBackground
+                guard settings.settings.trailerSources.allowsServerTrailers,
+                      !session.spoilers.shouldHideText(for: item) else { throw AppError.accessRestricted }
+                let extras = try await owner.provider.extras(for: item.id)
+                guard current(), !session.spoilers.shouldHideText(for: item) else { return }
+                let trailers = MediaExtra.ordered(extras).filter { $0.kind == .trailer }.map(\.playbackItem)
+                guard let trailer = trailers.first(where: {
+                    settings.settings.trailerSources.allows($0) && $0.sourceAccountID.map { $0 == id } != false &&
+                        scope.allows(accountID: id, libraryID: $0.libraryID ?? item.libraryID) &&
+                        ($0.youTubeTrailerWatchURL != nil || ($0.locallyValidatedPlayableSource && !$0.opensExternalSource))
+                }) else { throw AppError.notFound }
+                if let url = trailer.youTubeTrailerWatchURL {
+                    guard NSWorkspace.shared.open(url) else { throw AppError.notFound }
+                    return
+                }
+                playback = Playback(request: request, item: trailer.taggingSource(id), version: nil)
+            } else if request.link.play {
                 let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: item, provider: owner.provider, scope: scope)
                 guard current() else { return }
                 guard target.sourceAccountID == id, !target.opensExternalSource else { throw AppError.notFound }
@@ -180,7 +272,7 @@ final class MacMediaLinks {
             guard let playback, self.request === request, authorized(playback, in: session),
                   session.linkContext.ready, outgoing === session.player else { return }
             let settings = root.playback.settings
-            if playback.item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu,
+            if !playback.item.isTrailer, playback.item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu,
                settings.shouldAskBeforeResuming(at: playback.item.resumePosition) {
                 resume = playback
             } else {
