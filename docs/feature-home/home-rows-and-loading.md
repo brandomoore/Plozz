@@ -543,7 +543,7 @@ library-scoped Latest feed in server order. A new episode can move an existing
 show to the front without changing its series creation date. The library grid's
 explicit Date Added sort still uses the item's own date.
 
-**Filtering** in Customize Home on Apple TV or Screens & Navigation > Home
+**Filtering** in Customize Home on Apple TV or **Edit Home > Home options**
 on iPhone and iPad offers **Recently Added** under
 **Hide watched content**, off by default and saved per profile. The shared presentation policy covers combined,
 per-library, and typed server-authored Recently Added rows on TV and mobile. It leaves
@@ -630,9 +630,10 @@ server addresses, credentials, media IDs/titles or response bodies.
   Editing uses the saved order even when Home shuffles daily. **Done** returns
   to the same row when it has content.
 - **Home row customization** — Settings > Customize Home on Apple TV and
-  Settings > Screens & Navigation > Home > Rows on iPhone and iPad use the
-  same arrangement editor. Select a row to configure
-  it, Edit to reorder or remove it, or Add row to choose a collection or another existing feed.
+  Settings > Edit Home on iPhone and iPad edit the same profile arrangement.
+  On mobile, Settings opens the same visual editor as Home without creating
+  a second feed. Tap a row to configure it, hold and drag to reorder it,
+  or use Add row to choose a collection or another existing feed.
   Layout/Hero and Card labels have separate destinations. Rows from different
   libraries can be interleaved, reordered or hidden, including the Libraries
   tiles. `HomeRowCustomization` stores typed identity, order and explicit
@@ -830,9 +831,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   Auto/Posters/Landscape cover layout. Overrides are profile-scoped and keyed
   independently by Home row or account/library/browser/Recommended row. Browsers
   resolve Auto from the initial page and retain that shape through later pages.
-  Cover layout controls live only in Settings: Customize Libraries owns each
-  library's collection browser and Recommended rows; Customize Home owns Home
-  rows. Browse headers contain query controls, not cover appearance controls.
+  Edit library on mobile and Libraries customization on TV own each library's
+  collection browser and Recommended rows. Home rows keep their own cover choices.
   Landscape collection covers still open the collection, never direct playback.
   Collection definitions persist with the profile separately from arrangement:
   removing a row or choosing a preset retains its configuration in Add row.

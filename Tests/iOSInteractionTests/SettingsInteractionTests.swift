@@ -168,7 +168,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testOpaqueNavigationKeepsOverflowDestinationsReachable() {
-        launchNavigation(settingsInMore: true, arguments: ["--opaque-navigation"])
+        launchNavigation(settingsInMore: true, arguments: ["--opaque-navigation", "--navigation-destination", "downloads"])
         let overflow = app.scrollViews["opaque-navigation-overflow"]
         XCTAssertTrue(overflow.waitForExistence(timeout: 10))
         XCTAssertLessThan(overflow.frame.height, 120, "Overflow must not consume the page's height.")
@@ -177,6 +177,12 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(settings.isHittable)
         settings.tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        let navigation = categoryButton("App navigation")
+        reveal(navigation, settingsMenu: true, fullyVisible: true)
+        navigation.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigation-tab-preview"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["navigation-more-divider"].exists)
+        app.navigationBars["App navigation"].buttons["BackButton"].tap()
         app.buttons["Close"].tap()
         let downloads = app.buttons.matching(NSPredicate(format: "label == %@", "Downloads")).firstMatch
         for _ in 0..<6 where !downloads.isHittable { overflow.swipeRight() }
@@ -225,7 +231,7 @@ final class SettingsInteractionTests: XCTestCase {
         for (category, child, childTitle, next) in [
             ("Playback", "playback-advanced", "Advanced", "Subtitles"),
             ("Appearance", "appearance-cards", "Cards", "Playback"),
-            ("Screens & Navigation", "screens-all-screens", "All screens", "Appearance")
+            ("Movie & show details", "detail-trailers-music", "Trailers & theme music", "Appearance")
         ] {
             let source = categoryButton(category)
             reveal(source, settingsMenu: true, towardTop: true)
@@ -570,7 +576,7 @@ final class SettingsInteractionTests: XCTestCase {
         result.tap()
         XCTAssertTrue(app.staticTexts["Enter the Parental PIN"].waitForExistence(timeout: 5))
         for digit in ["1", "2", "3", "4"] { app.buttons[digit].tap() }
-        XCTAssertTrue(app.navigationBars["Libraries"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Enter the Parental PIN"].exists)
         if UIDevice.current.userInterfaceIdiom == .phone {
             app.buttons["BackButton"].tap()
@@ -1040,19 +1046,14 @@ final class SettingsInteractionTests: XCTestCase {
 
         app.tabBars.buttons["Downloads"].tap()
         app.buttons["downloads-settings-avatar"].tap()
-        let screens = categoryButton("Screens & Navigation")
-        reveal(screens, settingsMenu: true)
-        screens.tap()
-        let navigation = button("App navigation")
-        reveal(navigation)
+        let navigation = categoryButton("App navigation")
+        reveal(navigation, settingsMenu: true)
         navigation.tap()
         let liveTV = app.tables.cells.containing(.staticText, identifier: "Live TV").firstMatch
         reveal(liveTV, fullyVisible: true)
         liveTV.press(forDuration: 1)
         app.buttons["Hide"].firstMatch.tap()
-        for title in ["App navigation", "Screens & Navigation"] {
-            app.navigationBars[title].buttons["BackButton"].tap()
-        }
+        app.navigationBars["App navigation"].buttons["BackButton"].tap()
         app.buttons["Close"].tap()
 
         let search = app.tabBars.buttons["Search"]
@@ -1086,6 +1087,14 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(heading.frame.midY, back.frame.midY, accuracy: 6)
         XCTAssertEqual(avatar.frame.midY, back.frame.midY, accuracy: 6)
         capture("more-single-header-Movies")
+        let edit = app.buttons["library-edit"]
+        XCTAssertTrue(edit.isHittable, app.debugDescription)
+        edit.tap()
+        let library = app.buttons["edit-library-choose"]
+        XCTAssertTrue(library.waitForExistence(timeout: 5))
+        XCTAssertTrue(library.label.contains("Movies"))
+        app.navigationBars["Edit library"].buttons["Close"].tap()
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
         back.tap()
         XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5))
     }
@@ -1524,8 +1533,8 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testRootOrganizationMatchesAcrossAdaptiveLayouts() {
         let titles = [
-            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Sources", "Downloads", "Appearance",
-            "Screens & Navigation", "Trackers", "Seerr", "Language"
+            "Language", "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Downloads", "Appearance",
+            "Edit Home", "App navigation", "Movie & show details", "Ratings & spoilers", "Sources", "Trackers", "Seerr"
         ]
         for arguments in [[], ["--compact-settings"], ["--large-text"]] {
             launch(settingsRoot: true, arguments: arguments)
@@ -1536,6 +1545,7 @@ final class SettingsInteractionTests: XCTestCase {
                 XCTAssertTrue(row.isHittable, title)
             }
             let language = categoryButton("Language")
+            reveal(language, settingsMenu: true, towardTop: true, fullyVisible: true)
             // The floating search field can cover the center of a partially hittable row.
             let search = app.searchFields.firstMatch
             if search.exists, search.frame.intersects(language.frame) {
@@ -1594,109 +1604,172 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
-    func testNestedAppearanceAndScreensKeepIndependentNavigation() {
-        for title in ["Appearance", "Screens & Navigation"] {
-            openSettingsPage(title)
-            let children = title == "Appearance"
-                ? ["Music player", "Cards", "Artwork", "Circadian Mode"]
-                : ["Spoiler Protection", "Customize Home", "Customize Libraries", "App navigation", "Detail Page"]
-            for child in children {
-                let row = button(child)
-                reveal(row)
-                row.tap()
-                XCTAssertTrue(app.navigationBars[child].waitForExistence(timeout: 5), app.debugDescription)
-                capture("settings-child-\(child)")
-                app.navigationBars.buttons["BackButton"].tap()
-                XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
-            }
-            app.terminate()
+    func testNestedAppearanceKeepsIndependentNavigation() {
+        openSettingsPage("Appearance")
+        for child in ["Music player", "Cards", "Artwork", "Circadian Mode"] {
+            let row = button(child)
+            reveal(row)
+            row.tap()
+            XCTAssertTrue(app.navigationBars[child].waitForExistence(timeout: 5), app.debugDescription)
+            capture("settings-child-\(child)")
+            app.navigationBars.buttons["BackButton"].tap()
+            XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5), app.debugDescription)
         }
     }
 
     func testAllScreensToggleKeepsItsNativeActionBesideNavigation() {
-        openSettingsPage("Screens & Navigation")
+        openSettingsPage("Ratings & spoilers")
         let ratings = app.switches["show-content-ratings"]
         XCTAssertTrue(ratings.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["ALL SCREENS"].exists)
+        XCTAssertTrue(app.switches["Hide ratings until watched"].exists)
         let value = ratings.value as? String
         tapNativeSwitch(ratings)
         XCTAssertNotEqual(ratings.value as? String, value)
-        XCTAssertTrue(app.navigationBars["Screens & Navigation"].exists)
-        XCTAssertTrue(button("Spoiler Protection").exists)
+        XCTAssertTrue(app.navigationBars["Ratings & spoilers"].exists)
         capture("all-screens-ratings-off")
         tapNativeSwitch(ratings)
-        XCTAssertEqual(ratings.value as? String, value)
-        button("Spoiler Protection").tap()
-        XCTAssertTrue(app.navigationBars["Spoiler Protection"].waitForExistence(timeout: 3))
-        app.navigationBars.buttons["BackButton"].tap()
-        XCTAssertTrue(ratings.waitForExistence(timeout: 3))
         XCTAssertEqual(ratings.value as? String, value)
     }
 
     func testAppNavigationCanHideAndRestoreMusicAlongsideVideoLibraries() {
         openSettingsPage("App navigation", verifyTitleLayout: false, arguments: ["--music-navigation-fixture"])
-        let music = app.staticTexts["Music"].firstMatch
-        for action in ["Hide", "Show"] {
-            reveal(music, fullyVisible: true)
-            XCTAssertTrue(music.isHittable)
-            music.press(forDuration: 1)
-            let choice = app.buttons[action].firstMatch
-            XCTAssertTrue(choice.waitForExistence(timeout: 3))
-            choice.tap()
-            app.navigationBars["App navigation"].buttons["BackButton"].tap()
-            button("App navigation").tap()
-        }
-        reveal(music, fullyVisible: true)
-        music.press(forDuration: 1)
-        XCTAssertTrue(app.buttons["Hide"].firstMatch.waitForExistence(timeout: 3))
+        let hide = app.buttons["Hide Music"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 8), app.debugDescription)
+        hide.tap()
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 3))
+        app.buttons["navigation-add-tab"].tap()
+        button("Music").tap()
+        app.buttons["navigation-add-done"].tap()
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+    }
+
+    func testSourcesCanEditLibraryCoversWithoutPinningTheLibrary() {
+        openSettingsPage("Sources", arguments: ["--libraries-in-more", "--all-libraries-fixture"])
+        let editor = app.buttons["sources-edit-library"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
+        editor.tap()
+        let movies = button("Movies")
+        XCTAssertTrue(movies.waitForExistence(timeout: 5), app.debugDescription)
+        movies.tap()
+        let covers = app.buttons["collection-cover-layout"]
+        XCTAssertTrue(covers.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(covers.label, "Collection covers")
+        selectCustomization(covers, expecting: "Landscape")
+        capture("edit-library-movies")
+        let choose = app.buttons["edit-library-choose"]
+        choose.tap()
+        button("Shows").tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND value == %@", "collection-cover-layout", "Auto"
+        )).firstMatch.waitForExistence(timeout: 5))
+        choose.tap()
+        button("Movies").tap()
+        XCTAssertEqual(covers.value as? String, "Landscape")
+    }
+
+    func testSettingsOpensTheVisualHomeEditorAndReturnsToSettings() {
+        launchNavigation(directPresentation: true, arguments: ["--libraries-in-more", "--all-libraries-fixture"])
+        app.buttons["fixture-open-settings"].tap()
+        let home = categoryButton("Edit Home")
+        reveal(home, settingsMenu: true, fullyVisible: true)
+        home.tap()
+        XCTAssertTrue(app.buttons["home-edit-add"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["home-sections-settings"].exists)
+        capture("visual-editor-from-settings")
+        app.buttons["home-edit-options"].tap()
+        XCTAssertTrue(app.buttons["home-row-preset"].waitForExistence(timeout: 4))
+        app.buttons["home-edit-close"].tap()
+        app.buttons["home-edit-done"].tap()
+        XCTAssertTrue(home.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    func testHomeOptionsSearchReturnsToTheSameResults() {
+        launchNavigation(directPresentation: true, arguments: ["--libraries-in-more"])
+        app.buttons["fixture-open-settings"].tap()
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 2) { app.buttons["Search"].tap() }
+        field.tap()
+        field.typeText("row preset")
+        let result = app.buttons["settings-search-result-home-row-preset"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.buttons["home-row-preset"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        finishHomeEditing()
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "row preset")
     }
 
     func testAppNavigationEntryAndTitleStayConsistent() {
-        openSettingsPage("Screens & Navigation", arguments: ["--libraries-in-more", "--all-libraries-fixture"])
-        let navigation = button("App navigation")
-        reveal(navigation, fullyVisible: true)
+        launchNavigation(directPresentation: true, arguments: ["--libraries-in-more", "--all-libraries-fixture"])
+        app.buttons["fixture-open-settings"].tap()
+        let navigation = categoryButton("App navigation")
+        reveal(navigation, settingsMenu: true, fullyVisible: true)
         XCTAssertGreaterThanOrEqual(navigation.frame.height, 44)
-        XCTAssertLessThanOrEqual(navigation.frame.maxY, app.buttons["screens-all-screens"].frame.minY)
-        XCTAssertFalse(button("Navigation").exists)
+        XCTAssertFalse(button("Screens & Navigation").exists)
         capture("app-navigation-entry")
         navigation.tap()
         XCTAssertTrue(app.navigationBars["App navigation"].waitForExistence(timeout: 3))
         assertInlineTitle("App navigation")
-        let rows = app.tables.firstMatch
-        let hidden = rows.staticTexts["HIDDEN"]
-        let search = rows.cells.containing(.staticText, identifier: "Search").firstMatch
-        XCTAssertFalse(rows.staticTexts["Discover"].exists)
-        XCTAssertGreaterThan(hidden.frame.minY, search.frame.maxY)
+        let divider = app.descendants(matching: .any)["navigation-more-divider"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(divider.waitForExistence(timeout: 5), app.debugDescription)
+            let preview = app.staticTexts["navigation-tab-preview"]
+            XCTAssertTrue(preview.label.contains("Live TV"))
+            XCTAssertFalse(preview.label.contains("Search"))
+            let searchCell = app.tables.cells.containing(.staticText, identifier: "Search").firstMatch
+            let grip = searchCell.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")).firstMatch
+            let live = app.buttons["Hide Live TV"]
+            let start = grip.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            let end = start.withOffset(.init(dx: 0, dy: live.frame.minY - grip.frame.midY))
+            start.press(forDuration: 0.5, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+            XCTAssertTrue(preview.label.contains("Search"), preview.label)
+            XCTAssertFalse(preview.label.contains("Live TV"), preview.label)
+            XCTAssertGreaterThan(live.frame.minY, divider.frame.maxY)
+        }
+        let add = app.buttons["navigation-add-tab"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables.firstMatch.staticTexts["Hidden"].exists)
         capture("app-navigation-page")
-        let reset = app.buttons["Reset Navigation"]
-        reveal(reset, fullyVisible: true)
-        capture("app-navigation-reset")
-        let card = app.collectionViews.cells.containing(.button, identifier: "Reset Navigation").firstMatch
-        XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(card.frame.maxY - reset.frame.maxY, 12)
-        let discover = app.switches["Show Discover in Search"]
-        XCTAssertFalse(discover.exists)
-        let back = app.navigationBars["App navigation"].buttons["BackButton"]
-        back.tap()
-        let searchSettings = app.buttons["screens-search"]
-        reveal(searchSettings, fullyVisible: true)
-        searchSettings.tap()
-        XCTAssertTrue(discover.waitForExistence(timeout: 3))
+        add.tap()
+        let search = app.textFields["Search tabs, libraries or sources"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Collection server\n")
+        button("Movies").tap()
+        button("Shows").tap()
+        app.buttons["navigation-add-done"].tap()
+        XCTAssertTrue(app.buttons["Hide Movies"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Hide Shows"].exists)
+        let movies = app.tables.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movies")).firstMatch
+        reveal(movies)
+        movies.tap()
+        XCTAssertTrue(app.buttons["edit-library-choose"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["edit-library-choose"].label.contains("Movies"))
+        app.navigationBars["Edit library"].buttons["BackButton"].tap()
+        let preview = app.buttons["library-tab-preview-collections"]
+        reveal(preview)
+        preview.tap()
+        XCTAssertTrue(preview.isSelected)
+        let hide = app.buttons["Hide Collections"]
+        reveal(hide)
+        hide.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 4))
+        app.buttons["Show Collections"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 4))
+        let discover = app.switches["discover-in-search"]
+        reveal(discover, fullyVisible: true)
+        capture("library-tabs-and-discover")
         let previous = discover.value as? String
         tapNativeSwitch(discover)
         let choice = discover.value as? String
         XCTAssertNotEqual(choice, previous)
-        app.navigationBars["Search"].buttons["BackButton"].tap()
-        navigation.tap()
-        reveal(reset, fullyVisible: true)
+        let reset = app.buttons["navigation-reset"]
+        reveal(reset, towardTop: true, fullyVisible: true)
         reset.tap()
-        back.tap()
-        searchSettings.tap()
-        XCTAssertTrue(discover.waitForExistence(timeout: 3))
+        XCTAssertTrue(divider.waitForNonExistence(timeout: 3))
+        reveal(discover, fullyVisible: true)
         XCTAssertEqual(discover.value as? String, choice)
-        app.navigationBars["Search"].buttons["BackButton"].tap()
-        XCTAssertTrue(app.navigationBars["Screens & Navigation"].waitForExistence(timeout: 3))
-        XCTAssertTrue(navigation.isHittable)
+        tapNativeSwitch(discover)
     }
 
     func testThemeMusicMuteUsesTheDetailToolbarAndCurrentPlayback() {
@@ -1730,19 +1803,23 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testScreenCardLabelControlsShareCentralOverrides() {
-        openSettingsPage("Screens & Navigation")
+        launch(settingsRoot: true, arguments: ["--libraries-in-more"])
         let screens: [(String, String, [String])] = [
-            ("Customize Home", "home", ["home", "continueWatchingPortrait", "homeLibraries"]),
-            ("Customize Libraries", "library", ["recommended", "browse", "collections", "playlists", "continueWatchingPortrait"]),
-            ("Detail Page", "detail", ["episodes", "related", "extras"])
+            ("Edit Home", "home", ["home", "continueWatchingPortrait", "homeLibraries"]),
+            ("App navigation", "library", ["recommended", "browse", "collections", "playlists", "continueWatchingPortrait"]),
+            ("Movie & show details", "detail", ["episodes", "related", "extras"])
         ]
         for (title, scope, views) in screens {
-            let link = button(title)
-            reveal(link)
+            let link = categoryButton(title)
+            reveal(link, settingsMenu: true, fullyVisible: true)
             link.tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 3), app.debugDescription)
+            if scope == "home" {
+                app.buttons["home-edit-options"].tap()
+            } else {
+                XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
+            }
             XCTAssertFalse(app.buttons["card-label-view-\(views[0])"].exists)
-            let customize = app.buttons["\(scope)-customize-labels"]
+            let customize = app.buttons[scope == "home" ? "home-options-labels" : "\(scope)-customize-labels"]
             reveal(customize)
             customize.tap()
             let labelsTitle = scope == "home" ? "Card labels" : "Customize labels"
@@ -1750,7 +1827,7 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertEqual(app.buttons["card-label-page"].exists, scope == "library")
             for view in views {
                 let row: XCUIElement
-                if title == "Customize Libraries" {
+                if scope == "library" {
                     let name = view == "continueWatchingPortrait" ? "Recommended" : view.capitalized
                     selectCustomization(app.buttons["card-label-page"], expecting: name)
                     row = app.buttons["card-label-view-\(view)"]
@@ -1759,7 +1836,7 @@ final class SettingsInteractionTests: XCTestCase {
                 }
 
                 reveal(row)
-                if title == "Customize Libraries", view == "continueWatchingPortrait" {
+                if scope == "library", view == "continueWatchingPortrait" {
                     XCTAssertEqual(row.value as? String, "Off", "Home and Libraries must share this override.")
                 } else {
                     selectCustomization(row, expecting: "Off")
@@ -1769,12 +1846,14 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertFalse(app.buttons["card-label-view-search"].exists)
             capture("screen-card-labels-\(title)")
             app.navigationBars[labelsTitle].buttons["BackButton"].tap()
-            app.navigationBars[title].buttons["BackButton"].tap()
+            if scope == "home" {
+                finishHomeEditing()
+            } else if app.navigationBars[title].buttons["BackButton"].exists {
+                app.navigationBars[title].buttons["BackButton"].tap()
+            }
         }
-        let screensBack = app.navigationBars["Screens & Navigation"].buttons["BackButton"]
-        if screensBack.exists { screensBack.tap() }
         let appearance = categoryButton("Appearance")
-        reveal(appearance, settingsMenu: true)
+        reveal(appearance, settingsMenu: true, fullyVisible: true)
         appearance.tap()
         app.buttons["appearance-cards"].tap()
         let customize = app.buttons["card-label-customization"]
@@ -1785,8 +1864,9 @@ final class SettingsInteractionTests: XCTestCase {
             ("Home", ["home", "continueWatchingPortrait", "homeLibraries"]),
             ("Recommended", ["recommended", "continueWatchingPortrait"]),
             ("Browse", ["browse"]), ("Collections", ["collections"]), ("Playlists", ["playlists"]),
-            ("Detail Page", ["episodes", "related", "extras"])
+            ("Movie & show details", ["episodes", "related", "extras"])
         ] {
+            reveal(page, towardTop: true, fullyVisible: true)
             selectCustomization(page, expecting: name)
             for view in views {
                 let row = app.buttons["card-label-view-\(view)"]
@@ -1796,11 +1876,12 @@ final class SettingsInteractionTests: XCTestCase {
             capture("all-labels-\(name)")
         }
         for (name, view) in [("Search", "search"), ("Watchlist", "watchlist"), ("People", "filmography")] {
+            reveal(page, towardTop: true, fullyVisible: true)
             selectCustomization(page, expecting: name)
             XCTAssertEqual(app.buttons["card-label-view-\(view)"].value as? String, "On",
                            "Unrelated pages must be preserved.")
         }
-        selectCustomization(page, expecting: "Detail Page")
+        selectCustomization(page, expecting: "Movie & show details")
         let episodes = app.buttons["card-label-view-episodes"]
         reveal(episodes)
         selectCustomization(episodes, expecting: "On")
@@ -1808,10 +1889,9 @@ final class SettingsInteractionTests: XCTestCase {
             let back = app.navigationBars[title].buttons["BackButton"]
             if title != "Appearance" || back.exists { back.tap() }
         }
-        let screenSettings = categoryButton("Screens & Navigation")
-        reveal(screenSettings, settingsMenu: true)
+        let screenSettings = categoryButton("Movie & show details")
+        reveal(screenSettings, settingsMenu: true, fullyVisible: true)
         screenSettings.tap()
-        button("Detail Page").tap()
         reveal(app.buttons["detail-customize-labels"])
         app.buttons["detail-customize-labels"].tap()
         XCTAssertTrue(episodes.waitForExistence(timeout: 3))
@@ -1822,8 +1902,9 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeLibraryLabelsInheritDefaultAndOverridesFollowPreview() {
-        openSettingsPage("Customize Home")
-        let customize = app.buttons["home-customize-labels"]
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-options"].tap()
+        let customize = app.buttons["home-options-labels"]
         reveal(customize)
         customize.tap()
         let parent = app.buttons["card-label-view-home"]
@@ -1851,7 +1932,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testLibraryLabelEditorUsesTouchSelectionAndPreservesUseDefault() {
-        openSettingsPage("Customize Libraries")
+        openSettingsPage("App navigation")
         XCTAssertFalse(app.buttons["card-label-view-recommended"].exists)
         let customize = app.buttons["library-customize-labels"]
         reveal(customize)
@@ -1866,9 +1947,10 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(watching.exists, "Recommended must show both options together.")
         XCTAssertEqual(value.label, "Default")
         XCTAssertEqual(watching.label, "Continue Watching")
-        XCTAssertTrue(app.staticTexts["Overrides"].exists)
-        XCTAssertLessThan(value.frame.maxY, app.staticTexts["Overrides"].frame.minY)
-        XCTAssertLessThan(app.staticTexts["Overrides"].frame.maxY, watching.frame.minY)
+        let overrides = app.staticTexts["OVERRIDES"]
+        XCTAssertTrue(overrides.exists)
+        XCTAssertLessThan(value.frame.maxY, overrides.frame.minY)
+        XCTAssertLessThan(overrides.frame.maxY, watching.frame.minY)
         XCTAssertEqual(value.value as? String, "Mixed")
         let explanation = app.staticTexts["card-label-mixed-help"]
         XCTAssertTrue(explanation.exists)
@@ -1891,7 +1973,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(value.value as? String, "Off", "Continue Watching must not edit the page's labels.")
         selectCustomization(target, expecting: "Browse")
         XCTAssertFalse(watching.exists, "Continue Watching is not another page or a Browse option.")
-        XCTAssertFalse(app.staticTexts["Overrides"].exists)
+        XCTAssertFalse(overrides.exists)
         XCTAssertEqual(app.buttons["card-label-view-browse"].label, "Card labels")
         XCTAssertEqual(app.buttons["card-label-view-browse"].value as? String, "On")
         capture("library-labels-browse")
@@ -1908,9 +1990,10 @@ final class SettingsInteractionTests: XCTestCase {
                           ["--kids-settings", "--parental-pin", "--compact-settings"]] {
             launch(settingsRoot: true, arguments: arguments)
             XCTAssertTrue(categoryButton("Playback").exists)
-            XCTAssertFalse(categoryButton("Libraries").exists)
-            XCTAssertFalse(button("Sources").exists)
-            let library = button("Libraries")
+            XCTAssertFalse(categoryButton("Sources").exists)
+            XCTAssertFalse(categoryButton("Downloads").exists)
+            XCTAssertFalse(categoryButton("Seerr").exists)
+            let library = button("Sources")
             app.scrollViews.firstMatch.swipeUp()
             reveal(library, settingsMenu: true, fullyVisible: true)
             library.tap()
@@ -1931,15 +2014,15 @@ final class SettingsInteractionTests: XCTestCase {
             app.buttons["9"].tap()
             delete.tap()
             for digit in ["2", "3", "4"] { app.buttons[digit].tap() }
-            XCTAssertTrue(app.navigationBars["Libraries"].waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertFalse(app.staticTexts["Enter the Parental PIN"].exists)
             app.terminate()
         }
         launch(settingsRoot: true, arguments: ["--kids-settings"])
-        let library = categoryButton("Libraries")
+        let library = categoryButton("Sources")
         reveal(library, settingsMenu: true)
         library.tap()
-        XCTAssertTrue(app.navigationBars["Libraries"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Enter the Parental PIN"].exists)
     }
 
@@ -2592,8 +2675,8 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testSettingsSectionsOpenTheirOwnDestinations() {
         for title in [
-            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Libraries", "Appearance", "Screens & Navigation",
-            "Trackers", "Customize Home", "App navigation", "Detail Page", "Theme", "Spoiler Protection", "Circadian Mode",
+            "Playback", "Subtitles", "Trailers & theme music", "Live TV", "Appearance", "Ratings & spoilers",
+            "Trackers", "Edit Home", "App navigation", "Movie & show details", "Circadian Mode",
             "Profiles", "Sources", "Downloads", "Seerr", "Metadata Providers", "Help & Diagnostics", "Attributions"
         ] {
             openSettingsPage(title)
@@ -3148,9 +3231,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testContinueWatchingRowOpensItsOwnSettings() {
-        openSettingsPage("Customize Home")
-        openHomeSections()
-        let label = app.staticTexts["Continue Watching"].firstMatch
+        openSettingsPage("Edit Home")
+        let label = app.buttons["home-edit-home-continueWatching"]
         XCTAssertTrue(label.waitForExistence(timeout: 3), app.debugDescription)
         label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         capture("after-tapping-continue-watching-label")
@@ -3160,9 +3242,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testContinueWatchingOffersThreeStablePresentationChoices() {
-        openSettingsPage("Customize Home")
-        openHomeSections()
-        app.buttons["home-section-home-continueWatching"].tap()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-home-continueWatching"].tap()
         XCTAssertTrue(app.navigationBars["Continue Watching"].waitForExistence(timeout: 3))
         let merge = app.switches["home-merge-next-up"]
         XCTAssertTrue(merge.label.contains("Include Next Up"))
@@ -3199,9 +3280,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testContinueWatchingLabelsShareTheAppearanceOverride() {
-        openSettingsPage("Customize Home")
-        openHomeSections()
-        app.buttons["home-section-home-continueWatching"].tap()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-home-continueWatching"].tap()
         let portrait = app.buttons["continue-watching-style-portraitPosters"]
         reveal(portrait, fullyVisible: true)
         portrait.tap()
@@ -3214,9 +3294,7 @@ final class SettingsInteractionTests: XCTestCase {
         selectCustomization(details, expecting: "Progress only")
         selectCustomization(labels, expecting: "On")
         capture("continue-watching-portrait-labels")
-        for title in ["Continue Watching", "Home rows", "Customize Home", "Screens & Navigation"] {
-            app.navigationBars[title].buttons["BackButton"].tap()
-        }
+        finishHomeEditing()
         let appearance = categoryButton("Appearance")
         reveal(appearance, settingsMenu: true)
         appearance.tap()
@@ -3231,12 +3309,10 @@ final class SettingsInteractionTests: XCTestCase {
         for title in ["Customize labels", "Cards", "Appearance"] {
             app.navigationBars[title].buttons["BackButton"].tap()
         }
-        let screens = categoryButton("Screens & Navigation")
-        reveal(screens, settingsMenu: true)
-        screens.tap()
-        button("Customize Home").tap()
-        openHomeSections()
-        app.buttons["home-section-home-continueWatching"].tap()
+        let home = categoryButton("Edit Home")
+        reveal(home, settingsMenu: true)
+        home.tap()
+        app.buttons["home-edit-home-continueWatching"].tap()
         XCTAssertTrue(labels.waitForExistence(timeout: 3))
         XCTAssertEqual(labels.value as? String, "Off")
         let landscape = app.buttons["continue-watching-style-logoAndArtwork"]
@@ -3256,10 +3332,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testContinueWatchingGroupedControlsKeepSelectionsIndependent() {
-        openSettingsPage("Screens & Navigation")
-        app.buttons["screens-home"].tap()
-        openHomeSections()
-        app.buttons["home-section-home-continueWatching"].tap()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-home-continueWatching"].tap()
         XCTAssertTrue(app.navigationBars["Continue Watching"].waitForExistence(timeout: 3))
         let artwork = app.buttons["continue-watching-style-portraitPosters"]
         let details = app.buttons["continue-watching-playback-details"]
@@ -3403,8 +3477,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHeroSettingsNavigationKeepsProfileModelsAndEdits() {
-        openSettingsPage("Customize Home")
-        app.buttons["home-section-hero"].tap()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-hero"].tap()
         for (page, title, setting) in [
             ("ratings", "Ratings", "hero-ratings"),
             ("trailers", "Trailers & theme music", "hero-trailers")
@@ -3433,17 +3507,15 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testNestedHeroSettingsNavigationKeepsProfileModels() {
-        openSettingsPage("Screens & Navigation")
-        app.buttons["screens-home"].tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 3))
-        app.buttons["home-section-hero"].tap()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-hero"].tap()
         let sources = app.buttons["hero-settings-titles"]
         reveal(sources)
         sources.tap()
         XCTAssertTrue(app.navigationBars["Hero content sources"].waitForExistence(timeout: 5))
         for (source, page, title, content) in [
-            ("Random from Library", "libraries", "Random libraries", "No movie or TV libraries are enabled on Home."),
-            ("Collections", "collections", "Choose collections", "No available collection sources."),
+            ("Random from Library", "libraries", "Random libraries", "All libraries on Home"),
+            ("Collections", "collections", "Choose collections", "Weekend picks"),
             ("Discovery", "discovery", "Discovery", "Show provider labels")
         ] {
             let toggle = app.switches[source]
@@ -3453,7 +3525,8 @@ final class SettingsInteractionTests: XCTestCase {
             reveal(link)
             link.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
-            XCTAssertTrue(app.staticTexts[content].firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+            let control = page == "collections" ? app.buttons[content] : app.staticTexts[content].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 3), app.debugDescription)
             if page == "discovery" {
                 let labels = app.switches["Show provider labels"]
                 let before = labels.value as? String
@@ -3466,6 +3539,11 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
+    private func finishHomeEditing() {
+        app.buttons["home-edit-close"].tap()
+        app.buttons["home-edit-done"].tap()
+    }
+
     private func openHomeSections() {
         let sections = app.buttons["home-sections-settings"]
         XCTAssertTrue(sections.waitForExistence(timeout: 5), app.debugDescription)
@@ -3474,48 +3552,20 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeSectionArtworkAndMergeKeepSeparateActions() {
-        openSettingsPage("Customize Home")
-        let hero = app.buttons["home-section-hero"]
-        let labels = app.buttons["home-customize-labels"]
-        let sectionsLink = app.buttons["home-sections-settings"]
-        let page = settingsPageFrame(containing: "home-section-hero")
-        for link in [hero, labels, sectionsLink] {
-            XCTAssertEqual(link.frame.minX - page.minX, 24, accuracy: 2)
-            XCTAssertEqual(page.maxX - link.frame.maxX, 24, accuracy: 2)
-            XCTAssertGreaterThanOrEqual(link.frame.height, 44)
-        }
-        XCTAssertLessThan(hero.frame.maxY, labels.frame.minY)
-        XCTAssertLessThan(labels.frame.maxY, sectionsLink.frame.minY)
-        XCTAssertFalse(app.buttons["home-row-preset"].exists)
-        XCTAssertFalse(app.buttons["home-section-reorder"].exists)
-        capture("home-customization-hub")
-        openHomeSections()
-        let sections = app.descendants(matching: .any)["home-section-controls"].firstMatch
+        openSettingsPage("Edit Home")
+        let add = app.buttons["home-edit-add"]
+        let options = app.buttons["home-edit-options"]
+        XCTAssertLessThan(add.frame.maxX, options.frame.minX)
+        XCTAssertLessThan(options.frame.maxX, app.buttons["home-edit-done"].frame.minX)
+        options.tap()
         let preset = app.buttons["home-row-preset"]
-        let reorder = app.buttons["home-section-reorder"]
-        XCTAssertTrue(preset.isHittable, app.debugDescription)
-        XCTAssertEqual(preset.label, "Preset")
-        XCTAssertTrue(sections.frame.contains(preset.frame))
+        XCTAssertTrue(preset.waitForExistence(timeout: 3))
         XCTAssertGreaterThanOrEqual(preset.frame.height, 44)
-        XCTAssertGreaterThan(preset.frame.minY, reorder.frame.maxY)
-        XCTAssertGreaterThanOrEqual(preset.frame.minX, page.minX + 20)
-        XCTAssertLessThanOrEqual(preset.frame.maxX, page.maxX - 20)
-        let add = app.buttons["home-section-add"]
-        XCTAssertTrue(add.isHittable, app.debugDescription)
-        XCTAssertEqual(add.label, "Add row")
-        XCTAssertEqual(add.frame.minX, sections.frame.minX, accuracy: 2)
-        XCTAssertEqual(add.frame.width, sections.frame.width, accuracy: 2)
-        XCTAssertGreaterThan(add.frame.minY, sections.frame.maxY)
-        XCTAssertGreaterThanOrEqual(app.buttons["home-section-home-continueWatching"].frame.minY - add.frame.maxY, 24)
-        XCTAssertFalse(app.navigationBars["Home rows"].buttons["home-section-add"].exists,
-                       "The full-width action replaces the small toolbar icon.")
-        XCTAssertTrue(app.navigationBars["Home rows"].buttons["home-section-reorder"].exists,
-                      "The dedicated editor owns its native toolbar Edit/Done action.")
-        XCTAssertTrue(reorder.isHittable, app.debugDescription)
-        XCTAssertGreaterThan(reorder.frame.minX, page.midX)
-        XCTAssertFalse(app.buttons["home-section-add-bottom"].exists)
-        capture("home-section-action-bar-and-gutters")
-        let watching = app.buttons["home-section-home-continueWatching"]
+        XCTAssertLessThan(preset.frame.maxY, app.buttons["home-options-labels"].frame.minY)
+        XCTAssertFalse(app.buttons["home-sections-settings"].exists)
+        capture("home-options-from-settings")
+        app.buttons["home-edit-close"].tap()
+        let watching = app.buttons["home-edit-home-continueWatching"]
         XCTAssertTrue(watching.waitForExistence(timeout: 3), app.debugDescription)
         watching.tap()
         let merge = app.switches["home-merge-next-up"]
@@ -3532,8 +3582,8 @@ final class SettingsInteractionTests: XCTestCase {
         tapNativeSwitch(merge)
         let updated = merge.value as? String
         XCTAssertNotEqual(original, updated)
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 3))
+        app.buttons["home-edit-close"].tap()
+        XCTAssertTrue(watching.wait(for: \.isHittable, toEqual: true, timeout: 3))
         watching.tap()
         XCTAssertEqual(merge.value as? String, updated)
         XCTAssertTrue(thumbnail.isSelected, app.debugDescription)
@@ -3600,8 +3650,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeRowPresetsRequireConfirmationAndKeepRowsEditable() {
-        openSettingsPage("Customize Home")
-        openHomeSections()
+        openSettingsPage("Edit Home")
+        app.buttons["home-edit-options"].tap()
         let preset = app.buttons["home-row-preset"]
         XCTAssertTrue(preset.waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertTrue(preset.label.contains("Match server") || preset.value as? String == "Match server")
@@ -3631,86 +3681,59 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 3), app.debugDescription)
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Replace your row arrangement?"].waitForNonExistence(timeout: 3))
-        XCTAssertTrue(app.navigationBars["Home rows"].exists)
-        XCTAssertTrue(app.buttons["home-section-home-recentlyAdded"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Home options"].exists)
         XCTAssertFalse(app.staticTexts["HIDDEN"].exists)
         XCTAssertTrue(preset.label.contains("Combined rows") || preset.value as? String == "Combined rows")
         capture("home-row-shared-preset")
+        app.buttons["home-edit-close"].tap()
+        XCTAssertTrue(app.buttons["home-edit-home-recentlyAdded"].waitForExistence(timeout: 3))
     }
 
     func testHomeRowNativeDragReordersAndPersists() {
-        openSettingsPage("Screens & Navigation")
-        app.buttons["screens-home"].tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 3))
-        let hero = app.buttons["home-section-hero"]
+        openSettingsPage("Edit Home")
+        let hero = app.buttons["home-edit-hero"]
         let heroLabel = hero.label
-        openHomeSections()
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder '")).count, 0)
-        let reorder = app.buttons["home-section-reorder"]
-        let original = app.buttons["home-section-home-continueWatching"]
-        original.press(forDuration: 1)
-        let menu = app.collectionViews.buttons["Reorder"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertTrue(app.collectionViews.buttons["Remove from Home"].exists)
-        menu.tap()
-        XCTAssertEqual(reorder.label, "Done")
-        XCTAssertFalse(app.buttons["home-row-preset"].isEnabled)
-        XCTAssertFalse(app.buttons["home-section-add"].isEnabled)
-        XCTAssertFalse(app.buttons["home-section-add-bottom"].exists)
-        XCTAssertFalse(hero.exists)
-        XCTAssertFalse(app.staticTexts["HIDDEN"].exists)
-        let watching = app.staticTexts["Continue Watching"].firstMatch
-        let watchlist = app.staticTexts["Watchlist"].firstMatch
-        XCTAssertTrue(watching.waitForExistence(timeout: 3))
+        let watching = app.buttons["home-edit-home-continueWatching"]
+        let watchlist = app.buttons["home-edit-home-watchlist"]
+        XCTAssertTrue(watchlist.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertLessThan(watching.frame.minY, watchlist.frame.minY)
-        let cell = app.cells.containing(.staticText, identifier: "Continue Watching").firstMatch
-        let handle = cell.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder '")).firstMatch
-        XCTAssertTrue(handle.isHittable, app.debugDescription)
         capture("home-row-before-native-drag")
-        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let destination = start.withOffset(CGVector(dx: 0, dy: watchlist.frame.maxY - watching.frame.midY))
-        start.press(forDuration: 1, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 3)
+        let start = watching.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        let destination = watchlist.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.85))
+        start.press(forDuration: 0.8, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 1)
         let reordered = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in watching.frame.minY > watchlist.frame.minY }, object: nil
         )
         XCTAssertEqual(XCTWaiter.wait(for: [reordered], timeout: 3), .completed, app.debugDescription)
-        XCTAssertTrue(reorder.isHittable, "Done must stay reachable in the native toolbar after dragging.")
-        XCTAssertFalse(hero.exists, "Page appearance must not enter the section editor.")
+        XCTAssertTrue(app.buttons["home-edit-done"].isHittable)
+        XCTAssertFalse(app.buttons["home-edit-close"].exists)
         capture("home-row-after-native-drag")
-        reorder.tap()
-        XCTAssertEqual(reorder.label, "Edit")
+        app.buttons["home-edit-options"].tap()
         let preset = app.buttons["home-row-preset"]
         XCTAssertTrue(preset.label.contains("Custom") || preset.value as? String == "Custom")
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder '")).count, 0)
-        app.navigationBars["Home rows"].buttons.firstMatch.tap()
+        finishHomeEditing()
+        categoryButton("Edit Home").tap()
         XCTAssertTrue(hero.waitForExistence(timeout: 3))
         XCTAssertEqual(hero.label, heroLabel)
-        openHomeSections()
-        reorder.tap()
         XCTAssertGreaterThan(watching.frame.minY, watchlist.frame.minY)
     }
 
     func testScreenCustomizationHierarchyKeepsNavigationAndPageScopesSeparate() {
-        openSettingsPage("Screens & Navigation")
-        let navigation = app.buttons["screens-navigation"]
-        let spoilers = app.buttons["screens-spoilers"]
-        XCTAssertLessThan(navigation.frame.maxY, spoilers.frame.minY)
-        capture("screen-customization-entry")
-        openSettingsPage("Customize Libraries")
-        let tabs = app.buttons["library-navigation-settings"]
+        openSettingsPage("App navigation")
+        let tabs = app.buttons["library-tab-preview-recommended"]
         let labels = app.buttons["library-customize-labels"]
-        let rows = app.staticTexts["Recommended rows"]
+        reveal(labels)
         XCTAssertLessThan(tabs.frame.maxY, labels.frame.minY)
-        XCTAssertLessThan(labels.frame.maxY, rows.frame.minY)
+        XCTAssertFalse(app.staticTexts["Recommended rows"].exists)
         XCTAssertFalse(app.buttons["home-row-preset"].exists)
         XCTAssertFalse(app.buttons["home-section-reorder"].exists)
         capture("library-customization-scopes")
         openSettingsPage("Detail Page")
         let detailLabels = app.buttons["detail-customize-labels"]
         reveal(detailLabels)
-        let background = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Background,")).firstMatch
-        XCTAssertTrue(background.exists)
-        XCTAssertLessThan(background.frame.maxY, detailLabels.frame.minY)
+        let trailers = app.buttons["detail-trailers-music"]
+        XCTAssertTrue(trailers.exists)
+        XCTAssertLessThan(trailers.frame.maxY, detailLabels.frame.minY)
         XCTAssertFalse(app.buttons["home-section-reorder"].exists)
         capture("detail-customization-scopes")
         detailLabels.tap()
@@ -3719,45 +3742,30 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeSectionsCanBeRemovedAndAddedWithoutChangingTheirSettings() {
-        openSettingsPage("Customize Home")
-        openHomeSections()
-        let watching = app.buttons["home-section-home-continueWatching"]
-        for identifier in ["home-section-add"] {
-            reveal(watching)
-            watching.tap()
-            let merge = app.switches["home-merge-next-up"]
-            tapNativeSwitch(merge)
-            let value = merge.value as? String
-            reveal(app.buttons["home-section-remove"])
-            app.buttons["home-section-remove"].tap()
-            XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 3))
-            XCTAssertFalse(watching.exists)
-            let hiddenSettings = app.buttons["home-hidden-continue-watching-settings"]
-            reveal(hiddenSettings)
-            hiddenSettings.tap()
-            XCTAssertTrue(app.navigationBars["Continue Watching"].waitForExistence(timeout: 3))
-            XCTAssertEqual(merge.value as? String, value)
-            XCTAssertFalse(app.buttons["home-section-remove"].exists)
-            app.navigationBars.buttons.firstMatch.tap()
-            let add = app.buttons[identifier]
-            reveal(add)
-            let page = settingsPageFrame(containing: identifier)
-            XCTAssertEqual(add.frame.width, page.width - 32, accuracy: 2,
-                           "Add row must fill the page's content width.")
-            add.tap()
-            XCTAssertEqual(app.buttons["home-add-collection"].label, "Custom row")
-            XCTAssertFalse(app.buttons["home-add-home-continueWatching"].exists)
-            app.buttons["home-add-existing"].tap()
-            let option = app.buttons["home-add-home-continueWatching"]
-            XCTAssertTrue(option.waitForExistence(timeout: 3), app.debugDescription)
-            option.tap()
-            XCTAssertTrue(app.navigationBars["Home rows"].waitForExistence(timeout: 3))
-            reveal(watching)
-            watching.tap()
-            XCTAssertEqual(merge.value as? String, value)
-            capture("home-section-restored-settings-\(identifier)")
-            app.navigationBars.buttons.firstMatch.tap()
-        }
+        openSettingsPage("Edit Home")
+        let watching = app.buttons["home-edit-home-continueWatching"]
+        watching.tap()
+        let merge = app.switches["home-merge-next-up"]
+        tapNativeSwitch(merge)
+        let value = merge.value as? String
+        app.buttons["home-edit-close"].tap()
+        app.buttons["home-remove-home-continueWatching"].tap()
+        XCTAssertTrue(watching.waitForNonExistence(timeout: 3))
+        app.buttons["home-edit-options"].tap()
+        app.buttons["home-hidden-continue-watching-settings"].tap()
+        XCTAssertTrue(app.navigationBars["Continue Watching"].waitForExistence(timeout: 3))
+        XCTAssertEqual(merge.value as? String, value)
+        XCTAssertFalse(app.buttons["home-section-remove"].exists)
+        app.navigationBars["Continue Watching"].buttons["BackButton"].tap()
+        app.buttons["home-edit-close"].tap()
+        app.buttons["home-edit-add"].tap()
+        XCTAssertEqual(app.buttons["home-add-collection"].label, "Custom row")
+        app.buttons["home-add-existing"].tap()
+        app.buttons["home-add-home-continueWatching"].tap()
+        XCTAssertTrue(watching.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        watching.tap()
+        XCTAssertEqual(merge.value as? String, value)
+        capture("home-section-restored-settings")
     }
 
     func testFeaturedCardIncludingMetadataAndBottomPaddingSelectsExactlyOnce() {
@@ -3844,10 +3852,8 @@ final class SettingsInteractionTests: XCTestCase {
     private func openSettingsPage(
         _ title: String, verifyTitleLayout: Bool = true, arguments: [String] = []
     ) {
-        launch(settingsRoot: true, arguments: arguments)
+        launch(settingsRoot: true, arguments: title == "Edit Home" ? arguments + ["--libraries-in-more"] : arguments)
         let parent: String? = switch title {
-        case "Customize Home", "Customize Libraries", "App navigation", "Detail Page", "All screens":
-            "Screens & Navigation"
         case "Music player", "Circadian Mode": "Appearance"
         default: nil
         }
@@ -3858,12 +3864,16 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertTrue(app.navigationBars[parent].waitForExistence(timeout: 3), app.debugDescription)
         }
 
-        let heading = title == "Customize Home" ? "Home" : title
-        let row = parent == nil ? categoryButton(title) : button(heading)
+        let heading = title == "Detail Page" ? "Movie & show details" : title
+        let row = parent == nil ? categoryButton(heading) : button(heading)
         reveal(row, settingsMenu: parent == nil)
         row.tap()
+        if heading == "Edit Home" {
+            XCTAssertTrue(app.buttons["home-edit-add"].waitForExistence(timeout: 5), app.debugDescription)
+            return
+        }
         XCTAssertTrue(app.navigationBars[heading].waitForExistence(timeout: 3), app.debugDescription)
-        if verifyTitleLayout { assertInlineTitle(heading, centered: title != "Customize Home") }
+        if verifyTitleLayout { assertInlineTitle(heading) }
     }
 
     private func revealSyncErasureControl(_ element: XCUIElement) {
@@ -3916,8 +3926,9 @@ final class SettingsInteractionTests: XCTestCase {
     private func categoryButton(_ title: String) -> XCUIElement {
         let identifiers = [
             "Playback": "playback", "Subtitles": "subtitles", "Trailers & theme music": "trailersAndMusic", "Live TV": "liveTV",
-            "Libraries": "libraries", "Appearance": "appearance",
-            "Screens & Navigation": "screensNavigation", "Trackers": "trackers", "Language": "language"
+            "Sources": "libraries", "Appearance": "appearance", "Edit Home": "editHome",
+            "App navigation": "navigation", "Movie & show details": "detail", "Ratings & spoilers": "ratingsAndSpoilers",
+            "Trackers": "trackers", "Language": "language"
         ]
         if let identifier = identifiers[title] {
             return app.buttons["settings-category-\(identifier)"]
@@ -3979,10 +3990,10 @@ final class SettingsInteractionTests: XCTestCase {
                 : (app.collectionViews.count > 0
                     ? app.collectionViews.element(boundBy: app.collectionViews.count - 1)
                     : app.scrollViews.element(boundBy: app.scrollViews.count - 1))
-            if !settingsMenu, element.exists, !element.identifier.isEmpty {
+            if element.exists, !element.identifier.isEmpty {
                 let collection = app.collectionViews.containing(.any, identifier: element.identifier).firstMatch
                 let container = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
-                if collection.exists {
+                if !settingsMenu, collection.exists {
                     scroll = collection
                 } else if container.exists {
                     scroll = container
@@ -3991,8 +4002,11 @@ final class SettingsInteractionTests: XCTestCase {
             var viewport = scroll.frame.intersection(app.windows.firstMatch.frame)
             if fullyVisible, app.navigationBars.firstMatch.exists {
                 let top = max(viewport.minY, app.navigationBars.firstMatch.frame.maxY)
+                let search = app.searchFields.firstMatch
+                let bottom = settingsMenu && search.exists && search.frame.minY > viewport.midY
+                    ? min(viewport.maxY, search.frame.minY) : viewport.maxY
                 viewport = CGRect(x: viewport.minX, y: top, width: viewport.width,
-                                  height: max(0, viewport.maxY - top))
+                                  height: max(0, bottom - top))
             }
             if element.exists && element.isHittable
                 && (!fullyVisible || viewport.contains(element.frame)) {

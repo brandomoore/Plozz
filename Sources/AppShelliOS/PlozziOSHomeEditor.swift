@@ -12,6 +12,53 @@ struct PlozziOSHomeEditSession {
     let initialRow: HomeRowID?
 }
 
+/// Settings pauses Home loading. Render the same editor against its current
+/// snapshot without mounting another feed or replacing the active tab's stack.
+struct PlozziOSSettingsHomeEditor: View {
+    let appModel: PlozziOSAppModel
+    let parentalAccess: Bool
+    var finish: (() -> Void)?
+    @Environment(\.homeContentSnapshot) private var snapshot
+    @Environment(\.homeLiveTVSnapshot) private var liveTV
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if let model = snapshot as? HomeViewModel, model.recommendationScope != nil,
+           appModel.allowsHomeContentAccess, !appModel.isOfflineMode,
+           !appModel.managementRequiresParentalPIN || parentalAccess {
+            let settings = appModel.settings
+            let hero = settings.hero.effectiveSettings
+            let content = model.state.value ?? model.loadingPresentationContent
+            let scope = appModel.navigationLibrariesScopeKey
+            let rows = PlozziOSHomeView.homeRows(for: content, appModel: appModel, viewModel: model)
+            PlozziOSHomeEditor(
+                session: .init(scope: scope, settings: settings,
+                               accounts: appModel.accountsProviders.resolvedActiveAccounts, initialRow: nil),
+                appModel: appModel, viewModel: model, content: content,
+                presentations: model.presentationRows(
+                    rows: rows, content: content, visibility: settings.homeVisibility.visibility,
+                    liveTV: liveTV, presentation: settings.libraryPresentation.settings
+                ),
+                heroItem: model.cachedHeroItems(for: hero)?.first
+                    ?? PlozziOSHomeView.cachedRowHeroSeed(for: hero, content: content)?.first
+            ) { _ in
+                if let finish { finish() } else { dismiss() }
+            }
+            .id(appModel.homeModelKey)
+            .task(id: scope) {
+                if content.libraries.isEmpty, appModel.visibleNavigationLibraries.isEmpty {
+                    await appModel.refreshNavigationLibraries()
+                }
+            }
+            .navigationBarBackButtonHidden()
+            .navigationBarTitleDisplayMode(.inline)
+            .background { SettingsPageBackground() }
+        } else {
+            ContentUnavailableView("Setting unavailable", systemImage: "house")
+        }
+    }
+}
+
 /// The live feed can omit empty rows and can be shuffled. Edits always address
 /// the complete manual arrangement, including choices discovered by Add row.
 struct PlozziOSHomeEditRows {
@@ -84,6 +131,7 @@ struct PlozziOSHomeEditor: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(SettingsSearchRequest.self) private var searchRequest: SettingsSearchRequest?
     @State private var inventory = HomeSectionCatalogModel()
     @State private var viewport = PlozziOSHomeEditViewport()
     @State private var sheet: Sheet?
@@ -120,6 +168,16 @@ struct PlozziOSHomeEditor: View {
             visibility: visibility.visibility, removedChoice: removal?.choice
         )
         positionedEditor(rows)
+        .onAppear {
+            guard let request = searchRequest, !request.revealed else { return }
+            switch request.targetID {
+            case "home-row-order", "home-row-preset", "home-filtering", "home-hide-watched-recently-added", "hero-hide-watched":
+                sheet = .options
+            case "home-row-add":
+                sheet = .add(.custom)
+            default: return
+            }
+        }
         .task(id: HomeSectionCatalogModel.loadID(libraries: libraries, accounts: accounts, visibility: visibility)) {
             await inventory.load(
                 libraries: libraries, accounts: accounts, visibility: visibility,

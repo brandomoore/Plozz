@@ -207,11 +207,11 @@ final class SettingsSearchTests: XCTestCase {
     func testHomeSearchFollowsThePlatformHierarchyAndFindsRowActions() throws {
         let locale = Locale(identifier: "en_US")
         for platform: SettingsSearchEntry.Platform in [.phone, .tablet, .television] {
-            let home = platform == .television ? ["Customize Home"] : ["Screens & Navigation", "Home"]
-            let rows = platform == .television ? home : home + ["Rows"]
+            let home = platform == .television ? ["Customize Home"] : ["Edit Home"]
+            let rows = platform == .television ? home : home + ["Home options"]
             let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
             for (query, id, path) in [
-                ("Customize Home", "home-rows", home), ("Add row", "home-row-add", rows),
+                ("Customize Home", "home-rows", home), ("Add row", "home-row-add", home),
                 ("Shuffle rows", "home-row-order", rows), ("Shuffle daily", "home-row-order", rows),
                 ("Row order", "home-row-order", rows),
                 ("Row preset", "home-row-preset", rows), ("Hero", "hero-enabled", home + ["Hero"])
@@ -221,6 +221,28 @@ final class SettingsSearchTests: XCTestCase {
                 XCTAssertEqual(result.destinationPath(on: platform).map { $0.resolved(locale: locale) }, path, query)
             }
         }
+    }
+
+    func testMobileSearchSeparatesLibraryTabsFromLibraryContent() throws {
+        let locale = Locale(identifier: "en_US")
+        for platform: SettingsSearchEntry.Platform in [.phone, .tablet] {
+            let search = SettingsSearchIndex(entries: SettingsSearchCatalog.entries(on: platform), locale: locale)
+            for (query, id, page, path) in [
+                ("Library tabs", "library-tab-layout", SettingsSearchPage.navigation, ["App navigation"]),
+                ("Add tab", "navigation-add-tab", .navigation, ["App navigation"]),
+                ("Edit library", "edit-library", .libraries, ["Sources", "Edit library"]),
+                ("Collection covers", "library-covers", .libraries, ["Sources", "Edit library"]),
+                ("Show content ratings", "content-ratings", .allScreens, ["Ratings & spoilers"])
+            ] {
+                let result = try XCTUnwrap(search.results(for: query).first)
+                XCTAssertEqual(result.id, id, query)
+                XCTAssertEqual(result.destinationPage(on: platform), page, query)
+                XCTAssertEqual(result.destinationPath(on: platform).map { $0.resolved(locale: locale) }, path, query)
+            }
+        }
+        let television = SettingsSearchCatalog.entries(on: .television)
+        XCTAssertFalse(television.contains { ["navigation-add-tab", "edit-library"].contains($0.id) })
+        XCTAssertEqual(television.first { $0.id == "library-tab-layout" }?.destinationPage(on: .television), .libraries)
     }
 
     func testModelBackedFamiliesAreExhaustive() {

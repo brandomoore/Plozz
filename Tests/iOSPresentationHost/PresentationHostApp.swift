@@ -143,6 +143,7 @@ struct PresentationHostApp: App {
                 fatalError("Could not prepare the library navigation fixture: \(error)")
             }
             model.profiles.setActiveAccountIDs([account.id], for: model.profiles.activeProfileID)
+            model.profiles.markFirstRunProfileSetupComplete()
             model.accountsProviders.tokenResolver = { _ in "fixture" }
             model.accountsProviders.reloadAccounts()
             if trailerLibraries {
@@ -158,13 +159,18 @@ struct PresentationHostApp: App {
                     )
                 })
             }
+        } else if ProcessInfo.processInfo.arguments.contains("--kids-settings") {
+            let defaults = UserDefaults(suiteName: "KidsSettingsFixture.\(UUID())")!
+            model = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()),
+                                    profileStore: ProfileStore(defaults: defaults))
+            let child = model.profiles.add(name: "Kids", isAwaitingSetup: false, isKidsProfile: true)
+            model.profiles.select(child.id)
+            model.profiles.markFirstRunProfileSetupComplete()
+            model.refreshActiveProfileSettings()
         } else {
             model = PlozziOSAppModel()
         }
         if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
-            var profile = model.profiles.activeProfile
-            profile.isKids = ProcessInfo.processInfo.arguments.contains("--kids-settings")
-            model.profiles.update(profile)
             model.profiles.setParentalPIN(
                 ProcessInfo.processInfo.arguments.contains("--parental-pin")
                     ? ParentalPIN.make(pin: "1234", iterations: 1) : nil
@@ -945,6 +951,9 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.homeModelKey, onDiscard: { $0.invalidate() }) {
+                        PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
+                    })
                     .environment(\.mdbListService, appModel.activeMDBListService)
                     .task {
                         if ProcessInfo.processInfo.environment["MDBLIST_DEVICE_CLIENT_ID"] != nil {

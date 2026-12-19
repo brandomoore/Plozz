@@ -38,13 +38,23 @@ struct PlozziOSMyLibrariesSettingsView: View {
 
     var body: some View {
         if presentation == .settings {
-            ProfileSourcesView(scope: appModel.sourceSettingsScope(onAdd: onAddServer, onAddUser: onAddUser),
-                               canManage: { appModel.isActiveProfileAuthorized &&
-                                   (!appModel.managementRequiresParentalPIN || parentalAccess()) })
+            ProfileSourcesView(
+                scope: appModel.sourceSettingsScope(onAdd: onAddServer, onAddUser: onAddUser),
+                editLibrary: libraryEditor,
+                canManage: { appModel.isActiveProfileAuthorized &&
+                    (!appModel.managementRequiresParentalPIN || parentalAccess()) }
+            )
                 .environment(appModel.profiles)
         } else {
             setupContent
         }
+    }
+
+    private var libraryEditor: (@MainActor () -> AnyView)? {
+        guard !appModel.isOfflineMode, appModel.accountsProviders.resolvedActiveAccounts.contains(where: {
+            $0.provider.kind != .mediaShare && $0.provider.kind != .iptv
+        }) else { return nil }
+        return { AnyView(PlozziOSEditLibraryView(appModel: appModel, parentalAccess: parentalAccess)) }
     }
 
     private var setupContent: some View {

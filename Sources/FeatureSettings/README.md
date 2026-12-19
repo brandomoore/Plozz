@@ -392,7 +392,7 @@ Seerr appears with its monochrome logo in the active profile's category list
 on TV and mobile, not under Manage Plozz. It edits only that profile's
 connections; the existing Kids-profile restrictions still apply. The full-bleed
 mark is sized against the Language globe without changing the icon column.
-Downloads follows Libraries in the mobile profile card and uses that profile's
+Downloads follows Live TV under Watching on mobile and uses that profile's
 existing download model. It remains hidden for Kids profiles and unavailable on tvOS.
 
 Seerr account, server and quality choices use the visible controller in the
@@ -624,7 +624,8 @@ The return defaults, PIN boundaries, and playback
 exemptions are documented in `FeatureProfiles/README.md`. Mobile is unchanged.
 
 **Appearance** owns global visual styling: theme, cards, artwork, display size,
-and Circadian Mode. **Screens & Navigation → All screens** is a destination for shared
+and Circadian Mode. **Ratings & spoilers** on mobile and **Screens & Navigation →
+All screens** on TV contain shared
 visibility preferences, including Spoiler Protection and the
 profile-wide **Show content ratings** switch, on by default.
 Spoiler controls appear inline below content ratings on both platforms, without
@@ -1037,19 +1038,18 @@ watch history and planning-list behavior are documented in
 
 ## Responsibility
 
-- **Screen customization hierarchy** follows task boundaries. Screens & Navigation presents
-  App navigation and All screens before Home (mobile only), Libraries, Movie & show details,
-  and Music player (TV only). Shared and screen-specific destinations are separated
-  without an extra category heading. Navigation labels name destinations;
-  explanatory copy uses "screen" for destinations and "view" for grid/list presentation.
-  The App navigation entry and destination share that title on TV and mobile.
+- **Screen customization hierarchy** follows task boundaries. On mobile, Language
+  sits with the profile. **Watching** groups Playback, Subtitles, Trailers & theme
+  music, Live TV and Downloads. **Personalization** links directly to Appearance,
+  Edit Home, App navigation, Movie & show details, and Ratings & spoilers.
+  **Connections** groups Sources, Trackers and Seerr. Parent-controlled Sources
+  remains under Parental Controls. TV retains Screens & Navigation.
   On TV, **Settings → Customize Home** opens a single column. **Add row** gets
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
-  On mobile, Home keeps separate Hero, Card labels, Rows, and Filtering links.
-  Rows opens the shared editor, including **Shuffle rows**. Mobile uses a native
-  toolbar editing action; TV places
-  the native action inline with the scrolling page title and Back control.
+  On mobile, Settings and Home open the same visual **Edit Home** editor.
+  The sliders open **Home options**, including Hero, Card labels, shuffle,
+  presets and filtering. Done returns to the entry point.
   Editing remains available for one row so it can be removed; movement does not.
   Presets and reordering never change page appearance. Showcase's fixed Discovery
   row links back to Row style rather than pretending to be reorderable.
@@ -1082,8 +1082,12 @@ watch history and planning-list behavior are documented in
   at a distance. Mixed has a visible, platform-specific explanation; Home and
   Recommended explicitly distinguish per-page inheritance from their shared
   Continue Watching On/Off override.
-- **Libraries customization** lives in Screens & Navigation on TV and mobile.
-  Library Navigation comes first, including the first Down move from Back on TV.
+- **Libraries customization** on mobile separates profile-wide **Library tabs**
+  and their label settings in **App navigation** from each library's collection
+  covers and Recommended rows. Open **Edit library** from Sources, a library's
+  toolbar or its name in App navigation. Sources includes unpinned libraries.
+  On TV, Library Navigation comes first in Screens & Navigation → Libraries,
+  including the first Down move from Back.
   Page appearance follows it, containing Recommended Page sizing on TV and the
   separate label editor for all library tabs. Recommended rows lists libraries
   and opens each library's Recommended Page Rows editor.
@@ -1094,14 +1098,16 @@ watch history and planning-list behavior are documented in
   Recommended has Default and a separate Continue Watching override; the other
   pages each have one Card labels control. TV focus and mobile value changes
   highlight the affected captions on that page, without a duplicate status table.
-- **App navigation** automatically includes enabled, discovered library shortcuts.
+- **App navigation** on TV automatically includes enabled, discovered library shortcuts.
   Top Bar scrolls horizontally without an item cap, beside a fixed profile
   button. Settings opens from the profile picker instead. Both sidebars retain
   all items and Settings.
   Manual hides and ordering stay
   profile-scoped. Refreshing Libraries also updates the main navigation inventory;
   unchanged results must not invalidate the navigation chrome during Settings entry.
-  Mobile includes enabled library tabs alongside its built-in destinations.
+  On mobile, **Add tab** searches hidden destinations by name or source and can
+  add several at once. Drag across the More divider to move between direct
+  and overflow tabs. The divider is not a separate ordering or visibility setting.
   VoiceOver retains the equivalent state description.
   Use default retains the existing inheritance; On/Off remains
   one shared override, explicitly noted as also affecting Home.
@@ -1126,7 +1132,7 @@ watch history and planning-list behavior are documented in
   does not duplicate its Enabled controls: the Home editor manages section presentation,
   and Hero source selection uses the enabled library inventory. Discovering
   libraries for those controls must not restore a separate management list.
-- **Home rows** is one shared arrangement editor on TV, iPhone and iPad.
+- **Home rows** share one arrangement model across TV, iPhone and iPad.
   Rows share the custom editor's **Name**, **Layout**, and applicable landscape **Logo**
   controls. **Default** restores a built-in row's native cards; Continue Watching
   keeps its dedicated artwork and playback controls. Creating and editing a custom
@@ -1401,27 +1407,26 @@ watch history and planning-list behavior are documented in
   active playback grants; unrelated sign-ins retain their providers. Address
   changes apply to subsequent work, not seamless migration of an active stream.
   Network-share aliases are a separate feature.
-- `ProfileSettingsCategory` in CoreUI owns the cross-platform profile category
-  order, names, icons, and summaries: Playback, Subtitles, Trailers & theme music, Live TV, Libraries,
-  Appearance, Customize Home (TV only), Screens & Navigation, Trackers, Language. Compact mobile windows
+- `ProfileSettingsCategory` in CoreUI owns platform-specific profile category
+  names, icons, and summaries. Compact mobile windows
   use native push navigation; regular-width windows use a sidebar and detail stack.
   Both mobile layouts share their category section and destinations. Appearance
   starts with inline theme previews and controls, followed by Music player on beta
   builds. Cards, Artwork, and Circadian Mode form the next group; Display
-  Size is last inside Cards. Screens & Navigation groups App navigation,
-  All screens, Home, Libraries, and Movie & show details. Mobile navigation editing includes
+  Size is last inside Cards. Mobile navigation editing includes
   every enabled video library from the shared discovery inventory and Music on beta
   builds when the Music tab's library check finds music. Hiding Music removes only
-  the shortcut; it stays under Hidden so the profile can show it again.
+  the shortcut; it stays available in Add tab.
   Refreshing Libraries updates the available shortcuts
   without resetting saved hide/order choices.
-  Home, Downloads, and Search are the iPhone/iPad defaults, even before content
-  discovery. Watchlist, Live TV, Settings, All Libraries, and individual libraries
+  Home, Downloads and Search are enabled by default. Upcoming appears when
+  supported. Watchlist, Live TV, Settings, All Libraries, and individual libraries
   are opt-in through App navigation. Discovery never adds tabs automatically.
-  Explicit Show/Hide choices and ordering stay profile-scoped; Reset Navigation
-  restores these three defaults without changing content availability or TV defaults.
+  Explicit Show/Hide choices and ordering stay profile-scoped; Reset app tabs
+  restores the defaults without changing content availability or TV defaults.
   The mobile app shell uses native adaptive tabs and sidebar, with system More
-  overflow on iPhone only above five enabled pages. Destination declarations and their navigation stacks stay mounted
+  overflow on iPhone only above five enabled pages. The scrolling opaque tab
+  bar has no More divider. Destination declarations and their navigation stacks stay mounted
   across width changes; profile-scoped ordering and visibility remain authoritative.
   Pages opened from More use their existing stack's single navigation bar: Back,
   an inline title, and page actions share one row. The outer More bar is hidden

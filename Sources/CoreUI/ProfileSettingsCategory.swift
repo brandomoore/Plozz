@@ -7,15 +7,24 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
     case subtitles
     case trailersAndMusic
     case liveTV
-    case libraries
     #if os(iOS)
     case downloads
+    #else
+    case libraries
     #endif
     case appearance
     #if os(tvOS)
     case customizeHome
     #endif
+    #if os(iOS)
+    case editHome
+    case navigation
+    case detail
+    case ratingsAndSpoilers
+    case libraries
+    #else
     case screensNavigation
+    #endif
     case trackers
     case seerr
     case language
@@ -38,7 +47,14 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         #if os(tvOS)
         case .customizeHome: "Customize Home"
         #endif
+        #if os(iOS)
+        case .editHome: "Edit Home"
+        case .navigation: "App navigation"
+        case .detail: "Movie & show details"
+        case .ratingsAndSpoilers: "Ratings & spoilers"
+        #else
         case .screensNavigation: "Screens & Navigation"
+        #endif
         case .trackers: "Trackers"
         case .seerr: nil
         case .language: "Language"
@@ -59,7 +75,14 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         #if os(tvOS)
         case .customizeHome: "house"
         #endif
+        #if os(iOS)
+        case .editHome: "house"
+        case .navigation: "rectangle.3.group"
+        case .detail: "info.circle"
+        case .ratingsAndSpoilers: "eye.slash"
+        #else
         case .screensNavigation: "rectangle.3.group"
+        #endif
         case .trackers: "link"
         case .seerr: "sparkles.tv"
         case .language: "globe"
@@ -70,6 +93,13 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
         switch self {
         case .appearance:
             "Theme, cards, artwork, and display size"
+        #if os(iOS)
+        case .editHome: "Rows, hero and layout"
+        case .navigation: "Tabs, library navigation and Search"
+        case .detail: "Layout, ratings and age recommendations"
+        case .libraries: "Servers, libraries and network shares"
+        case .trackers: "Trakt, Simkl, MDBList and more"
+        #else
         case .screensNavigation:
             "Navigation and screen preferences"
         case .trackers:
@@ -78,6 +108,7 @@ public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendabl
             } else {
                 "Trakt, Simkl, AniList, MyAnimeList, Last.fm"
             }
+        #endif
         default:
             nil
         }

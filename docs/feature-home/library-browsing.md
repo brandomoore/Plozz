@@ -400,8 +400,12 @@ library names or identifiers.
   library-scoped Continue Watching and Recently Added plus native Plex hubs
   or Jellyfin/Emby movie recommendation categories. TV uses Showcase, showing
   its mode tabs only while the first row is active; mobile uses touch-sized rows.
-  iPhone and iPad keep Recommended, Browse, Collections, and Playlists in a
+  iPhone and iPad keep Recommended, Browse, Collections, Playlists and Folders in a
   horizontally scrolling tab strip, limited to the provider's capabilities.
+  Settings → App navigation previews and edits that shared order. Open
+  **Edit library** from the library toolbar, its tab name in App navigation
+  or Settings → Sources, even if the library has no tab. Auto, Posters and
+  Landscape affect collection covers, not the titles inside a collection.
   `LibraryPresentationSettings` shares tab order/visibility and TV logo size
   across libraries, independently of Home and detail pages. Recommended row
   order/visibility is account-and-library-qualified within that profile.

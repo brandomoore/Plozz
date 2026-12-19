@@ -8,6 +8,7 @@ import FeatureLiveTV
 import FeatureAuth
 import FeatureProfiles
 import FeatureSettings
+import FeatureHomeCore
 import FeatureMusic
 import FeatureSyncSetup
 import SwiftUI
@@ -267,19 +268,28 @@ struct PlozziOSProfileSettingsSection<Header: View, Row: View, Management: View>
         SettingsSectionGroup {
             header()
                 .settingsActionRow()
-            ForEach(ProfileSettingsCategory.allCases.filter {
-                !isKidsProfile || ($0 != .seerr && $0 != .downloads)
-            }) { category in
-                if category == .language {
-                    PlozziOSSettingsLanguagePicker(appLanguage: appLanguage)
-                        .settingsSearchAnchor("language")
-                } else if category == .libraries {
-                    if !showsParentalControls { row(category) }
-                    management()
-                } else {
-                    row(category)
-                }
-            }
+            management()
+            PlozziOSSettingsLanguagePicker(appLanguage: appLanguage)
+                .settingsSearchAnchor("language")
+        }
+        SettingsSectionGroup("Watching") {
+            row(.playback)
+            row(.subtitles)
+            row(.trailersAndMusic)
+            row(.liveTV)
+            if !isKidsProfile { row(.downloads) }
+        }
+        SettingsSectionGroup("Personalization") {
+            row(.appearance)
+            row(.editHome)
+            row(.navigation)
+            row(.detail)
+            row(.ratingsAndSpoilers)
+        }
+        SettingsSectionGroup("Connections") {
+            if !showsParentalControls { row(.libraries) }
+            row(.trackers)
+            if !isKidsProfile { row(.seerr) }
         }
     }
 }
@@ -298,7 +308,7 @@ struct PlozziOSSettingsCategoryLabel: View {
                 } else if let title = category.localizedTitle {
                     Text(title)
                 }
-                if category == .libraries {
+                if category == .libraries && isSealed {
                     SettingsLibrarySourcesSummary(
                         accounts: accounts, isAccountIncluded: isAccountIncluded
                     )
@@ -374,6 +384,7 @@ private struct PlozziOSProfileSettingsPage: View {
     let canManageProviders: Bool
     var isPresented = true
     var searchPage: SettingsSearchPage? = nil
+    var finishEditing: (() -> Void)?
 
     var body: some View {
         switch category {
@@ -428,8 +439,19 @@ private struct PlozziOSProfileSettingsPage: View {
                 density: appModel.settings.density, watchIndicator: appModel.settings.watchIndicator,
                 canManageProviders: canManageProviders
             )
-        case .screensNavigation:
-            PlozziOSScreensNavigationSettingsView(appModel: appModel)
+        case .editHome:
+            PlozziOSSettingsHomeEditor(appModel: appModel, parentalAccess: canManageProviders, finish: finishEditing)
+        case .navigation:
+            PlozziOSNavigationSettingsView(appModel: appModel, canManageProviders: canManageProviders)
+        case .detail:
+            PlozziOSDetailPageSettingsView(
+                cards: appModel.settings.cardStyle, heroBackground: appModel.settings.heroBackground,
+                themeMusic: appModel.settings.themeMusic, detailPage: appModel.settings.detailPage
+            )
+        case .ratingsAndSpoilers:
+            PlozziOSAllScreensSettingsView(
+                contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers
+            )
         case .trackers:
             PlozziOSTrackerSettingsView(appModel: appModel)
         case .seerr:
@@ -522,13 +544,19 @@ private struct PlozziOSSettingsSplitView: View {
                         )
                     } row: { category in
                         Button {
-                            selection = .profile(category)
+                            if category == .editHome && isParentalSealed {
+                                parentalUnlockTarget = .profile(category)
+                                selection = .grownUps
+                            } else {
+                                selection = .profile(category)
+                            }
                         } label: {
                             PlozziOSSettingsCategoryLabel(
                                 category: category, accounts: appModel.accounts,
                                 isAccountIncluded: { appModel.activeAccountIDs(
                                     for: appModel.profiles.activeProfileID
-                                ).contains($0) }
+                                ).contains($0) },
+                                isSealed: category == .editHome && isParentalSealed
                             )
                         }
                         .settingsActionRow()
@@ -843,7 +871,8 @@ private struct PlozziOSSettingsSplitView: View {
             PlozziOSProfileSettingsPage(
                 category: category, appModel: appModel, onAddServer: onAddServer,
                 onAddUser: onAddUser, canManageProviders: !isParentalSealed,
-                isPresented: selection == .profile(category)
+                isPresented: selection == .profile(category),
+                finishEditing: { selection = nil }
             )
         case .syncSetup:
             PlozziOSSyncSetupSettingsView(appModel: appModel)
@@ -1040,16 +1069,22 @@ private struct PlozziOSSettingsCompactMenu: View {
                     )
                 } row: { category in
                     SettingsPageLink {
-                        PlozziOSProfileSettingsPage(
-                            category: category, appModel: appModel, onAddServer: onAddServer,
-                            onAddUser: onAddUser, canManageProviders: !isParentalSealed
-                        )
+                        PlozziOSParentalGate(
+                            appModel: appModel, isSealed: category == .editHome && isParentalSealed,
+                            onUnlock: { isParentalUnlocked = true }
+                        ) {
+                            PlozziOSProfileSettingsPage(
+                                category: category, appModel: appModel, onAddServer: onAddServer,
+                                onAddUser: onAddUser, canManageProviders: !isParentalSealed
+                            )
+                        }
                     } label: {
                         PlozziOSSettingsCategoryLabel(
                             category: category, accounts: appModel.accounts,
                             isAccountIncluded: { appModel.activeAccountIDs(
                                 for: appModel.profiles.activeProfileID
-                            ).contains($0) }
+                            ).contains($0) },
+                            isSealed: category == .editHome && isParentalSealed
                         )
                     }
                     .settingsActionRow()
@@ -1378,7 +1413,9 @@ private struct PlozziOSSettingsSearchDestination: View {
                 on: UIDevice.current.userInterfaceIdiom == .phone ? .phone : .tablet,
                 isKids: appModel.profiles.activeProfile.isKids
             ) {
-                if entry.page.requiresParentalAuthorization, appModel.managementRequiresParentalPIN, !isParentalUnlocked {
+                if entry.page.requiresParentalAuthorization ||
+                    [.libraries, .home, .homeRows, .homeFiltering].contains(entry.destinationPage(on: .mobile)),
+                   appModel.managementRequiresParentalPIN, !isParentalUnlocked {
                     authorizationPrompt
                 } else {
                     SettingsSearchLanding(targetID: targetID) { destination }
@@ -1489,39 +1526,25 @@ private struct PlozziOSSettingsSearchDestination: View {
             )
             }
         case .circadian: PlozziOSNightShiftSettingsView(model: appModel.settings.nightShift)
-        case .allScreens:
-            PlozziOSAllScreensSettingsView(
-                contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers
-            )
-        case .navigation: PlozziOSNavigationSettingsView(appModel: appModel)
-        case .searchScreen: SearchScreenSettingsView().environment(appModel.settings.navigation)
+        case .allScreens: profilePage(.ratingsAndSpoilers)
+        case .navigation, .searchScreen: profilePage(.navigation)
         case .heroTrailers: profilePage(.trailersAndMusic)
-        case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
-             .heroLibraries, .heroCollections, .homeRows, .homeRowStyle, .homeFiltering, .homeLabels, .continueWatching:
+        case .home, .homeRows, .homeFiltering:
+            profilePage(.editHome)
+        case .hero, .heroContent, .heroRatings, .heroDiscovery,
+             .heroLibraries, .heroCollections, .homeRowStyle, .homeLabels, .continueWatching:
             PlozziOSHomeSettingsView(
                 hero: appModel.settings.hero, heroBackground: appModel.settings.heroBackground,
                 cards: appModel.settings.cardStyle, visibility: appModel.settings.homeVisibility,
                 accounts: appModel.accountsProviders.resolvedActiveAccounts,
                 spoilerSettings: appModel.settings.spoilers.settings,
-                searchPage: entry.page
+                searchPage: entry.destinationPage(on: .mobile)
             )
-        case .detail:
-            PlozziOSDetailPageSettingsView(
-                cards: appModel.settings.cardStyle, heroBackground: appModel.settings.heroBackground,
-                themeMusic: appModel.settings.themeMusic, detailPage: appModel.settings.detailPage
-            )
+        case .detail: profilePage(.detail)
         case .detailRatingSources:
             PlozziOSDetailRatingPriorityView(model: appModel.settings.detailPage)
         case .libraries:
-            LibraryPresentationSettingsView(
-                model: appModel.settings.libraryPresentation, cards: appModel.settings.cardStyle,
-                visibility: appModel.settings.homeVisibility,
-                accounts: appModel.accountsProviders.resolvedActiveAccounts,
-                loader: LibraryPresentationLoader(
-                    settings: appModel.settings.libraryPresentation, namespace: appModel.profiles.activeNamespace
-                )
-            )
-            .id(ObjectIdentifier(appModel.settings.libraryPresentation))
+            PlozziOSEditLibraryView(appModel: appModel, parentalAccess: { isParentalUnlocked })
         case .liveTV, .liveTVSources, .liveTVGuide, .liveTVVisibility: profilePage(.liveTV)
         case .language: profilePage(.language)
         case .trackers: profilePage(.trackers)
@@ -1573,7 +1596,7 @@ private struct PlozziOSSettingsSearchDestination: View {
         PlozziOSProfileSettingsPage(
             category: category, appModel: appModel, onAddServer: onAddServer, onAddUser: onAddUser,
             canManageProviders: !appModel.managementRequiresParentalPIN || isParentalUnlocked,
-            searchPage: entry.page
+            searchPage: entry.page, finishEditing: onFinish
         )
     }
 }
@@ -2026,92 +2049,6 @@ private struct SettingsCategoryNavigationReset<Identity: Equatable>: UIViewContr
     }
 }
 
-private struct PlozziOSScreensNavigationSettingsView: View {
-    let appModel: PlozziOSAppModel
-    @State private var destination: Page?
-
-    private enum Page: String, CaseIterable, Identifiable {
-        case home, libraries, navigation, detail, allScreens, search
-        var id: Self { self }
-        var title: LocalizedStringResource {
-            switch self {
-            case .home: "Home"
-            case .libraries: "Libraries"
-            case .navigation: "App navigation"
-            case .search: "Search"
-            case .detail: "Movie & show details"
-            case .allScreens: "All screens"
-            }
-        }
-    }
-
-    var body: some View {
-        List {
-            SettingsSectionGroup {
-                Button { destination = .navigation } label: {
-                    SettingsDisclosureLabel { Text(Page.navigation.title) }
-                }
-                .settingsActionRow()
-                .accessibilityIdentifier("screens-navigation")
-                Button { destination = .allScreens } label: {
-                    SettingsDisclosureLabel { Text(Page.allScreens.title) }
-                }
-                .settingsActionRow()
-                .accessibilityIdentifier("screens-all-screens")
-            }
-            SettingsSectionGroup {
-                ForEach([Page.home, .libraries, .detail] + (appModel.settings.navigation.allowsDiscover ? [.search] : [])) { page in
-                    Button { destination = page } label: {
-                        SettingsDisclosureLabel { Text(page.title) }
-                    }
-                    .settingsActionRow()
-                    .accessibilityIdentifier("screens-\(page.rawValue)")
-                }
-            }
-        }
-        .settingsPageSurface()
-        .navigationTitle("Screens & Navigation")
-        .navigationDestination(item: $destination) { page in
-            switch page {
-            case .allScreens:
-                PlozziOSAllScreensSettingsView(
-                    contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers
-                )
-            case .home:
-                PlozziOSHomeSettingsView(
-                    hero: appModel.settings.hero, heroBackground: appModel.settings.heroBackground,
-                    cards: appModel.settings.cardStyle,
-                    visibility: appModel.settings.homeVisibility,
-                    accounts: appModel.accountsProviders.resolvedActiveAccounts,
-                    spoilerSettings: appModel.settings.spoilers.settings
-                )
-                .id(ObjectIdentifier(appModel.settings.homeVisibility))
-            case .navigation:
-                PlozziOSNavigationSettingsView(appModel: appModel)
-            case .search:
-                SearchScreenSettingsView().environment(appModel.settings.navigation)
-            case .libraries:
-                LibraryPresentationSettingsView(
-                    model: appModel.settings.libraryPresentation, cards: appModel.settings.cardStyle,
-                    visibility: appModel.settings.homeVisibility,
-                    accounts: appModel.accountsProviders.resolvedActiveAccounts,
-                    loader: LibraryPresentationLoader(
-                        settings: appModel.settings.libraryPresentation,
-                        namespace: appModel.profiles.activeNamespace
-                    )
-                )
-                .id(ObjectIdentifier(appModel.settings.libraryPresentation))
-            case .detail:
-                PlozziOSDetailPageSettingsView(
-                    cards: appModel.settings.cardStyle,
-                    heroBackground: appModel.settings.heroBackground,
-                    themeMusic: appModel.settings.themeMusic, detailPage: appModel.settings.detailPage
-                )
-            }
-        }
-    }
-}
-
 struct PlozziOSMusicPlayerSettingsView: View {
     @Bindable var model: MusicPlayerSettingsModel
 
@@ -2147,12 +2084,19 @@ struct PlozziOSAllScreensSettingsView: View {
             PlozziOSSpoilerSettingsControls(model: spoilers)
         }
         .settingsPageSurface()
-        .navigationTitle("All screens")
+        .navigationTitle("Ratings & spoilers")
     }
 }
 
 private struct PlozziOSNavigationSettingsView: View {
     let appModel: PlozziOSAppModel
+    let canManageProviders: Bool
+    @State private var editingLibraryKey: String?
+
+    private var libraryAction: ((String) -> Void)? {
+        guard canManageProviders, appModel.allowsHomeContentAccess, !appModel.isOfflineMode else { return nil }
+        return { editingLibraryKey = $0 }
+    }
 
     private var navigationLibrariesScope: ProfileLibrariesScope {
         let profile = appModel.profiles.activeProfile
@@ -2194,20 +2138,38 @@ private struct PlozziOSNavigationSettingsView: View {
     }
 
     var body: some View {
-        List {
-            SettingsSectionGroup("Hide or Reorder Navigation") {
-                NavigationLibrariesDetailView(
-                    scope: navigationLibrariesScope,
-                    navigation: appModel.settings.navigation,
-                    excludedKeys: appModel.music?.availability.hasMusic == true ? [] : [NavigationLibraryLayout.musicKey]
-                )
-                .id(appModel.navigationLibrariesScopeKey)
+        @Bindable var navigation = appModel.settings.navigation
+        SettingsPageScroll {
+            NavigationLibrariesDetailView(
+                scope: navigationLibrariesScope,
+                navigation: navigation,
+                excludedKeys: appModel.music?.availability.hasMusic == true ? [] : [NavigationLibraryLayout.musicKey],
+                automaticallyHiddenKeys: PlozziOSTabShell.automaticallyHiddenNavigationKeys(appModel: appModel),
+                editLibrary: libraryAction
+            )
+            .id(appModel.navigationLibrariesScopeKey)
+            LibraryTabControls(
+                model: appModel.settings.libraryPresentation,
+                cards: appModel.settings.cardStyle, visibility: appModel.settings.homeVisibility
+            )
+            if navigation.allowsDiscover {
+                SettingsSectionGroup("Search") {
+                    Toggle("Show Discover in Search", isOn: $navigation.showsDiscoverInSearch)
+                        .accessibilityIdentifier("discover-in-search")
+                        .settingsSearchAnchor("discover-in-search")
+                }
             }
-            .settingsSearchAnchor("navigation-order")
-            .settingsSearchGroup(["navigation-order"])
         }
-        .settingsPageSurface()
         .navigationTitle("App navigation")
+        .navigationDestination(item: $editingLibraryKey) { key in
+            if let library = appModel.visibleNavigationLibraries.first(where: { $0.key == key }) {
+                PlozziOSEditLibraryView(
+                    appModel: appModel, initialLibrary: library, parentalAccess: { canManageProviders }
+                )
+            } else {
+                ContentUnavailableView("Setting unavailable", systemImage: "rectangle.stack")
+            }
+        }
     }
 }
 

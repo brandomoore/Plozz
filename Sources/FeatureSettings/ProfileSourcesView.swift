@@ -5,6 +5,7 @@ import SwiftUI
 public struct ProfileSourcesView: View {
     let scope: ProfileLibrariesScope
     private let canManage: @MainActor () -> Bool
+    private let editLibrary: (@MainActor () -> AnyView)?
     @Environment(\.profileSourceDestination) private var destination
     @Environment(\.profileSourcePlaylists) private var playlists
     @Environment(\.profileSourceGuideStore) private var guideStore
@@ -36,8 +37,12 @@ public struct ProfileSourcesView: View {
         }
     }
 
-    public init(scope: ProfileLibrariesScope, canManage: @escaping @MainActor () -> Bool) {
+    public init(
+        scope: ProfileLibrariesScope, editLibrary: (@MainActor () -> AnyView)? = nil,
+        canManage: @escaping @MainActor () -> Bool
+    ) {
         self.scope = scope
+        self.editLibrary = editLibrary
         self.canManage = canManage
     }
 
@@ -98,6 +103,13 @@ public struct ProfileSourcesView: View {
                     }
                 }
                 SettingsSectionGroup {
+                    if let editLibrary {
+                        SettingsPageLink { editLibrary() } label: {
+                            SettingsDisclosureLabel { Label("Edit library", systemImage: "pencil") }
+                        }
+                        .settingsActionRow()
+                        .accessibilityIdentifier("sources-edit-library")
+                    }
                     Button {
                         guard canManage(), profiles?.activeProfileID == profile.id else { return }
                         scope.onAddAccount()

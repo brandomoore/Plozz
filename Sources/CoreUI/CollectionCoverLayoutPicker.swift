@@ -17,6 +17,19 @@ public struct CollectionCoverLayoutPicker: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        SettingsControlMenu(title, value: Text(selection.title)) {
+            picker.pickerStyle(.inline).labelsHidden()
+        }
+        .accessibilityIdentifier("collection-cover-layout")
+        #else
+        picker
+            .settingsMenuPicker()
+            .accessibilityIdentifier("collection-cover-layout")
+        #endif
+    }
+
+    private var picker: some View {
         Picker(selection: $selection) {
             ForEach(CollectionCoverLayout.allCases, id: \.self) { layout in
                 Text(layout.title).tag(layout)
@@ -24,8 +37,6 @@ public struct CollectionCoverLayoutPicker: View {
         } label: {
             Text(title)
         }
-        .settingsMenuPicker()
-        .accessibilityIdentifier("collection-cover-layout")
     }
 }
 #endif

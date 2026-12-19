@@ -535,16 +535,10 @@ struct PlozziOSHomeView: View {
         .navigationDestination(item: $editingHomeRow) { [appModel] route in
             PlozziOSHomeRowSettingsDestination(route: route, appModel: appModel)
         }
-        .navigationDestination(isPresented: $showingHomeCustomization) {
-            PlozziOSHomeSettingsView(
-                hero: appModel.settings.hero, heroBackground: appModel.settings.heroBackground,
-                cards: appModel.settings.cardStyle,
-                visibility: appModel.settings.homeVisibility,
-                accounts: appModel.accountsProviders.resolvedActiveAccounts,
-                spoilerSettings: appModel.settings.spoilers.settings
-            )
-            .environment(\.cinemaPreviewSupport, appModel.cinemaPreviewSupport)
-            .id(ObjectIdentifier(appModel.settings.homeVisibility))
+        .onChange(of: showingHomeCustomization) { _, requested in
+            guard requested else { return }
+            showingHomeCustomization = false
+            editHomeAction?()
         }
         // Capturing the whole Home view here loops navigation updates on iOS 18.
         .navigationDestination(item: $rowBrowser) { [appModel] browser in
@@ -815,6 +809,23 @@ struct PlozziOSHomeView: View {
         }
     }
 
+    static func homeRows(
+        for content: HomeViewModel.Content, appModel: PlozziOSAppModel, viewModel: HomeViewModel
+    ) -> [HomeRow] {
+        let visibility = appModel.settings.homeVisibility
+        let loadingRows: Set<HomeRowKind> = switch viewModel.state {
+        case .idle, .loading: Set(HomeRowKind.allCases)
+        default: viewModel.loadingRows
+        }
+        return HomeRow.rows(
+            for: content, libraryOrder: appModel.settings.navigation.libraryOrderingKeys,
+            isLibraryVisible: visibility.isVisibleOnHome, isLibraryTileVisible: visibility.isVisibleOnHome,
+            isGlobalRowEnabled: visibility.isGlobalRowEnabled,
+            includesEmptyWatchlist: viewModel.watchlistLoadingPlaceholderCount > 0,
+            loadingRows: loadingRows, failures: viewModel.rowFailures, skeletonLayout: viewModel.skeletonLayout
+        )
+    }
+
     private func homeContent(
         _ content: HomeViewModel.Content, usesScrollingPageActions: Bool, editSession: PlozziOSHomeEditSession?
     ) -> some View {
@@ -898,18 +909,7 @@ struct PlozziOSHomeView: View {
                 + "eligibilityAllows=\(heroEligibility.filtering(heroItems).count)"
             )
         }
-        let rows = HomeRow.rows(
-            for: content,
-            libraryOrder: appModel.settings.navigation.libraryOrderingKeys,
-            isLibraryVisible: visibility.isVisibleOnHome,
-            isLibraryTileVisible: visibility.isVisibleOnHome,
-            isGlobalRowEnabled: visibility.isGlobalRowEnabled,
-            includesEmptyWatchlist:
-                viewModel.watchlistLoadingPlaceholderCount > 0,
-            loadingRows: loadingRows,
-            failures: viewModel.rowFailures,
-            skeletonLayout: viewModel.skeletonLayout
-        )
+        let rows = Self.homeRows(for: content, appModel: appModel, viewModel: viewModel)
         let heroStyle: HeroArtworkStyle = horizontalSizeClass == .compact
             ? .compactPortrait
             : .landscape
@@ -1638,7 +1638,7 @@ struct PlozziOSHomeView: View {
     /// rows themselves paint immediately from `HomeContentStore`, so seeding the
     /// carousel from those same cached rows keeps the first frame complete; the
     /// live curation still folds into this set and replaces slides as before.
-    private static func cachedRowHeroSeed(
+    static func cachedRowHeroSeed(
         for settings: HeroSettings, content: HomeViewModel.Content?
     ) -> [MediaItem]? {
         guard let content else { return nil }
@@ -3386,7 +3386,7 @@ private struct PlozziOSHomeSectionStatusRow: View {
     let browseItem: MediaItem?
     let appModel: PlozziOSAppModel
     let viewModel: HomeViewModel
-    let onCustomizeHome: () -> Void
+    let onCustomizeHome: (() -> Void)?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var isBrowsing = false
 
@@ -3477,7 +3477,8 @@ struct PlozziOSHomeLibraryPresentationRow: View, Equatable {
         if let issue = row.issue {
             PlozziOSHomeSectionStatusRow(
                 issue: issue, browseItem: row.browseItem, appModel: appModel, viewModel: viewModel,
-                onCustomizeHome: { showingHomeCustomization = true }
+                onCustomizeHome: appModel.allowsHomeContentAccess && !appModel.managementRequiresParentalPIN
+                    && !appModel.isOfflineMode ? { showingHomeCustomization = true } : nil
             )
         } else if let failure = row.failure {
             PlozziOSHomeRowFailure(

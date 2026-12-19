@@ -28,7 +28,9 @@ public struct HomeOptionsView: View {
             SettingsSectionGroup("Rows") {
                 HomeRowPresetPicker(visibility: visibility, inline: true)
                     .id(ObjectIdentifier(visibility))
+                    .settingsSearchAnchor("home-row-preset")
                 HomeShuffleToggle(visibility: visibility, title: "Shuffle rows")
+                    .settingsSearchAnchor("home-row-order")
                 if visibility.visibility.shufflesRowsDaily {
                     SettingsPageLink {
                         HomeRowOrderView(
@@ -40,6 +42,19 @@ public struct HomeOptionsView: View {
                     }
                     .settingsActionRow()
                     .accessibilityIdentifier("home-options-pins")
+                }
+                if !visibility.visibility.isGlobalRowEnabled(.continueWatching),
+                   let choice = HomeRowChoice.shared.first(where: { $0.id == .global(.continueWatching) }) {
+                    SettingsPageLink {
+                        HomeSectionSettingsView(
+                            choice: choice, inventory: inventory, visibility: visibility,
+                            libraries: libraries, accounts: accounts, showsRemoveAction: false
+                        )
+                    } label: {
+                        SettingsDisclosureLabel { Text("Continue Watching settings") }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("home-hidden-continue-watching-settings")
                 }
             }
             SettingsSectionGroup("Appearance") {
@@ -63,6 +78,18 @@ public struct HomeOptionsView: View {
                 .accessibilityIdentifier("home-options-labels")
             }
             HomeHideWatchedControls(visibility: visibility)
+                .settingsSearchAnchor("home-filtering")
+            let issues = visibility.sectionDiagnostics.issues(accounts: accounts, visibility: visibility.visibility)
+            if !issues.isEmpty {
+                SettingsSectionGroup("Row status") {
+                    ForEach(issues, id: \.id) { issue in
+                        HomeSectionStatusView(issue: issue) {
+                            Task { await visibility.sectionDiagnostics.retry(accounts: accounts, visibility: visibility.visibility) }
+                        }
+                        .disabled(visibility.sectionDiagnostics.isLoading)
+                    }
+                }
+            }
         }
         .navigationTitle("Home options")
     }

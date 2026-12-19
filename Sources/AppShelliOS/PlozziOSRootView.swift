@@ -1581,7 +1581,7 @@ struct PlozziOSTabShell: View {
         )
     }
 
-    private static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
+    static func automaticallyHiddenNavigationKeys(appModel: PlozziOSAppModel) -> Set<String> {
         NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(
             available: NavigationDestinationDefaults.iOS(
                 visibleLibraries: appModel.visibleNavigationLibraries,
@@ -1898,7 +1898,7 @@ struct PlozziOSTabShell: View {
         return library.library.navigationSymbolName
     }
 
-    private static func makeHomeViewModel(
+    static func makeHomeViewModel(
         appModel: PlozziOSAppModel
     ) -> HomeViewModel {
         let scope = appModel.homeModelKey
@@ -2271,6 +2271,7 @@ struct PlozziOSTabShell: View {
                 systemColorScheme: systemColorScheme
             )
             .homeEditorSnapshot(sharedHomeViewModel)
+            .environment(\.usesScrollingAppTabs, usesOpaqueBottomBar)
             .environment(\.mdbListService, appModel.activeMDBListService)
             .environment(\.themeMusicPreviewResolver, {
                 try await ThemeMusicPreviewResolver.resolve(

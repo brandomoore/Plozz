@@ -45,23 +45,25 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             var sectionFrame = CGRect.zero
             var firstRowFrame = CGRect.zero
             window.rootViewController = UIHostingController(rootView:
-                PlozziOSProfileSettingsSection(
-                    showsParentalControls: isKids,
-                    isKidsProfile: isKids,
-                    appLanguage: language
-                ) {
-                    PlozziOSProfileIdentityHeader(
-                        profile: Profile(id: "profile-header", name: "Current profile"),
-                        profileCount: 2, onSwitchProfile: {}
-                    )
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headerFrame = $0 }
-                } row: { category in
-                    PlozziOSSettingsCategoryLabel(category: category, accounts: [], isAccountIncluded: { _ in true })
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                            if category == .playback { firstRowFrame = $0 }
-                        }
-                } management: {
-                    EmptyView()
+                VStack(spacing: MobileSettingsMetrics.sectionSpacing) {
+                    PlozziOSProfileSettingsSection(
+                        showsParentalControls: isKids,
+                        isKidsProfile: isKids,
+                        appLanguage: language
+                    ) {
+                        PlozziOSProfileIdentityHeader(
+                            profile: Profile(id: "profile-header", name: "Current profile"),
+                            profileCount: 2, onSwitchProfile: {}
+                        )
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headerFrame = $0 }
+                    } row: { category in
+                        PlozziOSSettingsCategoryLabel(category: category, accounts: [], isAccountIncluded: { _ in true })
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                if category == .playback { firstRowFrame = $0 }
+                            }
+                    } management: {
+                        EmptyView()
+                    }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sectionFrame = $0 }
                 .frame(width: 390)
@@ -82,8 +84,11 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             XCTAssertEqual(headerFrame.minY, sectionFrame.minY, accuracy: 1,
                            "The identity belongs inside the top of the settings card, not a separate section.")
             XCTAssertGreaterThanOrEqual(firstRowFrame.minY, headerFrame.maxY)
-            XCTAssertLessThan(firstRowFrame.minY - headerFrame.maxY, MobileSettingsMetrics.sectionSpacing,
-                              "There must not be a section gap between the profile header and its settings.")
+            XCTAssertGreaterThan(firstRowFrame.minY - headerFrame.maxY, MobileSettingsMetrics.sectionSpacing)
+            for title in ["Watching", "Personalization", "Connections", "Edit Home", "App navigation", "Ratings & spoilers"] {
+                XCTAssertTrue(text.localizedCaseInsensitiveContains(title), text)
+            }
+            XCTAssertFalse(text.contains("Screens & Navigation"), text)
         }
     }
 
@@ -138,7 +143,7 @@ final class SettingsCommunityPresentationTests: XCTestCase {
         XCTAssertEqual(store.load(), .system)
     }
 
-    func testCategoryTitlesAlignIncludingScreensAndNavigation() throws {
+    func testCategoryTitlesAlignAcrossProfileGroups() throws {
         for (width, textSize) in [(320.0, DynamicTypeSize.large), (390.0, .accessibility3), (500.0, .large)] {
             let renderer = ImageRenderer(content:
                 VStack(alignment: .leading, spacing: 0) {
@@ -191,8 +196,9 @@ final class SettingsCommunityPresentationTests: XCTestCase {
             XCTAssertGreaterThan(globe, 0)
             XCTAssertEqual(try iconInk(.seerr), globe, accuracy: globe * 0.25,
                            "The filled Seerr mark should carry similar visual weight to the Language globe.")
-            let titles = try ["Playback", "Subtitles", "Trailers", "Live TV", "Sources", "Downloads", "Appearance",
-                              "Screens", "Trackers", "Seerr", "Language"].enumerated().map { index, title in
+            let titles = try ["Playback", "Subtitles", "Trailers", "Live TV", "Downloads", "Appearance",
+                              "Edit", "App", "Movie", "Ratings", "Sources", "Trackers", "Seerr", "Language"]
+                .enumerated().map { index, title in
                 // Recognize each row at native resolution rather than downsampling the tall category list.
                 let rowTop = index * 180
                 let row = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: rowTop, width: image.width, height: 180)))
