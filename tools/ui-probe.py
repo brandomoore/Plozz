@@ -8,7 +8,9 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -26,6 +28,7 @@ PLATFORMS = {
     "ipad": ("ios", "PlozziOSProbeTests", ("settings", "navigation", "detail")),
     "mac": ("macos", "PlozzMacOffscreenTests", ("settings",)),
 }
+TV_HOST = "com.thatcube.Plozz.FocusHost"
 
 
 def destination(platform, simulator):
@@ -74,6 +77,20 @@ def reserve(device):
 
 
 def send(run, commands):
+    if (run / "control.sock").is_socket():
+        # Use a relative path to stay within Darwin's sockaddr_un limit.
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(35)
+            client.connect(os.path.relpath(run / "control.sock"))
+            with client.makefile("rb") as stream:
+                for command in commands:
+                    client.sendall(command.encode() + b"\n")
+                    status = stream.read(1)
+                    reply = receive(stream)
+                    report(**reply)
+                    if status != b"+":
+                        raise ValueError(reply["error"])
+        return
     with (run / "fixture").open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not (run / "ready.json").exists() or (run / "finished").exists():
@@ -144,6 +161,169 @@ def drive(run, connection, stream, commands):
     raise ValueError("Session command limit exceeded")
 
 
+def use_direct_tv(args, env):
+    if args.platform != "tv":
+        return False
+    native = any(c in ("jpeg", "tile") or re.match(r"(up|down|left|right) until ", c) for c in args.commands)
+    # Choose once before launch. Never replay a command on another backend.
+    if args.xctest or any(c.split()[0] in ("read", "wait", "tree", "shot") for c in args.commands if c.strip()):
+        if native:
+            raise ValueError("Cannot mix direct TV captures or guarded moves with XCTest commands")
+        return False
+    jpeg = Path(env.get("PLOZZ_JPEG_PREFIX", "/opt/homebrew/opt/jpeg-turbo"))
+    if not all((jpeg / f).is_file() for f in ("include/turbojpeg.h", "lib/libturbojpeg.a")):
+        if native:
+            raise ValueError("Direct TV capture and guards require jpeg-turbo (see docs/agent-device-debugging.md)")
+        print("ui-probe: jpeg-turbo unavailable; using XCTest", file=sys.stderr)
+        return False
+    return True
+
+
+@contextmanager
+def simulator_accessibility(device):
+    # XCTest can leave app AX off; the simulator can also materialize previously
+    # absent defaults on first use. Preserve both presence and plist type.
+    defaults = ["xcrun", "simctl", "spawn", device, "defaults"]
+    domain, app_key = "com.apple.Accessibility", "ApplicationAccessibilityEnabled"
+
+    def current():
+        data = subprocess.check_output([*defaults, "export", domain, "-"], timeout=15)
+        values = plistlib.loads(data)
+        return {key: values.get(key) for key in (app_key, "AccessibilityEnabled")}
+
+    previous = current()
+    if any(v is not None and (type(v) not in (int, bool) or v not in (0, 1)) for v in previous.values()):
+        raise ValueError("Unexpected simulator app accessibility preference")
+    try:
+        if previous[app_key] != 1:
+            subprocess.run([*defaults, "write", domain, app_key, "-bool", "YES"], check=True, timeout=15)
+            if current()[app_key] != 1:
+                raise ValueError("Simulator did not enable app accessibility")
+        yield
+    finally:
+        after = current()
+        for key, original in previous.items():
+            if original == 1 or after[key] != 1:
+                continue
+            if original is None:
+                restore = ["delete", domain, key]
+            else:
+                value = ["-int", "0"] if type(original) is int else ["-bool", "NO"]
+                restore = ["write", domain, key, *value]
+            subprocess.run([*defaults, *restore], check=True, timeout=15)
+            restored = current()[key]
+            if type(restored) is not type(original) or restored != original:
+                raise ValueError(f"Could not restore simulator {key}")
+
+
+def direct_session(run, device, fixture, args, env, log):
+    if not env.get("DEVELOPER_DIR"):
+        env["DEVELOPER_DIR"] = subprocess.check_output(["xcode-select", "-p"], text=True, timeout=10).strip()
+    build = ["tools/xcbuild.sh", "tvos", "-scheme", "PlozzTVProbeTests", "--tv-probe", run.name]
+    if args.regen:
+        build.append("--regen")
+    started = time.monotonic()
+    subprocess.run(build, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    with simulator_accessibility(device):
+        run_tv_host(run, device, fixture, args.commands, env, log, started)
+
+
+def run_tv_host(run, device, fixture, commands, env, log, started):
+    control = run / "control.sock"
+    pid = None
+    bridge = subprocess.Popen([run / "bridge", device, fixture], cwd=run, env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
+    try:
+        launch = bridge_response(bridge, 60)
+        pid = str(int(launch["pid"]))
+        if bridge_response(bridge, 25) != {"prepared": True}:
+            raise ValueError("TV fixture failed to prepare")
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(os.path.relpath(control))
+            server.listen(1)
+            report(session=run.name, client=str(run / "tv"), backend="direct",
+                   preparation_ms=round((time.monotonic() - started) * 1000))
+            serve_tv(server, run, bridge, commands)
+            if bridge.wait(timeout=5):
+                raise ValueError("TV bridge failed during shutdown")
+    finally:
+        control.unlink(missing_ok=True)
+        bridge.stdin.close()
+        bridge.stdout.close()
+        try:
+            bridge.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            bridge.kill()
+            bridge.wait()
+        if pid:
+            path = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True,
+                                  timeout=5).stdout.strip()
+            if f"/Devices/{device}/" in path and path.endswith("/PlozzFocusHost.app/FocusHost"):
+                subprocess.run(["xcrun", "simctl", "terminate", device, TV_HOST], env=env, check=True, timeout=30)
+
+
+def bridge_response(bridge, timeout):
+    if not select.select([bridge.stdout], [], [], timeout)[0]:
+        raise ValueError("TV bridge timed out; do not replay input")
+    result = receive(bridge.stdout)
+    if "error" in result:
+        raise ValueError(result["error"])
+    return result
+
+
+def serve_tv(server, run, bridge, commands):
+    # The launcher's existing device connection is reused. HID, AX, the
+    # framebuffer and first focus are acquired on the first client request.
+    deadline = time.monotonic() + 600
+    index = 0
+
+    def exchange(command):
+        nonlocal index
+        index += 1
+        if index > 500 or time.monotonic() >= deadline:
+            raise ValueError("Probe session expired")
+        if not command or len(command) > 4096 or b"\n" in command or b"\0" in command or b"\r" in command:
+            raise ValueError("Invalid command")
+        start = time.monotonic()
+        if index == 1:
+            bridge.stdin.write(b"attach\n")
+            bridge.stdin.flush()
+            initial = bridge_response(bridge, 25)
+            report(session=run.name, ready=initial, attach_ms=round((time.monotonic() - start) * 1000, 2))
+        if index == 1 and command in (b"attach", b"focus"):
+            result = initial
+        else:
+            if command == b"attach":
+                raise ValueError("Already attached; use focus")
+            bridge.stdin.write(command + b"\n")
+            bridge.stdin.flush()
+            result = bridge_response(bridge, 8)
+        result.update(command=command.decode(), elapsed_ms=round((time.monotonic() - start) * 1000, 2))
+        publish(run / f"{index}.json", json.dumps(result))
+        return result
+
+    if commands:
+        for command in [*commands, "quit"]:
+            report(**exchange(command.encode()))
+        return
+    while True:
+        server.settimeout(max(0.01, min(120, deadline - time.monotonic())))
+        client, _ = server.accept()
+        with client, client.makefile("rb") as stream:
+            client.settimeout(10)
+            while line := stream.readline(4098):
+                try:
+                    if not line.endswith(b"\n"):
+                        raise ValueError("Incomplete command")
+                    result = exchange(line[:-1])
+                except (OSError, ValueError) as error:
+                    client.sendall(b"-" + json.dumps({"error": str(error)}).encode() + b"\n")
+                    raise
+                client.sendall(b"+" + json.dumps(result).encode() + b"\n")
+                if result.get("closed"):
+                    return
+
+
 def start(args):
     platform, scheme, fixtures = PLATFORMS[args.platform]
     fixture = args.fixture or fixtures[0]
@@ -161,6 +341,14 @@ def start(args):
         env.setdefault("PLOZZ_BUILD_TIMEOUT", "1800")
         if platform != "macos":
             env["PLOZZ_SIM_ID"] = device
+        if use_direct_tv(args, env):
+            try:
+                with (run / "build.log").open("w") as log:
+                    direct_session(run, device, fixture, args, env, log)
+                report(session=run.name, passed=True)
+            finally:
+                (run / "finished").touch()
+            return
         command = ["tools/xcbuild.sh", platform, "-scheme", scheme, "test",
                    f"-only-testing:{scheme}/UIProbeTests/testSession"]
         if args.regen:
@@ -212,6 +400,7 @@ def main():
     launch = actions.add_parser("start", help="Run a sequence, or listen for send if no commands are supplied")
     launch.add_argument("--sim-id", help="Owned, booted simulator UUID (required except on Mac)")
     launch.add_argument("--fixture")
+    launch.add_argument("--xctest", action="store_true", help="Use XCTest instead of direct TV focus and capture")
     launch.add_argument("--regen", action="store_true", help="Regenerate the project on first use after source changes")
     launch.add_argument("platform", choices=PLATFORMS)
     launch.add_argument("commands", nargs="*")
@@ -219,9 +408,10 @@ def main():
     client.add_argument("session")
     client.add_argument("commands", nargs="+")
     args = parser.parse_args()
+    os.chdir(ROOT)
     if len(args.commands) > (499 if args.action == "start" else 500):
         parser.error("A session allows 500 commands including quit")
-    if any(not 0 < len(command.encode()) <= 4096 for command in args.commands):
+    if any(not 0 < len(command.encode()) <= 4096 or "\n" in command or "\r" in command for command in args.commands):
         parser.error("Expected commands of 1–4096 bytes")
     if "quit" in args.commands and (args.action == "start" or args.commands.index("quit") != len(args.commands) - 1):
         parser.error("quit is automatic for a batch and must be last for send")
@@ -236,7 +426,7 @@ def main():
             start(args)
     except KeyboardInterrupt:
         sys.exit("ui-probe: interrupted")
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as error:
         sys.exit(f"ui-probe: {error}")
 
 

@@ -218,6 +218,11 @@ generation and specialized workflows that don't take these locks separate.
 Use the existing package, focus, device, Preview and archive runners for those
 purposes; don't point custom overrides at another writer's folders.
 
+For repeated simulator navigation and captures, use a
+[warm UI session](../docs/agent-device-debugging.md#warm-ui-sessions).
+TV focus probes default to direct simulator input and capture. Keep
+XCTest for regression assertions and remote-specific behavior.
+
 Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
 and in its provisioning profile. The iPhone app declares `LongFormVideo` as its

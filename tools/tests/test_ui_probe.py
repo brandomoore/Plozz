@@ -2,7 +2,9 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import plistlib
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,6 +14,81 @@ spec.loader.exec_module(probe)
 
 
 class UIProbeTests(unittest.TestCase):
+    def test_simulator_ax_override_restores_the_original_type_on_failure(self):
+        key = "ApplicationAccessibilityEnabled"
+        for off, expected in [(0, ["-int", "0"]), (False, ["-bool", "NO"])]:
+            replies = [plistlib.dumps({key: value}) for value in (off, True, True, off)]
+            with self.subTest(kind=type(off)), patch.object(probe.subprocess, "check_output", side_effect=replies), \
+                    patch.object(probe.subprocess, "run") as write:
+                with self.assertRaisesRegex(ValueError, "guard failed"):
+                    with probe.simulator_accessibility("owned"):
+                        raise ValueError("guard failed")
+                prefix = ["xcrun", "simctl", "spawn", "owned", "defaults", "write", "com.apple.Accessibility", key]
+                self.assertEqual([call.args[0] for call in write.call_args_list],
+                                 [prefix + ["-bool", "YES"], prefix + expected])
+
+    def test_simulator_ax_leaves_enabled_settings_alone(self):
+        domain = {"ApplicationAccessibilityEnabled": True}
+        with patch.object(probe.subprocess, "check_output", return_value=plistlib.dumps(domain)), \
+                patch.object(probe.subprocess, "run") as write:
+            with probe.simulator_accessibility("owned"):
+                pass
+            write.assert_not_called()
+
+    def test_simulator_ax_removes_only_settings_materialized_by_first_attach(self):
+        domain = "com.apple.Accessibility"
+        key = "ApplicationAccessibilityEnabled"
+        replies = [plistlib.dumps(values) for values in ({}, {key: True}, {key: 1}, {})]
+        with patch.object(probe.subprocess, "check_output", side_effect=replies), \
+                patch.object(probe.subprocess, "run") as write:
+            with probe.simulator_accessibility("owned"):
+                pass
+            self.assertEqual(write.call_count, 2)
+            write.assert_called_with(["xcrun", "simctl", "spawn", "owned", "defaults",
+                                      "delete", domain, key], check=True, timeout=15)
+
+    def test_tv_routes_whole_batch_before_input_and_keeps_xctest_for_png_and_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"PLOZZ_JPEG_PREFIX": directory}
+            args = SimpleNamespace(platform="tv", xctest=False, commands=["right"])
+            with patch("sys.stderr", new_callable=io.StringIO) as log:
+                self.assertFalse(probe.use_direct_tv(args, env))
+                self.assertIn("jpeg-turbo", log.getvalue())
+            for name in ("include/turbojpeg.h", "lib/libturbojpeg.a"):
+                path = Path(directory) / name
+                path.parent.mkdir()
+                path.touch()
+            self.assertTrue(probe.use_direct_tv(args, env))
+            args.commands = ["right until Row 0 Item 2", "tile"]
+            self.assertTrue(probe.use_direct_tv(args, env))
+            args.commands.append("tree")
+            with self.assertRaisesRegex(ValueError, "Cannot mix"):
+                probe.use_direct_tv(args, env)
+            for operation in ("shot", "tree", "read Home", "wait Home"):
+                args.commands = ["left", operation]
+                self.assertFalse(probe.use_direct_tv(args, env))
+            args.commands = []
+            args.xctest = True
+            self.assertFalse(probe.use_direct_tv(args, env))
+            args.xctest = False
+            for platform in ("mac", "iphone", "ipad"):
+                args.platform = platform
+                self.assertFalse(probe.use_direct_tv(args, env))
+
+    @patch.object(probe, "report")
+    @patch.object(probe.select, "select", return_value=([1], [], []))
+    def test_direct_guard_failure_does_not_send_following_select(self, select_ready, report):
+        bridge = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(
+            b'{"label":"Home"}\n{"error":"Did not reach Settings in 5 presses"}\n'))
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "5 presses"):
+            probe.serve_tv(None, Path(directory), bridge, ["down until Settings", "select"])
+        self.assertEqual(bridge.stdin.getvalue(), b"attach\ndown until Settings\n")
+
+    def test_direct_timeout_never_reports_success(self):
+        with patch.object(probe.select, "select", return_value=([], [], [])):
+            with self.assertRaisesRegex(ValueError, "do not replay"):
+                probe.bridge_response(Mock(), 1)
+
     @patch.object(probe, "report")
     def test_batch_stops_on_a_failed_assertion_before_the_next_input(self, report):
         with tempfile.TemporaryDirectory() as directory:

@@ -31,8 +31,8 @@ covers observation and capture only.
 ## Warm UI sessions
 
 Use `tools/ui-probe.py` for several interactions with **one running fixture**.
-It runs one Debug test through `tools/xcbuild.sh`, not one build, app launch
-or XCTest process per action. It does not attach to an installed Plozz app.
+It builds once through `tools/xcbuild.sh`, not once per action. It does not
+attach to an installed Plozz app.
 Use an explicitly owned, booted simulator UUID (never `booted` or a physical
 device), or the unhosted Mac test. Mac renders the native theme controls in
 an invisible, nonactivating panel. `press` invokes the control's accessibility
@@ -43,8 +43,8 @@ hover, keyboard focus or composited glass.
 ```bash
 # Use --regen once if the generated project predates the probe targets.
 tools/ui-probe.py start --regen --sim-id "$TV" tv \
-  'focus handoff-page-home' left 'focus Home' down down 'focus Settings' \
-  select 'focus handoff-page-settings' shot
+  'focus handoff-page-home' left 'focus Home' 'down until Settings' \
+  select 'focus handoff-page-settings' jpeg
 tools/ui-probe.py start --sim-id "$PHONE" iphone 'tap settings-category-appearance' 'wait Cards' shot
 tools/ui-probe.py start --sim-id "$PAD" ipad 'tap settings-category-appearance' 'wait Cards' shot
 tools/ui-probe.py start mac 'read gradient-backgrounds' 'press gradient-backgrounds' 'read gradient-backgrounds' shot
@@ -58,38 +58,85 @@ Supply `--fixture NAME` before the platform to switch scenarios:
 | `iphone`, `ipad` | `settings`, `navigation`, `detail` | `tap NAME`, `swipe up/down/left/right` |
 | `mac` | `settings` (theme controls) | `press NAME` |
 
-All support `tree` (accessibility hierarchy), `read NAME` (one control's
+### Fast TV commands
+
+TV focus and navigation use a direct simulator connection by default. This
+requires Xcode's private SimulatorKit/CoreSimulator interfaces and Homebrew
+`jpeg-turbo` 3 (`PLOZZ_JPEG_PREFIX` overrides `/opt/homebrew/opt/jpeg-turbo`).
+The adapter is compiled for the Mac **only**; no private APIs are linked into
+the app or FocusHost. Use the `client` executable printed after preparation:
+
+```bash
+tools/ui-probe.py start --sim-id "$TV" --fixture rails tv
+# In a second shell, set TV_CLIENT to the printed client path.
+"$TV_CLIENT" attach
+"$TV_CLIENT" down 'focus Row 0 Item 0' right
+"$TV_CLIENT" 'right until Row 0 Item 2' 'left until Row 0 Item 0'
+"$TV_CLIENT" jpeg tile
+"$TV_CLIENT" quit
+```
+
+The first command attaches automatically. A direction returns previous and
+current focus; `DIRECTION until NAME` stops on the matching identifier or
+label (including zero presses), with a hard limit of five. A failed guard
+ends the session before the next action. Use `focus NAME` to wait for an
+asynchronous handoff. `jpeg` captures the current simulator framebuffer;
+`tile` crops to the focused element's visible accessibility frame before
+encoding. An input delta is not a guarantee that an animation has settled.
+No macOS input events, window activation or desktop recording are used.
+The launcher temporarily enables application accessibility on the **owned
+simulator** if necessary and restores the original settings on exit. It
+never changes Mac accessibility settings.
+
+Direct mode uses simulator keyboard HID (arrows, Return, Escape), not a
+physical remote. Use `--xctest` for `XCUIRemote` semantics or if the selected
+Xcode cannot expose the required interfaces. Keep the existing hosted
+regressions for held buttons and focus bounce.
+TV batches containing `tree`, `read`, `wait` or `shot` select XCTest **before**
+launch. Do not mix those with direct-only guards or JPEG commands. Without
+`jpeg-turbo`, ordinary commands use XCTest with a diagnostic. Failures after
+launch never trigger a replay on another backend.
+
+On an owned 4K simulator, `python3 tools/tests/benchmark_tv_probe.py --sim-id "$TV"`
+checks the seven latency budgets using five fresh sessions. It measures from
+client process creation through receipt of the reply, including JPEG writes.
+Preparation (build, install, simulator discovery, launch and first active
+fixture focus) is reported separately. Attach opens HID, accessibility and
+display on that existing device connection and reads initial focus. The
+Python `send` command also works but includes Python startup overhead.
+
+### XCTest sessions
+
+These support `tree` (accessibility hierarchy), `read NAME` (one control's
 state), `wait NAME` (existence), and `shot` (fixture PNG). Prefer a unique
-accessibility identifier to an exact label or title. A press reports the
-observed TV focus; `focus NAME` waits for
-a particular handoff. Use explicit postconditions, not sleeps or a successful
-input dispatch, to prove an interaction worked.
+accessibility identifier to an exact label or title. Use explicit postconditions
+to prove an interaction worked.
 
 For exploration, leave the first command running with **no actions**. After
 the `ready` JSON line, use its `session` value in another shell in this checkout:
 
 ```bash
-tools/ui-probe.py start --sim-id "$TV" tv
+tools/ui-probe.py start --xctest --sim-id "$TV" tv
 # Second shell:
 tools/ui-probe.py send "$SESSION" tree focus
 tools/ui-probe.py send "$SESSION" left 'focus Home' shot
 tools/ui-probe.py send "$SESSION" quit
 ```
 
-Batches quit automatically. The owner reports `passed` only after XCTest
-finishes. A failed command ends the test; never replay an uncertain input.
+Batches quit automatically. The owner reports `passed` only after the chosen
+runner finishes. A failed command ends the test; never replay an uncertain input.
 Limits: two minutes idle, ten minutes after readiness, 500 commands including
-`quit`. The session holds the normal checkout/SDK build lane and reserves
-only its own probe destination. Other worktrees can use different simulators.
+`quit`. Each simulator session reserves only its own probe destination.
+Direct mode releases the checkout/SDK build lane after install; XCTest
+holds it through the test. Other worktrees can use different simulators.
 The caller still owns simulator shutdown and disposal.
 
-`startup_ms` includes build and test setup; `launch_ms` measures fixture
-launch through readiness inside XCTest. `elapsed_ms` is the command round
-trip between the controller and test, including XCTest synchronization.
-Interactive `client_ms` also includes the handoff to the running controller.
-Neither measures frame latency. Local logs,
-commands, responses and requested captures stay in `.build/ui-probes/<session>/`;
-`build.log` names the retained `.xcresult`. Inspect captures before sharing.
+In XCTest mode, `startup_ms` includes build and test setup; `launch_ms`
+measures fixture launch through readiness. `elapsed_ms` is the command
+round trip between the controller and runner, not frame latency. XCTest
+`client_ms` also includes the interactive handoff. Logs, replies and requested
+captures stay in `.build/ui-probes/<session>/`; XCTest's `build.log` names
+the retained `.xcresult`. Inspect captures before sharing.
 Use the [performance lab](performance-lab.md) for application benchmarks.
 
 ## Simulator lanes
