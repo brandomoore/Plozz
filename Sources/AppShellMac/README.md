@@ -50,6 +50,18 @@ clips, player rollovers and selection borders use the same continuous shape.
 Profile pictures can use categorized symbols, emoji, colors or photos from
 eligible connected accounts. Account photos are stored as local thumbnails.
 
+Add **Continue Watching** or **Upcoming** from **Edit Widgets** after opening
+Home. The widgets use the same layouts and card rules as iPad. Continue Watching
+follows the profile's play or details preference. Upcoming opens the selected
+release. Hidden libraries and titles, offline mode, Kids profiles and PIN
+challenges restrict what can appear. The extension reads expiring snapshots,
+not server credentials. Each click is checked against the current viewer.
+
+`PlozzMac` embeds `PlozzMacWidgets.appex`. Both use the native Mac App Group
+`$(DEVELOPMENT_TEAM).com.thatcube.Plozz.Mac`, separate from the iPad container.
+The widget needs the sandbox and group, not the app's network, iCloud or push
+entitlements. Verify both signed bundles when changing the target configuration.
+
 Plex and Silo offer browser and QR sign-in alongside the manual code. Plex
 can add several owned or shared servers from one sign-in. Jellyfin, Emby
 and Silo accept a server address or an explicit nearby-server search.
@@ -194,8 +206,9 @@ only after a frame appears and playback advances.
 
 Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
 playlist names and saved-guide refresh intervals follow the profile. Automatic
-updates run only for eligible playlists while the app is active. The Home row and guide
-use the same source-qualified channel IDs and recheck access before playback.
+updates run only for eligible playlists while the app is active. Home shows ready
+channels without waiting for slower sources. The Home row and guide use the same
+source-qualified channel IDs and recheck access before playback.
 The shared Live TV catalog owns guide requests, search and saved channel order.
 Filtering one account does not change the combined guide's saved filters.
 The Mac and mobile players share stream detection and routing, including
@@ -261,9 +274,16 @@ sign-ins need permission to upload. Local files, downloads, device preferences,
 and generated SSH private keys stay on the Mac. Plex Home grants are resolved
 locally. Turning sync off does not erase the household.
 
-In **Device Setup**, choose **Import Setup** to receive settings on this Mac
-or **Send Setup** to configure another device over the local network. Compare
-codes when prompted. Pairing does not opt the Mac into ongoing sync. Servers
+In **Device Setup**, choose **Import Setup** or **Send Setup** and scan the
+displayed QR code on the other device. Nearby devices and manual codes also
+work. On Mac, **Open Setup Invitation** accepts a pasted Plozz link or a saved
+QR image, including during first run. Links and images require a code comparison
+before sending. Confirm **Import** before applying a received setup.
+
+The Mac registers `plozz-pair://`. Automatic handling of `https://plozz.app/pair`
+requires Associated Domains and a matching website association for the Mac app.
+The Preview uses image files rather than camera access. Local pairing does not
+require CloudKit or opt the Mac into ongoing sync. Servers
 that still need access appear under **Servers to Set Up**. **Sync Now** fetches
 before publishing. **Reload From iCloud** fetches a fresh copy; **Reset Sync**
 replaces cloud data from this device. **Erase Sync Data** deletes shared data
@@ -529,6 +549,8 @@ Queries stay in memory and are discarded when leaving search or switching
 profiles. Only controls available to the current viewer are indexed.
 Enabled switches follow the Mac system accent. Buttons retain the app theme.
 The Watchlist row, See All grid and sidebar share the viewer's live list.
+When a saved movie or series has no artwork, Mac can look up a poster by
+catalog ID or title and year. The binoculars still mean no library copy was found.
 Returning from Details refreshes the grid after a confirmed change without
 resetting its sort or filters. The list and hero actions share one request
 per account until refresh. When both Watchlist sources are off, non-Plex heroes use

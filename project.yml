@@ -90,6 +90,7 @@ targets:
           - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
             CFBundleURLSchemes:
               - ${PLOZZ_URL_SCHEME}
+              - plozz-pair
         TraktClientID: "$(TRAKT_CLIENT_ID)"
         WetrakrClientID: "$(WETRAKR_CLIENT_ID)"
         SimklClientID: "$(SIMKL_CLIENT_ID)"
@@ -130,6 +131,8 @@ targets:
     dependencies:
       - package: Plozz
         product: AppShellMac
+      - target: PlozzMacWidgets
+        embed: true
 
   PlozzMacTests:
     type: bundle.unit-test
@@ -137,6 +140,12 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Tests/MacPresentationTests
+      - path: Sources/SharedRendering/ReleaseDayMark.swift
+      - path: Widgets
+        excludes:
+          - "PlozzWidgets.swift"
+          - "Info.plist"
+          - "*.entitlements"
       - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
@@ -664,7 +673,7 @@ targets:
     type: app-extension
     platform: iOS
     deploymentTarget: "18.0"
-    sources:
+    sources: &homeWidgetSources
       - path: Widgets
         excludes:
           - "Info.plist"
@@ -686,6 +695,23 @@ targets:
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
         SUPPORTS_MACCATALYST: NO
+
+  PlozzMacWidgets:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources: *homeWidgetSources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac.Widgets
+        TARGETED_DEVICE_FAMILY: ""
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Widgets/PlozzMacWidgets.entitlements
+        ENABLE_APP_SANDBOX: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
 
   PlozzFocusHost:
     type: application

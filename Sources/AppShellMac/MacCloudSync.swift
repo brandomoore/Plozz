@@ -71,9 +71,12 @@ final class MacCloudSync {
         self.session = session
         self.store = store
         self.profiles = model
-        guard available else { return }
+        // Explicit local setup is independent of passive iCloud sync.
         setup = SyncSetupService(
-            flag: flag, deviceID: { store.deviceID() },
+            flag: flag,
+            beaconStore: available ? UbiquitousPresenceBeaconStore() : InMemoryPresenceBeaconStore(),
+            rendezvousStore: available ? UbiquitousPairingRendezvousStore() : InMemoryPairingRendezvousStore(),
+            deviceID: { store.deviceID() },
             deviceName: { [defaults] in DeviceDisplayName.current(fallback: "Mac", defaults: defaults) },
             isConfigured: { !store.loadAccounts().isEmpty },
             configProvider: { [defaults] in
@@ -82,6 +85,7 @@ final class MacCloudSync {
             },
             secretsProvider: { .portable(accounts: store.loadAccounts(), store: store) }
         )
+        guard available else { return }
         guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true),
               let directory = LiveTVPortableSyncBridge.storageDirectory() else {
@@ -310,10 +314,11 @@ final class MacCloudSync {
 
     func makePairingModel() throws -> SyncSetupPairingModel {
         guard let setup, let session, let viewer = session.viewer, let store, session.canManageSync,
-              !status.isRecovering, !OfflineMode.shared.isEnabled else { throw AppError.accessRestricted }
+              session.canPresentDeviceSetup else { throw AppError.accessRestricted }
         _ = try session.managementModel()
         let accounts = try store.confirmedSyncAccounts()
         let roster = session.roster
+        let accountTag = status.accountTag
         let scope = Set(accounts.map(\.connectionScopeKey))
         let authorizations = accounts.reduce(into: [String: LocalAuthorization]()) { result, account in
             result[account.id] = .init(id: account.id, state: .authorized, deviceID: account.deviceID,
@@ -321,8 +326,9 @@ final class MacCloudSync {
         }
         return SyncSetupPairingModel(service: setup, isAuthorized: { [weak session, weak viewer] in
             guard let session, let viewer, session.viewer === viewer, session.canManageSync, session.roster == roster,
-                  session.player == nil, !session.busy, !session.cloud.status.isRecovering,
-                  !OfflineMode.shared.isEnabled, let current = try? store.confirmedSyncAccounts() else { return false }
+                  session.canPresentDeviceSetup, session.cloud.status.accountTag == accountTag,
+                  (try? session.validateManagementAccess()) != nil,
+                  let current = try? store.confirmedSyncAccounts() else { return false }
             return Set(current.map(\.connectionScopeKey)) == scope
         }, existingAuthorizations: { authorizations })
     }

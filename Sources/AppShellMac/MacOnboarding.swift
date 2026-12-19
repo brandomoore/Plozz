@@ -166,6 +166,12 @@ struct MacWelcome: View {
                         session.initialProvider = provider
                         session.choosingServer = true
                     }
+                    if session.canManageSync, session.cloud.setup != nil {
+                        Button("Open Setup Invitation…", systemImage: "qrcode.viewfinder") {
+                            session.setupInvitations.present(.open, in: session, fromSettings: false)
+                        }
+                        .disabled(!session.canPresentDeviceSetup)
+                    }
                     Button("Open File", systemImage: "folder") { session.importing = true }
                         .buttonBorderShape(.capsule)
                 } else {

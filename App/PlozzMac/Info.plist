@@ -34,6 +34,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>plozz</string>
+				<string>plozz-pair</string>
 			</array>
 		</dict>
 	</array>

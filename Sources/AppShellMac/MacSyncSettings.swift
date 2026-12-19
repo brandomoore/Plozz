@@ -7,6 +7,7 @@ import FeatureSyncCloud
 import FeatureSyncSetup
 import SharedRendering
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MacSyncLifecycle: ViewModifier {
     let session: MacSession
@@ -14,6 +15,16 @@ struct MacSyncLifecycle: ViewModifier {
     func body(content: Content) -> some View {
         let cloud = session.cloud
         content
+            .onChange(of: session.setupInvitations.admission(in: session), initial: true) {
+                session.setupInvitations.advance(in: session)
+            }
+            .sheet(item: session.setupInvitations.presentation(fromSettings: false)) {
+                MacSyncSettings.MacSetupSheet(pairing: $0, cloud: cloud)
+                    .macAppearance(session.appearance)
+            }
+            .onDisappear {
+                if session.setupInvitations.active?.fromSettings != true { session.setupInvitations.cancel() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
                 Task { await cloud.foreground() }
             }
@@ -109,7 +120,6 @@ struct MacSyncSettings: View {
     @State private var inventory: SyncDataInventory?
     @State private var loadFailed = false
     @State private var refresh = 0
-    @State private var pairing: MacSetupPairing?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -139,16 +149,19 @@ struct MacSyncSettings: View {
             }
             if cloud.setup != nil {
                 Section("Device Setup") {
-                    Button("Import Setup", systemImage: "qrcode") { pair(receiving: true) }
+                    Button("Import Setup", systemImage: "qrcode") { session.setupInvitations.present(.receive(nil), in: session) }
+                    Button("Open Setup Invitation…", systemImage: "qrcode.viewfinder") {
+                        session.setupInvitations.present(.open, in: session)
+                    }
                     if !session.accounts.isEmpty {
-                        Button("Send Setup", systemImage: "square.and.arrow.up") { pair(receiving: false) }
+                        Button("Send Setup", systemImage: "square.and.arrow.up") { session.setupInvitations.present(.send(nil), in: session) }
                     }
                     ForEach(cloud.offers) { offer in
                         LabeledContent {
-                            Button("Review") { pair(receiving: false, offer: offer) }
+                            Button("Review") { session.setupInvitations.present(.send(offer), in: session) }
                         } label: { Text(verbatim: offer.deviceName) }
                     }
-                }.disabled(busy || session.player != nil || session.busy)
+                }.disabled(!session.canPresentDeviceSetup || session.setupInvitations.active != nil)
             }
             if cloud.enabled {
                 Section("Sync on This Device") {
@@ -174,7 +187,7 @@ struct MacSyncSettings: View {
                             }
                             Spacer()
                             Button("Ignore") { cloud.ignore(server) }
-                            Button("Use Another Device") { pair(receiving: true, server: server) }
+                            Button("Use Another Device") { session.setupInvitations.present(.receive(server), in: session) }
                             Button("Sign In") {
                                 guard session.canManageSync, cloud.pending.contains(server) else { return }
                                 openWindow(id: "main")
@@ -219,7 +232,12 @@ struct MacSyncSettings: View {
         }
         .toggleStyle(MacSettingsSwitchStyle())
         .disabled(!session.canManageSync)
-        .sheet(item: $pairing) { MacSetupSheet(pairing: $0, cloud: cloud) }
+        .sheet(item: session.setupInvitations.presentation(fromSettings: true)) {
+            MacSetupSheet(pairing: $0, cloud: cloud)
+        }
+        .onDisappear {
+            if session.setupInvitations.active?.fromSettings == true { session.setupInvitations.cancel() }
+        }
         .confirmationDialog("Reset synced data?", isPresented: $reset, titleVisibility: .visible) {
             Button("Reset & Re-upload From This Device", role: .destructive) { Task { await cloud.recover(.reset) } }
         } message: { Text("Replaces iCloud data with this device’s copy. Other devices keep their logins.") }
@@ -249,32 +267,20 @@ struct MacSyncSettings: View {
             erase = false
             reviewingErasure = false
             reset = false
-            pairing = nil
+            session.setupInvitations.cancel()
             inventory = nil
             breakdown = false
         }
     }
 
-    private func pair(receiving: Bool, server: SyncedAccountDescriptor? = nil, offer: SyncPairingRendezvous? = nil) {
-        do {
-            pairing = try MacSetupPairing(model: session.cloud.makePairingModel(), receiving: receiving, server: server, offer: offer)
-        } catch { session.cloud.problem = "Setup didn't complete. Please try again." }
-    }
-
-    private struct MacSetupPairing: Identifiable {
-        let id = UUID()
-        let model: SyncSetupPairingModel
-        let receiving: Bool
-        let server: SyncedAccountDescriptor?
-        let offer: SyncPairingRendezvous?
-    }
-
-    private struct MacSetupSheet: View {
+    struct MacSetupSheet: View {
         let pairing: MacSetupPairing
         let cloud: MacCloudSync
         @Environment(\.dismiss) private var dismiss
         @State private var code = ""
         @State private var result: LocalizedStringResource?
+        @State private var pickingImage = false
+        @State private var imageURL: URL?
 
         var body: some View {
             let model = pairing.model
@@ -284,47 +290,43 @@ struct MacSyncSettings: View {
                 } else {
                     switch model.phase {
                     case .idle:
-                        if pairing.receiving { ProgressView() }
-                        else if let offer = pairing.offer {
+                        switch pairing.mode {
+                        case .receive: ProgressView()
+                        case .open: invitationEntry
+                        case .review(let invite):
+                            if case .send = invite, !pairing.canExport {
+                                Text("Sign in to a server before sending setup.")
+                            } else {
+                                if case .receive = invite {
+                                    Text("Set up this Mac from your other device?")
+                                } else {
+                                    Text("Send profiles, settings, and supported sign-ins to this device?")
+                                }
+                                Button("Continue") {
+                                    guard invite.isCurrent else { result = "The setup code expired. Try again."; return }
+                                    pairing.confirm(invite)
+                                }.accessibilityIdentifier("setup-invitation-confirm")
+                            }
+                        case .send(.some(let offer)):
                             Text(verbatim: offer.deviceName).font(.title2.bold())
                             if let name = offer.requestedServerName {
                                 Text("Send the sign-in for \(name) to this device?")
                             } else {
                                 Text("Send profiles, settings, and supported sign-ins to this device?")
                             }
-                            Button("Send") { Task { await model.adopt(offer) } }
+                            Button("Send") { pairing.start { await $0.adopt(offer) } }
                                 .disabled(!cloud.offers.contains(offer))
-                        } else {
-                            Text("Send Setup").font(.title2.bold())
-                            Text("Send profiles, settings, and supported sign-ins to your other device.")
-                            if model.discoveryDenied {
-                                Text("Allow Local Network access in System Settings, then try again.")
-                            }
-                            ForEach(model.nearbyDevices) { device in
-                                Button {
-                                    Task {
-                                        if let offer = cloud.setup?.discoverRendezvousTargets().first(where: { $0.serviceName == device.serviceName }) {
-                                            await model.adopt(offer)
-                                        } else { await model.pair(with: device) }
-                                    }
-                                } label: {
-                                    Text("\(device.displayName) · \(SyncPairingCode.grouped(device.serviceName))")
-                                }
-                            }
-                            HStack {
-                                TextField("Enter Code", text: $code)
-                                Button("Send") {
-                                    Task {
-                                        if let offer = cloud.setup?.discoverRendezvousTargets().first(where: { $0.serviceName == SyncPairingCode.normalize(code) }) {
-                                            await model.adopt(offer)
-                                        } else { await model.send(code: code) }
-                                    }
-                                }.disabled(code.isEmpty)
-                            }
+                        case .send(nil):
+                            MacSetupSender(pairing: pairing, cloud: cloud)
                         }
-                    case .waitingForPeer(let code, _):
-                        Text("Enter this code on your other device.")
-                        Text(verbatim: SyncPairingCode.grouped(code)).font(.largeTitle.monospaced())
+                    case .waitingForPeer(let code, let invite):
+                        if case .review(.receive) = pairing.mode {
+                            ProgressView("Check your other device.")
+                        } else {
+                            MacSetupQR(value: invite.encoded())
+                            Text("Or enter this code on your other device.")
+                            Text(verbatim: SyncPairingCode.grouped(code)).font(.largeTitle.monospaced())
+                        }
                     case .confirmingSAS(let code):
                         Text("Do the codes match?")
                         Text(verbatim: code).font(.largeTitle.monospacedDigit())
@@ -341,7 +343,7 @@ struct MacSyncSettings: View {
                         if let server = pairing.server { Text(verbatim: server.serverName) }
                         else { Text("Import profiles, settings, and supported sign-ins from your other device?") }
                         Button("Import") {
-                            guard model.canSend else { dismiss(); return }
+                            guard !pairing.cancelled, model.canSend else { close(); return }
                             do {
                                 let outcome = try cloud.receive(transfer, server: pairing.server)
                                 model.recordApplication(outcome)
@@ -355,22 +357,133 @@ struct MacSyncSettings: View {
                     case .connecting, .sending: ProgressView("Setting up your device…")
                     }
                 }
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Close", action: close).keyboardShortcut(.cancelAction)
             }
+            .multilineTextAlignment(.center)
             .frame(width: 360).padding(24)
             .task {
-                if pairing.receiving {
+                guard !Task.isCancelled, !pairing.cancelled, model.canSend else { close(); return }
+                switch pairing.mode {
+                case .receive:
                     await model.startReceiving(requestedAccountID: pairing.server?.id, requestedServerName: pairing.server?.serverName)
-                } else if pairing.offer == nil { model.startDiscovery() }
+                case .send(nil): model.startDiscovery(offeringSetup: true)
+                default: break
+                }
             }
             .onChange(of: model.canSend) {
-                if !model.canSend { dismiss() }
+                if !model.canSend { close() }
             }
-            .onDisappear {
-                if pairing.receiving { model.stopReceiving() }
-                else { model.stopDiscovery(); model.cancelSending() }
+            .onDisappear { pairing.cancel() }
+        }
+
+        private func close() {
+            pairing.cancel()
+            dismiss()
+        }
+
+        private var invitationEntry: some View {
+            VStack(spacing: 12) {
+                TextField("Setup Link", text: $code)
+                HStack {
+                    Button("Open QR Image…") { pickingImage = true }
+                    Button("Continue") {
+                        guard let invite = MacSetupInvitation(code) else {
+                            result = "That doesn't look like a Plozz setup link."
+                            return
+                        }
+                        pairing.mode = .review(invite)
+                    }.disabled(code.isEmpty)
+                }
+                if imageURL != nil { ProgressView() }
+                if !pairing.fromSettings {
+                    Button("Show Setup Code") {
+                        pairing.mode = .receive(nil)
+                        pairing.start { await $0.startReceiving() }
+                    }
+                }
+            }
+            .disabled(imageURL != nil)
+            .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image]) { selection in
+                do { imageURL = try selection.get() }
+                catch CocoaError.userCancelled { return }
+                catch { result = "Couldn’t open this file." }
+            }
+            .task(id: imageURL) {
+                guard let imageURL else { return }
+                do {
+                    let invite = try await MacSetupInvitation.readQR(from: imageURL)
+                    guard !Task.isCancelled, !pairing.cancelled, pairing.model.canSend else { return }
+                    pairing.mode = .review(invite)
+                } catch is CancellationError { return }
+                catch { result = "That doesn't look like a Plozz setup code." }
             }
         }
+    }
+}
+
+private struct MacSetupSender: View {
+    let pairing: MacSetupPairing
+    let cloud: MacCloudSync
+    @State private var code = ""
+
+    var body: some View {
+        let model = pairing.model
+        VStack(spacing: 16) {
+            Text("Send Setup").font(.title2.bold())
+            Text("Send profiles, settings, and supported sign-ins to your other device.")
+            if model.discoveryDenied {
+                Text("Allow Local Network access in System Settings, then try again.")
+            } else if model.sourceInviteExpired {
+                Button("Refresh Code") { model.startDiscovery(offeringSetup: true) }
+            } else if let receiver = model.sourceReceiver {
+                Text(verbatim: receiver.displayName)
+                Button("Send") { pairing.start { await $0.sendToSourceReceiver(receiver) } }
+            } else if let source = model.sourceInvite {
+                MacSetupQR(value: source.encoded())
+            }
+            if model.sourceReceiver == nil {
+                if !model.nearbyDevices.isEmpty {
+                    ScrollView {
+                        VStack {
+                            ForEach(model.nearbyDevices) { device in
+                                Button { send(to: device) } label: {
+                                    Text("\(device.displayName) · \(SyncPairingCode.grouped(device.serviceName))")
+                                }
+                            }
+                        }
+                    }.frame(height: min(96, CGFloat(model.nearbyDevices.count) * 32))
+                }
+                HStack {
+                    TextField("Enter Code", text: $code)
+                    Button("Send") { send(to: nil) }.disabled(code.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func send(to device: DiscoveredPairingDevice?) {
+        let name = device?.serviceName ?? SyncPairingCode.normalize(code)
+        pairing.start { model in
+            if let offer = cloud.setup?.discoverRendezvousTargets().first(where: { $0.serviceName == name }) {
+                await model.adopt(offer)
+            } else if let device {
+                await model.pair(with: device)
+            } else {
+                await model.send(code: name)
+            }
+        }
+    }
+}
+
+struct MacSetupQR: View {
+    let value: String
+
+    var body: some View {
+        QRCodeView(value)
+            .frame(width: 200, height: 200)
+            .padding(16).background(.white, in: .rect(cornerRadius: 14))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Scan QR Code")
     }
 }
 #endif

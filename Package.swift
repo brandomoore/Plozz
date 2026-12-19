@@ -349,7 +349,7 @@ let package = Package(
                 "MediaTransportCore", "EnginePlozzigenMac", "ProviderSubsonic", "MediaDownloads", "DownloadRuntime", "CoreSecureStore",
                 "ProviderIPTV", "IPTVGuideRuntime", "ProviderShare", "FeatureShareOnboarding", "ShareRuntimeCore",
                 "SharedRendering", "FeatureDiscoveryCore", "FeatureLiveTVCore", "FeatureSearchCore", "HeroKit", "MetadataKit",
-                "PlaybackSelectionKit", "HomeBrowseKit", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
+                "PlaybackSelectionKit", "HomeBrowseKit", "HomeWidgetRuntime", "FeatureMusicCore", "TrackerRuntime", "TrackerSettingsUI",
                 "FeatureWatchlistCore", "CloudSyncRuntime", "FeatureSyncCloud", "FeatureSyncSetup",
                 "RatingsService", "DiscoveryBrowseKit", "SeerService"
             ]
@@ -522,6 +522,10 @@ let package = Package(
         .target(
             name: "HomeBrowseKit",
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore", "HeroKit", "MetadataKit"]
+        ),
+        .target(
+            name: "HomeWidgetRuntime",
+            dependencies: ["CoreModels", "MetadataKit", "SharedRendering"]
         ),
         .target(
             name: "DiscoveryBrowseKit",
@@ -1074,6 +1078,7 @@ let package = Package(
         .target(
             name: "AppShelliOS",
             dependencies: [
+                "HomeWidgetRuntime",
                 "DownloadRuntime",
                 "FeatureMusic",
                 "FeatureShareOnboarding",
