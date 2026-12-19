@@ -5144,6 +5144,67 @@ final class MacSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testHomeMenuRefreshesCustomizesAndKeepsUpcomingOnItsOwnStack() async throws {
+        let listener = try LoopbackHTTPServer { request in
+            if request.target.contains("/Items/Latest") { return .json("[]") }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await listener.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: InMemorySecureStore())
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let server = MediaServer(id: "s", name: "Cinema", baseURL: try await listener.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        session.choosingServer = false
+        let library = try XCTUnwrap(session.library)
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        library.home.setGlobalRowEnabled(true, for: .upcoming)
+        defer { library.deactivate() }
+        let host = NSHostingView(rootView: MacRootView(session: session)
+            .environment(\.locale, Locale(identifier: "en_US")).defaultAppStorage(defaults))
+        let window = offscreenWindow(size: .init(width: 940, height: 640))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitFor("Missing Home window") { library.loaded && firstView(NSTableView.self, in: host) != nil }
+        func command(_ name: String) async throws {
+            try await choose(name, inspect: { menu in
+                XCTAssertEqual(menu.item(withTitle: "Refresh")?.keyEquivalent, "r")
+            }) {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: CGPoint(x: 650, y: 340), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                window.sendEvent(event)
+            }
+        }
+        let revision = library.revision
+        try await command("Refresh")
+        try await waitFor("Refresh is unreachable") { revision != library.revision }
+        try await command("Customize Home…")
+        try await waitFor("Customize Home did not open") { window.attachedSheet?.contentView != nil }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let done = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        NSApp.sendEvent(done)
+        try await waitFor("Return did not dismiss Customize Home") { window.attachedSheet == nil }
+        try await command("Upcoming")
+        try await rendered("Nothing upcoming yet", in: host)
+        let home = try await rendered("Home", in: host)
+        let watchlist = try await rendered("Watchlist", in: host)
+        try queueClick(window, at: watchlist)
+        try await rendered("No saved titles", in: host)
+        try queueClick(window, at: home)
+        try await rendered("Nothing upcoming yet", in: host)
+    }
+
     func testHomeUsesTheWholeWindowBehindNativeControls() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -5189,8 +5250,11 @@ final class MacSetupPresentationTests: XCTestCase {
         library.home.setGlobalRowEnabled(false, for: .watchlist)
         library.hero.settings.sources = [.continueWatching]
         library.hero.settings.autoAdvance = false
+        // This fixture measures window and hit geometry. The animated rail has
+        // its own coverage; AppKit can report the end offset before it settles.
         let controller = NSHostingController(rootView: MacRootView(session: session)
-            .frame(minWidth: 760, minHeight: 480).defaultAppStorage(defaults).environment(\.appearsActive, true))
+            .frame(minWidth: 760, minHeight: 480).defaultAppStorage(defaults).environment(\.appearsActive, true)
+            .environment(\._accessibilityReduceMotion, true))
         controller.sizingOptions = []
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
@@ -5224,7 +5288,7 @@ final class MacSetupPresentationTests: XCTestCase {
             XCTAssertEqual(CGFloat(image.pixelsHigh) / scale, window.frame.height, accuracy: 1)
         }
         try await waitFor("The native toolbar did not load") {
-            window.toolbar?.isVisible == true && (window.toolbar?.items.count ?? 0) >= 2
+            window.toolbar?.isVisible == true && window.toolbar?.visibleItems?.contains { $0.label == "Toggle Sidebar" } == true
         }
         try await waitFor("The app root did not display the fixture artwork") {
             library.loaded && library.continuing.count == 3 && library.continuing.contains {
@@ -5277,6 +5341,8 @@ final class MacSetupPresentationTests: XCTestCase {
                 window.setContentSize(.init(width: width, height: width == 760 ? 480 : 800))
                 await Task.yield()
                 try await waitFor("Sidebar did not settle after resizing", until: sidebarExpanded)
+                let labels = try XCTUnwrap(window.toolbar?.items.map(\.label))
+                XCTAssertTrue(Set(labels).isDisjoint(with: ["Upcoming", "Customize Home", "Refresh"]))
                 try await capture("WindowHome-\(mode)-\(width)", in: window)
                 // The window bitmap omits AppKit's separately composited glass sidebar.
                 let rows = table.visibleRect
@@ -5320,21 +5386,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await capture("WindowWide-\(mode)-\(width)", in: window)
                 XCTAssertTrue(window.isMovable)
                 XCTAssertTrue(window.standardWindowButton(.closeButton)?.isEnabled == true)
-                let revision = library.revision
-                let refresh = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
-                XCTAssertTrue(window.performKeyEquivalent(with: refresh))
-                try await waitFor("Refresh is unreachable") { revision != library.revision }
                 if width == 760 && scheme == .dark {
-                    try pressToolbar("Customize Home")
-                    try await waitFor("Customize Home did not open") { window.attachedSheet?.contentView != nil }
-                    let sheet = try XCTUnwrap(window.attachedSheet)
-                    let done = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
-                        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-                    NSApp.sendEvent(done)
-                    try await waitFor("Return did not dismiss Customize Home") { window.attachedSheet == nil }
                     let scroll = try XCTUnwrap(firstView(NSScrollView.self, in: try XCTUnwrap(split.arrangedSubviews.last)))
                     let document = try XCTUnwrap(scroll.documentView)
                     let initial = scroll.contentView.bounds.origin

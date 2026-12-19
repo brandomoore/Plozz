@@ -82,6 +82,56 @@ final class MacMediaPolishTests: XCTestCase {
         try await exerciseMusicBrowser(search: true)
     }
 
+    func testSidebarLeavesAlbumAndRestoresItOnlyForMusic() async throws {
+        let albumJSON = #"{"Id":"coast","Type":"MusicAlbum","Name":"Western Coast","AlbumArtist":"Echo Grove","UserData":{"LastPlayedDate":"2026-06-02T00:00:00Z"}}"#
+        let server = try LoopbackHTTPServer { request in
+            if request.target.prefix(while: { $0 != "?" }).hasSuffix("/Items/coast") { return .json(albumJSON) }
+            if request.target.contains("MusicAlbum") {
+                return .json(#"{"Items":[\#(albumJSON)]}"#)
+            }
+            if request.target.contains("ParentId=coast") {
+                return .json(#"{"Items":[{"Id":"track","Type":"Audio","Name":"Driftwood","Artists":["Echo Grove"]}]}"#)
+            }
+            return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+        }
+        addTeardownBlock { await server.stop() }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        let source = MediaServer(id: "records", name: "Records", baseURL: try await server.start(), provider: .jellyfin)
+        session.choosingServer = true
+        try session.connect(.init(server: source, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        library.libraries = [.init(id: "shelf", title: "My Records", kind: .folder, isMusic: true)]
+        library.loaded = true
+        library.hero.settings.isEnabled = false
+        let host = NSHostingView(rootView: MacBrowser(library: library).environment(session)
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.colorScheme, .dark))
+        let window = offscreenWindow(size: .init(width: 1040, height: 680))
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let music = try await rendered("My Records", in: host)
+        let home = try await rendered("Home", in: host)
+        let watchlist = try await rendered("Watchlist", in: host)
+        try queueClick(window, at: music)
+        let album = try await rendered("Western Coast", in: host)
+        try click(window, at: album)
+        try await rendered("Driftwood", in: host)
+        try queueClick(window, at: home)
+        try await rendered("No videos to show", in: host)
+        try queueClick(window, at: music)
+        try await rendered("Driftwood", in: host)
+        try queueClick(window, at: watchlist)
+        try await rendered("No saved titles", in: host)
+        XCTAssertNil(session.player)
+    }
+
     private func exerciseMusicBrowser(search: Bool) async throws {
         func cover(_ color: Color, _ symbol: String) throws -> Data {
             let artwork = Rectangle().fill(color.gradient)
@@ -162,6 +212,7 @@ final class MacMediaPolishTests: XCTestCase {
         let palette = ThemePalette.palette(for: .system, systemColorScheme: .dark)
         let host = NSHostingView(rootView: NavigationStack {
             MacMusic(provider: provider, accountID: library.account.id, section: section)
+                .navigationDestination(for: MacMusicRoute.self) { MacLinkedMusicPage(route: $0) }
         }
         .environment(session)
         .background { MacPageBackground() }

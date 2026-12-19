@@ -758,9 +758,12 @@ final class MacDiscoveryTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
     }
+}
 
+@MainActor
+extension XCTestCase {
     @discardableResult
-    private func rendered(_ title: String, in host: NSView) async throws -> CGPoint {
+    func rendered(_ title: String, in host: NSView) async throws -> CGPoint {
         let deadline = ContinuousClock.now + .seconds(6)
         var labels: [String] = []
         repeat {

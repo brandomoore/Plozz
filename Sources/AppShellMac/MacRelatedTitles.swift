@@ -56,7 +56,7 @@ struct MacRelatedTitles: View {
                 if !matches.isEmpty {
                     MacRail(title: "Related", items: matches, captionView: .related,
                             browse: matches.count > DesktopMediaRailLayout.browseThreshold
-                                ? .related(MacRelatedGrid(root: root, scope: scope, items: matches)) : nil)
+                                ? .page(.related(scope, matches)) : nil)
                 } else if loader?.isLoading == true {
                     MacCardRail(title: Text("Related"), customTitle: nil,
                                 loadingCard: .init(captionView: .related)) { _ in EmptyView() }

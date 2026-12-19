@@ -163,9 +163,15 @@ struct MacSongLabel: View {
 }
 
 struct MacMusicRoute: Hashable {
+    enum Target: Hashable {
+        case album(MusicAlbum)
+        case artist(MusicArtist)
+        case playlist(MusicPlaylist)
+    }
+
     let accountID: String
     let sectionID: String
-    let target: MusicTrackLinks.Destination
+    let target: Target
 
     @MainActor func scope(in session: MacSession) -> MacMusicScope? {
         guard let library = session.library, let owner = library.source(accountID),
@@ -189,6 +195,9 @@ struct MacLinkedMusicPage: View {
                          duration: album.totalDuration, artist: album.artistName, year: album.year)
             case .artist(let artist):
                 MacMusicPage(scope: scope, artist: artist)
+            case .playlist(let playlist):
+                MacAlbum(scope: scope, id: playlist.id, title: playlist.title, artworkURL: playlist.artworkURL,
+                         duration: playlist.totalDuration, isPlaylist: true)
             }
         } else {
             ContentUnavailableView("Library unavailable", systemImage: "externaldrive.badge.xmark")
@@ -229,7 +238,11 @@ private struct MacSongLinks: View {
     @Environment(MacSession.self) private var session
 
     var body: some View {
-        MusicTrackLinks(track: track) { target in
+        MusicTrackLinks(track: track) { link in
+            let target: MacMusicRoute.Target = switch link {
+            case .album(let album): .album(album)
+            case .artist(let artist): .artist(artist)
+            }
             let route = MacMusicRoute(accountID: account, sectionID: section, target: target)
             guard let player, session.player === player, session.playingMusicSectionID == section,
                   session.canQueueMusic(from: account), route.scope(in: session) != nil else { return }
@@ -1015,10 +1028,7 @@ private struct MacMusicHome: View {
         case .artists where !content.artists.isEmpty:
             MacCardRail(title: Text(section.title), customTitle: nil) { width in
                 ForEach(content.artists) { artist in
-                    MacMusicLink(title: artist.name, kind: .artist, url: artist.artworkURL,
-                                 compact: false, count: artist.albumCount) {
-                        MacMusicPage(scope: scope, artist: artist)
-                    }.frame(width: width)
+                    MacMusicLink(scope: scope, target: .artist(artist), compact: false).frame(width: width)
                 }
             }
         default: EmptyView()
@@ -1026,19 +1036,12 @@ private struct MacMusicHome: View {
     }
 
     private func albumLink(_ album: MusicAlbum, width: CGFloat) -> some View {
-        MacMusicLink(title: album.title, kind: .album, url: album.artworkURL, compact: false,
-                     subtitle: album.artistName) {
-            MacAlbum(scope: scope, id: album.id, title: album.title, artworkURL: album.artworkURL,
-                     duration: album.totalDuration, artist: album.artistName, year: album.year)
-        }.frame(width: width)
+        MacMusicLink(scope: scope, target: .album(album), compact: false, subtitle: album.artistName)
+            .frame(width: width)
     }
 
     private func playlistLink(_ playlist: MusicPlaylist, width: CGFloat) -> some View {
-        MacMusicLink(title: playlist.title, kind: .playlist, url: playlist.artworkURL,
-                     compact: false, count: playlist.trackCount) {
-            MacAlbum(scope: scope, id: playlist.id, title: playlist.title, artworkURL: playlist.artworkURL,
-                     duration: playlist.totalDuration, isPlaylist: true)
-        }.frame(width: width)
+        MacMusicLink(scope: scope, target: .playlist(playlist), compact: false).frame(width: width)
     }
 }
 
@@ -1078,33 +1081,23 @@ private struct MacMusicPage: View {
                 if !items.artists.isEmpty {
                     MacMusicGroup(title: "Artists", compact: searching) {
                         ForEach(items.artists) { artist in
-                            MacMusicLink(title: artist.name, kind: .artist, url: artist.artworkURL,
-                                         compact: searching, count: artist.albumCount) {
-                                MacMusicPage(scope: scope, artist: artist)
-                            }
+                            MacMusicLink(scope: scope, target: .artist(artist), compact: searching)
                         }
                     }
                 }
                 if !items.albums.isEmpty {
                     MacMusicGroup(title: "Albums", compact: searching) {
                         ForEach(items.albums) { album in
-                            MacMusicLink(title: album.title, kind: .album, url: album.artworkURL, compact: searching,
+                            MacMusicLink(scope: scope, target: .album(album), compact: searching,
                                          subtitle: [artist == nil ? album.artistName : nil, album.year.map(String.init)]
-                                            .compactMap { $0 }.joined(separator: " · ")) {
-                                MacAlbum(scope: scope, id: album.id, title: album.title, artworkURL: album.artworkURL,
-                                         duration: album.totalDuration, artist: album.artistName, year: album.year)
-                            }
+                                            .compactMap { $0 }.joined(separator: " · "))
                         }
                     }
                 }
                 if !items.playlists.isEmpty {
                     MacMusicGroup(title: "Playlists", compact: searching) {
                         ForEach(items.playlists) { playlist in
-                            MacMusicLink(title: playlist.title, kind: .playlist, url: playlist.artworkURL,
-                                         compact: searching, count: playlist.trackCount) {
-                                MacAlbum(scope: scope, id: playlist.id, title: playlist.title,
-                                         artworkURL: playlist.artworkURL, duration: playlist.totalDuration, isPlaylist: true)
-                            }
+                            MacMusicLink(scope: scope, target: .playlist(playlist), compact: searching)
                         }
                     }
                 }
@@ -1181,18 +1174,32 @@ private struct MacMusicGroup<Content: View>: View {
     }
 }
 
-private struct MacMusicLink<Destination: View>: View {
+private struct MacMusicLink: View {
+    let route: MacMusicRoute
     let title: String // l10n:content — provider music item name
     let kind: MusicItemKind
     let url: URL?
     let compact: Bool
     var count: Int?
     var subtitle: String? // l10n:content — artist and year
-    @ViewBuilder let destination: () -> Destination
     @State private var hovered = false
 
+    init(scope: MacMusicScope, target: MacMusicRoute.Target, compact: Bool, subtitle: String? = nil) {
+        route = MacMusicRoute(accountID: scope.accountID, sectionID: scope.section.id, target: target)
+        self.compact = compact
+        self.subtitle = subtitle
+        switch target {
+        case .artist(let artist):
+            (title, kind, url, count) = (artist.name, .artist, artist.artworkURL, artist.albumCount)
+        case .album(let album):
+            (title, kind, url) = (album.title, .album, album.artworkURL)
+        case .playlist(let playlist):
+            (title, kind, url, count) = (playlist.title, .playlist, playlist.artworkURL, playlist.trackCount)
+        }
+    }
+
     var body: some View {
-        NavigationLink(destination: destination) {
+        NavigationLink(value: route) {
             let alignment: HorizontalAlignment = kind == .artist && !compact ? .center : .leading
             let layout = compact ? AnyLayout(HStackLayout(spacing: MusicLayout.rowSpacing))
                 : AnyLayout(VStackLayout(alignment: alignment, spacing: MusicLayout.rowInset))

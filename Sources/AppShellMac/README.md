@@ -102,9 +102,11 @@ series pages use public catalog IDs for TMDB (when configured) and AniList
 library matches appear. Mac uses the shared bounded search fallback, not
 a background library index. Disabling a library removes its matches.
 
-Sidebar and Settings selections crossfade the content pane. Details and Back
-use the native navigation stack. Reduce Motion switches pages immediately
-and holds the artwork in place during a pull instead of zooming it.
+Sidebar and Settings selections crossfade the content pane. Each sidebar
+destination keeps its own navigation history. You can leave an album or a
+See All grid and return to it without pressing Back first. Reduce Motion
+switches pages immediately and holds the artwork in place during a pull
+instead of zooming it.
 
 On Jellyfin and Emby, **Check Versions** requests the file inventory when
 the detail page has no alternate versions. Browsing alone does not start
@@ -357,13 +359,15 @@ The **Upcoming** row shows the next matching release per title. Default cards
 put the title or logo, release cue and calendar day on the artwork. Featured
 cards use a release line instead of ordinary metadata. Posters and Landscape
 follow Home's card label preferences. Select the row's
-heading chevron or the calendar in the Home toolbar to browse dates, filter
+heading chevron or **View > Upcoming** on Home to browse dates, filter
 the agenda, or restore hidden titles. Edit the row to choose movies, series
 premieres, season premieres or other episodes. Adding Upcoming alone creates
 an independent row with its own categories, name and layout. Existing custom
 rows using Upcoming or Coming Soon retain their media cards and saved filters.
 
-Open **Customize Home** from the Home toolbar or Screens & Navigation > Home. Under
+On Home, use the **View** menu or right-click the background to open
+**Customize Home**, browse **Upcoming** when enabled, or **Refresh** (Command-R).
+**Customize Home** is also in Settings > Screens & Navigation > Home. Under
 **Preset**, choose **Match server** to follow supported server rows or
 **Combined rows** for shared rows across libraries. Confirm to replace the
 current arrangement. New profiles start with Match server. Multiple servers

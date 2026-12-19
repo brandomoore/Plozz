@@ -3014,10 +3014,12 @@ struct MacProfilePIN: View {
 
 extension FocusedValues {
     @Entry var macSession: MacSession?
+    @Entry var macHomeActions: MacHomeActions?
 }
 
 public struct MacMediaCommands: Commands {
     @FocusedValue(\.macSession) private var session
+    @FocusedValue(\.macHomeActions) private var home
 
     public init() {}
 
@@ -3026,6 +3028,12 @@ public struct MacMediaCommands: Commands {
             Button("Open File…") { session?.importing = true }
                 .keyboardShortcut("o")
                 .disabled(session?.canOpenFile != true || session?.player?.isMusic == false || session?.busy == true)
+        }
+        CommandGroup(after: .toolbar) {
+            if let home {
+                Divider()
+                home
+            }
         }
         CommandMenu("Playback") {
             Group {
