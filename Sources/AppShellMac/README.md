@@ -968,6 +968,14 @@ selected account, play through the expected demuxer and advance after seeking.
 Subsonic plays a track instead. This is sequential playback in one viewer, not
 simultaneous live tuners or a quality-switch test.
 
+Run `MacPlaybackTests/testLiveJellyfinAndEmbyAdvanceTogetherAndStopIndependently`
+separately with the broker's single-server routes. It mounts two muted, offscreen
+Mac sessions on distinct servers and checks advancing decoded pictures in three
+common intervals. It closes the MP4 player, checks two more intervals on the MKV
+player, then repeats with the servers swapped. Both fixtures need native video
+output. This checks concurrent on-demand playback, not live TV tuners or a
+multi-window feature in the app.
+
 Use the same one-run broker. Jellyfin, Emby and Plex use their `combined/`
 routes. For `smb`, `nfs`, `webdav`, `ftp`, `ftps` and `sftp`, return the
 [scoped share configuration](../../docs/provider-playback-tests.md#private-broker-contract)
