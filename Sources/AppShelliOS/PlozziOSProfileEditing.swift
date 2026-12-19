@@ -92,6 +92,7 @@ struct PlozziOSSettingsAvatarButton: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.themePalette) private var palette
     var diameter: CGFloat = PlozziOSPageHeaderLayout.actionDiameter
+    var menuHitPadding: CGFloat = 0
     var onEditHome: (() -> Void)?
     let action: () -> Void
 
@@ -114,15 +115,22 @@ struct PlozziOSSettingsAvatarButton: View {
                         .accessibilityIdentifier("home-profile-edit")
                     Button("Settings", systemImage: "gearshape", action: action)
                         .accessibilityIdentifier("home-profile-settings")
-                } label: { avatar }
+                } label: {
+                    avatar
+                        .plozziOSPageAction(diameter: diameter)
+                        .padding(menuHitPadding)
+                        .contentShape(.interaction, Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(-menuHitPadding)
                 .menuIndicator(.hidden)
                 .tint(palette.primaryText)
                 .accessibilityIdentifier("home-profile-menu")
             } else {
                 Button(action: action) { avatar }
+                    .plozziOSPageAction(diameter: diameter)
             }
         }
-        .plozziOSPageAction(diameter: diameter)
         .accessibilityLabel(Text("Settings for \(profile.name)"))
     }
 }

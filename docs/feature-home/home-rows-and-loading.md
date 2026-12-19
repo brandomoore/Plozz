@@ -926,7 +926,9 @@ gate. Disabling the hero or deselecting all its sources removes both the carouse
 and its placeholder, including the reserved height. Only an active hero extends
 under the top safe area; a rows-only Home keeps its first row below navigation.
 On compact Home, the first layout after profile selection places the hero behind
-the status bar and the profile button below it. While a selected title's artwork
+the status bar and the profile button below it. The scrolling profile menu's
+touch target extends halfway into the action spacing without enlarging the
+glass, so the artwork underneath does not claim taps at its edges. While a selected title's artwork
 loads, a single fill occupies the final artwork frame; only a real picture gets
 reflected. The metadata, actions and following row do not wait for the picture.
 The Home artwork, legibility scrim, and dissolve mask share window-wide bounds,

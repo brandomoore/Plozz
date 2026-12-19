@@ -152,10 +152,14 @@ final class ProfileToolbarPresentationTests: XCTestCase {
     }
 
     func testPageActionsKeepRenderedGeometryWithReducedTransparency() async throws {
-        let app = PlozziOSAppModel()
-        let original = app.profiles.activeProfile
-        defer { app.profiles.update(original) }
-        var profile = original
+        let suite = "PageActions-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = PlozziOSAppModel(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        var profile = app.profiles.activeProfile
         profile.avatarImageURL = try await photoURL().absoluteString
         app.profiles.update(profile)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -170,7 +174,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        for reduced in [false, true] {
+        for (reduced, menu) in [(false, false), (true, false), (false, true), (true, true)] {
             host.rootView = AnyView(
                 NavigationStack {
                     ScrollView {
@@ -178,7 +182,10 @@ final class ProfileToolbarPresentationTests: XCTestCase {
                             Button("Download Settings", systemImage: "gearshape", action: {})
                                 .foregroundStyle(.blue)
                                 .plozziOSPageAction()
-                            PlozziOSSettingsAvatarButton(action: {})
+                            PlozziOSSettingsAvatarButton(
+                                menuHitPadding: PlozziOSPageHeaderLayout.actionSpacing / 2,
+                                onEditHome: menu ? {} : nil, action: {}
+                            )
                         }
                         Color.clear.frame(height: 1_200)
                     }
@@ -193,7 +200,7 @@ final class ProfileToolbarPresentationTests: XCTestCase {
             )
             try await Task.sleep(for: .milliseconds(400))
             window.layoutIfNeeded()
-            let image = capture(window, name: "page-action-rendered-reduced-\(reduced)")
+            let image = capture(window, name: "page-action-rendered-reduced-\(reduced)-menu-\(menu)")
             let photo = try greenPixelBounds(image)
             let glyph = try pixelBounds(image) { r, g, b in b > 120 && Int(b) > Int(r) + 40 && g > 50 }
             func surface(around ink: CGRect) throws -> CGRect {

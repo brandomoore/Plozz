@@ -1305,8 +1305,8 @@ watch history and planning-list behavior are documented in
   hero style/enabled fields without resetting content preferences. Mobile keeps
   its Hero controls and carousel presentation. Fresh TV profiles default to
   Hero + Showcase; existing saved choices remain unchanged.
-  Continue Watching groups artwork, playback details and labels before their shared
-  Recommended-page scope note; Include Next Up and selection behavior follow.
+  Continue Watching groups artwork, playback details and labels first;
+  Include Next Up and selection behavior follow.
   Showcase groups Ratings and Discovery with their dependent controls.
   **Center button action** on TV and **Tap action** on iPhone/iPad
   select **Play** or **Open detail page** for Home's movie/episode cards.

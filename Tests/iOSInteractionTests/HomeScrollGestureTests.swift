@@ -24,8 +24,12 @@ final class HomeScrollGestureTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: artwork.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.3)))
             let paged = expectation(for: NSPredicate(format: "value == %@", "Striped Horizon"), evaluatedWith: artwork)
             wait(for: [paged], timeout: 5)
+            // Near the corner of the 44-point control, the active artwork used to take the tap.
+            app.buttons["home-profile-menu"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+                .withOffset(.init(dx: 19, dy: 19)).tap()
+        } else {
+            tap("home-profile-menu")
         }
-        tap("home-profile-menu")
         XCTAssertTrue(app.buttons["home-profile-settings"].waitForExistence(timeout: 5))
         tap("home-profile-edit")
         return (app, tap)

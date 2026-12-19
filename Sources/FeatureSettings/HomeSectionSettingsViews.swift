@@ -494,7 +494,7 @@ struct HomeSectionSettingsView: View {
 
     var body: some View {
         HomeEditorPage(title: choice.homeEditorTitle(in: visibility.visibility), showsHeader: true) {
-            if let source = choice.homeEditorSource {
+            if choice.id != .global(.continueWatching), let source = choice.homeEditorSource {
                 HStack(spacing: 12) {
                     choice.homeEditorProviderMark
                     source.font(.subheadline).plozzForeground(.secondary)
@@ -535,8 +535,6 @@ struct HomeSectionSettingsView: View {
                 #else
                 SettingsSectionGroup { presentationControls }
                 #endif
-                Text("Appearance also applies on Recommended.")
-                    .settingsHelperText()
                 #if os(tvOS)
                 SettingsControlGroup { behaviorControls }
                 #else

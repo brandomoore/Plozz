@@ -220,7 +220,11 @@ struct PlozziOSHomePageActions: View {
                 PlozziOSHeroAudioMuteToolbarButton(isMuted: isMuted, onToggle: onToggleMute)
                     .plozziOSPageAction()
             }
-            PlozziOSSettingsAvatarButton(onEditHome: onEditHome, action: onShowSettings)
+            // Let the menu win near the glass edge without moving it or reaching the mute button.
+            PlozziOSSettingsAvatarButton(
+                menuHitPadding: PlozziOSPageHeaderLayout.actionSpacing / 2,
+                onEditHome: onEditHome, action: onShowSettings
+            )
         }
         .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
     }

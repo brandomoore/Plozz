@@ -4822,8 +4822,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             #endif
             let controls = ["Playback details", "Labels", "Include Next Up", actionTitle]
             let detailsY = try self.y("Playback details", in: lines)
-            XCTAssertLessThan(try self.y("Appearance also applies", in: lines), try self.y("Labels", in: lines))
-            XCTAssertGreaterThan(try self.y("Appearance also applies", in: lines), try self.y("Include Next Up", in: lines))
+            XCTAssertFalse(lines.contains { $0.0.contains("All libraries") || $0.0.contains("Appearance also applies") })
             for artwork in ["Artwork + logo", "Thumbnail", "Poster"] {
                 XCTAssertGreaterThan(try self.y(artwork, in: lines), detailsY,
                                      "All three artwork choices belong above the settings groups.")
