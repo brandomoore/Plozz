@@ -610,7 +610,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(298, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
+            try tap(198, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }

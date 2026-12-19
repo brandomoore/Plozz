@@ -492,7 +492,7 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         try capture("Detail")
         let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-        try click(window, at: fromTop(250, heroHeight - 42))
+        try click(window, at: fromTop(150, heroHeight - 42))
         try await waitFor("Watched action did not commit") { root.revision != revision }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {

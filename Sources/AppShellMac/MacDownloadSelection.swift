@@ -185,7 +185,7 @@ struct MacDownloadAction: View {
                 Button("Download", systemImage: "arrow.down.circle") { preparing = true }
             }
         }
-            .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true))
+            .labelStyle(.iconOnly).modifier(MacHeroButton(existing == nil ? .icon : .menu))
             .help("Download").disabled(preparing)
             .overlay { if preparing { ProgressView().controlSize(.small) } }
             .task(id: preparing) {

@@ -70,8 +70,9 @@ artwork behind the toolbar without scaling the controls.
 
 Title pages open with a short zoom and fade, skipped with Reduce Motion.
 The backdrop stays aligned to the top and grows with the window, leaving
-the next section visible. The year, runtime, ratings and compact format
-badges share a line below the synopsis and wrap in narrow windows.
+the next section visible. Home and Details use the same controls, with
+Play and Resume sized to their labels. The year, runtime, ratings and
+available format badges share a line below the synopsis and wrap in narrow windows.
 Hover over a format for its full name.
 
 **Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,

@@ -1653,7 +1653,7 @@ struct MacHero: View {
                                     ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
                                     familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                         from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
-                    HStack(spacing: detail ? 12 : 10) {
+                    HStack(spacing: 12) {
                         if [.movie, .episode, .video, .series, .season].contains(target.kind),
                            target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
                             MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
@@ -1670,13 +1670,13 @@ struct MacHero: View {
                                     .fixedSize()
                             }
                             NavigationLink(value: MacTitleRoute(item: target)) { Label("Details", systemImage: "info.circle") }
-                                .modifier(MacHeroButton(circular: true))
+                                .modifier(MacHeroButton(.icon))
                                 .labelStyle(.iconOnly)
                                 .help("Details")
                                 .fixedSize()
                         }
                     }
-                    .environment(\.macHeroControlSize, detail ? .extraLarge : .large)
+                    .environment(\.macHeroControlSize, .extraLarge)
                     .layoutPriority(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1775,15 +1775,14 @@ struct MacHeroMetadata: View {
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             let certificate = showsContentRatings ? item.ratingBadge : nil
-            let context = detail ? copy.genres : copy.facts
-            if certificate != nil || !context.isEmpty {
+            if certificate != nil || !copy.genres.isEmpty {
                 HStack(spacing: 10) {
                     if let badge = certificate {
-                        MacHeroCertificate(badge: badge, scale: detail ? textSize.scale * 0.8 : 1)
+                        MacHeroCertificate(badge: badge, scale: textSize.scale * 0.8)
                             .layoutPriority(1)
                     }
-                    if !context.isEmpty {
-                        Text(verbatim: context).font(font.weight(.medium)).help(context)
+                    if !copy.genres.isEmpty {
+                        Text(verbatim: copy.genres).font(font.weight(.medium)).help(copy.genres)
                     }
                 }
                 .lineLimit(1)
@@ -1795,10 +1794,10 @@ struct MacHeroMetadata: View {
                     .help(summary)
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
-                          formats: detail ? MacHeroCopy.formats(for: item, version: version) : [],
-                          textSize: textSize, detail: detail, facts: detail ? copy.details : "")
-                .font(.system(size: bodySize * textSize.scale * (detail ? 0.75 : 0.87), weight: detail ? .medium : .semibold))
-                .opacity(detail ? 0.82 : 1)
+                          formats: MacHeroCopy.formats(for: item, version: version),
+                          textSize: textSize, facts: copy.details)
+                .font(.system(size: bodySize * textSize.scale * 0.84, weight: .medium))
+                .opacity(0.85)
         }
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
@@ -1858,31 +1857,52 @@ private struct MacHeroWordmark: View {
 }
 
 struct MacHeroButton: ViewModifier {
-    var primary = false
-    var circular = false
+    enum Kind { case play, icon, menu }
+    let kind: Kind
     @Environment(\.themePalette) private var palette
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.macHeroControlSize) private var controlSize
 
+    init(_ kind: Kind) { self.kind = kind }
+
     func body(content: Content) -> some View {
         styled(content)
             .controlSize(controlSize)
-            .buttonBorderShape(circular ? .circle : .capsule)
+            .buttonBorderShape(kind == .play ? .capsule : .circle)
             .font(.headline)
             .lineLimit(1)
     }
 
     @ViewBuilder private func styled(_ content: Content) -> some View {
         if #available(macOS 26, *), !opaque {
-            if primary {
+            switch kind {
+            case .play:
                 content.buttonStyle(.glassProminent).tint(palette.accent)
-            } else {
+            case .menu:
+                content.menuStyle(.button).buttonStyle(GlassMenuTrigger()).tint(nil)
+            case .icon:
                 content.buttonStyle(.glass).tint(nil)
             }
-        } else if primary {
+        } else if kind == .play {
             content.buttonStyle(.borderedProminent).tint(palette.accent)
+        } else if kind == .menu {
+            content.menuStyle(.button).buttonStyle(.bordered)
         } else {
             content.buttonStyle(.bordered)
+        }
+    }
+
+    // Menu otherwise draws its own bezel. Size the trigger itself so the whole glass circle opens it.
+    @available(macOS 26, *)
+    private struct GlassMenuTrigger: ButtonStyle {
+        @Environment(\.controlSize) private var controlSize
+
+        func makeBody(configuration: Configuration) -> some View {
+            let diameter: CGFloat = controlSize == .extraLarge ? 34 : 28
+            configuration.label
+                .frame(width: diameter, height: diameter)
+                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
     }
 }
@@ -1905,11 +1925,11 @@ struct MacHeroPlay: View {
             else { session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin) }
         } label: {
             MacHeroPlayLabel(item: target)
-                .frame(minWidth: detail ? 80 : nil, idealWidth: detail ? 156 : nil, maxWidth: detail ? 156 : nil)
+                .padding(.horizontal, 6)
                 .opacity(requested ? 0 : 1)
                 .overlay { if requested { ProgressView().controlSize(.small) } }
         }
-        .modifier(MacHeroButton(primary: true))
+        .modifier(MacHeroButton(.play))
         .disabled(requested)
         .accessibilityIdentifier(detail ? "detail-hero-play" : "home-hero-play")
         .task(id: requested) {
@@ -1981,7 +2001,7 @@ private struct MacHeroWatchlist: View {
                 Image(systemName: failed ? "arrow.clockwise" : saved ? "bookmark.fill" : "bookmark")
             }
         }
-        .modifier(MacHeroButton(circular: true))
+        .modifier(MacHeroButton(.icon))
         .labelStyle(.iconOnly).help(Text(label))
         .disabled(pendingChange != nil || (!failed && resolved == nil))
         .task(id: Load(root: session.library?.revision, owner: owner.revision, favorite: item.isFavorite, retry: retry)) {
@@ -3323,7 +3343,7 @@ struct MacDetailActions: View {
             ))) {
                 Label { Text(MediaItemAction.browseFiles.title) } icon: { Image(systemName: "folder") }
             }
-            .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true))
+            .labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
             .help(Text(MediaItemAction.browseFiles.title))
         }
         if item.kind == .episode, item.watchlistSubject.kind == .series {
@@ -3332,7 +3352,7 @@ struct MacDetailActions: View {
                     Image(systemName: MediaItemAction.goToSeason.systemImage)
                 }
             }
-            .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true))
+            .labelStyle(.iconOnly).modifier(MacHeroButton(.icon))
             .help(Text(MediaItemAction.goToSeason.title))
         }
         let players = video && [.jellyfin, .emby, .plex].contains(library.provider.kind)
@@ -3375,10 +3395,10 @@ struct MacDetailActions: View {
                     Menu("Quality") { MacQualityChoices(support: support, selection: $quality, editing: $editing) }
                 }
             } label: {
-                Image(systemName: "ellipsis").frame(width: 16, height: 16)
+                Image(systemName: "ellipsis").frame(width: 14, height: 14)
             }
-            .menuStyle(.button).menuIndicator(.hidden).accessibilityLabel("More actions")
-            .modifier(MacHeroButton(circular: true)).help("More actions")
+            .menuIndicator(.hidden).accessibilityLabel("More actions")
+            .modifier(MacHeroButton(.menu)).help("More actions")
             .sheet(item: $editing) { value in
                 if let support {
                     MacCustomQualityEditor(quality: value, support: support) { quality = $0 }
@@ -3389,7 +3409,7 @@ struct MacDetailActions: View {
         if let trailer {
             if let url = trailer.youTubeTrailerWatchURL {
                 Link(destination: url) { Label("Watch on YouTube", systemImage: "film.fill") }
-                    .labelStyle(.iconOnly).modifier(MacHeroButton(circular: true)).help("Watch on YouTube")
+                    .labelStyle(.iconOnly).modifier(MacHeroButton(.icon)).help("Watch on YouTube")
             } else if !trailer.isYouTubeTrailer, trailer.locallyValidatedPlayableSource, !trailer.opensExternalSource {
                 icon(trailer.trailerActionTitle, symbol: "film.fill") { session.play(trailer) }
             }
@@ -3401,7 +3421,7 @@ struct MacDetailActions: View {
             Label { Text(title) } icon: { Image(systemName: symbol) }
         }
         .labelStyle(.iconOnly)
-        .modifier(MacHeroButton(circular: true))
+        .modifier(MacHeroButton(.icon))
         .help(Text(title))
     }
 }

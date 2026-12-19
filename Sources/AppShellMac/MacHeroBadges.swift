@@ -48,17 +48,15 @@ struct MacHeroBadges: View {
     let familyGuidanceAge: Double?
     let formats: [MediaBadge]
     let textSize: HeroTextSize
-    let detail: Bool
     let facts: String
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
 
     init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
-         textSize: HeroTextSize = .default, detail: Bool = false, facts: String = "") {
+         textSize: HeroTextSize = .default, facts: String = "") {
         self.ratings = Self.visibleRatings(ratings)
         self.familyGuidanceAge = familyGuidanceAge.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.formats = formats
         self.textSize = textSize
-        self.detail = detail
         self.facts = facts
     }
 
@@ -73,8 +71,8 @@ struct MacHeroBadges: View {
         let hasScores = !ratings.isEmpty || familyGuidanceAge != nil
         if hasScores || !formats.isEmpty || !facts.isEmpty {
             let scale = badgeScale * textSize.scale
-            let height = 13 * scale
-            let scoreScale = detail ? height / RatingSourceMetrics.regularSize : scale
+            let height = 16 * scale
+            let scoreScale = 14 * scale / RatingSourceMetrics.regularSize
             let metadata = Text(verbatim: facts).fixedSize().help(facts)
             let scores = Group {
                 if let age = familyGuidanceAge {
@@ -95,25 +93,19 @@ struct MacHeroBadges: View {
                 .help(badge.accessibilityText)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: detail ? 9 * scale : 12) {
+                HStack(spacing: 9 * scale) {
                     if !facts.isEmpty { metadata }
                     scores
                     technical
                 }
                 .fixedSize()
 
-                if detail {
-                    WrappingHStackLayout(spacing: 9 * scale, lineSpacing: 6 * scale, balancesLastRow: true) {
-                        if !facts.isEmpty { metadata }
-                        scores
-                        technical
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    ScrollView(.horizontal) { HStack(spacing: 12) { scores } }
-                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                        .fixedSize(horizontal: false, vertical: true)
+                WrappingHStackLayout(spacing: 9 * scale, lineSpacing: 6 * scale, balancesLastRow: true) {
+                    if !facts.isEmpty { metadata }
+                    scores
+                    technical
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .lineLimit(1)
             .monospacedDigit()

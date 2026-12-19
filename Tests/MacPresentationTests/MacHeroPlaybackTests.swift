@@ -314,7 +314,7 @@ final class MacHeroPlaybackTests: XCTestCase {
             await listener.requests.contains { $0.target.contains("SpecialFeatures") }
         }
         XCTAssertEqual(library.streamingOptions(for: item).quality, .hd1080High)
-        let more = CGPoint(x: 28 + 192 + 2 * 48 + 12 + 18, y: 480 - MacHero.detailHeight(width: 760, viewport: 480) + 42)
+        let more = CGPoint(x: 246, y: 480 - MacHero.detailHeight(width: 760, viewport: 480) + 42)
         func quality(_ title: String, checked: String) async throws {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()

@@ -4949,6 +4949,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await self.waitFor("Missing resume button") { size.width > 0 }
             }) {
                 MacHeroPlay(item: movie, detail: false, version: nil, quality: .original)
+                    .environment(\.macHeroControlSize, .extraLarge)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                     .environment(session)
@@ -4956,9 +4957,9 @@ final class MacSetupPresentationTests: XCTestCase {
                     .environment(\.appearsActive, true)
                     .environment(\._accessibilityReduceTransparency, opaque)
             }
-            XCTAssertLessThanOrEqual(size.width, 148, "Keep the full 1h 37m resume control compact")
+            XCTAssertLessThanOrEqual(size.width, 168, "Keep the full 1h 37m resume control compact")
             XCTAssertGreaterThan(size.width, 110, "Do not fall back to a text-only button")
-            XCTAssertGreaterThanOrEqual(size.height, 26)
+            XCTAssertEqual(size.height, 36, accuracy: 2)
         }
     }
 

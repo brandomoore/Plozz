@@ -9,6 +9,71 @@ import XCTest
 
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
+    func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("Liquid Glass requires macOS 26") }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = MacSession(defaults: defaults, initialVolume: 0)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        try session.connect(UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let movie = MediaItem(id: "bay", title: "Across the Bay", kind: .movie, sourceAccountID: library.account.id)
+        let actions = MacDetailActions(library: library, item: movie, downloadVersion: nil, trailer: nil, versions: [],
+                                       checkedVersions: true, versionID: .constant(nil), quality: .constant(.original),
+                                       loadingVersions: .constant(false)) { _, _ in }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 540, height: 150), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.appearance = NSAppearance(named: .darkAqua)
+        defer { window.close() }
+        for glass in [true, false] {
+            let host = NSHostingView(rootView: HStack(spacing: 12) {
+                MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
+                actions
+            }
+            .environment(session).environment(\.macHeroControlSize, .extraLarge)
+            .environment(\.macTransparencyPreference, glass ? .on : .off)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
+            .environment(\.appearsActive, true)
+            .frame(width: 540, height: 150)
+            .background(Color(white: 0.1)))
+            window.contentView = host
+            window.orderFront(nil)
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let image = try await compositedFixture(window)
+            let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])),
+                                     uniformTypeIdentifier: "public.png")
+            shot.name = glass ? "Hero-glass" : "Hero-opaque"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let y = image.pixelsHigh / 2 - Int(10 * scale)
+            let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 8, y: y)?.usingColorSpace(.sRGB))
+            let surfaces = IndexSet(try (0..<image.pixelsWide).filter { x in
+                let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                return color.brightnessComponent > background.brightnessComponent + 0.04
+            })
+            let circles = Array(surfaces.rangeView.filter { CGFloat($0.count) > 20 * scale }.suffix(3))
+            XCTAssertEqual(circles.count, 3)
+            let more = try XCTUnwrap(circles.last)
+            XCTAssertEqual(CGFloat(more.count), CGFloat(try XCTUnwrap(circles.first).count), accuracy: 3 * scale)
+            let center = CGFloat(more.lowerBound + more.upperBound) / (2 * scale)
+            try await choose("1080p · 8 Mbps", in: "Quality") {
+                try click(window, at: .init(x: center + 10, y: host.bounds.midY))
+            }
+        }
+    }
+
+    @MainActor
     func testDetailHeroKeepsTopOfLandscapeArtworkAndCompactFormatsAcrossWindowSizes() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -40,20 +105,24 @@ final class MacHeroBadgeTests: XCTestCase {
         let formats = MacHeroCopy.formats(for: movie, version: nil)
         for resume in [false, true] {
             movie.resumePosition = resume ? 900 : nil
-            let button = MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
-                .environment(session).environment(\.macHeroControlSize, .extraLarge)
-                .environment(\._accessibilityReduceTransparency, true)
-            let size = NSHostingView(rootView: button.fixedSize()).fittingSize
-            XCTAssertEqual(size.width, 192, accuracy: 2)
-            XCTAssertEqual(size.height, 36, accuracy: 2)
+            let sizes = [false, true].map { detail in
+                let button = MacHeroPlay(item: movie, detail: detail, version: nil, quality: .original)
+                    .environment(session).environment(\.macHeroControlSize, .extraLarge)
+                    .environment(\.locale, Locale(identifier: "en_US"))
+                    .environment(\._accessibilityReduceTransparency, true)
+                return NSHostingView(rootView: button.fixedSize()).fittingSize
+            }
+            XCTAssertEqual(sizes[0], sizes[1])
+            XCTAssertEqual(sizes[0].width, resume ? 156 : 92, accuracy: 12)
+            XCTAssertEqual(sizes[0].height, 36, accuracy: 2)
         }
         movie.resumePosition = nil
-        let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats, detail: true)
+        let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats)
         let bounds = NSHostingView(rootView: chips.fixedSize()).fittingSize
-        XCTAssertEqual(bounds.height, 13, accuracy: 1)
+        XCTAssertEqual(bounds.height, 16, accuracy: 1)
         XCTAssertLessThan(bounds.width, 220)
         let enlarged = MacHeroBadges(ratings: movie.ratings, familyGuidanceAge: nil, formats: formats,
-                                     textSize: .init(rawValue: 5), detail: true, facts: "2025  ·  1h 30m")
+                                     textSize: .init(rawValue: 5), facts: "2025  ·  1h 30m")
         let wrapped = NSHostingView(rootView: enlarged.frame(width: 360).fixedSize(horizontal: false, vertical: true))
         XCTAssertGreaterThan(wrapped.fittingSize.height, 2 * bounds.height, "Wrap enlarged metadata instead of clipping")
         for size in [CGSize(width: 540, height: 480), .init(width: 1240, height: 800), .init(width: 1440, height: 600)] {
