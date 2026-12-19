@@ -11,10 +11,10 @@
         {
           "category": "New",
           "items": [
+            {"text": "Try experimental HDMI audio passthrough for compatible receivers, including options for TrueHD and DTS-HD. Off by default. Loud static or silence is possible. Test at low volume.", "platforms": ["tvOS"]},
             "Connect MDBList to track playback, compare watch history, rate titles and optionally sync your Watchlist. Not available in child profiles.",
             "Add MDBList lists to Home, shuffle rows daily, pin favorites in place and rotate sources within a row.",
             "Choose rating sources separately for movies, TV shows and anime on Home and detail pages.",
-            {"text": "Try experimental HDMI audio passthrough for compatible receivers, including options for TrueHD and DTS-HD. Off by default. Loud static or silence is possible. Test at low volume.", "platforms": ["tvOS"]},
             {"text": "Edit Home in place with row previews, drag to reorder and undo removal.", "platforms": ["iOS"]}
           ]
         },
