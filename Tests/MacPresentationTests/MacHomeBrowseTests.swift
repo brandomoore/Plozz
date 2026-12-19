@@ -487,7 +487,7 @@ final class MacHomeBrowseTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         try await wait { host.subviews.contains { $0 is NSScrollView || !$0.subviews.isEmpty } }
         try capture(host, "Home-Row")
-        try click(window, at: .init(x: 87, y: host.bounds.height - 36))
+        try click(window, at: .init(x: MacRailLayout.inset + 59, y: host.bounds.height - 36))
         try await wait { path.opened?.model.items.count == 28 }
         XCTAssertEqual(path.opened?.rowID, row)
         XCTAssertEqual(path.opened?.model.title, "Orbit")
@@ -595,7 +595,7 @@ final class MacHomeBrowseTests: XCTestCase {
             try click(window, at: host.convert(.init(x: x, y: host.isFlipped ? top : host.bounds.height - top), to: nil))
         }
         try await wait { root.feeds.watchlist?.count == 14 }
-        try tap(87, 36)
+        try tap(MacRailLayout.inset + 59, 36)
         try await wait { path.opened?.model.items.count == 14 }
         let route = try XCTUnwrap(path.opened)
         route.model.query.sort = .init(field: .name, direction: .ascending)

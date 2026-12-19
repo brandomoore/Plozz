@@ -443,8 +443,9 @@ Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
-Hover over a browse row to reveal arrows in its side margins. Click an
-arrow to move one page, or scroll horizontally with the trackpad. Movie
+Hover over a browse row to reveal arrows just inside the scrollbar.
+Click an arrow to move one page, or scroll horizontally with the trackpad.
+Cards fade into the margins as they scroll and settle fully in view. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
 a download for the actions available at its current stage.

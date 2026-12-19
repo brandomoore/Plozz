@@ -2569,11 +2569,11 @@ final class MacSetupPresentationTests: XCTestCase {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
                 try await waitFor("Library cover had not reached the last card") {
-                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(48 * window.backingScaleFactor),
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(70 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
-                let home = try await rendered("Shelves", x: 256, y: 350, matches: violet)
+                let home = try await rendered("Shelves", x: 278, y: 350, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
                 let cardWidth = try assertWholeCards(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
                 let user = scheme == .dark ? "u2" : "u1"
@@ -3900,7 +3900,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 try await render("Resume\(style.rawValue)-\(label)", size: size, scheme: scheme, inspect: { image in
                     let scale = image.pixelsWide / Int(size.width)
                     func sample(_ y: Int) throws -> NSColor {
-                        try XCTUnwrap(image.colorAt(x: 256 * scale, y: y * scale)?.usingColorSpace(.sRGB))
+                        try XCTUnwrap(image.colorAt(x: 278 * scale, y: y * scale)?.usingColorSpace(.sRGB))
                     }
                     let card = try sample(85)
                     let logoPixels = (90..<136).reduce(0) { count, y in
@@ -3980,7 +3980,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     }
                     // Featured wordmarks occupy the lower third of the artwork.
                     let sampleY = Int(62 + width * (style == .featured ? 0.55 : 0.85))
-                    let color = try XCTUnwrap(image.colorAt(x: 254 * scale, y: sampleY * scale)?.usingColorSpace(.sRGB))
+                    let color = try XCTUnwrap(image.colorAt(x: 276 * scale, y: sampleY * scale)?.usingColorSpace(.sRGB))
                     switch style {
                     case .poster: XCTAssertGreaterThan(color.redComponent - color.blueComponent, 0.3)
                     case .featured: XCTAssertGreaterThan(color.blueComponent - color.redComponent, 0.12)
@@ -5198,13 +5198,13 @@ final class MacSetupPresentationTests: XCTestCase {
                     let endX = try XCTUnwrap(rail.documentView).bounds.width - rail.contentView.bounds.width
                     XCTAssertGreaterThan(endX, initialX + 100)
                     let rect = rail.convert(rail.bounds, to: nil)
-                    let point = CGPoint(x: rect.maxX + 8, y: rect.midY)
+                    let point = CGPoint(x: rect.maxX + 18, y: rect.midY)
                     await Task.yield()
                     try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.minX - 14, y: pagedRect.midY))
+                    try click(window, at: .init(x: pagedRect.minX - 18, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
                     page.documentView?.scroll(top)

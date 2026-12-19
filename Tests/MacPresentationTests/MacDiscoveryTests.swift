@@ -360,7 +360,7 @@ final class MacDiscoveryTests: XCTestCase {
         let host = NSHostingView(rootView: Trending(library: library, scope: scope, model: model)
             .environment(session).macAppearance(session.appearance))
         host.sizingOptions = []
-        let window = offscreenWindow(size: .init(width: 760, height: 490))
+        let window = offscreenWindow(size: .init(width: 800, height: 490))
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
@@ -372,7 +372,7 @@ final class MacDiscoveryTests: XCTestCase {
         let rail = try XCTUnwrap(horizontal(host))
         XCTAssertEqual(pages, [1])
         let rect = rail.convert(rail.bounds, to: nil)
-        try click(window, at: .init(x: rect.maxX + 14, y: rect.midY))
+        try click(window, at: .init(x: rect.maxX + 18, y: rect.midY))
         try await wait { model.rows.first?.error != nil }
         let retry = try await rendered("Try again", in: host)
         XCTAssertEqual(pages, [1, 2, 3])

@@ -60,7 +60,7 @@ struct MacDiscoverBrowse: View {
                     }
                     if let model { MacDiscoverFilters(model: model) }
                     Button("Refresh", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
-                }.padding(.horizontal, 28)
+                }.padding(.horizontal, MacRailLayout.inset)
                 if let model {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(model.visibleRows) { row in
@@ -165,7 +165,7 @@ struct MacDiscoverRail: View {
             }
             .id(model.filters)
         } else {
-            Text(row.feed.title).font(.title2.bold()).padding(.horizontal, 28)
+            Text(row.feed.title).font(.title2.bold()).padding(.horizontal, MacRailLayout.inset)
         }
         MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
     }

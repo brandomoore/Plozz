@@ -2246,7 +2246,10 @@ extension EnvironmentValues {
 }
 
 struct MacRailLayout: Equatable {
-    static let inset: CGFloat = 28
+    // Keep the entire button clear of the expanded overlay scroller on either side.
+    static let scrollerClearance: CGFloat = 16
+    static let arrowWidth: CGFloat = 28
+    static let inset = scrollerClearance + arrowWidth + 4
     let count: Int
     let spacing: CGFloat
     let cardWidth: CGFloat
@@ -2289,13 +2292,14 @@ struct MacRailArrow: View {
     var body: some View {
         let label = forward ? Text("Next") : Text("Previous")
         Button(action: action) {
-            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
-                .font(.system(size: 18, weight: .light))
-                .foregroundStyle(palette.primaryText)
-                .frame(width: MacRailLayout.inset, height: 52)
+            Image(systemName: forward ? "chevron.compact.right" : "chevron.compact.left")
+                .flipsForRightToLeftLayoutDirection(true)
+                .font(.system(size: 32, weight: .semibold))
+                .foregroundStyle(palette.primaryText.opacity(0.7))
+                .frame(width: MacRailLayout.arrowWidth, height: 64)
                 .background {
                     if hovered {
-                        RoundedRectangle(cornerRadius: 8).fill(palette.fill).padding(.horizontal, 2)
+                        RoundedRectangle(cornerRadius: 6).fill(palette.fill)
                     }
                 }
                 .opacity(rowHovered || hovered || focused ? 1 : 0)
@@ -2307,6 +2311,7 @@ struct MacRailArrow: View {
         .help(label)
         .accessibilityLabel(label)
         .accessibilityHint(heading)
+        .padding(forward ? .trailing : .leading, MacRailLayout.scrollerClearance)
     }
 }
 
@@ -2375,6 +2380,7 @@ struct MacCardRail<Cards: View>: View {
 
     private func row(_ cells: SubviewsCollection, layout: MacRailLayout, heading: Text) -> some View {
         let paging = MacRailPaging(first: first, total: cells.count, count: layout.count)
+        let fade = min(15, layout.spacing)
         let placeholders = loadingCard == nil ? 0 : layout.count
         let boundary = loadMore != nil && viewportWidth != nil && visible && paging.nearEnd ? cells.count : nil
         return ScrollView(.horizontal) {
@@ -2410,8 +2416,10 @@ struct MacCardRail<Cards: View>: View {
         .task(id: boundary) {
             if boundary != nil { await loadMore?() }
         }
-        .clipped()
-        .padding(.horizontal, inset)
+        .scrollClipDisabled()
+        .padding(.horizontal, fade)
+        .mask { HorizontalEdgeFadeMask(fadeWidth: fade) }
+        .padding(.horizontal, inset - fade)
         .overlay(alignment: .leading) {
             if let previous = paging.previous {
                 MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {

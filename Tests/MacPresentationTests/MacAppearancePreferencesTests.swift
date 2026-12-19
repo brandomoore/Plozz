@@ -305,7 +305,7 @@ final class MacAppearancePreferencesTests: XCTestCase {
                     }
                     if !runs.isEmpty, gridWidth > 0, trailing == 0,
                        abs(CGFloat(runs.reduce(0, +)) / CGFloat(scale)
-                           + CGFloat(runs.count - 1) * 16 * density.scale + 56 - width) < CGFloat(runs.count) + 1 { break }
+                           + CGFloat(runs.count - 1) * 16 * density.scale + 2 * MacRailLayout.inset - width) < CGFloat(runs.count) + 1 { break }
                     guard ContinuousClock.now < deadline else {
                         return XCTFail("Rail did not settle at \(width) \(density): \(runs), trailing \(trailing)")
                     }
