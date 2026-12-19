@@ -3,6 +3,30 @@ import XCTest
 
 @MainActor
 final class HomeScrollGestureTests: XCTestCase {
+    func testRepeatedProfileTapDoesNotStartEditingHome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--dense-home-scroll", "--minute-hero", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let profile = app.buttons["home-profile-menu"].firstMatch
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        let tapPoint = CGPoint(x: profile.frame.midX, y: profile.frame.midY)
+        profile.doubleTap()
+        let edit = app.buttons["home-profile-edit"]
+        XCTAssertFalse(app.buttons["home-edit-done"].exists)
+        if !edit.exists { profile.tap() }
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(edit.frame.contains(tapPoint), "A second press at the avatar must not land on Edit Home")
+        XCTAssertTrue(app.buttons["home-profile-settings"].exists)
+        edit.tap()
+        let done = app.buttons["home-edit-done"]
+        XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(profile.exists)
+        done.tap()
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 8))
+    }
+
     private func openEditor(
         pageHero: Bool = false, holdRefresh: Bool = false, reduceMotion: Bool = false
     ) -> (XCUIApplication, (String) -> Void) {

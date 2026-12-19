@@ -1068,6 +1068,12 @@ watch history and planning-list behavior are documented in
   entry focus, followed by **Shuffle rows** and the current rows. **Home settings**
   groups Hero, Row style, Card labels, Filtering, and the row preset below them.
   On mobile, Settings and Home open the same visual **Edit Home** editor.
+  Home's native profile menu puts the viewer's name above its actions so
+  pressing the avatar again does not select Edit Home. The menu starts closing
+  before the editor lays out. Only the content crossfades and scales; the
+  toolbar replaces the scrolling controls without animating the avatar into
+  Done. Row discovery and card movement start after entry, or immediately
+  with Reduce Motion.
   The sliders open **Home options**, including Hero, Card labels, shuffle,
   presets and filtering. Done returns to the entry point.
   Editing remains available for one row so it can be removed; movement does not.

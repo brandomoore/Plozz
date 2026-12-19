@@ -110,10 +110,15 @@ struct PlozziOSSettingsAvatarButton: View {
         Group {
             if let onEditHome {
                 Menu {
-                    Button("Edit Home", systemImage: "pencil", action: onEditHome)
-                        .accessibilityIdentifier("home-profile-edit")
-                    Button("Settings", systemImage: "gearshape", action: action)
-                        .accessibilityIdentifier("home-profile-settings")
+                    // The native menu can open over its trigger. Keep that spot non-actionable.
+                    Section {
+                        Button("Edit Home", systemImage: "pencil", action: onEditHome)
+                            .accessibilityIdentifier("home-profile-edit")
+                        Button("Settings", systemImage: "gearshape", action: action)
+                            .accessibilityIdentifier("home-profile-settings")
+                    } header: {
+                        Text(verbatim: profile.name)
+                    }
                 } label: { avatar }
                 .menuIndicator(.hidden)
                 .tint(palette.primaryText)

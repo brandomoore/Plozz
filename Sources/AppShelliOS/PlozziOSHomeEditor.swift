@@ -10,6 +10,8 @@ struct PlozziOSHomeEditSession {
     let settings: PlozziOSSettingsModel
     let accounts: [ResolvedAccount]
     let initialRow: HomeRowID?
+    var entrance: UUID?
+    var isEntering: Bool { entrance != nil }
 }
 
 /// Settings pauses Home loading. Render the same editor against its current
@@ -167,6 +169,9 @@ struct PlozziOSHomeEditor: View {
             inventory: inventory.currentCatalog(libraries: libraries, accounts: accounts, visibility: visibility),
             visibility: visibility.visibility, removedChoice: removal?.choice
         )
+        let loadID = session.isEntering ? nil : HomeSectionCatalogModel.loadID(
+            libraries: libraries, accounts: accounts, visibility: visibility
+        )
         positionedEditor(rows)
         .onAppear {
             guard let request = searchRequest, !request.revealed else { return }
@@ -178,7 +183,8 @@ struct PlozziOSHomeEditor: View {
             default: return
             }
         }
-        .task(id: HomeSectionCatalogModel.loadID(libraries: libraries, accounts: accounts, visibility: visibility)) {
+        .task(id: loadID) {
+            guard loadID != nil else { return }
             await inventory.load(
                 libraries: libraries, accounts: accounts, visibility: visibility,
                 recommendationScope: viewModel.recommendationScope
@@ -192,7 +198,7 @@ struct PlozziOSHomeEditor: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                let hasExisting = !rows.sections.disabled.isEmpty || inventory.isLoading
+                let hasExisting = !rows.sections.disabled.isEmpty || session.isEntering || inventory.isLoading
                     || !inventory.libraryFailures.isEmpty || !inventory.serverFailures.isEmpty
                 let addLabel = HStack(spacing: 6) {
                     Image(systemName: "plus").accessibilityHidden(true)
@@ -393,7 +399,8 @@ struct PlozziOSHomeEditor: View {
             let arriving = landingRow == choice.id && !reduceMotion
             let waiting = arriving && impactRow == nil
             PlozziOSHomeEditCard(
-                title: title, identifier: choice.id.presentationID, moving: !lifted && !arriving && sheet == nil && rows.count > 1,
+                title: title, identifier: choice.id.presentationID,
+                moving: !session.isEntering && !lifted && !arriving && sheet == nil && rows.count > 1,
                 pinned: pinned, rotating: rotating, emptyMessage: emptyMessage
             ) {
                 sheet = .row(choice.id)
