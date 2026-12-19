@@ -1,5 +1,8 @@
+#if canImport(SwiftUI)
+import CoreGraphics
 #if canImport(UIKit)
 import UIKit
+#endif
 import SwiftUI
 
 /// Pulls the handful of most *prominent, vibrant* colors out of a piece of
@@ -14,9 +17,16 @@ import SwiftUI
 /// in RGB space, so the palette has genuine variety instead of five shades of
 /// the same hue.
 public enum ArtworkColorExtractor {
+    #if canImport(UIKit)
     /// The ordered (most prominent first) prominent colors of `image`, at most
     /// `maxColors`. Returns an empty array if the image can't be read.
     public static func palette(from image: UIImage, maxColors: Int = 5) -> [Color] {
+        guard let bitmap = image.cgImage else { return [] }
+        return palette(from: bitmap, maxColors: maxColors)
+    }
+    #endif
+
+    package static func palette(from image: CGImage, maxColors: Int = 5) -> [Color] {
         rawPalette(from: image, maxColors: maxColors).map {
             Color(red: $0.r, green: $0.g, blue: $0.b)
         }
@@ -32,15 +42,15 @@ public enum ArtworkColorExtractor {
     /// cover, cheap enough to run synchronously off the main thread.
     private static let sampleSize = 48
 
-    static func rawPalette(from image: UIImage, maxColors: Int) -> [RGB] {
-        guard maxColors > 0, let cgImage = image.cgImage else { return [] }
+    private static func rawPalette(from cgImage: CGImage, maxColors: Int) -> [RGB] {
+        guard maxColors > 0 else { return [] }
 
         let size = sampleSize
         let bytesPerRow = size * 4
         var pixels = [UInt8](repeating: 0, count: size * bytesPerRow)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let context = pixels.withUnsafeMutableBytes({ buffer -> CGContext? in
-            CGContext(
+        let sampled = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
                 data: buffer.baseAddress,
                 width: size,
                 height: size,
@@ -48,10 +58,11 @@ public enum ArtworkColorExtractor {
                 bytesPerRow: bytesPerRow,
                 space: colorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        }) else { return [] }
-
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        guard sampled else { return [] }
 
         struct Bucket {
             var count = 0

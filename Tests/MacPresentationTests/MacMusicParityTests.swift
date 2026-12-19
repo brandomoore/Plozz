@@ -28,12 +28,37 @@ final class MacMusicParityTests: XCTestCase {
         let guest = try XCTUnwrap(session.musicPlayer)
         XCTAssertFalse(first === guest)
         XCTAssertEqual(guest.appearance, .matchTheme)
-        XCTAssertEqual(MacMusicStyle(guest.appearance, palette: .light, gradientEnabled: true).appearance, .artwork)
-        XCTAssertEqual(MacMusicStyle(guest.appearance, palette: .light, gradientEnabled: false).scheme, .light)
+        XCTAssertEqual(guest.appearance.resolved(palette: .light, gradientEnabled: true), .artwork)
+        XCTAssertEqual(guest.appearance.resolved(palette: .light, gradientEnabled: false), .light)
         guest.appearance = .dark
-        XCTAssertEqual(MacMusicStyle(guest.appearance, palette: .light, gradientEnabled: true).appearance, .dark)
+        XCTAssertEqual(guest.appearance.resolved(palette: .light, gradientEnabled: true), .dark)
         session.select(profile: firstID)
         XCTAssertEqual(session.musicPlayer?.appearance, .pureBlack)
+    }
+
+    func testNowPlayingRemembersLyricsPerViewerWithoutChangingOnlineLookup() throws {
+        let session = try session()
+        let firstID = session.profileID
+        session.showNowPlaying()
+        XCTAssertEqual(session.musicPanel, .artwork)
+        session.musicPanel = .lyrics
+        session.musicPanel = nil
+
+        session.addProfile(named: "Guest")
+        let guestID = session.profileID
+        session.showNowPlaying()
+        XCTAssertEqual(session.musicPanel, .artwork)
+        session.musicPanel = .lyrics
+        session.musicPanel = .artwork
+        XCTAssertTrue(session.allowsLyricsFallback)
+
+        session.select(profile: firstID)
+        XCTAssertNil(session.musicPanel)
+        session.showNowPlaying()
+        XCTAssertEqual(session.musicPanel, .lyrics)
+        session.select(profile: guestID)
+        session.showNowPlaying()
+        XCTAssertEqual(session.musicPanel, .artwork)
     }
 
     func testPlaylistMetadataFillsLyricsQueryWithoutReplacingIdentity() {

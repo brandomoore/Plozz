@@ -47,11 +47,12 @@ final class MacRelatedTitlesTests: XCTestCase {
         let items = (1...11).map {
             MediaItem(id: "\($0)", title: "Coast \($0)", kind: .movie, sourceAccountID: root.account.id, libraryID: "films")
         }
-        let grid = MacRelatedGrid(root: root, scope: root.discoveryScope, items: items)
         let host = NSHostingView(rootView: NavigationStack {
             ScrollView {
-                MacRail(title: "Related", items: items, captionView: .related, browse: .related(grid)).padding(.vertical, 18)
+                MacRail(title: "Related", items: items, captionView: .related,
+                        browse: .page(.related(root.discoveryScope, items))).padding(.vertical, 18)
             }
+            .navigationDestination(for: MacRailRoute.self) { $0.destination(in: root) }
         }.environment(session).macAppearance(session.appearance))
         host.sizingOptions = []
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 760, height: 480),
@@ -79,7 +80,7 @@ final class MacRelatedTitlesTests: XCTestCase {
             throw AppError.invalidResponse
         }
         try await waitForGrid(false)
-        try click(window, at: .init(x: 104, y: 480 - 30))
+        try click(window, at: .init(x: MacRailLayout.inset + 76, y: 480 - 30))
         try await waitForGrid(true)
         root.home.setEnabled(false, for: "\(root.account.id):films")
         try await waitForGrid(false)

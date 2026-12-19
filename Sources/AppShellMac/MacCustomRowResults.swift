@@ -82,7 +82,7 @@ struct MacCustomRowResults: View {
                 MacCardRail(title: title, customTitle: nil, preferredWidth: section.cardStyle.macWidth,
                             browse: more || items.count > DesktopMediaRailLayout.browseThreshold
                                 || section.sources.contains(where: { $0.expandsForSavedQuery(in: library.customRowAccounts) })
-                                ? .custom(MacCustomRowDestination(library: library, id: section.id)) : nil) { width in
+                                ? .page(.custom(section.id)) : nil) { width in
                     ForEach(items, id: \.stablePresentationID) { item in
                         MacPoster(item: item, appearance: appearance).frame(width: width)
                     }

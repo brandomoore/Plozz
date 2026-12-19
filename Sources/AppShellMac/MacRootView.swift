@@ -937,7 +937,14 @@ public final class MacSession {
     let musicSkip = MacMusicSkipState()
     var musicPanel: MusicPanel? {
         get { musicCursor.panel }
-        set { musicCursor.panel = newValue }
+        set {
+            // Minimizing hides the player without changing the viewer's panel choice.
+            if let newValue { viewer?.opensMusicWithLyrics = newValue == .lyrics }
+            musicCursor.panel = newValue
+        }
+    }
+    func showNowPlaying() {
+        musicCursor.panel = viewer?.opensMusicWithLyrics == true ? .lyrics : .artwork
     }
     var musicNavigation: MacMusicRoute? {
         get { musicCursor.navigation }
@@ -2187,7 +2194,7 @@ public final class MacSession {
         if !shuffled, !replaceCurrent, let player, player.isMusic, !player.failed, !musicFinished, !busy,
            !switchingProfile, let current = playingTrack, current.isSameQueueEntry(as: tracks[index]),
            musicCursor.owner?.authorized == true {
-            musicPanel = .artwork
+            showNowPlaying()
             return
         }
         let order = MusicQueueOrder(tracks, shuffled: shuffled)
@@ -3087,10 +3094,12 @@ struct MacProfilePIN: View {
 
 extension FocusedValues {
     @Entry var macSession: MacSession?
+    @Entry var macHomeActions: MacHomeActions?
 }
 
 public struct MacMediaCommands: Commands {
     @FocusedValue(\.macSession) private var session
+    @FocusedValue(\.macHomeActions) private var home
 
     public init() {}
 
@@ -3099,6 +3108,12 @@ public struct MacMediaCommands: Commands {
             Button("Open File…") { session?.importing = true }
                 .keyboardShortcut("o")
                 .disabled(session?.canOpenFile != true || session?.player?.isMusic == false || session?.busy == true)
+        }
+        CommandGroup(after: .toolbar) {
+            if let home {
+                Divider()
+                home
+            }
         }
         CommandMenu("Playback") {
             Group {
@@ -3114,7 +3129,7 @@ public struct MacMediaCommands: Commands {
                 }
                 Divider()
                 if session?.player?.isMusic == true {
-                    Button("Now Playing") { session?.musicPanel = .artwork }
+                    Button("Now Playing") { session?.showNowPlaying() }
                         .keyboardShortcut("n", modifiers: [.option, .command])
                     Button("Lyrics") { session?.musicPanel = .lyrics }
                         .keyboardShortcut("l", modifiers: [.option, .command])
