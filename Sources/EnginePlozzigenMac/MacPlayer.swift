@@ -359,6 +359,14 @@ package final class MacPlayer {
         }
     }
 
+    package func resignSystemPlayback() {
+        engine.nowPlayingCommandInterceptor = nil
+        engine.ownsAudioNowPlaying = false
+        engine.ownsVideoNowPlayingSession = false
+        engine.ownsVideoNowPlayingCommands = false
+        engine.ownsSoftwareNowPlaying = false
+    }
+
     package func setSystemTrackCommands(next: (@MainActor @Sendable () -> Void)?,
                                         previous: (@MainActor @Sendable () -> Void)?) {
         guard !stopped else { return }
@@ -448,7 +456,7 @@ package final class MacPlayer {
     // The shell supplies profile settings and device defaults after initialization.
     private var controlsVisibility: Bool?
     fileprivate var hasPresentedControls: Bool { controlsVisibility != nil }
-    var showsVideoControls: Bool {
+    package var showsVideoControls: Bool {
         controlsVisibility ?? (isMusic || panelSettings.controlsAutoHide == .never ||
             PlaybackControlsDelay.seconds(after: .initialPresentation, in: deviceDefaults) > 0)
     }
@@ -492,7 +500,7 @@ package final class MacPlayer {
         set { timeline.expanded = newValue }
     }
     package var musicOutput: MusicOutput? { timeline.output }
-    var pointerOverControls = false
+    package var pointerOverControls = false
     package var volume: Double = 1 {
         didSet { engine.volume = Float(volume) }
     }
@@ -1004,7 +1012,7 @@ package final class MacPlayer {
         return lastReport
     }
 
-    func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
+    package func reveal(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         seekReveal = nil
         if controlsVisibility != true { controlsVisibility = true }
         guard canHideControls else {
@@ -1188,11 +1196,18 @@ package struct MacPlayerView: View {
     @Bindable var player: MacPlayer
     let close: () -> Void
     let ended: () -> Void
+    let tiled: Bool
+    let acceptsKeys: Bool
+    let multiview: (() -> Void)?
 
-    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil) {
+    package init(player: MacPlayer, close: @escaping () -> Void, ended: (() -> Void)? = nil,
+                 tiled: Bool = false, acceptsKeys: Bool = true, multiview: (() -> Void)? = nil) {
         self.player = player
         self.close = close
         self.ended = ended ?? close
+        self.tiled = tiled
+        self.acceptsKeys = acceptsKeys
+        self.multiview = multiview
     }
 
     package var body: some View {
@@ -1217,13 +1232,23 @@ package struct MacPlayerView: View {
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
             if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
-            Color.clear.contentShape(.rect)
-                .onTapGesture(count: 2, perform: player.toggleFullscreen)
-                .onTapGesture(perform: player.toggle)
-            MacVideoChrome(player: player, visible: player.showsVideoControls, close: close)
+            if !tiled {
+                Color.clear.contentShape(.rect)
+                    .onTapGesture(count: 2, perform: player.toggleFullscreen)
+                    .onTapGesture(perform: player.toggle)
+                MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)
+            } else {
+                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay, controlsInset: 0)
+                    .allowsHitTesting(false)
+                MacPlaybackStatus(engine: player.engine).frame(width: 32, height: 32).allowsHitTesting(false)
+            }
         }
         .frame(idealWidth: 760, idealHeight: 480)
-        .background(PlayerWindow(player: player, controlsVisible: player.showsVideoControls, close: close))
+        .background {
+            if acceptsKeys {
+                PlayerWindow(player: player, controlsVisible: player.showsVideoControls, close: close).id(tiled)
+            }
+        }
         .task { await player.loadSegments() }
         .fileImporter(isPresented: $player[presenting: .file],
                       allowedContentTypes: ["srt", "vtt", "ssa", "ass"].compactMap { UTType(filenameExtension: $0) }) { result in
@@ -1276,6 +1301,7 @@ struct MacVideoChrome: View {
     let player: MacPlayer
     let visible: Bool
     let close: () -> Void
+    var multiview: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -1325,7 +1351,7 @@ struct MacVideoChrome: View {
                         .zIndex(1)
                     Spacer(minLength: 0)
                     if !player.failed {
-                        MacVideoTransport(player: player, visible: visible)
+                        MacVideoTransport(player: player, visible: visible, multiview: multiview)
                             .onHover(perform: hover(.transport))
                             .padding(MacVideoLayout.inset)
                     }
@@ -1513,6 +1539,7 @@ private struct MacJumpButton: View {
 private struct MacVideoTransport: View {
     let player: MacPlayer
     let visible: Bool
+    let multiview: (() -> Void)?
 
     var body: some View {
         HStack(spacing: player.isLive ? 4 : 8) {
@@ -1533,6 +1560,11 @@ private struct MacVideoTransport: View {
             } else {
                 Label("Live", systemImage: "antenna.radiowaves.left.and.right")
                     .labelStyle(.titleAndIcon).font(.headline).padding(.horizontal, 8)
+                if let multiview {
+                    Button("Multiview", systemImage: "rectangle.split.2x2", action: multiview)
+                        .help("Multiview")
+                        .disabled(player.pip.active || player.pip.transitioning)
+                }
             }
             MacTracks(player: player, kind: .subtitles)
             MacTracks(player: player, kind: .audio)

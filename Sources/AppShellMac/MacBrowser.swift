@@ -513,10 +513,11 @@ private struct MacAllLibraries: View {
     }
 }
 
-private struct MacLiveTV: View {
+struct MacLiveTV: View {
     let owner: MacLibrary
     let catalog: MacLiveCatalog
     let pageSize: Int
+    var choose: ((HomeLiveTVRoute) -> Void)?
     private typealias Filter = LiveTVPrototypeModel.ChannelList
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
@@ -669,7 +670,7 @@ private struct MacLiveTV: View {
                 } else if let route = catalog.route(for: channel.id) {
                     MacLiveChannelRow(channel: channel, route: route, model: model, usesColumns: usesColumns) {
                         selection = route
-                        session.tune(route)
+                        (choose ?? session.tune)(route)
                     }
                     .tag(route)
                 }
@@ -684,7 +685,7 @@ private struct MacLiveTV: View {
                   selection.accountID == owner.account.id, catalog.route(for: selection.channelID) == selection else {
                 return .ignored
             }
-            session.tune(selection)
+            (choose ?? session.tune)(selection)
             return .handled
         }
         .onGeometryChange(for: Bool.self) { $0.size.width >= 680 } action: { usesColumns = $0 }
@@ -2385,6 +2386,8 @@ struct MacCardRail<Cards: View>: View {
     @Environment(\.macCardScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition()
+    @State private var pagingAnimation = false
+    @State private var pendingPage: CGFloat?
     @State private var first = 0
     @State private var layoutRevision = 0
     @State private var viewportWidth: CGFloat?
@@ -2439,12 +2442,19 @@ struct MacCardRail<Cards: View>: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
         .scrollPosition($position)
+        .onScrollPhaseChange { _, phase in
+            pagingAnimation = phase == .animating
+            guard !pagingAnimation, let target = pendingPage else { return }
+            pendingPage = nil
+            if phase == .idle { scroll(to: target) }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         .onScrollGeometryChange(for: Int.self) { geometry in
             let offset = geometry.contentOffset.x + geometry.contentInsets.leading
             return Int((offset / layout.pitch).rounded())
         } action: { _, index in first = index }
         .onChange(of: layout) { [first] _, layout in
+            pendingPage = nil
             guard first > 0 else { return }
             // Offscreen slots retain their old widths in a scrolled lazy stack.
             layoutRevision &+= 1
@@ -2476,6 +2486,11 @@ struct MacCardRail<Cards: View>: View {
     }
 
     private func scroll(to offset: CGFloat) {
+        // SwiftUI can discard a reversal while the previous page is still settling.
+        if pagingAnimation {
+            pendingPage = offset
+            return
+        }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
             if offset == 0 {
                 position.scrollTo(edge: .leading)

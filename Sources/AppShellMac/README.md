@@ -204,6 +204,13 @@ to restore it. Favorites, hidden channels and the three most recent channels
 belong to the profile. Browsing never tunes a channel. A video joins Recent
 only after a frame appears and playback advances.
 
+While watching Live TV, choose **Multiview** to add channels from the guide.
+Watch up to four at once. Click a picture to switch audio, or use its menu to
+replace, expand, promote or remove it. **Layout** switches between the grid,
+main picture and corner arrangements. The star saves the layout and channels
+for this profile. Reopen it from **Multiviews** in the channel picker.
+Closing Multiview keeps the selected channel playing without reopening its tuner.
+
 Settings > Live TV sets the live buffer for this Mac. Channel order, cleaned
 playlist names and saved-guide refresh intervals follow the profile. Automatic
 updates run only for eligible playlists while the app is active. Home shows ready

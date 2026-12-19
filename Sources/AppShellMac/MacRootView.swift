@@ -868,7 +868,7 @@ public final class MacSession {
     let resumeChoice = MacResumeChoice()
     let ambient = MacAmbientPlayback()
     let externalPlayer: ExternalPlayerSettingsModel
-    private var playingLiveRoute: HomeLiveTVRoute?
+    private(set) var livePlayback: MacLivePlayback?
     var failure: LocalizedStringResource?
     var importing = false
     @ObservationIgnored private var shareSetupMembership: Result<[String]?, Error>?
@@ -2087,29 +2087,40 @@ public final class MacSession {
 
     func recheckLiveTVAccess() {
         library?.reconcileLiveTVSources()
-        guard let route = playingLiveRoute, let library else { return }
-        do {
-            guard let owner = library.source(route.accountID),
-                  owner.liveAuthorizationID == route.serverAuthorizationID,
-                  try owner.liveSource().id == route.sourceID else { throw AppError.accessRestricted }
-        } catch {
+        guard let livePlayback else { return }
+        livePlayback.coordinator.validateAuthorization()
+        if livePlayback.coordinator.panes.contains(where: { $0.preparation.current != nil }) {
+            livePlayback.synchronize()
+        } else {
             closePlayer()
             failure = AppError.accessRestricted.userMessage
         }
     }
 
+    func adoptLivePlayer(_ next: MacPlayer, from owner: MacLibrary, in playback: MacLivePlayback) {
+        guard livePlayback === playback, let player, next !== player else { return }
+        volume = player.volume
+        player.volume = 0
+        player.pointerOverControls = false
+        if publishesSystemPlayback { player.resignSystemPlayback() }
+        present(next, selectedItem: nil, owner: owner)
+        next.reveal()
+    }
+
     func tune(_ route: HomeLiveTVRoute) {
-        guard !busy || musicCursor.preparing != nil, unlockRequest == nil else { return }
+        guard !busy || musicCursor.preparing != nil, !switchingProfile, !offlineMode else { return }
         guard let catalog = library?.liveCatalog,
               let (owner, channel) = try? catalog.resolve(route) else {
             failure = AppError.accessRestricted.userMessage
             return
         }
         suspendMusic()
-        prepare(title: channel.name, accountID: owner.account.id, liveRoute: route) { library in
-            guard library === owner, try catalog.resolve(route).0 === owner else { throw AppError.accessRestricted }
-            let source = try owner.liveTVProvider()
-            return .live(try await source.openLiveTVChannel(id: channel.id))
+        let live = MacLivePlayback(session: self, catalog: catalog)
+        prepare(title: channel.name, accountID: owner.account.id, live: live, isCurrent: {
+            (try? catalog.resolve(route).0) === owner
+        }) { library in
+            guard library === owner else { throw AppError.accessRestricted }
+            return try await live.open(route)
         }
     }
 
@@ -2460,7 +2471,7 @@ public final class MacSession {
     }
 
     private func prepare(title: String, accountID: String? = nil, selectedItem: MediaItem? = nil, // l10n:content — media title
-                         liveRoute: HomeLiveTVRoute? = nil,
+                         live: MacLivePlayback? = nil,
                          replacing current: MacPlayer? = nil,
                          replacingStream: Bool = false,
                          isCurrent: @escaping @MainActor () -> Bool = { true },
@@ -2503,9 +2514,6 @@ public final class MacSession {
                     await closing?.value
                     try mediaLinks.checkPreparation(in: self, source: library)
                 }
-                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
-                    throw AppError.accessRestricted
-                }
                 if request.playbackSource?.requiresNetworkFileResolver == true || library.provider.kind == .mediaShare {
                     guard case .video(let video) = request else { throw AppError.invalidResponse }
                     let player = try sharePlayer(for: video, title: title, owner: library)
@@ -2514,13 +2522,20 @@ public final class MacSession {
                     return
                 }
                 let url: URL
-                switch request.playbackSource {
-                case .authenticatedHTTP(let locator): url = try await library.resolver.resolve(locator)
-                case .publicURL(let source): url = source.url
-                case nil:
-                    guard let stream = request.streamURL else { throw AppError.invalidResponse }
-                    url = stream
-                default: throw AppError.invalidResponse
+                if let live {
+                    guard let resolved = live.coordinator.audiblePane?.preparation.current?.resolvedURL else {
+                        throw AppError.accessRestricted
+                    }
+                    url = resolved
+                } else {
+                    switch request.playbackSource {
+                    case .authenticatedHTTP(let locator): url = try await library.resolver.resolve(locator)
+                    case .publicURL(let source): url = source.url
+                    case nil:
+                        guard let stream = request.streamURL else { throw AppError.invalidResponse }
+                        url = stream
+                    default: throw AppError.invalidResponse
+                    }
                 }
                 try Task.checkCancellation()
                 guard self.library?.source(library.account.id) === library, library.authorized, isCurrent() else {
@@ -2529,9 +2544,6 @@ public final class MacSession {
                 if case .audio(let audio) = request {
                     guard musicLibrariesAvailable, !switchingProfile else { throw AppError.accessRestricted }
                     musicCursor.details = queue[queueIndex].fillingMusicDetails(from: audio.track)
-                }
-                if let liveRoute, try self.library?.liveCatalog.resolve(liveRoute).0 !== library {
-                    throw AppError.accessRestricted
                 }
                 try mediaLinks.checkPreparation(in: self, source: library)
                 if current == nil, !replacingStream, let selectedItem, case .video(let video) = request,
@@ -2551,10 +2563,10 @@ public final class MacSession {
                     guard owner.authorized else { throw AppError.unauthorized }
                     return url
                 }
-                if let liveRoute, let catalog = self.library?.liveCatalog {
-                    playingLiveRoute = liveRoute
+                if let live {
+                    livePlayback = live
                     player.liveBuffer = liveBuffer
-                    player.onLivePresentation { [weak catalog] in catalog?.watched(liveRoute) }
+                    live.attachPrimary(player)
                 }
                 if case .video(let video) = request { configureVideo?(player, library, video) }
                 present(player, selectedItem: selectedItem, owner: library)
@@ -2567,6 +2579,7 @@ public final class MacSession {
                     }
                     guard !(error is CancellationError), (error as? AppError) != .cancelled else { return }
                     failure = (error as? StreamingQualityError)?.userMessage
+                        ?? (error as? LiveTVPlaybackPreparationError)?.userDescription
                         ?? (error as? AppError)?.userMessage ?? "Couldn’t prepare playback."
                 }
             }
@@ -2635,12 +2648,12 @@ public final class MacSession {
     private func stopPlayer(replacingSong: Bool = false) {
         guard let player else { return }
         videoPlaylist = nil
-        playingLiveRoute = nil
         volume = player.volume
         episode = nil
         playingDownload = nil
         if player.isMusic && musicCursor.suspended == nil && !replacingSong { resetMusicQueue() }
-        closing = player.stop()
+        closing = livePlayback?.stop() ?? player.stop()
+        livePlayback = nil
         closingMusicReports = player.isMusic
         self.player = nil
         playbackOwner = nil
@@ -2723,7 +2736,12 @@ public struct MacRootView: View {
                 .padding(24)
                 .background(.regularMaterial, in: .rect(cornerRadius: 18))
             }
-            if let player = session.player, !player.isMusic {
+            if let live = session.livePlayback {
+                MacLiveWorkspace(playback: live)
+                    .environment(\.macSubtitleEditor, MacPlayerSubtitleProvider(appearance: session.appearance))
+                    .id(ObjectIdentifier(live))
+                    .ignoresSafeArea()
+            } else if let player = session.player, !player.isMusic {
                 MacPlayerView(player: player, close: session.closePlayer, ended: { [weak player] in
                     if let player { session.finished(player) }
                 })

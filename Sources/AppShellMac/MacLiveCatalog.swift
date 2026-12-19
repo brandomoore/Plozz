@@ -7,7 +7,7 @@ import Observation
 
 /// One activation's server-backed channels. Standalone playlist grants are never inferred.
 @MainActor @Observable
-final class MacLiveCatalog {
+final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
     private weak var root: MacLibrary?
     private let authorization: LiveTVSourceAuthorization
     private let preferences: LiveTVPreferencesStore
@@ -244,6 +244,26 @@ final class MacLiveCatalog {
         return .init(profileID: authorization.profileID, channelID: id, sourceID: reference.sourceID,
                      accountID: reference.accountID, sourceAuthorizationID: authorization.identity,
                      serverAuthorizationID: reference.authorizationID)
+    }
+
+    func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL {
+        guard let owner = root?.source(locator.accountID) else { throw AppError.accessRestricted }
+        _ = try owner.liveTVProvider()
+        return try await owner.resolver.resolve(locator)
+    }
+
+    func makePreparation() -> LiveTVPlaybackPreparation {
+        LiveTVPlaybackPreparation(serverProviderResolver: resolver, authenticatedHTTPResolver: self)
+    }
+
+    func reference(for id: String) -> LiveTVServerChannelReference? {
+        imports.serverChannelReferences[id]
+    }
+
+    func authorizes(_ channel: LiveTVPrototypeChannel, reference: LiveTVServerChannelReference?) -> Bool {
+        guard let reference, self.reference(for: channel.id) == reference,
+              let route = route(for: channel.id) else { return false }
+        return (try? resolve(route)) != nil
     }
 
     func resolve(_ route: HomeLiveTVRoute) throws -> (MacLibrary, ServerLiveTVChannel) {

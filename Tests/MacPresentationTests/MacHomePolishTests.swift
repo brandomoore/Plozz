@@ -121,6 +121,36 @@ final class MacHomePolishTests: XCTestCase {
     }
 
     @MainActor
+    func testPreviousDuringAnimatedLastPageReturnsToFirstCard() async throws {
+        let host = NSHostingView(rootView: MacCardRail(title: Text("Movies"), customTitle: nil) { width in
+            ForEach(0..<5, id: \.self) { _ in
+                Color.white.frame(width: width, height: 80)
+            }
+        }.environment(\._accessibilityReduceMotion, false))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 800, height: 116))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !condition() {
+                guard ContinuousClock.now < deadline else {
+                    XCTFail("Page did not reach its target: \(String(describing: scrollView(in: host)?.contentView.bounds))")
+                    throw AppError.invalidResponse
+                }
+                await Task.yield()
+            }
+        }
+        try await waitUntil { scrollView(in: host)?.documentView?.bounds.width == 884 }
+        let clip = try XCTUnwrap(scrollView(in: host)).contentView
+        try click(window, at: .init(x: 770, y: 40))
+        try await waitUntil { clip.bounds.minX >= 140 }
+        try click(window, at: .init(x: 30, y: 40))
+        try await waitUntil { abs(clip.bounds.minX) < 1 }
+    }
+
+    @MainActor
     func testRightToLeftPagingAndResizeKeepWholeCardsWithReducedMotion() async throws {
         let host = NSHostingView(rootView: MacCardRail(title: Text("Movies"), customTitle: nil) { width in
             ForEach(0..<11, id: \.self) { index in

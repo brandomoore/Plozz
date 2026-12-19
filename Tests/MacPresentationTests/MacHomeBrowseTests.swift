@@ -1,5 +1,6 @@
 import CoreModels
 import FeatureAuthCore
+import FeatureLiveTVCore
 import HomeBrowseKit
 import SwiftUI
 import Vision
@@ -607,6 +608,171 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.contains("PlaybackInfo") }.count, 2)
         XCTAssertEqual(requests.filter { $0.hasPrefix("/LiveTv/Channels") }.count, 2)
         XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
+    }
+
+    func testMountedMultiviewKeepsAudibleRendererAndDrainsReplacedAndLateTuners() async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let held = expectation(description: "Last tuner opening")
+        let server = try LoopbackHTTPServer { request in
+            let path = request.target.prefix { $0 != "?" }
+            let second = request.target.contains("UserId=second")
+            switch path {
+            case "/LiveTv/Channels":
+                if second {
+                    return .json(#"{"Items":[{"Id":"123","Name":"Meadow"},{"Id":"456","Name":"Summit"},{"Id":"789","Name":"Forest"}]}"#)
+                }
+                return .json(#"{"Items":[{"Id":"123","Name":"Harbor"},{"Id":"321","Name":"Grove"},{"Id":"654","Name":"River"}]}"#)
+            case "/Items/123/PlaybackInfo", "/Items/456/PlaybackInfo", "/Items/789/PlaybackInfo",
+                 "/Items/321/PlaybackInfo", "/Items/654/PlaybackInfo":
+                let id = (second ? "second" : "first") + "-" + path.split(separator: "/")[1]
+                if id == "second-789" {
+                    held.fulfill()
+                    for await _ in gate.stream { break }
+                }
+                return .json(#"{"PlaySessionId":"\#(id)","MediaSources":[{"Id":"station","LiveStreamId":"\#(id)","Container":"ts","SupportsDirectStream":true}]}"#)
+            case "/Videos/123/stream.ts", "/Videos/456/stream.ts", "/Videos/789/stream.ts",
+                 "/Videos/321/stream.ts", "/Videos/654/stream.ts":
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(30))
+            case "/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped",
+                 "/LiveStreams/Close", "/Videos/ActiveEncodings": return .init(status: 204)
+            default: return .init(status: 404)
+            }
+        }
+        addTeardownBlock { gate.continuation.finish(); await server.stop() }
+        let session = try session(at: await server.start(), users: ["second", "first"])
+        let root = try XCTUnwrap(session.library)
+        let second = try XCTUnwrap(root.additional.first)
+        defer { gate.continuation.finish(); session.closePlayer(); root.deactivate() }
+        root.liveTV = .init(status: .available, channelCount: 3)
+        second.liveTV = .init(status: .available, channelCount: 3)
+        session.liveBuffer = .tenSeconds
+        let catalog = root.liveCatalog
+        await catalog.loadHome()
+        func route(_ name: String) throws -> HomeLiveTVRoute {
+            try XCTUnwrap(catalog.model.channels.first { $0.name == name }.flatMap { catalog.route(for: $0.id) })
+        }
+        let harbor = try route("Harbor")
+        let meadow = try route("Meadow")
+        let summit = try route("Summit")
+        let forest = try route("Forest")
+        let grove = try route("Grove")
+        let river = try route("River")
+        session.tune(harbor)
+        try await wait { session.player != nil || session.failure != nil }
+        let primary = try XCTUnwrap(session.player)
+        let live = try XCTUnwrap(session.livePlayback)
+        let coordinator = live.coordinator
+        let host = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session)
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await wait { catalog.model.recentChannelIDs.first == harbor.channelID }
+        func button(_ title: String, in node: Any, depth: Int = 0) -> AnyObject? {
+            guard depth < 16 else { return nil }
+            let element = node as AnyObject
+            if element.accessibilityRole?() == .button,
+               (element.accessibilityLabel?() ?? element.accessibilityTitle?()) == title { return element }
+            for child in element.accessibilityChildren?() ?? [] {
+                if let found = button(title, in: child, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        primary.reveal()
+        try capture(host, "Live controls")
+        try await wait { button("Multiview", in: host) != nil }
+        XCTAssertTrue(button("Multiview", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet?.contentView != nil && coordinator.isEnabled }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        try await wait { sheet.isVisible && button("Cancel", in: sheet) != nil }
+        XCTAssertTrue(button("Cancel", in: sheet)?.accessibilityPerformPress?() == true)
+        try await wait { window.attachedSheet == nil }
+        try await wait { !coordinator.isEnabled }
+        XCTAssertTrue(session.player === primary)
+        XCTAssertTrue(coordinator.begin())
+        live.choose(meadow, replacing: nil)
+        try await wait { coordinator.panes.last?.hasPresentedFrame == true && live.players.count == 2 }
+        let pane = try XCTUnwrap(coordinator.panes.last)
+        let original = try XCTUnwrap(pane.preparation.current)
+        let other = try XCTUnwrap(live.players[original.id])
+        XCTAssertEqual(original.accountID, second.account.id)
+        XCTAssertEqual(other.engine.volume, 0)
+        XCTAssertTrue(session.player === primary)
+        try capture(host, "Multiview - two sources")
+        try click(window, at: .init(x: 720, y: 270))
+        try await wait { session.player === other }
+        XCTAssertEqual(coordinator.audiblePaneID, pane.id)
+        XCTAssertFalse(session.acceptsPlaybackCommands(for: primary))
+        XCTAssertTrue(session.acceptsPlaybackCommands(for: other))
+        XCTAssertEqual(primary.engine.volume, 0)
+        coordinator.promote(pane.id)
+        coordinator.layout = .mainAndStack
+        try capture(host, "Multiview - main picture")
+        coordinator.layout = .corner
+        try capture(host, "Multiview - corner")
+        XCTAssertTrue(live.players[original.id] === other)
+        coordinator.layout = .sideBySide
+        live.choose(grove, replacing: nil)
+        live.choose(river, replacing: nil)
+        try await wait { live.players.count == 4 && coordinator.panes.dropFirst().allSatisfy(\.hasPresentedFrame) }
+        XCTAssertFalse(coordinator.canAdd)
+        XCTAssertTrue(live.players.values.allSatisfy { $0.engine.volume == 0 && $0.engine.hasFirstFrameReadyForDisplay })
+        let saved = try XCTUnwrap(coordinator.favoriteSnapshot())
+        XCTAssertEqual(saved.channelIDs, [meadow.channelID, harbor.channelID, grove.channelID, river.channelID])
+        XCTAssertTrue(catalog.model.saveMultiviewFavorite(saved))
+        try capture(host, "Multiview - four channels")
+        for extra in coordinator.panes.suffix(2) { coordinator.remove(extra.id) }
+        await coordinator.pendingCleanup().value
+        try await wait { live.players.count == 2 }
+        live.choose(summit, replacing: pane.id)
+        try await wait { pane.preparation.current?.channel.id == summit.channelID && pane.hasPresentedFrame }
+        let survivor = try XCTUnwrap(session.player)
+        XCTAssertFalse(survivor === other)
+        XCTAssertEqual(survivor.title, "Summit")
+        XCTAssertEqual(survivor.engine.volume, 0)
+        XCTAssertNil(live.players[original.id])
+        live.choose(forest, replacing: nil)
+        await fulfillment(of: [held], timeout: 5)
+        let pending = try XCTUnwrap(coordinator.panes.last)
+        coordinator.remove(pending.id)
+        gate.continuation.finish()
+        await coordinator.pendingCleanup().value
+        XCTAssertEqual(live.players.count, 2)
+        XCTAssertFalse(catalog.model.recentChannelIDs.contains(forest.channelID))
+        live.exit()
+        await coordinator.pendingCleanup().value
+        XCTAssertTrue(session.player === survivor)
+        XCTAssertEqual(live.players.count, 1)
+        XCTAssertFalse(coordinator.isEnabled)
+        let position = survivor.engine.currentTime
+        try await wait { survivor.engine.currentTime > position }
+        let before = await server.requests.map(\.target)
+        XCTAssertEqual(before.filter { $0.contains("PlaybackInfo") }.count, 6)
+        XCTAssertFalse(before.contains { $0.hasPrefix("/Videos/789/") })
+        for id in ["first-123", "second-123", "first-321", "first-654", "second-789"] {
+            XCTAssertEqual(before.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains(id) }.count, 1, id)
+        }
+        XCTAssertFalse(before.contains { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("second-456") })
+        XCTAssertTrue(coordinator.begin())
+        try root.viewer.liveTVSuppression.setSuppressed(true, accountID: root.account.id)
+        await live.restore(saved)
+        XCTAssertNotNil(coordinator.issue)
+        XCTAssertFalse(coordinator.isEnabled)
+        XCTAssertTrue(session.player === survivor)
+        XCTAssertTrue(coordinator.begin())
+        live.choose(harbor, replacing: nil)
+        XCTAssertEqual(session.failure, AppError.accessRestricted.userMessage)
+        XCTAssertEqual(coordinator.panes.count, 1)
+        try root.viewer.liveTVSuppression.setSuppressed(true, accountID: second.account.id)
+        session.recheckLiveTVAccess()
+        XCTAssertNil(session.player)
+        await survivor.stop()?.value
+        let after = await server.requests.map(\.target)
+        XCTAssertEqual(after.filter { $0.contains("PlaybackInfo") }.count, 6)
+        XCTAssertEqual(after.filter { $0.hasPrefix("/LiveStreams/Close?") && $0.contains("second-456") }.count, 1)
     }
 
     func testMountedSeeAllOpensTheWholeNamedRowAndPopsBack() async throws {
