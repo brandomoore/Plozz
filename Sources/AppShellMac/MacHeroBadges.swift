@@ -25,17 +25,18 @@ struct MacContentRatingToggle: View {
 
 struct MacHeroCertificate: View {
     let badge: MediaBadge
+    var scale: CGFloat = 1
 
     var body: some View {
         let rating = ContentRatingPresentation(badge.label)
-        HStack(spacing: 4) {
+        HStack(spacing: 4 * scale) {
             Text(verbatim: rating.label).lineLimit(1).frame(maxWidth: 130)
                 .fixedSize(horizontal: true, vertical: false)
             if rating.hasWarning { Image(systemName: "exclamationmark.triangle") }
         }
-        .font(.subheadline.bold())
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineWidth: 1.2).opacity(0.75) }
+        .font(scale == 1 ? .subheadline.bold() : .system(size: 12 * scale, weight: .semibold))
+        .padding(.horizontal, 6 * scale).padding(.vertical, 3 * scale)
+        .overlay { RoundedRectangle(cornerRadius: 6 * scale).strokeBorder(lineWidth: 1.2 * scale).opacity(0.75) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: rating.original))
         .help(rating.original)
@@ -48,15 +49,17 @@ struct MacHeroBadges: View {
     let formats: [MediaBadge]
     let textSize: HeroTextSize
     let detail: Bool
+    let facts: String
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
 
     init(ratings: [ExternalRating], familyGuidanceAge: Double?, formats: [MediaBadge],
-         textSize: HeroTextSize = .default, detail: Bool = false) {
+         textSize: HeroTextSize = .default, detail: Bool = false, facts: String = "") {
         self.ratings = Self.visibleRatings(ratings)
         self.familyGuidanceAge = familyGuidanceAge.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.formats = formats
         self.textSize = textSize
         self.detail = detail
+        self.facts = facts
     }
 
     static func visibleRatings(_ ratings: [ExternalRating]) -> [ExternalRating] {
@@ -68,9 +71,11 @@ struct MacHeroBadges: View {
 
     var body: some View {
         let hasScores = !ratings.isEmpty || familyGuidanceAge != nil
-        if hasScores || !formats.isEmpty {
+        if hasScores || !formats.isEmpty || !facts.isEmpty {
             let scale = badgeScale * textSize.scale
-            let scoreScale = detail ? scale * 0.9 : scale
+            let height = 13 * scale
+            let scoreScale = detail ? height / RatingSourceMetrics.regularSize : scale
+            let metadata = Text(verbatim: facts).fixedSize().help(facts)
             let scores = Group {
                 if let age = familyGuidanceAge {
                     FamilyGuidanceAgeLabel(age: age, size: RatingSourceMetrics.regularSize * scoreScale,
@@ -80,7 +85,7 @@ struct MacHeroBadges: View {
                 ForEach(ratings) { MacHeroScore(score: $0, scale: scoreScale) }
             }
             let technical = ForEach(formats) { badge in
-                MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * scale) { size, _ in
+                MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * height / 18) { size, _ in
                     .system(size: size, weight: .semibold)
                 }
                 .fixedSize()
@@ -90,24 +95,18 @@ struct MacHeroBadges: View {
                 .help(badge.accessibilityText)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: detail ? 12 * scale : 12) {
+                HStack(spacing: detail ? 9 * scale : 12) {
+                    if !facts.isEmpty { metadata }
                     scores
                     technical
                 }
                 .fixedSize()
 
                 if detail {
-                    VStack(alignment: .leading, spacing: 8 * scale) {
-                        if !formats.isEmpty {
-                            WrappingHStackLayout(spacing: 12 * scale, lineSpacing: 8 * scale, balancesLastRow: true) {
-                                technical
-                            }
-                        }
-                        if hasScores {
-                            WrappingHStackLayout(spacing: 12 * scale, lineSpacing: 8 * scale, balancesLastRow: true) {
-                                scores
-                            }
-                        }
+                    WrappingHStackLayout(spacing: 9 * scale, lineSpacing: 6 * scale, balancesLastRow: true) {
+                        if !facts.isEmpty { metadata }
+                        scores
+                        technical
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 } else {

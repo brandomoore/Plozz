@@ -2568,14 +2568,14 @@ final class MacSetupPresentationTests: XCTestCase {
                 let violet: (NSColor) -> Bool = {
                     $0.redComponent > $0.greenComponent + 0.36 && $0.blueComponent > $0.greenComponent + 0.23
                 }
-                try await waitFor("Library cover had not reached the trailing quarter card") {
-                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - 4,
+                try await waitFor("Library cover had not reached the last card") {
+                    guard let image = capture(), let edge = image.colorAt(x: image.pixelsWide - Int(48 * window.backingScaleFactor),
                         y: Int(77 * window.backingScaleFactor))?.usingColorSpace(.sRGB) else { return false }
                     return edge.greenComponent > edge.redComponent + 0.3
                 }
                 let home = try await rendered("Shelves", x: 256, y: 350, matches: violet)
                 let scale = home.pixelsWide / Int(size.width)
-                let cardWidth = try assertQuarterCard(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
+                let cardWidth = try assertWholeCards(home, scale: scale) { $0.greenComponent > $0.redComponent + 0.3 }
                 let user = scheme == .dark ? "u2" : "u1"
                 let beforeGrid = await listener.requests.count
                 let secondOffset = cardWidth + 16
@@ -3652,7 +3652,7 @@ final class MacSetupPresentationTests: XCTestCase {
             for size in [CGSize(width: 760, height: 480), CGSize(width: 1240, height: 800)] {
                 let label = "\(scheme == .dark ? "dark" : "light")-\(Int(size.width))"
                 try await render("Feeds-\(label)", size: size, scheme: scheme, inspect: { image in
-                    _ = try self.assertQuarterCard(image, scale: image.pixelsWide / Int(size.width)) {
+                    _ = try self.assertWholeCards(image, scale: image.pixelsWide / Int(size.width)) {
                         $0.blueComponent > $0.redComponent + 0.2
                     }
                 }) {
@@ -3912,7 +3912,7 @@ final class MacSetupPresentationTests: XCTestCase {
                     }
                     if style == .logoAndArtwork { XCTAssertGreaterThan(logoPixels, 200) }
                     else { XCTAssertEqual(logoPixels, 0) }
-                    _ = try self.assertQuarterCard(image, scale: scale) { pixel in
+                    _ = try self.assertWholeCards(image, scale: scale) { pixel in
                         switch style {
                         case .logoAndArtwork: pixel.blueComponent > pixel.redComponent + 0.4
                         case .thumbnail: pixel.redComponent > pixel.blueComponent + 0.4
@@ -3975,7 +3975,7 @@ final class MacSetupPresentationTests: XCTestCase {
                 let size = scheme == .dark ? CGSize(width: 1240, height: 800) : CGSize(width: 760, height: 480)
                 try await render("Layout\(style.rawValue)-\(label)-\(Int(size.width))", size: size, scheme: scheme, inspect: { image in
                     let scale = image.pixelsWide / Int(size.width)
-                    let width = try self.assertQuarterCard(image, scale: scale) {
+                    let width = try self.assertWholeCards(image, scale: scale) {
                         style == .poster ? $0.redComponent > $0.blueComponent + 0.4 : $0.blueComponent > $0.redComponent + 0.4
                     }
                     // Featured wordmarks occupy the lower third of the artwork.
@@ -5189,17 +5189,26 @@ final class MacSetupPresentationTests: XCTestCase {
                 if width == 760 {
                     let page = try XCTUnwrap(firstView(NSScrollView.self, in: try XCTUnwrap(split.arrangedSubviews.last)))
                     let rail = try XCTUnwrap(firstView(NSScrollView.self, in: try XCTUnwrap(page.documentView)))
+                    let top = page.contentView.bounds.origin
+                    rail.scrollToVisible(rail.bounds)
+                    try await waitFor("The middle of the row is not visible") {
+                        rail.visibleRect.contains(CGPoint(x: rail.bounds.midX, y: rail.bounds.midY))
+                    }
                     let initialX = rail.contentView.bounds.minX
                     let endX = try XCTUnwrap(rail.documentView).bounds.width - rail.contentView.bounds.width
                     XCTAssertGreaterThan(endX, initialX + 100)
                     let rect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: rect.maxX - 42, y: rect.maxY + 24))
+                    let point = CGPoint(x: rect.maxX + 8, y: rect.midY)
+                    await Task.yield()
+                    try click(window, at: point)
                     try await waitFor("Next did not reveal the whole last card") { rail.contentView.bounds.minX >= endX - 1 }
                     try await attach(compositedFixture(window), name: "Paged-\(mode)-760")
                     let pagedRect = rail.convert(rail.bounds, to: nil)
-                    try click(window, at: .init(x: pagedRect.maxX - 78, y: pagedRect.maxY + 24))
+                    try click(window, at: .init(x: pagedRect.minX - 14, y: pagedRect.midY))
                     try await waitFor("Previous did not restore the first card") { abs(rail.contentView.bounds.minX - initialX) < 1 }
                     XCTAssertNil(session.player)
+                    page.documentView?.scroll(top)
+                    try await waitFor("Home did not return to the hero") { abs(page.contentView.bounds.minY - top.y) < 1 }
                 }
                 if scheme == .light && width == 760 {
                     let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -5575,7 +5584,7 @@ final class MacSetupPresentationTests: XCTestCase {
         try await beforeClose()
     }
 
-    private func assertQuarterCard(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
+    private func assertWholeCards(_ image: NSBitmapImageRep, scale: Int, matches: (NSColor) -> Bool) throws -> CGFloat {
         var runs: [Int] = []
         var width = 0
         for x in 210 * scale ..< image.pixelsWide {
@@ -5585,7 +5594,8 @@ final class MacSetupPresentationTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(runs.count, 2)
         let first = try XCTUnwrap(runs.first)
-        XCTAssertEqual(Double(width) / Double(first), 0.25, accuracy: 0.02)
+        XCTAssertEqual(width, 0)
+        XCTAssertEqual(try XCTUnwrap(runs.last), first, accuracy: 2 * scale)
         return CGFloat(first) / CGFloat(scale)
     }
 

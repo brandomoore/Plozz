@@ -492,7 +492,7 @@ final class MacBrowsePolishTests: XCTestCase {
         }
         try capture("Detail")
         let heroHeight = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-        try click(window, at: fromTop(127, heroHeight - 38))
+        try click(window, at: fromTop(250, heroHeight - 42))
         try await waitFor("Watched action did not commit") { root.revision != revision }
         try goBack(window)
         try await waitFor("Unwatched didn't remove just the east copy") {
@@ -784,11 +784,8 @@ final class MacBrowsePolishTests: XCTestCase {
                 let rail = try XCTUnwrap(castRail())
                 let document = try XCTUnwrap(rail.documentView)
                 let rect = rail.convert(rail.bounds, to: nil)
-                let next = CGPoint(x: rect.maxX - 42, y: rect.maxY + 24)
-                let available = rect.width - rail.contentInsets.left
-                let count = MediaRailLayout.wholeCards(available: available, preferredSlot: 128, spacing: 16)
-                let pitch = MediaRailLayout.slotWidth(available: available, count: count, spacing: 16) + 16
-                let firstPage = rail.contentView.bounds.minX + CGFloat(count) * pitch
+                let next = CGPoint(x: rect.maxX + 14, y: rect.midY)
+                let firstPage = rail.contentView.bounds.minX + rect.width + 16
                 try click(window, at: next)
                 try await waitFor("First cast page didn't settle") {
                     host.layoutSubtreeIfNeeded()
@@ -802,7 +799,7 @@ final class MacBrowsePolishTests: XCTestCase {
                 }
                 previousOffset = rail.contentView.bounds.minX
             }
-            let portraitX: CGFloat = width == 760 ? leading + 27 : 1174
+            let portraitX: CGFloat = width == 760 ? leading + 27 : 1134
             let portraitY: CGFloat = width == 760 ? 132 : 104
             func portraitVisible() -> Bool {
                 guard let color = pixel(portraitX - (width == 760 ? 19 : 34), portraitY) else { return false }

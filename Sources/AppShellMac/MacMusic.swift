@@ -977,7 +977,7 @@ private struct MacMusicHome: View {
     @ViewBuilder private func rail(_ section: MusicLandingSection, content: MusicLandingViewModel.Content) -> some View {
         switch section {
         case .recentlyPlayed where !content.recentlyPlayed.isEmpty:
-            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.recentlyPlayed.count) { width in
+            MacCardRail(title: Text(section.title), customTitle: nil) { width in
                 ForEach(content.recentlyPlayed) { item in
                     switch item {
                     case .album(let album): albumLink(album, width: width)
@@ -1007,15 +1007,15 @@ private struct MacMusicHome: View {
                 }
             }
         case .albums where !content.albums.isEmpty:
-            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.albums.count) { width in
+            MacCardRail(title: Text(section.title), customTitle: nil) { width in
                 ForEach(content.albums) { album in albumLink(album, width: width) }
             }
         case .playlists where !content.playlists.isEmpty:
-            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.playlists.count) { width in
+            MacCardRail(title: Text(section.title), customTitle: nil) { width in
                 ForEach(content.playlists) { playlist in playlistLink(playlist, width: width) }
             }
         case .artists where !content.artists.isEmpty:
-            MacCardRail(title: Text(section.title), customTitle: nil, itemCount: content.artists.count) { width in
+            MacCardRail(title: Text(section.title), customTitle: nil) { width in
                 ForEach(content.artists) { artist in
                     MacMusicLink(title: artist.name, kind: .artist, url: artist.artworkURL,
                                  compact: false, count: artist.albumCount) {

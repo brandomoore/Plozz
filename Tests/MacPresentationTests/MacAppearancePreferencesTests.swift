@@ -260,7 +260,7 @@ final class MacAppearancePreferencesTests: XCTestCase {
         XCTAssertEqual(flags, [true, false, false, false])
     }
 
-    func testMountedRailAndGridResizeWithAQuarterCardAtEveryDensity() async throws {
+    func testMountedRailAndGridResizeWithWholeCardsAtEveryDensity() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -303,16 +303,16 @@ final class MacAppearancePreferencesTests: XCTestCase {
                         if color.redComponent > color.blueComponent + 0.5 { trailing += 1 }
                         else if trailing > 0 { runs.append(trailing); trailing = 0 }
                     }
-                    if let first = runs.first, gridWidth > 0, abs(CGFloat(trailing) - CGFloat(first) / 4) <= 2,
-                       abs(CGFloat(first) / CGFloat(scale) * (CGFloat(runs.count) + 0.25)
-                           + CGFloat(runs.count) * 16 * density.scale + 28 - width) < CGFloat(runs.count) + 1 { break }
+                    if !runs.isEmpty, gridWidth > 0, trailing == 0,
+                       abs(CGFloat(runs.reduce(0, +)) / CGFloat(scale)
+                           + CGFloat(runs.count - 1) * 16 * density.scale + 56 - width) < CGFloat(runs.count) + 1 { break }
                     guard ContinuousClock.now < deadline else {
                         return XCTFail("Rail did not settle at \(width) \(density): \(runs), trailing \(trailing)")
                     }
                     try await Task.sleep(for: .milliseconds(15))
                 }
                 let first = try XCTUnwrap(runs.first)
-                XCTAssertEqual(Double(trailing) / Double(first), 0.25, accuracy: 0.02, "\(width) \(density)")
+                XCTAssertTrue(runs.allSatisfy { abs($0 - first) <= 2 }, "\(width) \(density): \(runs)")
                 columns.append(runs.count)
                 grid.append(gridWidth)
             }

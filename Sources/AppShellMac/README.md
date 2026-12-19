@@ -70,9 +70,9 @@ artwork behind the toolbar without scaling the controls.
 
 Title pages open with a short zoom and fade, skipped with Reduce Motion.
 The backdrop stays aligned to the top and grows with the window, leaving
-the next section visible. Detail uses the same compact picture and sound
-badges as iPad. Narrow columns wrap the formats and ratings instead of
-requiring horizontal scrolling. Hover over a format for its full name.
+the next section visible. The year, runtime, ratings and compact format
+badges share a line below the synopsis and wrap in narrow windows.
+Hover over a format for its full name.
 
 **Settings > Screens & Navigation > Movie & show details** adjusts logo and text size,
 age guidance and rating sources for movies, shows and anime. The featured area has its own
@@ -407,7 +407,7 @@ Display Size. Choose a colored check for watched titles, a corner flag for
 unwatched titles, or neither. Series and seasons can show an attached or
 floating unwatched count instead. Hiding watch marks leaves counts and progress
 independent. Display Size changes card widths, spacing and grid columns for
-this profile on this Mac. Rows still show a quarter of the next card.
+this profile on this Mac. Browse rows fit whole cards at every size.
 Screens & Navigation > Libraries edits Browse and supported Playlist labels.
 Settings > Sources lists connected accounts and their included libraries.
 **Rename source** changes the name for the current profile, even before
@@ -443,15 +443,17 @@ Use the arrow keys, click either edge arrow or click a dot to jump directly;
 smaller edge dots reveal more titles. Automatic paging uses
 the shared Core Animation fill. Pointer movement pauses progress; playback,
 inactive windows, keyboard focus, Reduce Motion and VoiceOver stop rotation.
-Use the arrows beside a row heading to page by whole cards. Rows start
-aligned with their headings and scroll to the edge of the sidebar. Movie
+Hover over a browse row to reveal arrows in its side margins. Click an
+arrow to move one page, or scroll horizontally with the trackpad. Movie
 and episode cards in Continue Watching reserve the same artwork and caption
 space. Select a Live TV channel and press Return to watch it. Right-click
 a download for the actions available at its current stage.
 
 Search shows **Discover** before typing for eligible online profiles. Browse
 Trending, Popular and Upcoming movies and shows, filter by library availability
-or hide watched titles. **Settings > Screens & Navigation > Show Discover in Search**
+or hide watched titles. Discover loads more titles as you approach the end
+of a row or grid. If a request fails, choose **Try again**.
+**Settings > Screens & Navigation > Show Discover in Search**
 turns off both these feeds and Seerr search, leaving library search and Recently
 Added. `DiscoveryBrowseKit` shares paging, filtering, public metadata fallback
 and live library matching with iPhone, iPad and Apple TV. Only verified copies
@@ -691,7 +693,7 @@ managed adapters against fixture responses without contacting a server.
 `MacSetupPresentationTests` captures AppKit-hosted onboarding, Home, library
 grids, details, Watchlist and search at 760×480 and 1240×800 in both appearances,
 plus the native Settings window. It opens identically named libraries from
-two accounts, types into native search, measures the partial card at the edge
+two accounts, types into native search, measures whole cards at both edges
 of each rail style and checks the hero fade, pointer pause and automatic paging. Inspect the
 XCTest image attachments for layout and contrast. The tests decode the
 fixture QR and measure the combined action bounds. Never use genuine pairing

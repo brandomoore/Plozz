@@ -40,7 +40,7 @@ struct MacCustomRowResults: View {
     let section: CollectionSection
     var expanded = false
     var query: Binding<HomeContentQuery>?
-    @Environment(\.macRailInset) private var inset
+    private let inset = MacRailLayout.inset
     @State private var pager: MacCustomRowPager?
     @State private var items: [MediaItem] = []
     @State private var more = false

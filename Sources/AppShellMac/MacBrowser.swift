@@ -1001,7 +1001,7 @@ struct MacHome: View {
                     } else if let presentation = presentations[row], case .releases(let releases) = presentation.source {
                         MacCardRail(title: Text("Upcoming"), customTitle: name,
                                     preferredWidth: appearance.style?.macWidth ?? FeaturedArtwork.releaseDesktopWidth,
-                                    browse: .upcoming(MacUpcomingPage(library: library)), itemCount: releases.count) { width in
+                                    browse: .upcoming(MacUpcomingPage(library: library))) { width in
                             ForEach(releases) { release in
                                 MacUpcomingLink(release: release, library: library, appearance: appearance).frame(width: width)
                             }
@@ -1055,7 +1055,6 @@ struct MacHome: View {
                         }
                     }
                 }
-                .environment(\.macRailInset, heroSlot == .hidden ? 28 : DesktopMediaRailLayout.pageInset)
                 if case .failed(let error) = external?.collectionState {
                     HStack {
                         Text(error.userMessage)
@@ -1654,7 +1653,7 @@ struct MacHero: View {
                                     ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
                                     familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                         from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings))
-                    HStack(spacing: 10) {
+                    HStack(spacing: detail ? 12 : 10) {
                         if [.movie, .episode, .video, .series, .season].contains(target.kind),
                            target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
                             MacHeroPlay(item: target, detail: detail, version: version, quality: quality)
@@ -1677,6 +1676,7 @@ struct MacHero: View {
                                 .fixedSize()
                         }
                     }
+                    .environment(\.macHeroControlSize, detail ? .extraLarge : .large)
                     .layoutPriority(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1694,7 +1694,9 @@ struct MacHero: View {
 struct MacHeroCopy {
     let title: String // l10n:content — resolved media title
     let summary: String?
-    let facts: String
+    let details: String
+    let genres: String
+    var facts: String { [details, genres].filter { !$0.isEmpty }.joined(separator: "  ·  ") }
     let logoURL: URL?
 
     static func formats(for item: MediaItem, version: MediaVersion?) -> [MediaBadge] {
@@ -1733,8 +1735,9 @@ struct MacHeroCopy {
 
         var metadata = item
         if let runtime = item.runtime, !runtime.isFinite || runtime >= Double(Int.max) { metadata.runtime = nil }
-        facts = ([item.seasonEpisodeLabel].compactMap { $0 } + metadata.metadataComponents(maxGenres: hidden ? 0 : 3))
+        details = ([item.seasonEpisodeLabel].compactMap { $0 } + metadata.metadataComponents(maxGenres: 0))
             .joined(separator: "  ·  ")
+        genres = hidden ? "" : GenreDisplayFormatter.displayNames(for: Array(item.genres.prefix(3))).joined(separator: "  ·  ")
 
         let candidates: [String?]
         if hidden {
@@ -1772,14 +1775,15 @@ struct MacHeroMetadata: View {
                 .font(.system(size: titleSize * textSize.scale, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             let certificate = showsContentRatings ? item.ratingBadge : nil
-            if certificate != nil || !copy.facts.isEmpty {
+            let context = detail ? copy.genres : copy.facts
+            if certificate != nil || !context.isEmpty {
                 HStack(spacing: 10) {
                     if let badge = certificate {
-                        MacHeroCertificate(badge: badge)
+                        MacHeroCertificate(badge: badge, scale: detail ? textSize.scale * 0.8 : 1)
                             .layoutPriority(1)
                     }
-                    if !copy.facts.isEmpty {
-                        Text(verbatim: copy.facts).font(font.weight(.medium)).help(copy.facts)
+                    if !context.isEmpty {
+                        Text(verbatim: context).font(font.weight(.medium)).help(context)
                     }
                 }
                 .lineLimit(1)
@@ -1792,8 +1796,9 @@ struct MacHeroMetadata: View {
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
                           formats: detail ? MacHeroCopy.formats(for: item, version: version) : [],
-                          textSize: textSize, detail: detail)
-                .font(.system(size: bodySize * textSize.scale * 0.87, weight: detail ? .medium : .semibold))
+                          textSize: textSize, detail: detail, facts: detail ? copy.details : "")
+                .font(.system(size: bodySize * textSize.scale * (detail ? 0.75 : 0.87), weight: detail ? .medium : .semibold))
+                .opacity(detail ? 0.82 : 1)
         }
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
@@ -1857,10 +1862,11 @@ struct MacHeroButton: ViewModifier {
     var circular = false
     @Environment(\.themePalette) private var palette
     @Environment(\.macReduceTransparency) private var opaque
+    @Environment(\.macHeroControlSize) private var controlSize
 
     func body(content: Content) -> some View {
         styled(content)
-            .controlSize(.large)
+            .controlSize(controlSize)
             .buttonBorderShape(circular ? .circle : .capsule)
             .font(.headline)
             .lineLimit(1)
@@ -1899,6 +1905,7 @@ struct MacHeroPlay: View {
             else { session.play(item, version: version, quality: quality, playlistOrigin: playlistOrigin) }
         } label: {
             MacHeroPlayLabel(item: target)
+                .frame(minWidth: detail ? 80 : nil, idealWidth: detail ? 156 : nil, maxWidth: detail ? 156 : nil)
                 .opacity(requested ? 0 : 1)
                 .overlay { if requested { ProgressView().controlSize(.small) } }
         }
@@ -2087,7 +2094,7 @@ struct MacRail: View {
 
     var body: some View {
         MacCardRail(title: Text(title), customTitle: customTitle, preferredWidth: appearance.style?.macWidth ?? 170,
-                    browse: browse, itemCount: items.count) { width in
+                    browse: browse) { width in
             ForEach(items, id: \.stablePresentationID) { item in
                 MacPoster(item: item, appearance: appearance, captionView: captionView).frame(width: width)
             }
@@ -2234,36 +2241,73 @@ private struct MacLiveCard: View {
 
 extension EnvironmentValues {
     @Entry var macBrowserPath: Binding<NavigationPath>? = nil
-    @Entry var macRailInset: CGFloat = 28
+    @Entry var macHeroControlSize: ControlSize = .large
     @Entry var macPlaylistOrigin: VideoPlaylistPlaybackOrigin? = nil
 }
 
-struct MacRailPaging: Equatable {
-    let previous: CGFloat?
-    let next: CGFloat?
+struct MacRailLayout: Equatable {
+    static let inset: CGFloat = 28
+    let count: Int
+    let spacing: CGFloat
+    let cardWidth: CGFloat
+    var pitch: CGFloat { cardWidth + spacing }
 
-    init(offset: CGFloat, maximum: CGFloat, pitch: CGFloat, count: Int) {
-        // Move by complete cards, not by the viewport (which also includes the quarter-card cue).
-        let first = (min(max(0, offset), max(0, maximum)) / pitch).rounded()
-        previous = offset > 0.5 && maximum > 0.5 ? max(0, first - CGFloat(count)) * pitch : nil
-        next = maximum - max(0, offset) > 0.5 ? min(maximum, (first + CGFloat(count)) * pitch) : nil
+    init(width: CGFloat, preferredWidth: CGFloat, scale: CGFloat, gap: CGFloat = 16) {
+        spacing = gap * scale
+        // Fit complete slots, allowing up to 25% growth before adding another column.
+        let maximum = preferredWidth * 1.25 * scale
+        count = max(1, PlozzPlaceholderCapacity.cards(forWidth: width, cardWidth: maximum, spacing: spacing))
+        cardWidth = max(1, (width + spacing) / CGFloat(count) - spacing)
     }
 }
 
-private struct MacRailViewport: NSViewRepresentable {
-    @MainActor final class Reference {
-        weak var marker: NSView?
+struct MacRailPaging: Equatable {
+    let previous: Int?
+    let next: Int?
+    let nearEnd: Bool
+
+    init(first: Int, total: Int, count: Int) {
+        let end = max(0, total - count)
+        let first = min(end, max(0, first))
+        // The final page may overlap its predecessor. Back must restore that page's first card.
+        let back = first == end ? max(0, first - 1) / count * count : max(0, first - count)
+        previous = first > 0 ? back : nil
+        next = first < end ? min(end, first + count) : nil
+        nearEnd = end - first <= count / 2
     }
+}
 
-    let reference: Reference
+struct MacRailArrow: View {
+    let forward: Bool
+    let heading: Text
+    let rowHovered: Bool
+    let action: () -> Void
+    @Environment(\.themePalette) private var palette
+    @FocusState private var focused: Bool
+    @State private var hovered = false
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        reference.marker = view
-        return view
+    var body: some View {
+        let label = forward ? Text("Next") : Text("Previous")
+        Button(action: action) {
+            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
+                .font(.system(size: 18, weight: .light))
+                .foregroundStyle(palette.primaryText)
+                .frame(width: MacRailLayout.inset, height: 52)
+                .background {
+                    if hovered {
+                        RoundedRectangle(cornerRadius: 8).fill(palette.fill).padding(.horizontal, 2)
+                    }
+                }
+                .opacity(rowHovered || hovered || focused ? 1 : 0)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onHover { hovered = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityHint(heading)
     }
-
-    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 enum MacRailDestination {
@@ -2290,23 +2334,21 @@ struct MacCardRail<Cards: View>: View {
     let customTitle: String?
     var preferredWidth: CGFloat = 170
     var browse: MacRailDestination?
-    var itemCount: Int?
     var loadingCard: MacPosterSkeleton?
+    var loadMore: (@MainActor () async -> Void)?
     @ViewBuilder let cards: (CGFloat) -> Cards
-    @Environment(\.macRailInset) private var inset
+    private let inset = MacRailLayout.inset
     @Environment(\.macCardScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var direction
-    @State private var viewport = MacRailViewport.Reference()
     @State private var position = ScrollPosition()
-    @State private var paging: MacRailPaging?
-    @State private var viewportWidth: CGFloat = 900
+    @State private var first = 0
+    @State private var layoutRevision = 0
+    @State private var viewportWidth: CGFloat?
+    @State private var hovered = false
+    @State private var visible = false
 
     var body: some View {
-        let spacing = 16 * scale
-        let width = max(0, viewportWidth - inset)
-        let count = max(2, MediaRailLayout.wholeCards(available: width, preferredSlot: preferredWidth * scale, spacing: spacing))
-        let cardWidth = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing)
+        let layout = MacRailLayout(width: viewportWidth ?? 900, preferredWidth: preferredWidth, scale: scale)
         let heading = customTitle.map { Text(verbatim: $0) } ?? title
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -2319,78 +2361,74 @@ struct MacCardRail<Cards: View>: View {
                     .help("See all").accessibilityHint(heading)
                 }
                 Spacer(minLength: 0)
-                if loadingCard == nil, let paging, paging.previous != nil || paging.next != nil {
-                    Button { scroll(to: paging.previous) } label: {
-                        Label("Previous", systemImage: "chevron.backward").frame(width: 28, height: 24).contentShape(.rect)
-                    }
-                    .disabled(paging.previous == nil).help("Previous").accessibilityHint(heading)
-                    Button { scroll(to: paging.next) } label: {
-                        Label("Next", systemImage: "chevron.forward").frame(width: 28, height: 24).contentShape(.rect)
-                    }
-                    .disabled(paging.next == nil).help("Next").accessibilityHint(heading)
-                }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .frame(minHeight: 24)
-            .padding(.leading, inset)
-            .padding(.trailing, 28)
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: spacing) {
-                    if let loadingCard {
-                        ForEach(0..<PlozzPlaceholderCapacity.cards(forWidth: width, cardWidth: cardWidth, spacing: spacing),
-                                id: \.self) { _ in
-                            loadingCard.frame(width: cardWidth)
-                        }
-                    } else {
-                        cards(cardWidth)
+            .padding(.horizontal, inset)
+            Group(subviews: cards(layout.cardWidth)) { cells in
+                row(cells, layout: layout, heading: heading)
+            }
+        }
+        .onHover { hovered = $0 }
+    }
+
+    private func row(_ cells: SubviewsCollection, layout: MacRailLayout, heading: Text) -> some View {
+        let paging = MacRailPaging(first: first, total: cells.count, count: layout.count)
+        let placeholders = loadingCard == nil ? 0 : layout.count
+        let boundary = loadMore != nil && viewportWidth != nil && visible && paging.nearEnd ? cells.count : nil
+        return ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: layout.spacing) {
+                ForEach(cells) { $0 }
+                if let loadingCard {
+                    ForEach(0..<placeholders, id: \.self) { _ in
+                        loadingCard.frame(width: layout.cardWidth)
                     }
                 }
-                .scrollTargetLayout()
-                // A lazy stack can revise its width mid-page as the last cast cards appear.
-                .frame(width: itemCount.map { max(0, CGFloat($0) * (cardWidth + spacing) - spacing) }, alignment: .leading)
-                .background { MacRailViewport(reference: viewport).allowsHitTesting(false).accessibilityHidden(true) }
             }
-            .contentMargins(.leading, inset, for: .scrollContent)
-            .scrollDisabled(loadingCard != nil)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
-            .scrollPosition($position)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
-            .onScrollGeometryChange(for: MacRailPaging.self) { geometry in
-                // On macOS the scrollable size already includes the content margins
-                // and the sidebar safe area. Count them in the origin, not the travel distance.
-                MacRailPaging(offset: geometry.contentOffset.x + geometry.contentInsets.leading,
-                              maximum: geometry.contentSize.width - geometry.containerSize.width,
-                              pitch: cardWidth + spacing, count: count)
-            } action: { _, targets in paging = targets }
+            .scrollTargetLayout()
+            .id(layoutRevision)
+            .frame(width: max(0, CGFloat(cells.count + placeholders) * layout.pitch - layout.spacing), alignment: .leading)
+        }
+        .scrollDisabled(cells.isEmpty)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .scrollPosition($position)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+        .onScrollGeometryChange(for: Int.self) { geometry in
+            let offset = geometry.contentOffset.x + geometry.contentInsets.leading
+            return Int((offset / layout.pitch).rounded())
+        } action: { _, index in first = index }
+        .onChange(of: layout) { [first] _, layout in
+            guard first > 0 else { return }
+            // Offscreen slots retain their old widths in a scrolled lazy stack.
+            layoutRevision &+= 1
+            let last = max(0, cells.count - layout.count)
+            position.scrollTo(x: CGFloat(min(first, last)) * layout.pitch)
+        }
+        .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+        .task(id: boundary) {
+            if boundary != nil { await loadMore?() }
+        }
+        .clipped()
+        .padding(.horizontal, inset)
+        .overlay(alignment: .leading) {
+            if let previous = paging.previous {
+                MacRailArrow(forward: false, heading: heading, rowHovered: hovered) {
+                    scroll(to: CGFloat(previous) * layout.pitch)
+                }
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if let next = paging.next {
+                MacRailArrow(forward: true, heading: heading, rowHovered: hovered) {
+                    scroll(to: CGFloat(next) * layout.pitch)
+                }
+            }
         }
     }
 
-    private func scroll(to offset: CGFloat?) {
-        guard let offset else { return }
-        // With a sidebar, a short rail can lie entirely before document x = 0.
-        // SwiftUI sometimes drops the reverse command there. Use the native clip bounds directly.
-        if let scroll = viewport.marker?.enclosingScrollView, let document = scroll.documentView,
-           document.frame.width + scroll.contentInsets.left + scroll.contentInsets.right > scroll.contentSize.width {
-            let clip = scroll.contentView
-            let x = direction == .leftToRight
-                ? document.frame.minX - scroll.contentInsets.left + offset
-                : document.frame.maxX + scroll.contentInsets.right - clip.bounds.width - offset
-            let origin = CGPoint(x: x, y: clip.bounds.minY)
-            // AppKit suspends clip-view animations for fully occluded windows.
-            if reduceMotion || scroll.window?.occlusionState.contains(.visible) != true {
-                clip.scroll(to: origin)
-                scroll.reflectScrolledClipView(clip)
-            } else {
-                NSAnimationContext.runAnimationGroup { animation in
-                    animation.duration = 0.3
-                    animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    clip.animator().setBoundsOrigin(origin)
-                }
-            }
-            return
-        }
+    private func scroll(to offset: CGFloat) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
             if offset == 0 {
                 position.scrollTo(edge: .leading)
@@ -3368,7 +3406,7 @@ struct MacDetailCredits: View {
     var body: some View {
         if !credits.isEmpty {
             MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
-                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128, itemCount: credits.count) { width in
+                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 128) { width in
                     ForEach(credits) { credit in
                         let person = credit.person
                         MacPersonLink(route: MacPersonRoute(person: person, owner: owner), focus: focus, open: open) {

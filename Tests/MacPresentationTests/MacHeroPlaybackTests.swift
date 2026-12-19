@@ -314,7 +314,7 @@ final class MacHeroPlaybackTests: XCTestCase {
             await listener.requests.contains { $0.target.contains("SpecialFeatures") }
         }
         XCTAssertEqual(library.streamingOptions(for: item).quality, .hd1080High)
-        let more = CGPoint(x: 204, y: 480 - MacHero.detailHeight(width: 760, viewport: 480) + 38)
+        let more = CGPoint(x: 28 + 192 + 2 * 48 + 12 + 18, y: 480 - MacHero.detailHeight(width: 760, viewport: 480) + 42)
         func quality(_ title: String, checked: String) async throws {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -322,7 +322,10 @@ final class MacHeroPlaybackTests: XCTestCase {
         }
         try await quality("1080p · 8 Mbps", checked: "1080p · 20 Mbps")
         try await quality("Custom…", checked: "1080p · 8 Mbps")
-        try await wait("Missing custom quality editor") { window.attachedSheet?.firstResponder is NSTextView }
+        try await wait("Missing custom quality editor") {
+            guard let field = window.attachedSheet?.firstResponder as? NSTextView else { return false }
+            return field.isFieldEditor && field.string == "8000"
+        }
         let sheet = try XCTUnwrap(window.attachedSheet)
         let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
         XCTAssertEqual(editor.string, "8000")

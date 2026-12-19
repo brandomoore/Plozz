@@ -38,14 +38,24 @@ final class MacHeroBadgeTests: XCTestCase {
                          .init(source: .rottenTomatoes, value: 91, scale: .percent),
                          .init(source: .tmdb, value: 7.7, scale: .outOfTen)]
         let formats = MacHeroCopy.formats(for: movie, version: nil)
+        for resume in [false, true] {
+            movie.resumePosition = resume ? 900 : nil
+            let button = MacHeroPlay(item: movie, detail: true, version: nil, quality: .original)
+                .environment(session).environment(\.macHeroControlSize, .extraLarge)
+                .environment(\._accessibilityReduceTransparency, true)
+            let size = NSHostingView(rootView: button.fixedSize()).fittingSize
+            XCTAssertEqual(size.width, 192, accuracy: 2)
+            XCTAssertEqual(size.height, 36, accuracy: 2)
+        }
+        movie.resumePosition = nil
         let chips = MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: formats, detail: true)
         let bounds = NSHostingView(rootView: chips.fixedSize()).fittingSize
-        XCTAssertEqual(bounds.height, 18, accuracy: 1)
+        XCTAssertEqual(bounds.height, 13, accuracy: 1)
         XCTAssertLessThan(bounds.width, 220)
         let enlarged = MacHeroBadges(ratings: movie.ratings, familyGuidanceAge: nil, formats: formats,
-                                     textSize: .init(rawValue: 5), detail: true)
+                                     textSize: .init(rawValue: 5), detail: true, facts: "2025  ·  1h 30m")
         let wrapped = NSHostingView(rootView: enlarged.frame(width: 360).fixedSize(horizontal: false, vertical: true))
-        XCTAssertGreaterThan(wrapped.fittingSize.height, 2 * bounds.height, "Keep scores and formats on separate lines")
+        XCTAssertGreaterThan(wrapped.fittingSize.height, 2 * bounds.height, "Wrap enlarged metadata instead of clipping")
         for size in [CGSize(width: 540, height: 480), .init(width: 1240, height: 800), .init(width: 1440, height: 600)] {
             library.viewer.detailPage.settings.textSize = size.width == 540 ? .init(rawValue: 5) : .default
             let window = offscreenWindow(size: size)

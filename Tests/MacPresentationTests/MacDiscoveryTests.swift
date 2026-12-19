@@ -1,5 +1,6 @@
 import AppKit
 import CoreModels
+import DiscoveryBrowseKit
 import FeatureAuthCore
 import FeatureSearchCore
 import HomeBrowseKit
@@ -321,6 +322,92 @@ final class MacDiscoveryTests: XCTestCase {
         let retired = try await corners([.notInLibrary, .notInLibrary, .notInLibrary])
         XCTAssertEqual(retired, [connected[0], connected[0], connected[0], connected[3]])
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
+    private struct Trending: View {
+        let library: MacLibrary
+        let scope: MacDiscovery.Audience
+        let model: DiscoverBrowseModel
+
+        var body: some View {
+            ScrollView {
+                VStack {
+                    ForEach(model.visibleRows.prefix(1)) { row in
+                        MacDiscoverRail(library: library, scope: scope, model: model, row: row)
+                    }
+                }
+            }
+        }
+    }
+
+    func testVisibleDiscoverEdgeBackfillsFilteredPagesAndStopsUntilRetry() async throws {
+        let session = try await fixture(SeerRecordingHTTPClient())
+        let library = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(library.searchDiscovery?.audience)
+        var pages: [Int] = []
+        let model = DiscoverBrowseModel(store: .init(defaults: library.viewer.defaults), isCurrent: { true }) { _, page in
+            pages.append(page)
+            if pages == [1, 2, 3] { throw AppError.serverUnreachable }
+            let items = (0..<8).map { index in
+                var item = MediaItem(id: "\(page)-\(index)", title: "Movie \(page)-\(index)", kind: .movie)
+                item.isPlayed = page == 2 || page == 3
+                return item
+            }
+            return .init(items: items, nextPage: page < 4 ? page + 1 : nil)
+        }
+        model.filters.hideWatched = true
+        await model.loadMore(.trending)
+        let host = NSHostingView(rootView: Trending(library: library, scope: scope, model: model)
+            .environment(session).macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 490))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func horizontal(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, (scroll.documentView?.bounds.width ?? 0) > 1000 { return scroll }
+            return view.subviews.lazy.compactMap { horizontal($0) }.first
+        }
+        try await wait { host.layoutSubtreeIfNeeded(); return horizontal(host) != nil }
+        let rail = try XCTUnwrap(horizontal(host))
+        XCTAssertEqual(pages, [1])
+        let rect = rail.convert(rail.bounds, to: nil)
+        try click(window, at: .init(x: rect.maxX + 14, y: rect.midY))
+        try await wait { model.rows.first?.error != nil }
+        let retry = try await rendered("Try again", in: host)
+        XCTAssertEqual(pages, [1, 2, 3])
+        try click(window, at: retry)
+        try await wait { model.rows.first?.nextPage == nil }
+        XCTAssertEqual(pages, [1, 2, 3, 3, 4])
+        XCTAssertEqual(model.rows.first?.items.filter(model.filters.includes).count, 16)
+        try await wait { abs(rail.contentView.bounds.minX - rect.width - 16) < 1 }
+    }
+
+    func testDiscoverGridFillsAnEmptyFilteredPageWithoutFetchingPastTheVisibleEdge() async throws {
+        let session = try await fixture(SeerRecordingHTTPClient())
+        let library = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(library.searchDiscovery?.audience)
+        var pages: [Int] = []
+        let model = DiscoverBrowseModel(store: .init(defaults: library.viewer.defaults), isCurrent: { true }) { _, page in
+            pages.append(page)
+            let items = (0..<20).map { index in
+                var item = MediaItem(id: "\(page)-\(index)", title: "Title \(page)-\(index)", kind: .movie)
+                item.isPlayed = page == 1
+                return item
+            }
+            return .init(items: items, nextPage: page < 3 ? page + 1 : nil)
+        }
+        model.filters.hideWatched = true
+        await model.loadMore(.trending)
+        let host = NSHostingView(rootView: MacDiscoverGrid(library: library, scope: scope, model: model, feed: .trending)
+            .environment(session).macAppearance(session.appearance))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 760, height: 490))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try await rendered("Title 2-0", in: host)
+        XCTAssertEqual(pages, [1, 2])
     }
 
     func testMountedSearchShowsVerifiedDiscoveryRailAndRequestStatus() async throws {

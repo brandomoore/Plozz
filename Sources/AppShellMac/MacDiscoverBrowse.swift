@@ -130,23 +130,31 @@ private struct MacDiscoverFilters: View {
 }
 
 private extension DiscoverRow {
-    var awaitingFirstPage: Bool { displayedItems.isEmpty && error == nil && (isLoading || nextPage == 1) }
+    var awaitingFirstPage: Bool { displayedItems.isEmpty && error == nil && nextPage == 1 }
+    var canContinue: Bool { error == nil && nextPage != nil && nextPage != 1 }
 }
 
-private struct MacDiscoverRail: View {
+struct MacDiscoverRail: View {
     let library: MacLibrary
     let scope: MacDiscovery.Audience
     let model: DiscoverBrowseModel
     let row: DiscoverRow
     @Environment(\.macBrowserPath) private var path
 
+    private var loadMore: (@MainActor () async -> Void)? {
+        guard row.canContinue else { return nil }
+        return { await model.loadMoreVisibleItems(row.feed) }
+    }
+
     var body: some View {
         let items = row.displayedItems.filter(model.filters.includes)
-        if !items.isEmpty {
+        if !items.isEmpty || (row.error == nil && row.nextPage != nil) {
             let catalog = library.searchDiscovery?.seer
             MacCardRail(title: Text(row.feed.title), customTitle: nil,
-                        browse: .discovery(MacDiscoverGrid(library: library, scope: scope, model: model, feed: row.feed)),
-                        itemCount: items.count) { width in
+                        browse: items.isEmpty ? nil : .discovery(MacDiscoverGrid(
+                            library: library, scope: scope, model: model, feed: row.feed)),
+                        loadingCard: row.isLoading || items.isEmpty ? .init(captionView: .search, showsSubtitle: true) : nil,
+                        loadMore: loadMore) { width in
                 ForEach(items, id: \.stablePresentationID) { item in
                     MacPoster(item: item, source: String(localized: item.macDiscoveryStatus ?? "In Library"),
                               captionView: .search, catalog: catalog) { selected in
@@ -155,9 +163,7 @@ private struct MacDiscoverRail: View {
                     }.frame(width: width)
                 }
             }
-        } else if row.awaitingFirstPage {
-            MacCardRail(title: Text(row.feed.title), customTitle: nil,
-                        loadingCard: .init(captionView: .search, showsSubtitle: true)) { _ in EmptyView() }
+            .id(model.filters)
         } else {
             Text(row.feed.title).font(.title2.bold()).padding(.horizontal, 28)
         }
@@ -183,10 +189,29 @@ struct MacDiscoverGrid: View {
                         guard let path, library.searchDiscovery?.permits(scope) == true else { return }
                         library.openSearchItem(item, path: path)
                     }
+                    if row.canContinue {
+                        MacDiscoverGridEdge(model: model, feed: feed)
+                            .id(items.last?.stablePresentationID)
+                        if row.isLoading { MacPosterGridLoading(captionView: .search) }
+                    }
                     MacDiscoverFooter(model: model, row: row, empty: items.isEmpty)
                 }.padding(.vertical, 18)
             }
         } else { ContentUnavailableView("Discover unavailable", systemImage: "film") }
+    }
+}
+
+private struct MacDiscoverGridEdge: View {
+    let model: DiscoverBrowseModel
+    let feed: DiscoverFeed
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear.frame(height: 1)
+            .onScrollVisibilityChange { visible = $0 }
+            .task(id: visible) {
+                if visible { await model.loadMoreVisibleItems(feed) }
+            }
     }
 }
 
@@ -198,17 +223,10 @@ private struct MacDiscoverFooter: View {
 
     var body: some View {
         HStack {
-            if row.awaitingFirstPage {
-                EmptyView()
-            } else if row.isLoading || attempt != nil {
-                ProgressView().controlSize(.small)
-            } else if let error = row.error {
+            if let error = row.error {
                 Text(error.userMessage)
                 Button("Try again") { attempt = UUID() }
-            } else if row.nextPage != nil {
-                if row.nextPage == 1 { ProgressView().controlSize(.small) }
-                else { Button("Load More") { attempt = UUID() } }
-            } else if empty {
+            } else if empty, row.nextPage == nil, !row.isLoading {
                 Text("No matching titles")
                 if model.filters.activeCount > 0 { Button("Clear Filters") { model.filters = .init() } }
             }
@@ -216,8 +234,14 @@ private struct MacDiscoverFooter: View {
         .padding(.horizontal, 28)
         .task(id: attempt) {
             guard let attempt else { return }
-            if row.error != nil { await model.loadMore(row.feed) }
-            else { await model.loadMoreVisibleItems(row.feed) }
+            let end = row.items.last(where: model.filters.includes)?.stablePresentationID
+            await model.loadMore(row.feed)
+            // A successful retry can still leave the same filtered edge on screen.
+            if let updated = model.visibleRows.first(where: { $0.feed == row.feed }), updated.canContinue,
+               updated.nextPage != row.nextPage,
+               updated.items.last(where: model.filters.includes)?.stablePresentationID == end {
+                await model.loadMoreVisibleItems(row.feed)
+            }
             if self.attempt == attempt { self.attempt = nil }
         }
     }

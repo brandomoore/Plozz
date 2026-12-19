@@ -227,7 +227,7 @@ final class MacHomeBrowseTests: XCTestCase {
             window.contentView = host
             try await wait { host.layoutSubtreeIfNeeded(); return height > 0 }
             let count: CGFloat = width == 214 ? 1 : 2
-            let expected = (width - 12 * count) / (count + 0.25)
+            let expected = (width - 12 * (count - 1)) / count
             XCTAssertEqual(height, expected * 0.75, accuracy: 1)
         }
     }
@@ -610,7 +610,7 @@ final class MacHomeBrowseTests: XCTestCase {
                 return path.value.count == 2 && requests.contains { $0.target.contains("SpecialFeatures") }
             }
             try capture(host, reject ? "Watchlist-RejectedDetail" : "Watchlist-Detail")
-            try tap(166, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 38)
+            try tap(298, MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height) - 42)
             try await wait {
                 await server.requests.dropFirst(before).contains { $0.target.contains("/FavoriteItems/42") }
             }
