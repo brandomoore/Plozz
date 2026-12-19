@@ -1,5 +1,4 @@
 import AppShell
-import AVFAudio
 import CoreModels
 import CoreUI
 @testable import FeatureSettings
@@ -46,7 +45,6 @@ struct PlaybackReadAheadFixture: View {
             Group {
                 if ProcessInfo.processInfo.arguments.contains("--passthrough-settings-fixture") {
                     SettingsSearchLanding(targetID: "hdmi-audio-passthrough") { page }
-                        .environment(\.playbackOutputPorts, { [.HDMI] })
                 } else if ProcessInfo.processInfo.arguments.contains("--zoom-settings-fixture") {
                     SettingsSearchLanding(targetID: "default-video-zoom") {
                         page

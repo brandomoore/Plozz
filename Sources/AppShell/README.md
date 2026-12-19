@@ -53,7 +53,9 @@ Home mapping cannot opt into unavailable catalog titles.
   (`shouldStorePreferencesForCurrentUser`) for the `user-management`
   entitlement.
 - `AddAccountView` — first-run "add another server" flow that routes
-  into `FeatureDiscovery` and `FeatureAuth`.
+  into `FeatureDiscovery` and `FeatureAuth`. First-run provider selection,
+  diagnostics consent and mobile setup import use the shared `PlozzSetupWordmark`
+  without the launch mascot.
 - `LibraryDiscoveryModel` — per-account "what libraries does this server
   expose?" coordination.
 - `MediaItemActionCoordinator` — the cross-feature action bus (play,

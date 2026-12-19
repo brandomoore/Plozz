@@ -200,6 +200,7 @@ final class PlaybackReadAheadRemoteTests: XCTestCase {
         defer { app.terminate() }
         let row = app.buttons.matching(NSPredicate(format: "label == %@", "HDMI audio passthrough (Experimental)")).firstMatch
         XCTAssertTrue(waitUntil { self.hasFocus(row) })
+        XCTAssertTrue(row.isEnabled, "The saved preference must be editable without an HDMI receiver.")
         XCTAssertEqual(row.value as? String, "Off")
         for (option, accept, expected) in [
             ("Standard", false, "Off"), ("Standard", true, "Standard"),

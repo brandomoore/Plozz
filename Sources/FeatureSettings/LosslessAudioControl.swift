@@ -2,9 +2,6 @@
 import CoreModels
 import CoreUI
 import SwiftUI
-#if os(tvOS)
-import AVFAudio
-#endif
 
 public struct LosslessAudioControl: View {
     @AppStorage private var isEnabled: Bool
@@ -32,24 +29,10 @@ public struct LosslessAudioControl: View {
 }
 
 #if os(tvOS)
-extension EnvironmentValues {
-    @Entry package var playbackOutputPorts: @Sendable () -> [AVAudioSession.Port] = {
-        AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType)
-    }
-}
-
 struct HDMIAudioPassthroughControl: View {
     @AppStorage(HDMIAudioPassthrough.storageKey) private var mode = HDMIAudioPassthrough.off
-    @Environment(\.playbackOutputPorts) private var outputPorts
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var routeRevision = 0
-    @State private var hdmiOnly: Bool?
     @State private var pending: HDMIAudioPassthrough?
     @FocusState private var menuFocused: Bool
-
-    nonisolated static func isHDMIOnly(_ outputs: [AVAudioSession.Port]) -> Bool {
-        !outputs.isEmpty && outputs.allSatisfy { $0 == .HDMI }
-    }
 
     var body: some View {
         SettingsDescribedControl {
@@ -62,35 +45,14 @@ struct HDMIAudioPassthroughControl: View {
             }
             .accessibilityIdentifier("hdmi-audio-passthrough")
             .focused($menuFocused)
-            .disabled(hdmiOnly != true)
         } description: {
-            if hdmiOnly == false {
-                Text("Passthrough is inactive. Switch audio output to HDMI to use your saved setting.")
-            } else {
-                Text("Sends supported audio to your receiver for decoding. Turn off Continuous Audio Connection in Apple TV settings.")
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
-            routeRevision += 1
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { routeRevision += 1 }
-        }
-        .task(id: routeRevision) {
-            let available = await Task.detached(priority: .userInitiated) { [outputPorts] in
-                Self.isHDMIOnly(outputPorts())
-            }.value
-            guard !Task.isCancelled else { return }
-            hdmiOnly = available
-            if !available { pending = nil }
+            Text("Standard: AC-3, E-AC-3 and DTS core. The lossless option also tries TrueHD and DTS-HD.\nRequires HDMI as the only audio output. Turn off Continuous Audio Connection in Apple TV settings.")
         }
         .alert("Enable experimental passthrough?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { choice in
             Button("Cancel", role: .cancel) {}
-            Button("Enable") {
-                if hdmiOnly == true { mode = choice }
-            }
+            Button("Enable") { mode = choice }
         } message: { choice in
             if choice == .includeLossless {
                 Text("Connect Apple TV directly to a compatible receiver. TrueHD and DTS-HD may produce loud static or no sound. Lower the receiver volume before playing.")
@@ -99,7 +61,7 @@ struct HDMIAudioPassthroughControl: View {
             }
         }
         .onChange(of: pending) { _, choice in
-            if choice == nil, hdmiOnly == true { menuFocused = true }
+            if choice == nil { menuFocused = true }
         }
     }
 

@@ -735,7 +735,7 @@ choice in Playback → Audio. It defaults to **Off**. Selecting **Standard** fro
 Off or switching to **Include lossless formats** requires confirmation; cancelling
 keeps the previous choice. The setting applies to the next on-demand playback.
 It never changes the decoded fallback or syncs to another receiver.
-An empty, mixed or wireless route disables the menu without clearing the choice.
+The menu stays editable on all outputs. Passthrough requires HDMI as the only audio output.
 Returning to HDMI alone lets a reloadable title retry the selected format.
 See [receiver requirements and limitations](../../docs/playback-engines.md#experimental-hdmi-audio-passthrough).
 
