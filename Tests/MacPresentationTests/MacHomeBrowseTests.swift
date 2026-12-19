@@ -610,6 +610,102 @@ final class MacHomeBrowseTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.hasPrefix("/Videos/123/stream.ts") })
     }
 
+    func testSavedMultiviewRestoresBeyondHomePreviewAndReusesPlayingSideChannel() async throws {
+        let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
+        let count = HomeLiveTVSnapshot.maximumCandidateCount + 2
+        let server = try LoopbackHTTPServer { request in
+            let second = request.target.contains("UserId=second")
+            let path = request.target.prefix { $0 != "?" }
+            if path == "/LiveTv/Channels" {
+                let items = (1...count).map { number in
+                    #"{"Id":"\#(number)","Name":"\#(second ? "East" : "West") \#(number)","ChannelNumber":"\#(number)"}"#
+                }
+                return .json(#"{"Items":[\#(items.joined(separator: ","))]}"#)
+            }
+            if path.hasSuffix("/PlaybackInfo") {
+                let id = (second ? "east-" : "west-") + path.split(separator: "/")[1]
+                return .json(#"{"PlaySessionId":"\#(id)","MediaSources":[{"Id":"station","LiveStreamId":"\#(id)","Container":"ts","SupportsDirectStream":true}]}"#)
+            }
+            if path.hasSuffix("/stream.ts") {
+                return .init(headers: ["Content-Type": "video/mp2t"], body: media, liveDuration: .seconds(20))
+            }
+            return .init(status: 204)
+        }
+        addTeardownBlock { await server.stop() }
+        let address = try await server.start()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let storage = InMemorySecureStore()
+        let original = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        original.restore { store }
+        for id in ["second", "first"] {
+            original.choosingServer = true
+            let server = MediaServer(id: id, name: id, baseURL: address, provider: .jellyfin)
+            try original.connect(.init(server: server, userID: id, userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        }
+        let firstRoot = try XCTUnwrap(original.library)
+        let sources = [firstRoot] + firstRoot.additional
+        for source in sources { source.liveTV = .init(status: .available, channelCount: count) }
+        for source in sources {
+            let discovery = try await source.guideDiscovery(refresh: false)
+            let channels = try await discovery.lineup(from: source.liveTVProvider())
+            _ = try await firstRoot.liveCatalog.guide(channels, for: source, supportsGuide: false)
+        }
+        let catalog = firstRoot.liveCatalog
+        let ids = try ["East \(count)", "West 1", "West \(count)"].map { name in
+            try XCTUnwrap(catalog.model.channels.first { $0.name == name }?.id)
+        }
+        let favorite = LiveTVMultiviewFavorite(name: "Rivers", channelIDs: ids, layout: .corner,
+                                              corner: .topLeading, insetSize: .small)
+        XCTAssertTrue(catalog.model.saveMultiviewFavorite(favorite))
+        firstRoot.deactivate()
+
+        let session = MacSession(defaults: defaults, initialVolume: 0, liveTVStorage: storage)
+        session.restore { store }
+        let root = try XCTUnwrap(session.library)
+        defer { session.closePlayer(); root.deactivate() }
+        for source in [root] + root.additional { source.liveTV = .init(status: .available, channelCount: count) }
+        session.liveBuffer = .tenSeconds
+        await root.liveCatalog.loadHome()
+        let model = root.liveCatalog.model
+        XCTAssertNil(model.channel(id: ids[0]))
+        XCTAssertNil(model.channel(id: ids[2]))
+        let saved = try XCTUnwrap(model.favoriteMultiviews.first)
+        XCTAssertEqual(saved, favorite)
+        session.tune(try XCTUnwrap(root.liveCatalog.route(for: ids[1])))
+        try await wait { session.player != nil || session.failure != nil }
+        let side = try XCTUnwrap(session.player)
+        let live = try XCTUnwrap(session.livePlayback)
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        window.contentView = NSHostingView(rootView: MacLiveWorkspace(playback: live).environment(session))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait { model.recentChannelIDs.first == ids[1] }
+        let coordinator = live.coordinator
+        let retained = try XCTUnwrap(coordinator.audiblePane?.preparation.current?.id)
+        XCTAssertTrue(coordinator.begin())
+        await live.restore(saved)
+        try await wait { live.players.count == 3 && live.players.values.allSatisfy { $0.engine.hasFirstFrameReadyForDisplay } }
+        XCTAssertTrue(coordinator.matches(saved))
+        XCTAssertEqual(coordinator.audiblePane?.channel?.id, ids[0])
+        XCTAssertEqual(session.player?.title, "East \(count)")
+        XCTAssertTrue(live.players[retained] === side)
+        XCTAssertTrue(live.players.values.allSatisfy { $0.engine.volume == 0 })
+        XCTAssertEqual(coordinator.panes.map { $0.preparation.current?.accountID },
+                       [root.additional.first?.account.id, root.account.id, root.account.id])
+        let requests = await server.requests.map(\.target)
+        XCTAssertEqual(requests.filter { $0.contains("PlaybackInfo") }.count, 3)
+        XCTAssertEqual(requests.filter { $0.hasPrefix("/Items/1/PlaybackInfo") }.count, 1)
+        session.suspendCloudViewer()
+        await coordinator.pendingCleanup().value
+        XCTAssertTrue(live.players.isEmpty)
+        XCTAssertNil(session.player)
+        let closed = await server.requests.filter { $0.target.hasPrefix("/LiveStreams/Close?") }
+        XCTAssertEqual(closed.count, 3)
+    }
+
     func testMountedMultiviewKeepsAudibleRendererAndDrainsReplacedAndLateTuners() async throws {
         let media = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "iptv", withExtension: "ts")))
         let gate = AsyncStream.makeStream(of: Void.self)

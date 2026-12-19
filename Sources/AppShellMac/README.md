@@ -795,7 +795,9 @@ the engine adapter, not the touch transport's 200 ms coalescing window.
 Each cycle seeks to 11, 3, 24 and 7 seconds. `PLAYBACK_COMPARE` reports `frame`
 at the first ready decoded picture, `seek` at a decoded picture within half a
 second of the target, and `advancing` from the command through another quarter
-second of decoded video. The transport clock must also land and advance. Native
+second of decoded video. `returned` measures the seek call, and `frameWait`
+measures the remaining wait for the target picture. Neither alone represents
+the user-visible seek. The transport clock must also land and advance. Native
 samples use AVPlayer video output mapped to source time. Software samples use
 frames queued after the renderer flush and due on the presentation timebase.
 Neither measures physical display latency. Keep first and warm starts separate,
@@ -843,6 +845,22 @@ skipping the required video checks. A same-server resume does not prove a
 server switch. For deterministic cross-server history coverage, run
 `MacHeroPlaybackTests/testMergedHomePlaysLocalCopyAtRemoteHistoryPosition`.
 These tests do not replace visible fullscreen, input or scrolling checks.
+
+`MacPlaybackTests/testLiveScopedSources` checks a comma-separated selection
+in `PLOZZ_MAC_TEST_SOURCES`. Run each source alone and repeat with all connected.
+Set `PLOZZ_MAC_TEST_FORMAT` to `mp4` (default) or `mkv`. Each video must use the
+selected account, play through the expected demuxer and advance after seeking.
+Subsonic plays a track instead. This is sequential playback in one viewer, not
+simultaneous live tuners or a quality-switch test.
+
+Use the same one-run broker. Jellyfin, Emby and Plex use their `combined/`
+routes. For `smb`, `nfs`, `webdav`, `ftp`, `ftps` and `sftp`, return the
+[scoped share configuration](../../docs/provider-playback-tests.md#private-broker-contract)
+at the source name, rooted at a small read-only fixture folder. The test browses
+up to twelve folders without indexing them. `subsonic` requires a base URL and
+test login. `silo` requires a base URL, device ID, username, profile name and
+fresh test token pair; the broker must revoke its session after the run.
+Never reuse a household session. Missing fixtures are not passing coverage.
 
 ### Separate music and scrolling workloads
 

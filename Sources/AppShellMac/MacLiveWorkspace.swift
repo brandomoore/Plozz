@@ -54,6 +54,7 @@ struct MacLiveWorkspace: View {
         }
         .onChange(of: coordinator.panes.map { $0.preparation.current?.id }) { playback.synchronize() }
         .onChange(of: coordinator.audiblePaneID) { playback.synchronize() }
+        .onChange(of: coordinator.audiblePane?.preparation.failure) { playback.synchronize() }
         .onChange(of: playback.catalog.model.effectiveHiddenChannelIDs) { session.recheckLiveTVAccess() }
         .onChange(of: session.library?.liveTVAccounts.map(\.liveAuthorizationID)) { session.recheckLiveTVAccess() }
         .onChange(of: tiled) {

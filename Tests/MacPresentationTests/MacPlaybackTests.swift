@@ -5,6 +5,9 @@ import DownloadRuntime
 import FeatureAuthCore
 @testable import MediaDownloads
 import FeatureShareOnboarding
+import ProviderShare
+import ProviderSilo
+import ProviderSubsonic
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -820,6 +823,165 @@ final class MacPlaybackTests: XCTestCase {
     func testLiveEmby() async throws { try await exerciseServer(.emby) }
     func testLivePlex() async throws { try await exerciseServer(.plex) }
 
+    func testLiveScopedSources() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let selection = environment["PLOZZ_MAC_TEST_SOURCES"], environment["PLOZZ_MAC_TEST_BROKER"] != nil else {
+            throw XCTSkip("Requires an explicit internal source selection and broker.")
+        }
+        let names = selection.split(separator: ",").map(String.init)
+        let format = environment["PLOZZ_MAC_TEST_FORMAT"] ?? "mp4"
+        let allowed = Set(["smb", "nfs", "webdav", "ftp", "ftps", "sftp", "subsonic", "silo", "jellyfin", "emby", "plex"])
+        guard ["mp4", "mkv"].contains(format), !names.isEmpty, Set(names).count == names.count,
+              Set(names).isSubset(of: allowed) else {
+            throw AppError.invalidResponse
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let secure = InMemorySecureStore()
+        let state = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: secure, mediaCredentialVault: MediaCredentialVault(secureStore: secure),
+                                 credentialJournal: try CredentialMutationJournal(store: state))
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state, liveTVStorage: InMemorySecureStore())
+        session.restore { store }
+        defer { session.cancelPreparation(); session.closePlayer(); session.library?.deactivate() }
+        var accounts: [(String, String)] = []
+        var stage = "setup"
+        do {
+            for name in names {
+                stage = "\(name) sign-in"
+                session.choosingServer = true
+                if let kind = ProviderKind(rawValue: name), [.jellyfin, .emby, .plex].contains(kind) {
+                    try session.connect(try await login(kind, route: "combined"))
+                } else if name == "silo" {
+                    let config: SiloFixture = try await brokerConfiguration(name)
+                    let auth = SiloAuthentication(baseURL: config.baseURL)
+                    guard config.tokens.user.username == config.username, config.tokens.expires_in > 360 else {
+                        throw AppError.accessRestricted
+                    }
+                    let profiles = try await auth.profiles(token: config.tokens.access_token)
+                    let matches = profiles.filter { $0.name == config.profile }
+                    guard matches.count == 1, let profile = matches.first, !profile.has_pin, !profile.is_child else {
+                        throw AppError.accessRestricted
+                    }
+                    try session.connect(try await auth.makeSession(tokens: config.tokens, profile: profile,
+                                                                  profileToken: nil, deviceID: config.deviceID))
+                } else {
+                    let config: LivePlaybackConfiguration = try await brokerConfiguration(name)
+                    if name == "subsonic" {
+                        let login = try await SubsonicProvider.signIn(address: config.required(config.baseURL?.absoluteString),
+                            username: config.required(config.username), password: config.required(config.password),
+                            usesAPIKey: false, deviceID: suite)
+                        try session.connect(login)
+                    } else {
+                        let folder = ["ftp", "ftps", "webdav"].contains(name) ? config.baseURL?.path : config.path
+                        guard let path = folder, !path.split(separator: "/").contains(".."),
+                              !path.split(separator: "/").isEmpty else { throw AppError.accessRestricted }
+                        try session.connectShare { service in
+                            try config.prepareShare(name, service: service, library: .init(name: name, contentType: .personalVideos))
+                        }
+                    }
+                }
+                accounts.append((name, try XCTUnwrap(session.library).account.id))
+            }
+            let root = try XCTUnwrap(session.library)
+            guard root.additional.count + 1 == names.count else { throw AppError.accessRestricted }
+            root.viewer.playback.settings.versionSelectionMode = .serverOrder
+            for (name, id) in accounts {
+                stage = "\(name) browse"
+                guard let owner = root.source(id), owner.authorized else { throw AppError.accessRestricted }
+                owner.libraries = try await owner.provider.libraries()
+                var expectedFile: String?
+                let music = owner.provider as? any MusicProvider
+                if name == "subsonic", let music {
+                    let albums = try await music.musicItems(in: "", kind: .album, page: .init(limit: 3))
+                    let album = try XCTUnwrap(albums.albums.first)
+                    let section = try XCTUnwrap(owner.libraries.first(where: \.isMusic))
+                    let scope = MacMusicScope(owner: owner, provider: music, section: section)
+                    let tracks = try await scope.tracks(in: album.id, playlist: false, session: session)
+                    guard tracks.first?.sourceAccountID == id else { throw AppError.accessRestricted }
+                    scope.play(tracks, startingAt: 0, in: session)
+                } else {
+                    let (detail, version) = try await scopedVideo(owner, format: format)
+                    guard detail.sourceAccountID == id else { throw AppError.accessRestricted }
+                    expectedFile = owner.provider.kind == .mediaShare ? ShareProvider.exactFileRelativePath(for: detail) : version?.id
+                    session.play(detail, version: version, restart: true)
+                }
+                stage = "\(name) negotiation"
+                try await eventually("Source negotiation timed out", timeout: .seconds(35)) { !session.busy }
+                let player = try XCTUnwrap(session.player)
+                defer { session.closePlayer() }
+                switch player.request?.playbackSource {
+                case .networkFile(let locator):
+                    guard locator.accountID == id, owner.provider.kind == .mediaShare,
+                          locator.relativePath == expectedFile else { throw AppError.accessRestricted }
+                case .authenticatedHTTP(let locator):
+                    guard locator.accountID == id, locator.provider == owner.provider.kind,
+                          expectedFile == nil || locator.mediaSourceID == expectedFile,
+                          locator.credentialRevision == owner.account.credentialRevision else { throw AppError.accessRestricted }
+                default: throw AppError.invalidResponse
+                }
+                guard player.volume == 0 else { throw AppError.invalidResponse }
+                stage = "\(name) playback"
+                let window = offscreenWindow(size: .init(width: 960, height: 540))
+                window.contentView = NSHostingView(rootView: MacPlayerView(player: player, close: session.closePlayer))
+                window.orderBack(nil)
+                defer { window.close() }
+                try await eventually("No advancing media", timeout: .seconds(40)) {
+                    player.state == .playing && (player.isMusic || player.engine.hasFirstFrameReadyForDisplay)
+                        && player.engine.currentTime > 0.5
+                }
+                if !player.isMusic {
+                    let demuxers = try XCTUnwrap(player.engine.sourceContainerFormat).lowercased().split(separator: ",")
+                    guard demuxers.contains(format == "mkv" ? "matroska" : "mp4") else { throw AppError.invalidResponse }
+                }
+                guard player.engine.volume == 0 else { throw AppError.invalidResponse }
+                let target = min(12, player.engine.duration / 2)
+                guard target > 2 else { throw AppError.invalidResponse }
+                stage = "\(name) seek"
+                let seek = try XCTUnwrap(player.seek(target))
+                await seek.value
+                guard abs(player.engine.currentTime - target) < 0.5 else { throw AppError.invalidResponse }
+                try await eventually("Seek did not advance") {
+                    player.state == .playing && player.engine.currentTime > target + 0.3 && player.engine.currentTime < target + 3
+                }
+                session.closePlayer()
+                await player.stop()?.value
+                guard session.library === root, session.player == nil, player.engine.state == .idle else {
+                    throw AppError.invalidResponse
+                }
+                print("MAC_LIVE scoped \(name) sources=\(names.count) format=\(player.isMusic ? "music" : format) playback/seek/stop=passed")
+            }
+        } catch {
+            XCTFail("Scoped playback failed during \(stage): \(type(of: error))")
+        }
+    }
+
+    private func scopedVideo(_ owner: MacLibrary, format: String) async throws -> (MediaItem, MediaVersion?) {
+        if let share = owner.provider as? ShareProvider {
+            var folders = [share.fileBrowserLibrary.id]
+            for _ in 0..<12 {
+                guard !folders.isEmpty else { break }
+                let page = try await share.items(in: folders.removeFirst(), kind: .folder, page: .init(limit: 30))
+                if let file = page.items.first(where: { $0.kind == .video && $0.id.lowercased().hasSuffix(".\(format)") }) {
+                    return (try await owner.detail(for: file.taggingSource(owner.account.id)), nil)
+                }
+                folders += page.items.filter { $0.kind == .folder }.map(\.id)
+            }
+        } else {
+            let movies = try XCTUnwrap(owner.libraries.first { $0.kind == .movie })
+            let page = try await owner.provider.items(in: movies.id, kind: .movie, page: .init(limit: 40))
+            for item in page.items where item.kind == .movie && (item.runtime ?? 0) > 30 {
+                let detail = try await owner.playbackInventory(for: item)
+                if let version = detail.versions.first(where: {
+                    !$0.isExternalSource && containerFormat($0.container, $0.fileName) == format
+                }) { return (detail, version) }
+                if containerFormat(detail.mediaInfo?.container, detail.mediaInfo?.fileName) == format { return (detail, nil) }
+            }
+        }
+        throw AppError.notFound
+    }
+
     private func livePlaybackWindow(_ session: MacSession, viewer: MacViewer) -> NSPanel {
         viewer.heroBackground.settings.trailerSources = .off
         viewer.playback.settings.versionSelectionMode = .serverOrder
@@ -931,6 +1093,14 @@ final class MacPlaybackTests: XCTestCase {
         XCTFail("The sixth song did not sustain playback while earlier requests were pending")
     }
 
+    private struct SiloFixture: Decodable {
+        let baseURL: URL
+        let deviceID: String
+        let username: String
+        let profile: String
+        let tokens: SiloTokenPair
+    }
+
     private struct Connection: Decodable {
         let baseURL: URL
         let username: String
@@ -940,19 +1110,23 @@ final class MacPlaybackTests: XCTestCase {
         let token: String?
     }
 
-    private func login(_ kind: ProviderKind, route: String? = nil) async throws -> UserSession {
+    private func brokerConfiguration<Value: Decodable>(_ name: String, route: String? = nil) async throws -> Value {
         guard let address = ProcessInfo.processInfo.environment["PLOZZ_MAC_TEST_BROKER"], !address.isEmpty else {
             throw XCTSkip("An authorized internal server broker is required.")
         }
         guard let broker = URL(string: address), broker.scheme == "http", broker.host == "127.0.0.1",
               broker.user == nil, broker.password == nil, broker.query == nil else { throw AppError.invalidResponse }
         let endpoint = route.map { broker.appendingPathComponent($0) } ?? broker
+        let client = URLSession(configuration: .ephemeral)
+        defer { client.invalidateAndCancel() }
+        let (bytes, response) = try await client.data(from: endpoint.appendingPathComponent(name))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppError.invalidResponse }
+        return try JSONDecoder().decode(Value.self, from: bytes)
+    }
+
+    private func login(_ kind: ProviderKind, route: String? = nil) async throws -> UserSession {
         do {
-            let client = URLSession(configuration: .ephemeral)
-            defer { client.invalidateAndCancel() }
-            let (bytes, response) = try await client.data(from: endpoint.appendingPathComponent(kind.rawValue))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppError.invalidResponse }
-            let config = try JSONDecoder().decode(Connection.self, from: bytes)
+            let config: Connection = try await brokerConfiguration(kind.rawValue, route: route)
             let server = MediaServer(id: config.serverID ?? "test", name: "Test", baseURL: config.baseURL, provider: kind)
             let login: UserSession
             if kind == .plex {
@@ -964,6 +1138,8 @@ final class MacPlaybackTests: XCTestCase {
             }
             guard login.userName == config.username else { throw AppError.unauthorized }
             return login
+        } catch let skip as XCTSkip {
+            throw skip
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as AppError {
@@ -1182,12 +1358,13 @@ final class MacPlaybackTests: XCTestCase {
         if !card.usesPlaybackOriginForHistory { print("MAC_LIVE automatic history skipped=no-origin-on-selected-card") }
     }
 
+    private func containerFormat(_ container: String?, _ fileName: String?) -> String? {
+        let ext = fileName.map { ($0 as NSString).pathExtension.lowercased() }
+        if ext == "mp4" || ext == "mkv" { return ext }
+        return container?.lowercased()
+    }
+
     private func exerciseContainers(_ owner: MacLibrary, root: MacLibrary, session: MacSession, seed: MediaItem?) async throws {
-        func format(_ container: String?, _ fileName: String?) -> String? {
-            let ext = fileName.map { ($0 as NSString).pathExtension.lowercased() }
-            if ext == "mp4" || ext == "mkv" { return ext }
-            return container?.lowercased()
-        }
         let kind = owner.provider.kind.rawValue
         var missing: Set<String> = ["mp4", "mkv"]
         var candidates = [seed].compactMap { $0 }
@@ -1206,14 +1383,14 @@ final class MacPlaybackTests: XCTestCase {
                 inventory = Array(batch)
             }
             for candidate in inventory {
-                let containers = candidate.versions.compactMap { format($0.container, $0.fileName) }
-                    + [format(candidate.mediaInfo?.container, candidate.mediaInfo?.fileName)].compactMap { $0 }
+                let containers = candidate.versions.compactMap { containerFormat($0.container, $0.fileName) }
+                    + [containerFormat(candidate.mediaInfo?.container, candidate.mediaInfo?.fileName)].compactMap { $0 }
                 guard !missing.isDisjoint(with: containers) else { continue }
                 let detail = try await owner.playbackInventory(for: candidate)
                 guard detail.id == candidate.id, !detail.opensExternalSource else { continue }
                 for target in missing.sorted() {
-                    let version = detail.versions.first { format($0.container, $0.fileName) == target && !$0.isExternalSource }
-                    guard version != nil || format(detail.mediaInfo?.container, detail.mediaInfo?.fileName) == target else { continue }
+                    let version = detail.versions.first { containerFormat($0.container, $0.fileName) == target && !$0.isExternalSource }
+                    guard version != nil || containerFormat(detail.mediaInfo?.container, detail.mediaInfo?.fileName) == target else { continue }
                     let selected = seed.flatMap { $0.id == detail.id ? $0 : nil } ?? detail
                     try await exerciseVideo(selected, version: version, format: target, owner: owner, root: root, session: session)
                     missing.remove(target)

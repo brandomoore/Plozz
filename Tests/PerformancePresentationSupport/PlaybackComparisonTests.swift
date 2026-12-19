@@ -120,6 +120,7 @@ final class PlaybackComparisonTests: XCTestCase {
                 #else
                 await player.seek(to: target)
                 #endif
+                let returned = seek.duration(to: .now)
                 try await waitFor { decode() && abs(decoded - target) < 0.5 }
                 let elapsed = seek.duration(to: .now)
                 let landed = decoded
@@ -129,7 +130,7 @@ final class PlaybackComparisonTests: XCTestCase {
                 XCTAssertLessThan(decoded - landed, 1.5)
                 try await waitFor { ready() && engine.currentTime > landed + 0.25 }
                 XCTAssertEqual(engine.volume, 0)
-                print("PLAYBACK_COMPARE cycle=\(cycle) target=\(target) seek=\(elapsed) advancing=\(advancing) landed=\(landed) advanced=\(decoded)")
+                print("PLAYBACK_COMPARE cycle=\(cycle) target=\(target) seek=\(elapsed) advancing=\(advancing) landed=\(landed) advanced=\(decoded) returned=\(returned) frameWait=\(elapsed - returned)")
             }
             XCTAssertTrue(engine.nativePlayerLayer?.player?.currentItem === item)
             let events = item?.accessLog()?.events ?? []

@@ -131,7 +131,10 @@ final class MacLivePlayback {
                 coordinator.playbackFailed(pane.id, preparedID: stream.id)
             }
         }
-        if coordinator.audiblePane?.preparation.current == nil, coordinator.audiblePane?.preparation.isPreparing != true,
+        // Restore selects the saved main picture before its preparation task starts.
+        // Don't steal that selection for a side channel that already has a renderer.
+        if let audible = coordinator.audiblePane, audible.preparation.current == nil,
+           audible.requestedChannel == nil || audible.preparation.failure != nil,
            let next = coordinator.panes.first(where: { $0.preparation.current != nil }) {
             coordinator.selectAudio(next.id)
         }

@@ -180,6 +180,7 @@ targets:
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/PerformancePresentationSupport/PlaybackComparisonTests.swift
+      - path: Tests/PerformancePresentationSupport/LivePlaybackConfiguration.swift
       - path: Tests/PerformancePresentationSupport/MusicLandingComparisonTests.swift
       - path: Tests/PerformancePresentationSupport/ProviderReconciliationTests.swift
       - path: Tests/TestSupportNetworking/LoopbackHTTPServer.swift
