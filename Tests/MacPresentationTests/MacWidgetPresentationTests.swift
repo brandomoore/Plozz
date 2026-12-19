@@ -1,4 +1,4 @@
-import CoreModels
+@testable import CoreModels
 import SwiftUI
 import WidgetKit
 import XCTest
@@ -9,6 +9,21 @@ typealias HomeWidgetStore = CoreModels.HomeWidgetStore
 
 @MainActor
 final class MacWidgetPresentationTests: XCTestCase {
+    func testMacWidgetGroupsKeepReleasePreviewAndIPadViewersSeparate() {
+        let app = "com.thatcube.Plozz"
+        let preview = app + ".Mac"
+        let releaseGroup = "ABCDE12345." + app
+        let previewGroup = "ABCDE12345." + preview
+        let iPadGroup = "group." + app
+        for suffix in ["", ".Widgets"] {
+            XCTAssertEqual(HomeWidgetStore.macGroup(bundleID: app + suffix, groups: [iPadGroup, previewGroup, releaseGroup]), releaseGroup)
+            XCTAssertEqual(HomeWidgetStore.macGroup(bundleID: preview + suffix, groups: [releaseGroup, previewGroup]), previewGroup)
+            XCTAssertNil(HomeWidgetStore.macGroup(bundleID: app + suffix, groups: [iPadGroup, previewGroup]))
+            XCTAssertNil(HomeWidgetStore.macGroup(bundleID: preview + suffix, groups: [releaseGroup]))
+            XCTAssertNil(HomeWidgetStore.macGroup(bundleID: app + ".other" + suffix, groups: [releaseGroup]))
+        }
+    }
+
     func testBothShelvesRenderScopedLinksAndScheduleExpiryInEveryMacFamily() throws {
         let now = Date()
         let image = ImageRenderer(content: Color.indigo.frame(width: 160, height: 90))

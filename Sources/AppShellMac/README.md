@@ -1,10 +1,11 @@
 # Native Mac app
 
-`PlozzMac` is a development target for macOS 15 and later. It is separate from
-the iPad app running on Apple silicon. Generate the project with
+`PlozzMac` is the native target for macOS 15 and later. Generate the project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
-It is not a distribution target.
+Debug builds use `com.thatcube.Plozz.Mac` for the separate Preview. Release
+builds use `com.thatcube.Plozz` for the existing App Store Connect record.
+The current iOS/tvOS Fastlane lanes do not distribute the Mac target.
 
 `AppShellMac` owns the sidebar, navigation paths, media presentation and native
 menus. It uses the shared sign-in models, account store, provider APIs and
@@ -57,8 +58,10 @@ release. Hidden libraries and titles, offline mode, Kids profiles and PIN
 challenges restrict what can appear. The extension reads expiring snapshots,
 not server credentials. Each click is checked against the current viewer.
 
-`PlozzMac` embeds `PlozzMacWidgets.appex`. Both use the native Mac App Group
-`$(DEVELOPMENT_TEAM).com.thatcube.Plozz.Mac`, separate from the iPad container.
+`PlozzMac` embeds `PlozzMacWidgets.appex`, whose bundle ID adds `.Widgets` to
+the app ID. Both use `$(DEVELOPMENT_TEAM).$(PLOZZ_MAC_APP_ID)` for the native
+Mac App Group. Preview and Release never share snapshots with each other or
+with the iPad app's `group.com.thatcube.Plozz` container.
 The widget needs the sandbox and group, not the app's network, iCloud or push
 entitlements. Verify both signed bundles when changing the target configuration.
 

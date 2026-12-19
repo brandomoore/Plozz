@@ -52,8 +52,10 @@ settings:
   configs:
     Debug:
       PLOZZ_DEV_FEATURE: "$(PLOZZ_DEV_FEATURE_LABEL)"
+      PLOZZ_MAC_APP_ID: com.thatcube.Plozz.Mac
     Release:
       PLOZZ_DEV_FEATURE: ""
+      PLOZZ_MAC_APP_ID: com.thatcube.Plozz
 
 # Local Swift package providing all modular feature/code libraries.
 packages:
@@ -87,7 +89,7 @@ targets:
         CFBundleDisplayName: Plozz
         LSApplicationCategoryType: public.app-category.entertainment
         CFBundleURLTypes:
-          - CFBundleURLName: com.thatcube.Plozz.Mac.deeplink
+          - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).deeplink"
             CFBundleURLSchemes:
               - ${PLOZZ_URL_SCHEME}
               - plozz-pair
@@ -115,7 +117,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID)"
         CODE_SIGN_ENTITLEMENTS: App/PlozzMac/PlozzMac.entitlements
         PRODUCT_NAME: PlozzMac
         GENERATE_INFOPLIST_FILE: YES
@@ -704,7 +706,7 @@ targets:
     sources: *homeWidgetSources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.Mac.Widgets
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PLOZZ_MAC_APP_ID).Widgets"
         TARGETED_DEVICE_FAMILY: ""
         INFOPLIST_FILE: Widgets/Info.plist
         GENERATE_INFOPLIST_FILE: NO
