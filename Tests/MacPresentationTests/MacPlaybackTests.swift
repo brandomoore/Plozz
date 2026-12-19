@@ -442,6 +442,221 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), payload)
     }
 
+    private struct RestartFixture {
+        let session: MacSession
+        let downloads: MacDownloads
+        let listener: LoopbackHTTPServer
+        let storage: PlatformDownloadStorageLocator
+        let directory: URL
+        let movie: URL
+        let media: Data
+        let window: NSWindow
+
+        @MainActor func mount() throws {
+            let observers = MacDownloadObservers(library: try XCTUnwrap(session.library)).environment(session)
+            window.contentView = NSHostingView(rootView: observers)
+            window.orderBack(nil)
+        }
+    }
+
+    // Keep the open HTTP transfer alive until the producer host exits, without
+    // stopping the server, retiring the library or cancelling the queue first.
+    private static var interruptedDownload: RestartFixture?
+
+    private func restartFixture(producing: Bool, offline: Bool = false) async throws -> RestartFixture {
+        guard let value = ProcessInfo.processInfo.environment["PLOZZ_MAC_DOWNLOAD_RUN"] else {
+            throw XCTSkip("Requires separate Mac download producer and recovery hosts.")
+        }
+        let run = try XCTUnwrap(UUID(uuidString: value)).uuidString
+        let directory = try PlatformDownloadStorageLocator(subdirectory: "MacDownloadTests/\(run)").pinnedMediaDirectory()
+        let marker = directory.appendingPathComponent("producer.pid")
+        if producing {
+            guard try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty else {
+                throw AppError.invalidResponse
+            }
+        } else {
+            let pid = try String(contentsOf: marker, encoding: .utf8)
+            guard try XCTUnwrap(Int32(pid)) != ProcessInfo.processInfo.processIdentifier else {
+                XCTFail("Recovery must run in a new host")
+                throw AppError.invalidResponse
+            }
+        }
+        let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let media = try Data(contentsOf: movie)
+        let endpoint = OriginalFixture()
+        let listener = try LoopbackHTTPServer { request in
+            guard request.target.hasPrefix("/Videos/") else { return await endpoint.response(request, media: media) }
+            if producing {
+                // Advertise the whole file but hold the connection after the first few writes.
+                return .init(headers: ["Content-Type": "video/mp4", "ETag": "\"restart\"",
+                                       "Content-Length": String(media.count)],
+                             body: media.prefix(256 * 1024), liveDuration: .seconds(60))
+            }
+            return Self.mediaResponse(request, media: media, type: "video/mp4", etag: "\"restart\"")
+        }
+        addTeardownBlock { @MainActor in
+            if Self.interruptedDownload?.listener !== listener { await listener.stop() }
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(offline, forKey: OfflineMode.preferenceKey)
+        let previous = OfflineMode.shared.isEnabled
+        addTeardownBlock {
+            OfflineMode.shared.setEnabled(previous)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let disk = OfflineValidationDiskStore(url: directory.appendingPathComponent("catalog.json"))
+        let state = try DurableLocalStateStore(secureStore: disk)
+        let session = MacSession(defaults: defaults, initialVolume: 0, localState: state, liveTVStorage: InMemorySecureStore())
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let server = MediaServer(id: "restart-\(run)", name: "Local", baseURL: try await listener.start(), provider: .jellyfin)
+        try session.connect(.init(server: server, userID: "fixture", userName: "Fixture", deviceID: run, accessToken: "fixture"))
+        let viewer = try XCTUnwrap(session.viewer)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        let downloads = try XCTUnwrap(session.library?.downloads)
+        let storage = PlatformDownloadStorageLocator(subdirectory: "PlozzDownloads/\(downloads.catalog)")
+        if producing {
+            let root = try storage.pinnedMediaDirectory()
+            guard try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty else { throw AppError.invalidResponse }
+        }
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        addTeardownBlock { @MainActor in
+            if Self.interruptedDownload?.session !== session {
+                session.closePlayer()
+                session.library?.deactivate()
+                window.close()
+            }
+        }
+        return RestartFixture(session: session, downloads: downloads, listener: listener, storage: storage,
+                              directory: directory, movie: movie, media: media, window: window)
+    }
+
+    func testPrepareActiveAndPausedDownloadsForProcessExit() async throws {
+        let fixture = try await restartFixture(producing: true)
+        let downloads = fixture.downloads
+        try fixture.mount()
+        try await eventually("Download observation did not start") { downloads.hasLoadedRecords }
+        XCTAssertTrue(downloads.records.isEmpty)
+        for id in ["fixture", "alternate"] {
+            await downloads.save(MediaItem(id: id, title: id, kind: id == "fixture" ? .movie : .episode), version: nil)
+            XCTAssertNil(downloads.failure)
+            try await eventually("No partial transfer for \(id)") {
+                downloads.records.contains { $0.snapshot.sourceItemID == id && $0.status == .downloading && $0.bytesDownloaded > 0 }
+            }
+            let record = try XCTUnwrap(downloads.records.first { $0.snapshot.sourceItemID == id })
+            let file = try fixture.storage.pinnedFileURL(for: record)
+            XCTAssertGreaterThan(try Data(contentsOf: file).count, 0)
+            XCTAssertLessThan(record.bytesDownloaded, try XCTUnwrap(record.totalBytes))
+            if id == "fixture" {
+                await downloads.pause(record)
+                await downloads.queue.drainForTesting()
+            }
+        }
+        let saved = await downloads.registry.all()
+        XCTAssertEqual(saved.first { $0.snapshot.sourceItemID == "fixture" }?.pauseReason, .manual)
+        XCTAssertEqual(saved.first { $0.snapshot.sourceItemID == "alternate" }?.status, .downloading)
+        guard testRun?.failureCount == 0 else { return }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        try String(pid).write(to: fixture.directory.appendingPathComponent("producer.pid"), atomically: true, encoding: .utf8)
+        Self.interruptedDownload = fixture
+        print("MAC_DOWNLOAD producer=\(pid) manual=paused automatic=downloading")
+    }
+
+    func testRecoverDownloadsAfterProcessExitAndPlayOffline() async throws {
+        try await verifyDownloadRestart(startOffline: false)
+    }
+
+    func testOfflineRestartDefersInterruptedDownloadsUntilOnline() async throws {
+        try await verifyDownloadRestart(startOffline: true)
+    }
+
+    private func verifyDownloadRestart(startOffline: Bool) async throws {
+        let fixture = try await restartFixture(producing: false, offline: startOffline)
+        let session = fixture.session
+        let downloads = fixture.downloads
+        let storage = fixture.storage
+        let records = await downloads.registry.all()
+        XCTAssertEqual(records.count, 2)
+        let manual = try XCTUnwrap(records.first { $0.snapshot.sourceItemID == "fixture" })
+        let active = try XCTUnwrap(records.first { $0.snapshot.sourceItemID == "alternate" })
+        XCTAssertEqual(manual.status, .paused)
+        XCTAssertEqual(manual.pauseReason, .manual)
+        XCTAssertEqual(active.status, .downloading)
+        let offsets = try [active, manual].map { record in
+            let partial = try Data(contentsOf: storage.pinnedFileURL(for: record))
+            XCTAssertGreaterThan(record.bytesDownloaded, 0)
+            XCTAssertGreaterThanOrEqual(Int64(partial.count), record.bytesDownloaded)
+            XCTAssertLessThan(partial.count, fixture.media.count)
+            XCTAssertEqual(partial, fixture.media.prefix(partial.count))
+            return partial.count
+        }
+        try fixture.mount()
+        XCTAssertEqual(session.offlineMode, startOffline)
+        if startOffline {
+            try await eventually("Offline launch did not load the partial downloads") { downloads.records.count == 2 }
+            await downloads.resume(manual)
+            let playable = await downloads.playable(itemID: "alternate", version: nil)
+            XCTAssertNil(playable)
+            let requests = await fixture.listener.requests
+            XCTAssertTrue(requests.isEmpty)
+            session.setOfflineMode(false)
+            XCTAssertFalse(session.offlineMode)
+        }
+        try await eventually("Interrupted transfer was not automatically recovered", timeout: .seconds(30)) {
+            downloads.records.contains { $0.identityKey == active.identityKey && $0.status == .completed }
+        }
+        let paused = await downloads.registry.record(forKey: manual.identityKey)
+        XCTAssertEqual(paused?.pauseReason, .manual)
+        let automatic = await fixture.listener.requests.filter { $0.target.hasPrefix("/Videos/") }
+        XCTAssertEqual(automatic.map { $0.target.prefix { $0 != "?" } }, ["/Videos/alternate/stream.mp4"])
+        await downloads.resume(manual)
+        try await eventually("Manual resume did not complete", timeout: .seconds(30)) {
+            downloads.records.count == 2 && downloads.records.allSatisfy { $0.status == .completed }
+        }
+        await downloads.queue.drainForTesting()
+        let transfers = await fixture.listener.requests.filter { $0.target.hasPrefix("/Videos/") }
+        XCTAssertEqual(transfers.map { $0.target.prefix { $0 != "?" } }, ["/Videos/alternate/stream.mp4", "/Videos/fixture/stream.mp4"])
+        XCTAssertEqual(transfers.map { $0.headers["range"] }, offsets.map { "bytes=\($0)-" })
+        XCTAssertEqual(transfers.map { $0.headers["if-range"] }, ["\"restart\"", "\"restart\""])
+        for record in downloads.records {
+            XCTAssertTrue(FileManager.default.contentsEqual(atPath: try storage.pinnedFileURL(for: record).path, andPath: fixture.movie.path))
+        }
+        await fixture.listener.stop()
+        session.setOfflineMode(true)
+        XCTAssertTrue(session.offlineMode)
+        fixture.window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        let completed = try XCTUnwrap(downloads.records.first { $0.identityKey == active.identityKey })
+        let item = try await downloads.offline.item(id: "alternate")
+        session.play(item)
+        try await eventually("Offline selection did not open the recovered file") { session.player != nil || session.failure != nil }
+        let player = try XCTUnwrap(session.player)
+        guard case .video(let request) = player.request else { return XCTFail("Expected a downloaded movie or episode") }
+        XCTAssertEqual(request.streamURL, try storage.pinnedFileURL(for: completed))
+        try await eventually("Recovered video did not advance offline") {
+            player.engine.hasFirstFrameReadyForDisplay && player.state == .playing && player.engine.currentTime > 1
+        }
+        XCTAssertEqual(player.engine.volume, 0)
+        session.closePlayer()
+        await player.stop()?.value
+        let progress = await downloads.registry.record(forKey: active.identityKey)?.snapshot.resumePosition
+        XCTAssertGreaterThan(try XCTUnwrap(progress), 0)
+        session.addProfile(named: "Other", sourceIDs: [downloads.account.id])
+        let other = try XCTUnwrap(session.library?.downloads)
+        XCTAssertNotEqual(other.catalog, downloads.catalog)
+        XCTAssertFalse(downloads.available)
+        await other.reload()
+        XCTAssertTrue(other.records.isEmpty)
+        await other.play(completed, session: session)
+        XCTAssertNil(session.player)
+        XCTAssertNotNil(other.failure)
+        guard testRun?.failureCount == 0 else { return }
+        print("MAC_DOWNLOAD recovery=\(ProcessInfo.processInfo.processIdentifier) offsets=\(offsets) startedOffline=\(startOffline)")
+        try FileManager.default.removeItem(at: storage.pinnedMediaDirectory())
+        try FileManager.default.removeItem(at: fixture.directory)
+    }
+
     func testManualPauseResumesValidatedBytesAfterRelaunch() async throws {
         let bytes = Data((0..<(512 * 1024)).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 8)) })
         let endpoint = OriginalFixture()

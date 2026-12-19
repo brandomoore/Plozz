@@ -843,6 +843,25 @@ a ten-second seek and player release. These are in-process measurements,
 not launch times, display latency, or an iPad comparison. Peak RSS includes the
 entire test host. Use the same optimization level and hardware when comparing.
 
+For a real download restart, build **PlozzMac** for testing. In a copy of the
+`.xctestrun` beside the original, set `PlozzMacTests.EnvironmentVariables.PLOZZ_MAC_DOWNLOAD_RUN`
+to a fresh UUID. Run each `PlozzMacTests/MacPlaybackTests` selector alone with
+`xcodebuild test-without-building`, parallel testing off and separate result bundles:
+
+1. `testPrepareActiveAndPausedDownloadsForProcessExit` leaves a loopback transfer
+   in flight and another manually paused. Let the test host exit.
+2. With the same manifest, run `testRecoverDownloadsAfterProcessExitAndPlayOffline`
+   or `testOfflineRestartDefersInterruptedDownloadsUntilOnline`. Use a new UUID
+   and repeat step 1 to check the other startup mode.
+
+Recovery rejects the producer PID. It checks validated byte ranges, explicit
+resume for the paused item, file contents, muted offline playback with the
+listener stopped, and isolation from a second profile on the same account.
+Only synthetic catalog data crosses processes through the shared
+[disk fixture](../MediaDownloads/README.md#restart-and-offline-playback-validation);
+each host recreates the account in memory. This does not test Keychain or a
+forced system termination. Without the UUID the selectors skip.
+
 `PlaybackComparisonTests` uses the same muted 1080p file in five fresh players
 on Mac, iOS and tvOS. Run `testMutedHDPlaybackAndBidirectionalSeeks` in the
 hosted Debug tests with `SWIFT_OPTIMIZATION_LEVEL=-O` and parallel testing off.

@@ -156,7 +156,7 @@ targets:
           - "PlozzWidgets.swift"
           - "Info.plist"
           - "*.entitlements"
-      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Tests/DownloadPresentationSupport
       - path: Tests/FeatureHomeCoreTests/DiscoverBrowseModelTests.swift
       - path: Tests/AppRuntimeTests/DiscoverRuntimeTests.swift
       - path: Tests/SeerServiceTests/SeerRecordingHTTPClient.swift
@@ -856,7 +856,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
-      - path: Tests/DownloadPresentationSupport/DownloadNotificationClientStub.swift
+      - path: Tests/DownloadPresentationSupport
       - path: Sources/SharedRendering/ReleaseDayMark.swift
       - path: Widgets
         excludes:
