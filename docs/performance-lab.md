@@ -2512,6 +2512,40 @@ or rendered screens, and does not establish physical-device responsiveness.
 The retained changes provide bounded work and explicit transport ownership, not
 a claimed user-visible speed improvement at these library sizes.
 
+#### Tracker-only Continue Watching
+
+Run the matched controls on an owned tvOS or iOS simulator:
+
+```sh
+python3 tools/performance.py run --platform tvOS --sim-id "$PLOZZ_SIM_ID" \
+  --scenario tracker-history-large tracker-history-slow tracker-history-throttled
+```
+
+Each sample projects 1,000 paused movies and 20 watched episodes against two
+concurrent accounts with 10,020 indexed titles each. The index and snapshot
+are built outside timing. Fresh feeds verify titles and episode rosters, then
+replay each populated shelf in the same traversal with **zero extra reads**.
+Counts are per-account matches summed before Home deduplication. These are
+synthetic provider calls, not HTTP traffic, tracker sync, or UI timings.
+
+| Scenario | Provider behavior | Reads | Matches |
+| --- | --- | ---: | ---: |
+| `tracker-history-large` | Both healthy | 84 | 2,040 |
+| `tracker-history-slow` | One adds 5 ms per read | 84 | 2,040 |
+| `tracker-history-throttled` | One rate limits its first title batch | 44 | 1,020 |
+| `tracker-history-recovery` | One roster times out after 40 ms; the other account rate limits after 500 movies | 75 | 1,539 |
+
+Run `--scenario tracker-history-recovery` separately when comparing against
+the pre-recovery feed. It must retain verified matches from both accounts;
+an early error that discards them is not an equivalent timing baseline.
+
+On tvOS 27.0, comparing the feed before and after `0b85fb98d` in both run
+orders, all three controls stayed within the lab's wall and CPU budgets with
+identical read and match counts. Slow-server median wall time across ten
+samples per version was 322.3 → 322.7 ms. Timings varied between runs, and
+higher throttled resident memory in the grouped runs did not reproduce in
+isolation. These process snapshots do not establish a leak or a speedup.
+
 #### Multi-server transport and Home scale acceptance
 
 The November 17, 2026 follow-up tests the selective architecture above at

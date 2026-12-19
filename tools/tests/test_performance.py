@@ -257,8 +257,12 @@ class EvidenceTests(unittest.TestCase):
             "sync-unchanged", "library-unchanged", "multi-share-scanning", "catalog-import", "watchlist-artwork-rehydration",
             "live-tv-schedule-capture", "live-tv-schedule-sync", "poster-preview-admission",
             "seek-generated-80ms", "seek-generated-180ms", "identity-unchanged-servers",
-            "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",
+            "series-cached-watch-update", "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",
         })
+        tracker = [f"tracker-history-{case}" for case in ("large", "slow", "throttled", "recovery")]
+        for platform in ("tvOS", "iOS"):
+            self.assertTrue(set(tracker) <= set(performance.select("network", None, platform)))
+            self.assertEqual(performance.select(None, tracker, platform), sorted(tracker))
         self.assertEqual(performance.select(None, ["guide-large-batches"]), ["guide-large-batches"])
         self.assertEqual(performance.select(None, ["poster-preview-admission"]),
                          ["poster-preview-admission"])

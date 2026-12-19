@@ -3,7 +3,77 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
-    func testWatchedEpisodeUsesOnlyTheIndexedPlayableRosterAndSharesItWithPaging() async throws {
+    func testFailedRosterDropsItsPartialPagesButKeepsOtherShowsAndMovies() async throws {
+        let provider = try catalog(failures: ["roster:b:2": .serverUnreachable])
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.combined)
+        XCTAssertEqual(rows.map(\.id), ["a-next", "c-next", "movie"])
+        let next = try await feed.items(.nextUp, inLibraries: ["shows"])
+        XCTAssertEqual(next.map(\.id), ["a-next", "c-next"])
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests, ["batch:a,b,c", "roster:a", "roster:b", "roster:b:2", "roster:c", "batch:movie"])
+    }
+
+    func testFailedLibraryDoesNotHideOtherLibrariesOrBecomeAnEmptyShelf() async throws {
+        let provider = try catalog(failures: ["batch:a,b,c": .invalidResponse])
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.combined)
+        XCTAssertEqual(rows.map(\.id), ["movie"])
+        XCTAssertEqual(rows.first?.resumePosition, 250)
+        do {
+            _ = try await feed.items(.nextUp, inLibraries: ["shows"])
+            XCTFail("The failed shelf must remain retryable, not successfully empty")
+        } catch AppError.invalidResponse {}
+    }
+
+    func testFailedTitleBatchDoesNotDiscardLaterVerifiedMatches() async throws {
+        let firstBatch = (100...149).map(String.init)
+        let failed = "batch:" + firstBatch.joined(separator: ",")
+        let provider = try catalog(failures: [failed: .invalidResponse], movies: firstBatch + ["movie"])
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.resume, inLibraries: ["movies"])
+        XCTAssertEqual(rows.map(\.id), ["movie"])
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests, [failed, "batch:movie"])
+    }
+
+    func testRepeatedFailuresStopTheScanAndSurfaceTheErrorWithoutMatches() async throws {
+        let provider = try catalog(failures: ["roster:a": .serverUnreachable, "roster:b": .serverUnreachable])
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        do {
+            _ = try await feed.items(.combined)
+            XCTFail("An unavailable catalogue must not look empty")
+        } catch AppError.serverUnreachable {}
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests, ["batch:a,b,c", "roster:a", "roster:b"])
+    }
+
+    func testRateLimitStopsFurtherLookupsAndKeepsOnlyCompletedMatches() async throws {
+        let failure = AppError.rateLimited(retryAfter: 60)
+        let provider = try catalog(failures: ["roster:b": failure])
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.combined)
+        XCTAssertEqual(rows.map(\.id), ["a-next"])
+        do {
+            _ = try await feed.items(.resume)
+            XCTFail("No verified resume item is available")
+        } catch let error as AppError { XCTAssertEqual(error, failure) }
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests, ["batch:a,b,c", "roster:a", "roster:b"])
+    }
+
+    func testDeniedAccessAndCancellationNeverReturnPartialMatches() async throws {
+        for failure in [AppError.unauthorized, .accessRestricted, .cancelled] {
+            let provider = try catalog(failures: ["roster:b": failure])
+            let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+            do {
+                _ = try await feed.items(.combined)
+                XCTFail("Must not publish an earlier show")
+            } catch let error as AppError { XCTAssertEqual(error, failure) }
+        }
+    }
+
+    private func makeHistory() throws -> TrackerWatchHistory {
         let history = TrackerWatchHistory(enabled: true)
         history.replace(snapshots: [try TrackerHistorySnapshot(
             trackerID: "trakt", connectionID: "viewer", observations: [
@@ -12,6 +82,25 @@ final class TrackerHistoryFeedTests: XCTestCase {
                 .init(recordID: "movie", kind: .movie, identities: [.external(source: "tmdb", value: "11")],
                       fact: .pausedPercentage(percent: 25, updatedAt: nil))
             ], expectedCount: 2)])
+        return history
+    }
+
+    private func catalog(failures: [String: AppError], movies: [String] = ["movie"]) throws -> FeedCatalog {
+        let history = try makeHistory()
+        let index = IdentityIndexSnapshotStore(.init(byIdentity: [
+            .external(source: "tvdb", value: "7"): ["a", "b", "c"].map {
+                .init(accountID: "active", itemID: $0, libraryID: "shows", kind: .series)
+            },
+            .external(source: "tmdb", value: "11"): movies.map {
+                .init(accountID: "active", itemID: $0, libraryID: "movies", kind: .movie)
+            }
+        ]))
+        history.libraryIndex = index
+        return FeedCatalog(history: history, index: index, failures: failures)
+    }
+
+    func testWatchedEpisodeUsesOnlyTheIndexedPlayableRosterAndSharesItWithPaging() async throws {
+        let history = try makeHistory()
         let index = IdentityIndexSnapshotStore(.init(byIdentity: [
             .external(source: "tvdb", value: "7"): [
                 .init(accountID: "active", itemID: "show", libraryID: "shows", kind: .series),
@@ -74,6 +163,8 @@ private actor FeedRequests {
 
 private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProviding {
     let history: TrackerWatchHistory
+    var index: IdentityIndexSnapshotStore?
+    var failures: [String: AppError] = [:]
     var trackerWatchHistory: TrackerWatchHistory? { history }
     let requests = FeedRequests()
     let kind = ProviderKind.plex
@@ -84,16 +175,27 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, LibraryItemBatchProvid
          .init(id: "hidden", title: "Hidden", kind: .series)]
     }
     func libraryItems(ids: [String]) async throws -> [MediaItem] {
-        await requests.add("batch:" + ids.sorted().joined(separator: ","))
+        let request = "batch:" + ids.sorted().joined(separator: ",")
+        await requests.add(request)
+        if let failure = failures[request] { throw failure }
         return ids.map {
-            $0 == "show"
+            ["show", "a", "b", "c"].contains($0)
                 ? MediaItem(id: $0, title: "Show", kind: .series, episodeOrdering: .aired, providerIDs: ["Tvdb": "7"], libraryID: "shows")
                 : MediaItem(id: $0, title: "Movie", kind: .movie, runtime: 1_000, resumePosition: 800, isPlayed: true,
                             providerIDs: ["Tmdb": "11"], libraryID: $0 == "moved" ? "revoked" : "movies")
         }
     }
     func trackerEpisodes(seriesID: String, page: PageRequest) async throws -> MediaPage {
-        await requests.add("roster:" + seriesID)
+        let request = "roster:" + seriesID + (page.startIndex == 0 ? "" : ":\(page.startIndex)")
+        await requests.add(request)
+        if let failure = failures[request] { throw failure }
+        if ["a", "b", "c"].contains(seriesID) {
+            let items = [
+                MediaItem(id: "\(seriesID)-one", title: "One", kind: .episode, seasonNumber: 1, episodeNumber: 1, seriesID: seriesID),
+                MediaItem(id: "\(seriesID)-next", title: "Next", kind: .episode, seasonNumber: 1, episodeNumber: 2, seriesID: seriesID)
+            ]
+            return .init(items: items, startIndex: 0, totalCount: failures["\(request):2"] == nil ? items.count : 3)
+        }
         guard seriesID == "show", page.startIndex == 0 else { throw AppError.invalidResponse }
         func episode(_ id: String, _ ordinal: Int, _ parent: String = "show", playable: Bool = true) -> MediaItem {
             MediaItem(id: id, title: id, kind: .episode, seasonNumber: 1, episodeNumber: ordinal, seriesID: parent,
